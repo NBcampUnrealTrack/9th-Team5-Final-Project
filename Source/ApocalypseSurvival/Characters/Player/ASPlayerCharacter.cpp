@@ -400,6 +400,10 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	StaggeredTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleStaggeredTagChanged);
+	
+	InvulnerableTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::State_Invulnerable, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleInvulnerableTagChanged);
 
 	// 늦게 접속한 클라이언트는 이미 죽어 있는 플레이어를 받을 수 있다. 태그 알림은 그때 오지 않는다.
 	if (IsDead())
@@ -417,6 +421,14 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	{
 		HandleStaggeredTagChanged(ASGameplayTags::State_Staggered, 1);
 	}
+	
+	// 클라이언트에서는 새 캐릭터보다 무적 태그가 먼저 도착할 수 있다. 그때는 태그 알림이 오지 않는다.
+	const int32 InvulnerableCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable);
+	if (InvulnerableCount > 0)
+	{
+		HandleInvulnerableTagChanged(ASGameplayTags::State_Invulnerable, InvulnerableCount);
+	}
+
 
 	// 늦은 ASC 초기화나 리스폰 뒤에도 서버 Registry가 현재 상태와 일치해야 한다.
 	RefreshMonsterTargetingRegistration();
@@ -485,6 +497,12 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 				.Remove(StaggeredTagChangedHandle);
 		}
+		if (InvulnerableTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::State_Invulnerable, EGameplayTagEventType::NewOrRemoved)
+				.Remove(InvulnerableTagChangedHandle);
+		}
 	}
 
 	HealthChangedHandle.Reset();
@@ -492,6 +510,7 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 	DeadTagChangedHandle.Reset();
 	DownedTagChangedHandle.Reset();
 	StaggeredTagChangedHandle.Reset();
+	InvulnerableTagChangedHandle.Reset();
 }
 
 void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
@@ -848,6 +867,19 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 		}
 		OnStaggerChanged(false);
 	}
+}
+
+void AASPlayerCharacter::HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (!IsValid(ASC))
+	{
+		return;
+	}
+
+	// 부모 태그 개수에는 치트 무적(하위 태그)도 포함된다. 그만큼 빼서 실제 무적 효과만 본다.
+	const int32 DebugCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Debug);
+	OnInvulnerableChanged(NewCount - DebugCount > 0);
 }
 
 void AASPlayerCharacter::ClearImpactReaction()

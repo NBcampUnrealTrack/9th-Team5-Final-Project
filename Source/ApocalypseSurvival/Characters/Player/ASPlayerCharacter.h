@@ -214,6 +214,10 @@ protected:
 	*/
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|HitReact")
 	void OnHitReact(float DamageAmount);
+	
+	/** 무적 상태가 바뀔 때 모든 머신에서 불린다. 리스폰 보호 깜빡임 같은 보이는 것만 BP에서 붙인다. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Invulnerable")
+	void OnInvulnerableChanged(bool bInvulnerable);
 
 	/** 쓰러진 뒤 사망까지 걸리는 시간 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "1.0", Units = "s"))
@@ -317,6 +321,9 @@ private:
 	/** 피격 경직 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleStaggeredTagChanged(const FGameplayTag Tag, int32 NewCount);
 
+	/** 무적 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. 치트 무적은 제외한다. */
+	void HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
 	/** 서버 전용. 경직/넉다운 태그를 제거한다. */
 	void ClearImpactReaction();
 
@@ -331,6 +338,7 @@ private:
 
 	FDelegateHandle DownedTagChangedHandle;
 	FDelegateHandle StaggeredTagChangedHandle;
+	FDelegateHandle InvulnerableTagChangedHandle;
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;
 	FTimerHandle StaggerProtectionTimerHandle;
