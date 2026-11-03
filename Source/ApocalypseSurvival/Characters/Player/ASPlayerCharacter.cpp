@@ -375,6 +375,19 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 			->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
 			.AddUObject(this, &AASPlayerCharacter::HandleHealthChanged);
 	}
+	
+	// 피격 연출은 모든 머신에서 체력 감소를 보고 직접 재생한다 (체력은 복제된다).
+	if (IsValid(ASC))
+	{
+		if (HitReactHealthHandle.IsValid())
+		{
+			ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+				.Remove(HitReactHealthHandle);
+		}
+		HitReactHealthHandle = ASC
+			->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+			.AddUObject(this, &AASPlayerCharacter::HandleHealthChangedForHitReact);
+	}
 
 	DeadTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
@@ -444,6 +457,13 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
 				.Remove(HealthChangedHandle);
 		}
+		
+		if (HitReactHealthHandle.IsValid())
+		{
+			ASC
+				->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+				.Remove(HitReactHealthHandle);
+		}
 
 		if (DeadTagChangedHandle.IsValid())
 		{
@@ -468,6 +488,7 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 	}
 
 	HealthChangedHandle.Reset();
+	HitReactHealthHandle.Reset();
 	DeadTagChangedHandle.Reset();
 	DownedTagChangedHandle.Reset();
 	StaggeredTagChangedHandle.Reset();
@@ -501,6 +522,25 @@ void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 	}
 
 	RequestDeath(Payload);
+}
+
+void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data)
+{
+	const float Damage = Data.OldValue - Data.NewValue;
+	if (Damage < HitReactMinDamage || Data.NewValue <= 0.0f || IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (LastHitReactTime >= 0.0 && Now - LastHitReactTime < HitReactCooldown)
+	{
+		return;
+	}
+	LastHitReactTime = Now;
+
+	OnHitReact(Damage);
 }
 
 void AASPlayerCharacter::RequestDeath(const FGameplayEventData& Payload)

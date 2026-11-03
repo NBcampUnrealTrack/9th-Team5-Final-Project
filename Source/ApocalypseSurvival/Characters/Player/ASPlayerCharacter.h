@@ -207,6 +207,13 @@ protected:
 	/** 피격 경직 시작/종료 시 모든 머신에서 호출된다. 넉다운 여부는 IsStaggered와 State.KnockedDown 태그로 확인한다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Impact")
 	void OnStaggerChanged(bool bStaggered);
+	
+	/**
+	* 체력이 줄었을 때 모든 머신에서 불린다. 히트 플래시, 추가형 움찔 모션 같은 보이는 것만 BP에서 붙인다.
+	* 조작은 막지 않는다. 경직·넉다운은 OnStaggerChanged가 따로 처리한다.
+	*/
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|HitReact")
+	void OnHitReact(float DamageAmount);
 
 	/** 쓰러진 뒤 사망까지 걸리는 시간 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "1.0", Units = "s"))
@@ -256,6 +263,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> SpectateNextAction;
 	
+	/** 이 값보다 작은 피해는 피격 연출을 생략한다 (도트 피해 등으로 매 틱 깜빡이지 않게, 임시) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitReact", meta = (ClampMin = "0.0"))
+	float HitReactMinDamage = 1.0f;
+
+	/** 피격 연출 최소 간격(초). 여러 마리에게 동시에 맞아도 과하게 반복되지 않게 (임시) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitReact", meta = (ClampMin = "0.0", Units = "s"))
+	float HitReactCooldown = 0.15f;
+	
 	// 레벨업 순간 호출 (서버, 클라 모두). 화면 문구 같은 보이는 것은 BP에서 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Progression")
 	void OnLevelUp(int32 NewLevel);
@@ -277,6 +292,12 @@ private:
 	 * 어빌리티가 부여돼 있지 않으면 연출 없이 두 단계를 바로 실행한다.
 	 */
 	void HandleHealthChanged(const FOnAttributeChangeData& Data);
+	
+	/** 모든 머신에서 체력 감소를 보고 피격 연출을 트리거한다. */
+	void HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data);
+
+	FDelegateHandle HitReactHealthHandle;
+	double LastHitReactTime = -1.0;
 
 	/** 사망 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. */
 	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
