@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "MapSystem/Zone/Core/ASMapTypes.h"
+#include "MapSystem/Spawn/ASSpawnTypes.h"
 #include "ASMapZone.generated.h"
 
 class UASMapPolygonAreaComponent;
@@ -81,6 +82,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	TArray<FTransform> GetRespawnTransforms() const;
 
+	UFUNCTION(BlueprintPure, Category = "AS|Map")
+	TArray<FTransform> GetNightSpawnTransforms() const;
+
+	/** 캠프 번호와 월드 변환을 반환한다. */
+	TArray<FASZoneCampPoint> GetCampSpawnTransforms() const;
+
+	const FASZoneSpawnSettings& GetSpawnSettings() const { return SpawnSettings; }
+
+	/** 일반·캠프·밤 지점의 경고를 수집한다. */
+	bool ValidateSpawnPoints(TArray<FString>& OutWarnings) const;
+
 	bool HasAreaShapes() const;
 
 	/** 모든 다각형 오류에 구역 ID와 컴포넌트 이름을 붙여 추가한다. */
@@ -123,6 +135,17 @@ private:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true", MakeEditWidget))
 	TArray<FTransform> SpawnPoints;
+
+	/** 같은 번호의 지점들은 하나의 캠프이며 번호는 맵 전체에서 고유하다. */
+	UPROPERTY(EditInstanceOnly, Category = "Spawn")
+	TArray<FASZoneCampPoint> CampPoints;
+
+	/** 뷰포트 위젯으로 편집하는 액터 기준 상대 밤 전용 스폰 지점. */
+	UPROPERTY(EditInstanceOnly, Category = "Spawn", meta = (MakeEditWidget))
+	TArray<FTransform> NightSpawnPoints;
+
+	UPROPERTY(EditInstanceOnly, Category = "Spawn")
+	FASZoneSpawnSettings SpawnSettings;
 
 	/**
 	 * 뷰포트 위젯으로 편집하는 액터 기준 상대 리스폰 지점.

@@ -153,6 +153,59 @@ TArray<FTransform> AASMapZone::GetRespawnTransforms() const
 	return Result;
 }
 
+TArray<FTransform> AASMapZone::GetNightSpawnTransforms() const
+{
+	TArray<FTransform> Result;
+	for (const FTransform& Point : NightSpawnPoints)
+	{
+		Result.Add(Point * GetActorTransform());
+	}
+	return Result;
+}
+
+TArray<FASZoneCampPoint> AASMapZone::GetCampSpawnTransforms() const
+{
+	TArray<FASZoneCampPoint> Result = CampPoints;
+	for (FASZoneCampPoint& Point : Result)
+	{
+		Point.Transform = Point.Transform * GetActorTransform();
+	}
+	return Result;
+}
+
+bool AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
+{
+	const int32 InitialWarningCount = OutWarnings.Num();
+	const auto CheckLocation = [this, &OutWarnings](const FTransform& WorldTransform, const TCHAR* PointType, int32 Index)
+	{
+		if (!ContainsLocation(WorldTransform.GetLocation()))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': %s[%d] is outside the zone area."),
+				*ZoneId.ToString(), PointType, Index));
+		}
+	};
+	const auto CheckPoints = [&CheckLocation, this](const TArray<FTransform>& Points, const TCHAR* PointType)
+	{
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			CheckLocation(Points[Index] * GetActorTransform(), PointType, Index);
+		}
+	};
+	CheckPoints(SpawnPoints, TEXT("SpawnPoints"));
+	CheckPoints(NightSpawnPoints, TEXT("NightSpawnPoints"));
+	for (int32 Index = 0; Index < CampPoints.Num(); ++Index)
+	{
+		const FASZoneCampPoint& Point = CampPoints[Index];
+		CheckLocation(Point.Transform * GetActorTransform(), TEXT("CampPoints"), Index);
+		if (Point.CampId < 1)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': CampPoints[%d] CampId must be >= 1."),
+				*ZoneId.ToString(), Index));
+		}
+	}
+	return OutWarnings.Num() == InitialWarningCount;
+}
+
 bool AASMapZone::HasAreaShapes() const
 {
 	RefreshAreaShapes();

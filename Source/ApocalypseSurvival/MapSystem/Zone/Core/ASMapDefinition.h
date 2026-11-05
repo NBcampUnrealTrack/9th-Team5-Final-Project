@@ -7,6 +7,7 @@
 #include "ASMapDefinition.generated.h"
 
 class UTexture2D;
+class UASSpawnDefinition;
 
 /** 맵 공통 규칙과 표시 리소스. 구역별 데이터는 레벨 액터에 둔다. */
 UCLASS(BlueprintType)
@@ -16,6 +17,10 @@ class APOCALYPSESURVIVAL_API UASMapDefinition : public UPrimaryDataAsset
 
 public:
 	UASMapDefinition();
+
+	/** 비워 두면 새 구역 스폰 시스템을 사용하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
+	TObjectPtr<UASSpawnDefinition> SpawnDefinition;
 
 	/**
 	 * 날짜별 낮/밤 위험도 증가 한도와 몬스터 우선·확률 규칙. 행 이름 대신 Day로 조회한다.
