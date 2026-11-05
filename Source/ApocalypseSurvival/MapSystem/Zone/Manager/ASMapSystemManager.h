@@ -95,7 +95,7 @@ private:
 	/** 등록된 액터의 구역 설정을 만든다. 연결은 양방향 합집합으로 병합한다. */
 	void BuildZoneConfigs(TArray<FASZoneConfig>& OutConfigs) const;
 	/** 호출 시점의 구역별 생존 몬스터 수와 플레이어 존재를 서버에서 센다. */
-	TMap<FName, FASZonePhaseCounts> BuildPhaseCounts() const;
+	TMap<FName, FASZonePhaseCounts> BuildPhaseCounts(EASDayPhase Phase) const;
 
 	void HandleZoneRegistered(AASMapZone* Zone);
 	void HandleZoneUnregistered(AASMapZone* Zone);

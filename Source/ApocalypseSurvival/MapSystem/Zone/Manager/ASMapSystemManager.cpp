@@ -12,6 +12,7 @@
 #include "GAS/ASAbilityTags.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
+#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "MapSystem/Zone/Core/ASMapDefinition.h"
 #include "MapSystem/Zone/Core/ASMapStateComponent.h"
 #include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
@@ -194,7 +195,7 @@ void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseCont
 		return;
 	}
 
-	const TMap<FName, FASZonePhaseCounts> PhaseCounts = BuildPhaseCounts();
+	const TMap<FName, FASZonePhaseCounts> PhaseCounts = BuildPhaseCounts(PhaseContext.DayPhase);
 	FASMapStateSnapshot Working = MapState->GetSnapshot();
 	FASMapEngineEvents Events;
 	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, PhaseCounts, Events))
@@ -223,7 +224,7 @@ void AASMapSystemManager::StopMap()
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map stopped. Final zone state kept for results."));
 }
 
-TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts() const
+TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts(EASDayPhase Phase) const
 {
 	TMap<FName, FASZonePhaseCounts> Counts;
 	UWorld* World = GetWorld();
@@ -238,18 +239,32 @@ TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts() const
 	{
 		Counts.Add(Zone.ZoneId);
 	}
-	for (AASMonsterCharacter* Monster : TActorRange<AASMonsterCharacter>(World))
+	TArray<FVector> MonsterLocations;
+	const UASZoneSpawnSubsystem* Spawn = World->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (Spawn && Spawn->IsActive())
 	{
-		if (IsValid(Monster) && !Monster->IsDead())
+		if (Phase == EASDayPhase::Night)
 		{
-			if (FASZonePhaseCounts* ZoneCounts = Counts.Find(FindZoneAtLocation(Monster->GetActorLocation())))
-			{
-				++ZoneCounts->MonsterCount;
-			}
+			Spawn->GetAliveCampMonsterLocations(MonsterLocations);
+		}
+		else
+		{
+			Spawn->GetAliveWaveMonsterLocations(MonsterLocations);
 		}
 	}
+	else
+	{
+		for (AASMonsterCharacter* Monster : TActorRange<AASMonsterCharacter>(World))
+		{
+			if (IsValid(Monster) && !Monster->IsDead())
+			{
+				MonsterLocations.Add(Monster->GetActorLocation());
+			}
+		}
+		MonsterLocations.Append(ASMapManagerPrivate::GetAliveMassMonsterLocations(World));
+	}
 
-	for (const FVector& Location : ASMapManagerPrivate::GetAliveMassMonsterLocations(World))
+	for (const FVector& Location : MonsterLocations)
 	{
 		if (FASZonePhaseCounts* ZoneCounts = Counts.Find(FindZoneAtLocation(Location)))
 		{
@@ -572,7 +587,7 @@ void AASMapSystemManager::DumpState() const
 		Snapshot.bMapReady ? 1 : 0, Snapshot.bMapRunning ? 1 : 0, MatchSeed, Snapshot.MatchId,
 		*Snapshot.CurrentPhase.GetPhaseKey().ToString());
 
-	const TMap<FName, FASZonePhaseCounts> Counts = BuildPhaseCounts();
+	const TMap<FName, FASZonePhaseCounts> Counts = BuildPhaseCounts(Snapshot.CurrentPhase.DayPhase);
 	for (const FASZoneRuntimeState& Zone : Snapshot.Zones)
 	{
 		const FASZonePhaseCounts ZoneCounts = Counts.FindRef(Zone.ZoneId);
