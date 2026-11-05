@@ -5,6 +5,7 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
+#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "Core/Framework/ASPlayerRecordComponent.h"
 #include "Core/Framework/ASRespawnPoint.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
@@ -137,9 +138,17 @@ void AASGameMode::StartDay(int32 Day)
 	GS->SetPhase(EGamePhase::Day, Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 낮 시작 (%.0f초)"), Day, Duration);
 
-	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn)
 	{
-		SpawnSubsystem->HandleDayStarted(Day, DaySpawnDataTable, MonsterSpawnGroupDataTable);
+		ZoneSpawn->HandleDayStarted(Day);
+	}
+	if (!ZoneSpawn || !ZoneSpawn->IsActive())
+	{
+		if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
+		{
+			SpawnSubsystem->HandleDayStarted(Day, DaySpawnDataTable, MonsterSpawnGroupDataTable);
+		}
 	}
 	if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
 	{
@@ -176,10 +185,18 @@ void AASGameMode::StartNight()
 	// AI/보스 시스템에 밤 시작을 알린다.
 	OnNightStarted.Broadcast(Day, bBossNight);
 
-	// 스폰 위치 선정, 기존 몬스터 집계, 웨이브 생성은 SpawnSubsystem이 전담한다.
+	// 스폰 위치 선정, 기존 몬스터 집계, 웨이브 생성은 스폰 시스템이 전담한다.
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn && ZoneSpawn->IsActive())
+	{
+		ZoneSpawn->HandleNightStarted(Day);
+	}
 	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
 	{
-		SpawnSubsystem->HandleNightStarted(Day, WaveDataTable, MonsterSpawnGroupDataTable);
+		if (!ZoneSpawn || !ZoneSpawn->IsActive())
+		{
+			SpawnSubsystem->HandleNightStarted(Day, WaveDataTable, MonsterSpawnGroupDataTable);
+		}
 		if (bBossNight)
 		{
 			ActiveBoss = SpawnSubsystem->SpawnNightBoss(BossClass.LoadSynchronous());
@@ -204,7 +221,12 @@ void AASGameMode::OnNightTimeUp()
 	AASGameState* GS = GetASGameState();
 	if (!GS) return;
 
-	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn && ZoneSpawn->IsActive())
+	{
+		ZoneSpawn->HandleNightEnded();
+	}
+	else if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
 	{
 		SpawnSubsystem->HandleNightEnded();
 	}
@@ -242,8 +264,17 @@ void AASGameMode::TryEndNightEarly()
 	if (IsBossDay(GS->GetCurrentDay()) && !bBossDefeatedThisNight) return;
 	
 	// 웨이브 물량이 아직 다 나오지 않았으면 대기
-	const UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
-	if (SpawnSubsystem && !SpawnSubsystem->IsWaveSpawnFinished()) return;
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn && ZoneSpawn->IsActive())
+	{
+		ZoneSpawn->SettleCampDeaths();
+		if (!ZoneSpawn->IsNightSpawnFinished()) return;
+	}
+	else
+	{
+		const UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
+		if (SpawnSubsystem && !SpawnSubsystem->IsWaveSpawnFinished()) return;
+	}
 	
 	// 스폰 0이면 전멸로 보지 않음
 	const int32 Spawned = GS->GetWaveSpawnedCount();
@@ -270,6 +301,10 @@ void AASGameMode::EndGame(bool bVictory)
 	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
 	{
 		SpawnSubsystem->StopAllSpawning();
+	}
+	if (UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>())
+	{
+		ZoneSpawn->StopAll();
 	}
 	
 	if (AASGameState* GS = GetASGameState())
