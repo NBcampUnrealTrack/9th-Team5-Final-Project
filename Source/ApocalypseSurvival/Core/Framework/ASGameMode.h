@@ -62,7 +62,8 @@ public:
 	void OnEnemyKilled(AController* Killer);
 
 	/** Mass Processor처럼 한 프레임에 여러 적이 죽는 경로에서 집계를 한 번에 반영한다. */
-	void OnEnemiesKilled(int32 Count, AController* Killer = nullptr);
+	// bDiedAtNight: 사망 시점이 밤이었는지; 지연 보고 경로용
+	void OnEnemiesKilled(int32 Count, AController* Killer = nullptr, bool bDiedAtNight = true);
 	
 	// 보스가 죽었을 때 호출
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")

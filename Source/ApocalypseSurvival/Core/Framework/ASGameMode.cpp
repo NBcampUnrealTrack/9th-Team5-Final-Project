@@ -378,7 +378,7 @@ void AASGameMode::OnEnemyKilled(AController* Killer)
 	OnEnemiesKilled(1, Killer);
 }
 
-void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer)
+void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer, bool bDiedAtNight)
 {
 	if (IsGameEnded() || Count <= 0) return;
 	
@@ -386,7 +386,7 @@ void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer)
 	if (!GS) return;
 	
 	// 웨이브 처치 수는 밤에만 집계
-	if (GS->GetCurrentPhase() == EGamePhase::Night)
+	if (bDiedAtNight && GS->GetCurrentPhase() == EGamePhase::Night)
 	{
 		for (int32 Index = 0; Index < Count; ++Index)
 		{

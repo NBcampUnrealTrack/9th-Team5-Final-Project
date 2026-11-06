@@ -4,6 +4,7 @@
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Core/Framework/ASGameMode.h"
+#include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Engine/World.h"
@@ -135,10 +136,12 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 	{
 		if (UWorld* World = GetWorld())
 		{
+			const AASGameState* GameState = World->GetGameState<AASGameState>();
+			const bool bDiedAtNight = GameState && GameState->GetCurrentPhase() == EGamePhase::Night;
 			const TWeakObjectPtr<AASGameMode> WeakMode = World->GetAuthGameMode<AASGameMode>();
 			// One callback guarantees quest receipts exist before kill accounting can end the run.
 			World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(
-				World, [World, WeakMode, NewlyDeadCount, ExperienceByController = MoveTemp(ExperienceByController),
+				World, [World, WeakMode, NewlyDeadCount, bDiedAtNight, ExperienceByController = MoveTemp(ExperienceByController),
 					PendingDrops = MoveTemp(PendingDrops), PendingQuestKills = MoveTemp(PendingQuestKills)]()
 				{
 					for (const FASPendingQuestKill& Kill : PendingQuestKills)
@@ -148,7 +151,7 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 					}
 					if (AASGameMode* GameMode = WeakMode.Get())
 					{
-						GameMode->OnEnemiesKilled(NewlyDeadCount);
+						GameMode->OnEnemiesKilled(NewlyDeadCount, nullptr, bDiedAtNight);
 						for (const TPair<TWeakObjectPtr<AController>, int32>& Entry : ExperienceByController)
 						{
 							AController* KillerController = Entry.Key.Get();

@@ -499,6 +499,18 @@ bool UASZoneSpawnSubsystem::GetAliveMemberLocation(const FPackMember& Member, FV
 	return true;
 }
 
+bool UASZoneSpawnSubsystem::IsMassDeathPending(const FPackMember& Member) const
+{
+	const UMassEntitySubsystem* Mass = Member.Entity.IsSet()
+		? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+	if (!Mass || !Mass->GetEntityManager().IsEntityValid(Member.Entity))
+	{
+		return false;
+	}
+	const FASMassMonsterHealthFragment* Health = Mass->GetEntityManager().GetFragmentDataPtr<FASMassMonsterHealthFragment>(Member.Entity);
+	return Health && Health->CurrentHealth <= 0.0f && !Health->bDeathTimerStarted;
+}
+
 void UASZoneSpawnSubsystem::GetAlivePackLocations(const FSpawnPack& Pack, TArray<FVector>& Out) const
 {
 	for (const FPackMember& Member : Pack.Members)
@@ -1077,6 +1089,11 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 			FVector Location;
 			if (!Member.bDeathHandled && !GetAliveMemberLocation(Member, Location))
 			{
+				// 사망 처리기와 같은 시점 기준으로 정산하도록, 아직 처리하지 않은 Mass 사망은 기다린다.
+				if (IsMassDeathPending(Member))
+				{
+					continue;
+				}
 				Member.bDeathHandled = true;
 				++NewDeaths;
 				if (bNight && GameMode)

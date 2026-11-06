@@ -101,6 +101,7 @@ private:
 		TArrayView<const FTransform> AnchorPoints, const FASZoneSpawnSettings& Settings,
 		EPackRole Role, TArray<FVector>* BatchLocations = nullptr);
 	bool GetAliveMemberLocation(const FPackMember& Member, FVector& Out) const;
+	bool IsMassDeathPending(const FPackMember& Member) const;
 	void GetAlivePackLocations(const FSpawnPack& Pack, TArray<FVector>& Out) const;
 	bool HasLivingMembers(const FSpawnPack& Pack) const;
 	void DestroyPack(FSpawnPack& Pack);
