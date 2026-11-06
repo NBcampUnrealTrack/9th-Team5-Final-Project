@@ -42,8 +42,8 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 	}
 	ProcessedPhaseKeys.Add(PhaseKey);
 	State.CurrentPhase = Context;
-	const int32 Quota = Context.DayPhase == EASDayPhase::Night ? Rule.MaxRaisedZonesNight : Rule.MaxRaisedZonesDay;
-	if (Quota <= 0)
+	const int32 Quota = Rule.MaxRaisedZonesDay;
+	if (Context.DayPhase != EASDayPhase::Day || Context.Day <= 1 || Quota <= 0)
 	{
 		return true;
 	}
@@ -61,7 +61,7 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 			continue;
 		}
 		EligibleZones.Add(ZoneState);
-		// 첫 스텝도 현재 생존 몬스터 수로 우선 후보를 정한다.
+		// 낮 시작 시점의 생존 몬스터 수로 우선 후보를 정한다.
 		if (PhaseCounts.FindRef(Config.ZoneId).MonsterCount >= Rule.MonsterCountThreshold)
 		{
 			MonsterZones.Add(ZoneState);

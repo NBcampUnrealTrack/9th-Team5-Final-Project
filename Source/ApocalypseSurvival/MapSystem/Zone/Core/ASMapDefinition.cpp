@@ -72,9 +72,9 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 				OutErrors.Add(RowPath + TEXT(" has duplicate Day."));
 			}
 			Days.Add(Row->Day);
-			if (Row->MaxRaisedZonesDay < 0 || Row->MaxRaisedZonesNight < 0)
+			if (Row->MaxRaisedZonesDay < 0)
 			{
-				OutErrors.Add(RowPath + TEXT(" MaxRaisedZonesDay and MaxRaisedZonesNight must be >= 0."));
+				OutErrors.Add(RowPath + TEXT(" MaxRaisedZonesDay must be >= 0."));
 			}
 			if (Row->MonsterCountThreshold < 0)
 			{

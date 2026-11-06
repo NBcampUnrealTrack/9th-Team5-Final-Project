@@ -42,8 +42,6 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Spawn")
 	void SettleCampDeaths();
 
-	void GetAliveCampMonsterLocations(TArray<FVector>& Out) const;
-
 protected:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Deinitialize() override;

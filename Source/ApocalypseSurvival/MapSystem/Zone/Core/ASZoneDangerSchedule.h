@@ -4,7 +4,7 @@
 #include "Engine/DataTable.h"
 #include "ASZoneDangerSchedule.generated.h"
 
-/** 날짜별 낮/밤 위험도 증가 한도와 시작 시점 구역별 개체 수에 적용할 규칙. */
+/** 밤이 끝난 뒤 낮 시작(2일차부터)에 적용할 날짜별 위험도 증가 한도와 구역별 개체 수 규칙. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneDangerScheduleRow : public FTableRowBase
 {
@@ -14,13 +14,9 @@ struct APOCALYPSESURVIVAL_API FASZoneDangerScheduleRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "1"))
 	int32 Day = 1;
 
-	/** 낮 시작에 위험도를 올릴 수 있는 최대 구역 수. */
+	/** 밤이 끝나고 낮이 시작될 때(2일차부터) 위험도를 올릴 수 있는 최대 구역 수 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
 	int32 MaxRaisedZonesDay = 1;
-
-	/** 밤 시작에 위험도를 올릴 수 있는 최대 구역 수. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
-	int32 MaxRaisedZonesNight = 2;
 
 	/**
 	 * 시작 시점의 생존 몬스터 수가 이 값 이상이면 우선 증가 후보가 된다.

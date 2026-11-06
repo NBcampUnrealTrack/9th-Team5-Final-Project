@@ -551,19 +551,6 @@ bool UASZoneSpawnSubsystem::HasLivingMembers(const FSpawnPack& Pack) const
 	return false;
 }
 
-void UASZoneSpawnSubsystem::GetAliveCampMonsterLocations(TArray<FVector>& Out) const
-{
-	if (!IsActive())
-	{
-		return;
-	}
-	Out.Reset();
-	for (const auto& Pair : Camps)
-	{
-		GetAlivePackLocations(Pair.Value.Pack, Out);
-	}
-}
-
 void UASZoneSpawnSubsystem::GetAliveWaveMonsterLocations(TArray<FVector>& Out) const
 {
 	Out.Reset();

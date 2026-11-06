@@ -195,7 +195,7 @@ void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseCont
 		return;
 	}
 
-	const TMap<FName, FASZonePhaseCounts> PhaseCounts = BuildPhaseCounts(PhaseContext.DayPhase);
+	const TMap<FName, FASZonePhaseCounts> PhaseCounts = BuildPhaseCounts();
 	FASMapStateSnapshot Working = MapState->GetSnapshot();
 	FASMapEngineEvents Events;
 	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, PhaseCounts, Events))
@@ -224,7 +224,7 @@ void AASMapSystemManager::StopMap()
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map stopped. Final zone state kept for results."));
 }
 
-TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts(EASDayPhase Phase) const
+TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts() const
 {
 	TMap<FName, FASZonePhaseCounts> Counts;
 	UWorld* World = GetWorld();
@@ -243,14 +243,7 @@ TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts(EASDayPhas
 	const UASZoneSpawnSubsystem* Spawn = World->GetSubsystem<UASZoneSpawnSubsystem>();
 	if (Spawn && Spawn->IsActive())
 	{
-		if (Phase == EASDayPhase::Night)
-		{
-			Spawn->GetAliveCampMonsterLocations(MonsterLocations);
-		}
-		else
-		{
-			Spawn->GetAliveWaveMonsterLocations(MonsterLocations);
-		}
+		Spawn->GetAliveWaveMonsterLocations(MonsterLocations);
 	}
 	else
 	{
@@ -587,7 +580,7 @@ void AASMapSystemManager::DumpState() const
 		Snapshot.bMapReady ? 1 : 0, Snapshot.bMapRunning ? 1 : 0, MatchSeed, Snapshot.MatchId,
 		*Snapshot.CurrentPhase.GetPhaseKey().ToString());
 
-	const TMap<FName, FASZonePhaseCounts> Counts = BuildPhaseCounts(Snapshot.CurrentPhase.DayPhase);
+	const TMap<FName, FASZonePhaseCounts> Counts = BuildPhaseCounts();
 	for (const FASZoneRuntimeState& Zone : Snapshot.Zones)
 	{
 		const FASZonePhaseCounts ZoneCounts = Counts.FindRef(Zone.ZoneId);
