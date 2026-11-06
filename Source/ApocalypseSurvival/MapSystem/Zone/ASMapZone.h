@@ -90,8 +90,8 @@ public:
 
 	const FASZoneSpawnSettings& GetSpawnSettings() const { return SpawnSettings; }
 
-	/** 일반·캠프·밤 지점의 경고를 수집한다. */
-	bool ValidateSpawnPoints(TArray<FString>& OutWarnings) const;
+	/** 일반·캠프·밤 지점을 검증해 OutWarnings에 경고를 추가한다. */
+	void ValidateSpawnPoints(TArray<FString>& OutWarnings) const;
 
 	bool HasAreaShapes() const;
 

@@ -173,9 +173,8 @@ TArray<FASZoneCampPoint> AASMapZone::GetCampSpawnTransforms() const
 	return Result;
 }
 
-bool AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
+void AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
 {
-	const int32 InitialWarningCount = OutWarnings.Num();
 	const auto CheckLocation = [this, &OutWarnings](const FTransform& WorldTransform, const TCHAR* PointType, int32 Index)
 	{
 		if (!ContainsLocation(WorldTransform.GetLocation()))
@@ -203,7 +202,6 @@ bool AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
 				*ZoneId.ToString(), Index));
 		}
 	}
-	return OutWarnings.Num() == InitialWarningCount;
 }
 
 bool AASMapZone::HasAreaShapes() const

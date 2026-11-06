@@ -19,9 +19,11 @@ class APOCALYPSESURVIVAL_API UASZoneSpawnSubsystem : public UTickableWorldSubsys
 	GENERATED_BODY()
 
 public:
+	/** 스폰 정의 검증을 통과해 기존 스폰 경로 대신 구역 스폰이 활성화되었는지 반환한다. */
 	UFUNCTION(BlueprintPure, BlueprintAuthorityOnly, Category = "AS|Spawn")
 	bool IsActive() const { return SpawnDefinition != nullptr; }
 
+	/** 첫 호출에서 활성화를 결정한다. GameMode는 비활성 상태에서도 호출한다. */
 	void HandleDayStarted(int32 Day);
 
 	void HandleNightStarted(int32 Day);
@@ -107,6 +109,7 @@ private:
 	bool HasLivingMembers(const FSpawnPack& Pack) const;
 	void DestroyPack(FSpawnPack& Pack);
 	bool IsDay() const;
+	bool IsNight() const;
 	bool IsSeen(const FVector& Location) const;
 	bool GetZoneDanger(FName ZoneId, int32& OutDanger) const;
 	TArray<FVector> GetLivingPlayerLocations() const;

@@ -67,14 +67,3 @@ int32 ASSpawnRules::AccumulateNightDue(int32 Due, int32 Chunk, int32 Pending)
 {
 	return static_cast<int32>(FMath::Min(static_cast<int64>(Due) + Chunk, static_cast<int64>(Pending)));
 }
-
-float ASSpawnRules::GetNightLastChunkTime(int32 Total, float Percent, float FirstDelay, float Interval)
-{
-	const int32 Chunk = GetNightChunkCount(Total, Percent);
-	if (Chunk == 0)
-	{
-		return 0.0f;
-	}
-	const int32 NumChunks = 1 + (Total - 1) / Chunk;
-	return FirstDelay + (NumChunks - 1) * Interval;
-}

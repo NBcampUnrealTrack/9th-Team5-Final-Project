@@ -62,7 +62,7 @@ public:
 	void OnEnemyKilled(AController* Killer);
 
 	/** Mass Processor처럼 한 프레임에 여러 적이 죽는 경로에서 집계를 한 번에 반영한다. */
-	// bDiedAtNight: 사망 시점이 밤이었는지; 지연 보고 경로용
+	// bDiedAtNight: 사망이 처리된 시점이 밤이었는지 (Mass는 사망 처리기 실행 시점 기준)
 	void OnEnemiesKilled(int32 Count, AController* Killer = nullptr, bool bDiedAtNight = true);
 	
 	// 보스가 죽었을 때 호출

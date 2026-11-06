@@ -144,6 +144,4 @@ namespace ASSpawnRules
 	APOCALYPSESURVIVAL_API int32 GetNightChunkCount(int32 Total, float Percent);
 	/** 배치하지 못한 수량을 다음 틱으로 넘기며 남은 수량까지만 누적한다. */
 	APOCALYPSESURVIVAL_API int32 AccumulateNightDue(int32 Due, int32 Chunk, int32 Pending);
-	/** 생성할 몬스터가 없으면 0을 반환한다. */
-	APOCALYPSESURVIVAL_API float GetNightLastChunkTime(int32 Total, float Percent, float FirstDelay, float Interval);
 }

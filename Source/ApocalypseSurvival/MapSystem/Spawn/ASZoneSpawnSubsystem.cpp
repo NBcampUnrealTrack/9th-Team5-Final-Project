@@ -29,6 +29,12 @@
 
 namespace
 {
+	// 산개 위치 탐색의 최대 시도 횟수.
+	constexpr int32 ScatterAttemptCount = 24;
+	// 내비게이션 투영의 수평/수직 탐색 범위.
+	constexpr float NavProjectionExtentXY = 100.0f;
+	constexpr float NavProjectionExtentZ = 500.0f;
+
 	template <typename T>
 	void Shuffle(TArray<T>& Items, FRandomStream& Random)
 	{
@@ -74,6 +80,7 @@ TStatId UASZoneSpawnSubsystem::GetStatId() const
 
 void UASZoneSpawnSubsystem::Activate()
 {
+	// 활성화는 의도적으로 매치당 한 번(첫 낮)에만 시도한다.
 	bActivationAttempted = true;
 	const UASMapDefinition* MapDefinition = UASMapFunctionLibrary::GetMapDefinition(this);
 	UASSpawnDefinition* Definition = MapDefinition ? MapDefinition->SpawnDefinition.Get() : nullptr;
@@ -89,6 +96,7 @@ void UASZoneSpawnSubsystem::Activate()
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] %s"), *Error);
 		}
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Zone spawn stays inactive; the existing UASSpawnSubsystem path is used for this match."));
 		return;
 	}
 	SpawnDefinition = Definition;
@@ -160,6 +168,7 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 	for (auto& Pair : Camps)
 	{
 		Pair.Value.bDataWarningLogged = false;
+		// 낮에는 새 위험도로 한 번 다시 뽑는 것이 의도이며, 밤마다 다시 뽑는 것만 편향을 만든다.
 		Pair.Value.PendingGroupIndex = INDEX_NONE;
 	}
 	UpdateFieldPacks();
@@ -276,17 +285,6 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	}
 	Shuffle(PendingWaveUnits, Random);
 	WaveChunk = ASSpawnRules::GetNightChunkCount(PendingWaveUnits.Num(), Wave->PercentPerInterval);
-	if (const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
-		GameState && GameState->GetCurrentPhase() == EGamePhase::Night)
-	{
-		const float LastChunkTime = ASSpawnRules::GetNightLastChunkTime(PendingWaveUnits.Num(),
-			Wave->PercentPerInterval, Wave->FirstSpawnDelay, Wave->IntervalSeconds);
-		const float RemainingTime = GameState->GetPhaseRemainingTime();
-		if (RemainingTime > 0.0f && LastChunkTime > RemainingTime)
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Last night chunk at %.1fs exceeds remaining night length %.1fs."), LastChunkTime, RemainingTime);
-		}
-	}
 	GetWorld()->GetTimerManager().SetTimer(WaveSpawnTimer, this, &UASZoneSpawnSubsystem::SpawnWaveTick,
 		Wave->IntervalSeconds, true, Wave->FirstSpawnDelay);
 }
@@ -312,8 +310,7 @@ bool UASZoneSpawnSubsystem::IsNightSpawnFinished() const
 
 void UASZoneSpawnSubsystem::SpawnWaveTick()
 {
-	const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
-	if (!IsActive() || !GameState || GameState->GetCurrentPhase() != EGamePhase::Night || PendingWaveUnits.IsEmpty())
+	if (!IsActive() || !IsNight() || PendingWaveUnits.IsEmpty())
 	{
 		StopWave();
 		return;
@@ -417,6 +414,12 @@ bool UASZoneSpawnSubsystem::IsDay() const
 {
 	const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
 	return GameState && GameState->GetCurrentPhase() == EGamePhase::Day;
+}
+
+bool UASZoneSpawnSubsystem::IsNight() const
+{
+	const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+	return GameState && GameState->GetCurrentPhase() == EGamePhase::Night;
 }
 
 bool UASZoneSpawnSubsystem::IsSeen(const FVector& Location) const
@@ -607,6 +610,17 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 	const TArray<FVector> Players = Role == EPackRole::Field ? GetLivingPlayerLocations() : TArray<FVector>();
 	TArray<FVector> LocalLocations;
 	TArray<FVector>& UsedLocations = BatchLocations ? *BatchLocations : LocalLocations;
+	const auto LogSpawnFailure = [Role](const FString& Message)
+	{
+		if (Role == EPackRole::Camp)
+		{
+			UE_LOG(LogApocalypseSurvival, Verbose, TEXT("%s"), *Message);
+		}
+		else
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Message);
+		}
+	};
 	int32 AnchorIndex = 0;
 	for (const FASMonsterSpawnGroupUnitEntry& Unit : Units)
 	{
@@ -619,14 +633,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		const TSubclassOf<AASMonsterCharacter> MonsterClass = bMass ? nullptr : Unit.MonsterClass.LoadSynchronous();
 		if ((bMass && (!Config || !Mass)) || (!bMass && !MonsterClass))
 		{
-			if (Role == EPackRole::Camp)
-			{
-				UE_LOG(LogApocalypseSurvival, Verbose, TEXT("[ZoneSpawn] Unavailable monster class or Mass config/subsystem."));
-			}
-			else
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Unavailable monster class or Mass config/subsystem."));
-			}
+			LogSpawnFailure(TEXT("[ZoneSpawn] Unavailable monster class or Mass config/subsystem."));
 			AnchorIndex += Unit.Count;
 			continue;
 		}
@@ -638,13 +645,15 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 			FVector BestLocation = FVector::ZeroVector;
 			float BestNearestDistance = -1.0f;
 			bool bFound = false;
-			for (int32 Attempt = 0; Attempt < 24; ++Attempt)
+			for (int32 Attempt = 0; Attempt < ScatterAttemptCount; ++Attempt)
 			{
-				FVector Location = Anchor.GetLocation() + FVector(FMath::RandPointInCircle(FMath::Max(0.0f, Settings.ScatterRadius)), 0.0f);
+				const float Radius = FMath::Max(0.0f, Settings.ScatterRadius) * FMath::Sqrt(Random.FRand());
+				const float Angle = 2.0f * PI * Random.FRand();
+				FVector Location = Anchor.GetLocation() + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0.0f);
 				if (NavSys)
 				{
 					FNavLocation Projected;
-					if (!NavSys->ProjectPointToNavigation(Location, Projected, FVector(100.0f, 100.0f, 500.0f)))
+					if (!NavSys->ProjectPointToNavigation(Location, Projected, FVector(NavProjectionExtentXY, NavProjectionExtentXY, NavProjectionExtentZ)))
 					{
 						continue;
 					}
@@ -718,14 +727,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 				Role == EPackRole::Wave ? EASMassMonsterWorldBehavior::NightAssault : EASMassMonsterWorldBehavior::DayTerritory, Entities);
 			if (!Result.IsSuccess())
 			{
-				if (Role == EPackRole::Camp)
-				{
-					UE_LOG(LogApocalypseSurvival, Verbose, TEXT("[ZoneSpawn] Mass spawn failed: %s"), *Result.ErrorMessage);
-				}
-				else
-				{
-					UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Mass spawn failed: %s"), *Result.ErrorMessage);
-				}
+				LogSpawnFailure(FString::Printf(TEXT("[ZoneSpawn] Mass spawn failed: %s"), *Result.ErrorMessage));
 			}
 			if (Role != EPackRole::Wave)
 			{
@@ -1065,8 +1067,7 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 				continue;
 			}
 		}
-		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
-		if (GameState && GameState->GetCurrentPhase() == EGamePhase::Night
+		if (IsNight()
 			&& Group->Units.ContainsByPredicate([](const FASMonsterSpawnGroupUnitEntry& Unit)
 			{
 				return Unit.SpawnBackend == EASMonsterSpawnBackend::Actor;
@@ -1089,8 +1090,7 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 
 void UASZoneSpawnSubsystem::SettleCampDeaths()
 {
-	const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
-	SettleCampDeathsInternal(GameState && GameState->GetCurrentPhase() == EGamePhase::Night);
+	SettleCampDeathsInternal(IsNight());
 }
 
 void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)

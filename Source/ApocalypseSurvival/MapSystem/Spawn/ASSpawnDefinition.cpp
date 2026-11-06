@@ -24,6 +24,7 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 		}
 		return true;
 	};
+	// CSV/JSON 가져오기에는 ClampMin이 적용되지 않으므로 여기서 범위를 다시 검사한다.
 	const auto CheckNonNegative = [&OutErrors](float Value, const FString& Path)
 	{
 		if (!FMath::IsFinite(Value) || Value < 0.0f)
