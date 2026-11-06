@@ -160,6 +160,7 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 	for (auto& Pair : Camps)
 	{
 		Pair.Value.bDataWarningLogged = false;
+		Pair.Value.PendingGroupIndex = INDEX_NONE;
 	}
 	UpdateFieldPacks();
 	SpawnDayCycle();
@@ -1016,36 +1017,42 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 			Camp.SpawnAt = Now + Camp.Row->RespawnSeconds;
 			continue;
 		}
-		TArray<const FASZoneCampCandidate*> Candidates;
-		TArray<float> Weights;
-		for (const FASZoneCampCandidate& Candidate : Camp.Row->Candidates)
-		{
-			if (ASSpawnRules::IsDangerInRange(Danger, Candidate.MinDanger, Candidate.MaxDanger))
-			{
-				Candidates.Add(&Candidate);
-				Weights.Add(Candidate.Weight);
-			}
-		}
-		const int32 Selected = ASSpawnRules::PickWeightedIndex(Weights, Random);
-		const FASMonsterSpawnGroupDataRow* Group = Selected != INDEX_NONE
-			? FindSpawnGroup(Candidates[Selected]->MonsterGroupIndex, false) : nullptr;
+		const FASMonsterSpawnGroupDataRow* Group = Camp.PendingGroupIndex != INDEX_NONE
+			? FindSpawnGroup(Camp.PendingGroupIndex, false) : nullptr;
 		if (!Group)
 		{
-			if (!Camp.bDataWarningLogged)
+			Camp.PendingGroupIndex = INDEX_NONE;
+			TArray<const FASZoneCampCandidate*> Candidates;
+			TArray<float> Weights;
+			for (const FASZoneCampCandidate& Candidate : Camp.Row->Candidates)
 			{
-				if (Selected == INDEX_NONE)
+				if (ASSpawnRules::IsDangerInRange(Danger, Candidate.MinDanger, Candidate.MaxDanger))
 				{
-					UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampId %d has no eligible candidate for danger %d."), Pair.Key, Danger);
+					Candidates.Add(&Candidate);
+					Weights.Add(Candidate.Weight);
 				}
-				else
-				{
-					UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampId %d: MonsterSpawnGroupTable has no GroupIndex %d."),
-						Pair.Key, Candidates[Selected]->MonsterGroupIndex);
-				}
-				Camp.bDataWarningLogged = true;
 			}
-			Camp.SpawnAt = Now + Camp.Row->RespawnSeconds;
-			continue;
+			const int32 Selected = ASSpawnRules::PickWeightedIndex(Weights, Random);
+			Group = Selected != INDEX_NONE
+				? FindSpawnGroup(Candidates[Selected]->MonsterGroupIndex, false) : nullptr;
+			if (!Group)
+			{
+				if (!Camp.bDataWarningLogged)
+				{
+					if (Selected == INDEX_NONE)
+					{
+						UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampId %d has no eligible candidate for danger %d."), Pair.Key, Danger);
+					}
+					else
+					{
+						UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampId %d: MonsterSpawnGroupTable has no GroupIndex %d."),
+							Pair.Key, Candidates[Selected]->MonsterGroupIndex);
+					}
+					Camp.bDataWarningLogged = true;
+				}
+				Camp.SpawnAt = Now + Camp.Row->RespawnSeconds;
+				continue;
+			}
 		}
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
 		if (GameState && GameState->GetCurrentPhase() == EGamePhase::Night
@@ -1055,8 +1062,10 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 			}))
 		{
 			// 캠프 타이머는 밤에도 돈다. Actor가 든 무리는 예정 시각을 유지한 채 낮까지 기다린다.
+			Camp.PendingGroupIndex = Group->GroupIndex;
 			continue;
 		}
+		Camp.PendingGroupIndex = INDEX_NONE;
 		Camp.Pack = SpawnUnits(MakeArrayView(Group->Units), Camp.Anchors, Zone->GetSpawnSettings(), EPackRole::Camp);
 		Camp.Pack.Zone = Zone;
 		if (Camp.Pack.Members.IsEmpty())

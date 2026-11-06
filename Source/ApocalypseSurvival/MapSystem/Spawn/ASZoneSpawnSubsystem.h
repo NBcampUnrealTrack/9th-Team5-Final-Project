@@ -83,6 +83,7 @@ private:
 		TArray<FTransform> Anchors;
 		const FASZoneCampRow* Row = nullptr;
 		FSpawnPack Pack;
+		int32 PendingGroupIndex = INDEX_NONE;
 		double SpawnAt = -1.0;
 		bool bScheduled = false;
 		bool bDataWarningLogged = false;
