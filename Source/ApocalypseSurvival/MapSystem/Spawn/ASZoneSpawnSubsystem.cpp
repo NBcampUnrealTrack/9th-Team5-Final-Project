@@ -430,7 +430,18 @@ bool UASZoneSpawnSubsystem::IsSeen(const FVector& Location) const
 		}
 	}
 	const AASFogOfWarManager* Manager = FogOfWarManager.Get();
-	return Manager && Manager->HasLocalVisionMask() && Manager->IsLocationInLocalVisionBuffer(Location);
+	if (!Manager)
+	{
+		return false;
+	}
+	if (!Manager->HasLocalVisionMask())
+	{
+		// 마스크가 아직 만들어지지 않았으면 생성을 기다린다.
+		return true;
+	}
+	// 리슨 서버/스탠드얼론 전용: 호스트의 로컬 팀 마스크는 같은 팀의 모든 시야 소스를 합친다.
+	// 시야 경계에서 몬스터가 갑자기 나타나지 않도록 버퍼 여유를 의도적으로 둔다.
+	return Manager->IsLocationInLocalVisionBuffer(Location);
 }
 
 bool UASZoneSpawnSubsystem::GetZoneDanger(FName ZoneId, int32& OutDanger) const
