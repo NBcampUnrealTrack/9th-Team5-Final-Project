@@ -13,6 +13,7 @@ class UASZoneLinkDebugComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
+class UDataTable;
 
 /**
  * 고정 맵 구역 중 하나. 레벨에 배치하며 모든 머신에 존재한다.
@@ -82,15 +83,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	TArray<FTransform> GetRespawnTransforms() const;
 
+	/** 모든 지점의 월드 변환과 구역 범위의 캠프 번호를 반환한다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	TArray<FTransform> GetNightSpawnTransforms() const;
+	TArray<FASZoneSpawnPointEntry> GetSpawnPointEntries() const;
 
-	/** 캠프 번호와 월드 변환을 반환한다. */
-	TArray<FASZoneCampPoint> GetCampSpawnTransforms() const;
+	/** 오류가 있으면 이 구역의 캠프만 비활성화한다. 누락된 테이블도 여기에 포함한다. */
+	bool ValidateCampTable(TArray<FString>& OutWarnings) const;
+
+	const UDataTable* GetCampTable() const { return CampTable; }
 
 	const FASZoneSpawnSettings& GetSpawnSettings() const { return SpawnSettings; }
 
-	/** 일반·캠프·밤 지점을 검증해 OutWarnings에 경고를 추가한다. */
+	/** 공통 지점의 영역과 캠프 번호를 검증해 OutWarnings에 경고를 추가한다. */
 	void ValidateSpawnPoints(TArray<FString>& OutWarnings) const;
 
 	bool HasAreaShapes() const;
@@ -105,6 +109,7 @@ public:
 	const TArray<TObjectPtr<AASMapZone>>& GetAdjacentZones() const { return AdjacentZones; }
 
 protected:
+	virtual void PostLoad() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -129,20 +134,16 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true"))
 	bool bIgnoreHeight = true;
 
-	/**
-	 * 뷰포트 위젯으로 편집하는 액터 기준 상대 스폰 지점.
-	 * UASMapFunctionLibrary::GetZoneSpawnPoints가 구역 정보와 함께 스폰 시스템에 반환한다.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true", MakeEditWidget))
-	TArray<FTransform> SpawnPoints;
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true", RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASZoneCampRow"))
+	TObjectPtr<UDataTable> CampTable;
 
-	/** 같은 번호의 지점들은 하나의 캠프이며 번호는 맵 전체에서 고유하다. */
-	UPROPERTY(EditInstanceOnly, Category = "Spawn")
-	TArray<FASZoneCampPoint> CampPoints;
+	/** 공통 상대 지점 목록. 캠프도 밤 웨이브 후보로 사용한다. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true"))
+	TArray<FASZoneSpawnPointEntry> ZoneSpawnPoints;
 
-	/** 뷰포트 위젯으로 편집하는 액터 기준 상대 밤 전용 스폰 지점. */
-	UPROPERTY(EditInstanceOnly, Category = "Spawn", meta = (MakeEditWidget))
-	TArray<FTransform> NightSpawnPoints;
+	/** UHT가 _DEPRECATED를 제외한 기존 SpawnPoints 이름으로 로드한다. PostLoad에서 한 번 옮긴다. */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ZoneSpawnPoints."))
+	TArray<FTransform> SpawnPoints_DEPRECATED;
 
 	UPROPERTY(EditInstanceOnly, Category = "Spawn")
 	FASZoneSpawnSettings SpawnSettings;

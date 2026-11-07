@@ -62,17 +62,24 @@ namespace ASZoneLinkDebugPrivate
 						Color, PointArrowHeadSize);
 				}
 			};
-			AddPoints(Zone->GetSpawnTransforms(), FColor::Green);
 			AddPoints(Zone->GetRespawnTransforms(), FColor::Blue);
-			AddPoints(Zone->GetNightSpawnTransforms(), FColor(180, 80, 255));
 			TArray<FTransform> CampTransforms;
-			for (const FASZoneCampPoint& Point : Zone->GetCampSpawnTransforms())
+			TArray<FTransform> OtherTransforms;
+			for (const FASZoneSpawnPointEntry& Point : Zone->GetSpawnPointEntries())
 			{
-				CampTransforms.Add(Point.Transform);
-				Texts.Emplace(FString::Printf(TEXT("Camp %d"), Point.CampId),
-					Point.Transform.GetLocation() + FVector(0.0, 0.0, PointRadius), FLinearColor(FColor::Orange));
+				if (Point.CampId > 0)
+				{
+					CampTransforms.Add(Point.Transform);
+					Texts.Emplace(FString::Printf(TEXT("Camp %d"), Point.CampId),
+						Point.Transform.GetLocation() + FVector(0.0, 0.0, PointRadius), FLinearColor(FColor::Orange));
+				}
+				else
+				{
+					OtherTransforms.Add(Point.Transform);
+				}
 			}
 			AddPoints(CampTransforms, FColor::Orange);
+			AddPoints(OtherTransforms, FColor::Green);
 		}
 
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
@@ -130,13 +137,6 @@ FBoxSphereBounds UASZoneLinkDebugComponent::CalcBounds(const FTransform& LocalTo
 		};
 		AddPointBounds(Zone->GetSpawnTransforms());
 		AddPointBounds(Zone->GetRespawnTransforms());
-		AddPointBounds(Zone->GetNightSpawnTransforms());
-		TArray<FTransform> CampTransforms;
-		for (const FASZoneCampPoint& Point : Zone->GetCampSpawnTransforms())
-		{
-			CampTransforms.Add(Point.Transform);
-		}
-		AddPointBounds(CampTransforms);
 		return FBoxSphereBounds(LinkBounds.ExpandBy(2.0));
 	}
 #endif

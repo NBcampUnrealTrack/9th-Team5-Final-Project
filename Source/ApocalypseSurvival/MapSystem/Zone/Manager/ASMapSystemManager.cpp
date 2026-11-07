@@ -356,7 +356,6 @@ bool AASMapSystemManager::ValidateLevel(const TArray<FASZoneConfig>& ZoneConfigs
 		OutErrors.Add(TEXT("ValidateLevel: no zone actors in the level."));
 	}
 	TMap<FName, int32> LevelZoneCounts;
-	TMap<int32, const AASMapZone*> CampZones;
 	for (const AASMapZone* Zone : LevelZones)
 	{
 		if (Zone->GetZoneId().IsNone())
@@ -381,27 +380,6 @@ bool AASMapSystemManager::ValidateLevel(const TArray<FASZoneConfig>& ZoneConfigs
 		for (const FString& Warning : SpawnWarnings)
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Warning);
-		}
-		TSet<int32> ZoneCampIds;
-		for (const FASZoneCampPoint& Point : Zone->GetCampSpawnTransforms())
-		{
-			ZoneCampIds.Add(Point.CampId);
-		}
-		for (int32 CampId : ZoneCampIds)
-		{
-			if (const AASMapZone* const* ExistingZone = CampZones.Find(CampId))
-			{
-				if (*ExistingZone != Zone)
-				{
-					UE_LOG(LogApocalypseSurvival, Warning, TEXT("CampId %d is used in different zones '%s' (%s) and '%s' (%s)."),
-						CampId, *(*ExistingZone)->GetZoneId().ToString(), *(*ExistingZone)->GetName(),
-						*Zone->GetZoneId().ToString(), *Zone->GetName());
-				}
-			}
-			else
-			{
-				CampZones.Add(CampId, Zone);
-			}
 		}
 		for (const AASMapZone* AdjacentZone : Zone->GetAdjacentZones())
 		{

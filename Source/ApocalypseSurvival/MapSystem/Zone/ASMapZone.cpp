@@ -136,9 +136,9 @@ bool AASMapZone::ValidateArea(TArray<FString>& OutErrors) const
 TArray<FTransform> AASMapZone::GetSpawnTransforms() const
 {
 	TArray<FTransform> Result;
-	for (const FTransform& Point : SpawnPoints)
+	for (const FASZoneSpawnPointEntry& Point : ZoneSpawnPoints)
 	{
-		Result.Add(Point * GetActorTransform());
+		Result.Add(Point.Transform * GetActorTransform());
 	}
 	return Result;
 }
@@ -153,20 +153,27 @@ TArray<FTransform> AASMapZone::GetRespawnTransforms() const
 	return Result;
 }
 
-TArray<FTransform> AASMapZone::GetNightSpawnTransforms() const
+void AASMapZone::PostLoad()
 {
-	TArray<FTransform> Result;
-	for (const FTransform& Point : NightSpawnPoints)
+	Super::PostLoad();
+	if (!SpawnPoints_DEPRECATED.IsEmpty())
 	{
-		Result.Add(Point * GetActorTransform());
+		// 구형 데이터가 있으면 아키타입에서 물려받은 항목을 대체하고 일반 지점으로 옮긴다.
+		ZoneSpawnPoints.Reset(SpawnPoints_DEPRECATED.Num());
+		for (const FTransform& Transform : SpawnPoints_DEPRECATED)
+		{
+			FASZoneSpawnPointEntry& Point = ZoneSpawnPoints.AddDefaulted_GetRef();
+			Point.Transform = Transform;
+			Point.CampId = 0;
+		}
+		SpawnPoints_DEPRECATED.Empty();
 	}
-	return Result;
 }
 
-TArray<FASZoneCampPoint> AASMapZone::GetCampSpawnTransforms() const
+TArray<FASZoneSpawnPointEntry> AASMapZone::GetSpawnPointEntries() const
 {
-	TArray<FASZoneCampPoint> Result = CampPoints;
-	for (FASZoneCampPoint& Point : Result)
+	TArray<FASZoneSpawnPointEntry> Result = ZoneSpawnPoints;
+	for (FASZoneSpawnPointEntry& Point : Result)
 	{
 		Point.Transform = Point.Transform * GetActorTransform();
 	}
@@ -175,33 +182,53 @@ TArray<FASZoneCampPoint> AASMapZone::GetCampSpawnTransforms() const
 
 void AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
 {
-	const auto CheckLocation = [this, &OutWarnings](const FTransform& WorldTransform, const TCHAR* PointType, int32 Index)
+	TSet<int32> CampIds;
+	for (int32 Index = 0; Index < ZoneSpawnPoints.Num(); ++Index)
 	{
-		if (!ContainsLocation(WorldTransform.GetLocation()))
+		const FASZoneSpawnPointEntry& Point = ZoneSpawnPoints[Index];
+		if (!ContainsLocation((Point.Transform * GetActorTransform()).GetLocation()))
 		{
-			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': %s[%d] is outside the zone area."),
-				*ZoneId.ToString(), PointType, Index));
-		}
-	};
-	const auto CheckPoints = [&CheckLocation, this](const TArray<FTransform>& Points, const TCHAR* PointType)
-	{
-		for (int32 Index = 0; Index < Points.Num(); ++Index)
-		{
-			CheckLocation(Points[Index] * GetActorTransform(), PointType, Index);
-		}
-	};
-	CheckPoints(SpawnPoints, TEXT("SpawnPoints"));
-	CheckPoints(NightSpawnPoints, TEXT("NightSpawnPoints"));
-	for (int32 Index = 0; Index < CampPoints.Num(); ++Index)
-	{
-		const FASZoneCampPoint& Point = CampPoints[Index];
-		CheckLocation(Point.Transform * GetActorTransform(), TEXT("CampPoints"), Index);
-		if (Point.CampId < 1)
-		{
-			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': CampPoints[%d] CampId must be >= 1."),
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ZoneSpawnPoints[%d] is outside the zone area."),
 				*ZoneId.ToString(), Index));
 		}
+		if (Point.CampId < 0)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ZoneSpawnPoints[%d] CampId must be >= 0."),
+				*ZoneId.ToString(), Index));
+		}
+		else if (Point.CampId > 0)
+		{
+			if (CampIds.Contains(Point.CampId))
+			{
+				OutWarnings.Add(FString::Printf(TEXT("Zone '%s': duplicate CampId %d."),
+					*ZoneId.ToString(), Point.CampId));
+			}
+			CampIds.Add(Point.CampId);
+		}
 	}
+}
+
+bool AASMapZone::ValidateCampTable(TArray<FString>& OutWarnings) const
+{
+	const int32 InitialWarningCount = OutWarnings.Num();
+	if (!CampTable || CampTable->GetRowStruct() != FASZoneCampRow::StaticStruct())
+	{
+		OutWarnings.Add(FString::Printf(TEXT("Zone '%s': CampTable must use FASZoneCampRow; this zone's camps are disabled."),
+			*ZoneId.ToString()));
+		return false;
+	}
+	for (const auto& Pair : CampTable->GetRowMap())
+	{
+		const FASZoneCampRow* Row = reinterpret_cast<const FASZoneCampRow*>(Pair.Value);
+		if (!Row || Row->CampId < 1 || Row->MinDanger < 1 || Row->MaxDanger > 5 || Row->MinDanger > Row->MaxDanger
+			|| !FMath::IsFinite(Row->Weight) || Row->Weight < 0.0f
+			|| !FMath::IsFinite(Row->RespawnSeconds) || Row->RespawnSeconds < 0.0f || Row->Units.IsEmpty())
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': invalid CampTable row '%s' (CampId >= 1, danger 1..5, Min <= Max, finite Weight/RespawnSeconds >= 0, non-empty Units required); this zone's camps are disabled."),
+				*ZoneId.ToString(), *Pair.Key.ToString()));
+		}
+	}
+	return OutWarnings.Num() == InitialWarningCount;
 }
 
 bool AASMapZone::HasAreaShapes() const

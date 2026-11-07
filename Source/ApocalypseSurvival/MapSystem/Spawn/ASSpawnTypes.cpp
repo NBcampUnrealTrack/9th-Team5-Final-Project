@@ -17,11 +17,6 @@ bool ASSpawnRules::IsDangerInRange(int32 Danger, int32 Min, int32 Max)
 	return Danger >= Min && Danger <= Max;
 }
 
-bool ASSpawnRules::IsZoneSpawnRowEligible(const FASZoneMonsterSpawnRow& Row, FName ZoneId, int32 Danger)
-{
-	return (Row.ZoneId.IsNone() || Row.ZoneId == ZoneId) && IsDangerInRange(Danger, Row.MinDanger, Row.MaxDanger);
-}
-
 int32 ASSpawnRules::PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random)
 {
 	double TotalWeight = 0.0;
@@ -52,6 +47,28 @@ int32 ASSpawnRules::PickWeightedIndex(TConstArrayView<float> Weights, FRandomStr
 		}
 	}
 	return LastPositiveIndex;
+}
+
+TArray<FTransform> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
+	TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen)
+{
+	TArray<FTransform> Candidates;
+	for (const FTransform& Point : Points)
+	{
+		for (const FVector& Player : Players)
+		{
+			if (FVector::DistSquared2D(Point.GetLocation(), Player) <= FMath::Square(Radius))
+			{
+				if (!IsSeen(Point.GetLocation()))
+				{
+					Candidates.Add(Point);
+				}
+				// 플레이어 원이 겹쳐도 같은 지점을 다시 추가하지 않는다.
+				break;
+			}
+		}
+	}
+	return Candidates;
 }
 
 int32 ASSpawnRules::GetNightChunkCount(int32 Total, float Percent)

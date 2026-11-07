@@ -43,18 +43,6 @@ namespace
 			Items.Swap(Index, Random.RandRange(0, Index));
 		}
 	}
-
-	bool IsInsideAnyCircle(const FVector& Location, TConstArrayView<FVector> Centers, float Radius)
-	{
-		for (const FVector& Center : Centers)
-		{
-			if (FVector::DistSquared2D(Location, Center) <= FMath::Square(Radius))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 }
 
 bool UASZoneSpawnSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -66,7 +54,6 @@ bool UASZoneSpawnSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UASZoneSpawnSubsystem::Deinitialize()
 {
 	StopAll();
-	FieldPacks.Reset();
 	Camps.Reset();
 	WavePack.Members.Reset();
 	SpawnDefinition = nullptr;
@@ -102,52 +89,8 @@ void UASZoneSpawnSubsystem::Activate()
 	SpawnDefinition = Definition;
 	Random.GenerateNewSeed();
 
-	TSet<FName> ZoneIds;
-	TSet<int32> PointCampIds;
-	if (const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this))
-	{
-		for (const AASMapZone* Zone : MapWorld->GetZones())
-		{
-			ZoneIds.Add(Zone->GetZoneId());
-			for (const FASZoneCampPoint& Point : Zone->GetCampSpawnTransforms())
-			{
-				PointCampIds.Add(Point.CampId);
-			}
-		}
-	}
-	if (Definition->ZoneMonsterSpawnTable)
-	{
-		TArray<FASZoneMonsterSpawnRow*> Rows;
-		Definition->ZoneMonsterSpawnTable->GetAllRows(TEXT("ZoneSpawnActivation"), Rows);
-		for (const FASZoneMonsterSpawnRow* Row : Rows)
-		{
-			if (!Row->ZoneId.IsNone() && !ZoneIds.Contains(Row->ZoneId))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] ZoneMonsterSpawnTable references unknown zone '%s'."), *Row->ZoneId.ToString());
-			}
-		}
-	}
-	TSet<int32> RowCampIds;
-	if (Definition->CampTable)
-	{
-		TArray<FASZoneCampRow*> Rows;
-		Definition->CampTable->GetAllRows(TEXT("ZoneSpawnActivation"), Rows);
-		for (const FASZoneCampRow* Row : Rows)
-		{
-			RowCampIds.Add(Row->CampId);
-			if (!PointCampIds.Contains(Row->CampId))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampTable CampId %d has no camp points."), Row->CampId);
-			}
-		}
-	}
-	for (int32 CampId : PointCampIds)
-	{
-		if (!RowCampIds.Contains(CampId))
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampId %d has points but no CampTable row."), CampId);
-		}
-	}
+	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
+	GatherCamps();
 }
 
 void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
@@ -164,17 +107,11 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 	StopWave();
 	bRunning = true;
 	SettleCampDeaths();
-	GatherCamps();
-	for (auto& Pair : Camps)
+	for (FCamp& Camp : Camps)
 	{
-		Pair.Value.bDataWarningLogged = false;
-		// 낮에는 새 위험도로 한 번 다시 뽑는 것이 의도이며, 밤마다 다시 뽑는 것만 편향을 만든다.
-		Pair.Value.PendingGroupIndex = INDEX_NONE;
+		Camp.bDataWarningLogged = false;
 	}
-	UpdateFieldPacks();
-	SpawnDayCycle();
-	GetWorld()->GetTimerManager().SetTimer(DaySpawnTimer, this, &UASZoneSpawnSubsystem::SpawnDayCycle,
-		FMath::Max(0.01f, SpawnDefinition->DaySpawnInterval), true);
+	SpawnDueCamps();
 }
 
 void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
@@ -190,7 +127,6 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 		return;
 	}
 	StopWave();
-	GetWorld()->GetTimerManager().ClearTimer(DaySpawnTimer);
 	bRunning = true;
 	WavePack.Members.RemoveAll([this](const FPackMember& Member)
 	{
@@ -199,31 +135,21 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	});
 
 	int32 ExistingCount = 0;
-	const auto CountActors = [this, &ExistingCount](const FSpawnPack& Pack)
+	// WavePack에 없는 Mass 소환수도 처치 수에 포함되므로 살아 있는 관리 Mass 전체를 이월한다.
+	// 위에서 생존을 확인한 WavePack에서는 Actor만 세어 Mass를 중복 집계하지 않는다.
+	for (const FPackMember& Member : WavePack.Members)
 	{
-		for (const FPackMember& Member : Pack.Members)
-		{
-			FVector Location;
-			if (!Member.Entity.IsSet() && GetAliveMemberLocation(Member, Location))
-			{
-				++ExistingCount;
-			}
-		}
-	};
-	for (const FFieldPack& Field : FieldPacks)
-	{
-		CountActors(Field.Pack);
+		ExistingCount += Member.Entity.IsSet() ? 0 : 1;
 	}
-	CountActors(WavePack);
 	if (UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
 	{
-		int32 Count = Mass->SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior::NightAssault);
+		int32 MassCount = Mass->SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior::NightAssault);
 		if (UMassEntitySubsystem* Entities = GetWorld()->GetSubsystem<UMassEntitySubsystem>())
 		{
 			FMassEntityManager& Manager = Entities->GetMutableEntityManager();
-			for (const auto& Pair : Camps)
+			for (const FCamp& Camp : Camps)
 			{
-				for (const FPackMember& Member : Pair.Value.Pack.Members)
+				for (const FPackMember& Member : Camp.Pack.Members)
 				{
 					FVector Location;
 					if (!Member.Entity.IsSet() || !GetAliveMemberLocation(Member, Location))
@@ -233,12 +159,13 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 					if (FASMassMonsterBehaviorFragment* Behavior = Manager.GetFragmentDataPtr<FASMassMonsterBehaviorFragment>(Member.Entity))
 					{
 						Behavior->WorldBehavior = EASMassMonsterWorldBehavior::DayTerritory;
-						--Count;
+						--MassCount;
 					}
 				}
 			}
 		}
-		ExistingCount += FMath::Max(0, Count);
+		// 전환이 거절되어 0이 반환된 경우에도 캠프 차감이 Actor 수를 깎지 않게 한다.
+		ExistingCount += FMath::Max(0, MassCount);
 	}
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
@@ -330,16 +257,10 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	const TArray<FVector> Players = GetLivingPlayerLocations();
 	for (AASMapZone* Zone : MapWorld->GetZones())
 	{
-		// 구역의 각 종류/인덱스를 한 번씩만 순회해 겹친 플레이어 원에서도 중복되지 않는다.
-		for (const TArray<FTransform>& Points : { Zone->GetNightSpawnTransforms(), Zone->GetSpawnTransforms() })
+		for (const FTransform& Point : ASSpawnRules::CollectNightCandidatePoints(Zone->GetSpawnTransforms(), Players,
+			SpawnDefinition->NightCircleRadius, [this](const FVector& Location) { return IsSeen(Location); }))
 		{
-			for (const FTransform& Point : Points)
-			{
-				if (IsInsideAnyCircle(Point.GetLocation(), Players, SpawnDefinition->NightCircleRadius) && !IsSeen(Point.GetLocation()))
-				{
-					Candidates.Add({ Zone, Point });
-				}
-			}
+			Candidates.Add({ Zone, Point });
 		}
 	}
 	if (Candidates.IsEmpty())
@@ -354,7 +275,7 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	{
 		const FCandidate& Candidate = Candidates[CandidateIndex++ % Candidates.Num()];
 		FSpawnPack Pack = SpawnUnits(MakeArrayView(&PendingWaveUnits[Index], 1),
-			MakeArrayView(&Candidate.Transform, 1), Candidate.Zone->GetSpawnSettings(), EPackRole::Wave,
+			Candidate.Transform, Candidate.Zone->GetSpawnSettings(), EPackRole::Wave,
 			&UsedLocations.FindOrAdd(Candidate.Zone));
 		if (!Pack.Members.IsEmpty())
 		{
@@ -385,14 +306,9 @@ void UASZoneSpawnSubsystem::StopAll()
 	}
 	bRunning = false;
 	StopWave();
-	GetWorld()->GetTimerManager().ClearTimer(DaySpawnTimer);
-	for (auto& Pair : Camps)
+	for (FCamp& Camp : Camps)
 	{
-		Pair.Value.SpawnAt = -1.0;
-	}
-	for (FFieldPack& Field : FieldPacks)
-	{
-		Field.OutsideSince = -1.0;
+		Camp.SpawnAt = -1.0;
 	}
 }
 
@@ -403,11 +319,7 @@ void UASZoneSpawnSubsystem::Tick(float DeltaTime)
 		return;
 	}
 	SettleCampDeaths();
-	UpdateFieldPacks();
-	if (bRunning)
-	{
-		SpawnDueCamps();
-	}
+	SpawnDueCamps();
 }
 
 bool UASZoneSpawnSubsystem::IsDay() const
@@ -526,18 +438,6 @@ bool UASZoneSpawnSubsystem::IsMassDeathPending(const FPackMember& Member) const
 	return Health && Health->CurrentHealth <= 0.0f && !Health->bDeathTimerStarted;
 }
 
-void UASZoneSpawnSubsystem::GetAlivePackLocations(const FSpawnPack& Pack, TArray<FVector>& Out) const
-{
-	for (const FPackMember& Member : Pack.Members)
-	{
-		FVector Location;
-		if (GetAliveMemberLocation(Member, Location))
-		{
-			Out.Add(Location);
-		}
-	}
-}
-
 bool UASZoneSpawnSubsystem::HasLivingMembers(const FSpawnPack& Pack) const
 {
 	for (const FPackMember& Member : Pack.Members)
@@ -551,16 +451,7 @@ bool UASZoneSpawnSubsystem::HasLivingMembers(const FSpawnPack& Pack) const
 	return false;
 }
 
-void UASZoneSpawnSubsystem::GetAliveWaveMonsterLocations(TArray<FVector>& Out) const
-{
-	Out.Reset();
-	if (IsActive())
-	{
-		GetAlivePackLocations(WavePack, Out);
-	}
-}
-
-const FASMonsterSpawnGroupDataRow* UASZoneSpawnSubsystem::FindSpawnGroup(int32 GroupIndex, bool bWarnIfMissing) const
+const FASMonsterSpawnGroupDataRow* UASZoneSpawnSubsystem::FindSpawnGroup(int32 GroupIndex) const
 {
 	if (SpawnDefinition->MonsterSpawnGroupTable)
 	{
@@ -574,27 +465,22 @@ const FASMonsterSpawnGroupDataRow* UASZoneSpawnSubsystem::FindSpawnGroup(int32 G
 			}
 		}
 	}
-	if (bWarnIfMissing)
-	{
-		UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] MonsterSpawnGroupTable has no GroupIndex %d."), GroupIndex);
-	}
+	UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] MonsterSpawnGroupTable has no GroupIndex %d."), GroupIndex);
 	return nullptr;
 }
 
-
 UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
-	TArrayView<const FTransform> AnchorPoints, const FASZoneSpawnSettings& Settings, EPackRole Role,
+	const FTransform& Anchor, const FASZoneSpawnSettings& Settings, EPackRole Role,
 	TArray<FVector>* BatchLocations)
 {
 	FSpawnPack Pack;
 	UWorld* World = GetWorld();
 	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	if (AnchorPoints.IsEmpty() || (Role == EPackRole::Wave && !NavSys))
+	if (Role == EPackRole::Wave && !NavSys)
 	{
 		return Pack;
 	}
 	UASMassMonsterSubsystem* Mass = World->GetSubsystem<UASMassMonsterSubsystem>();
-	const TArray<FVector> Players = Role == EPackRole::Field ? GetLivingPlayerLocations() : TArray<FVector>();
 	TArray<FVector> LocalLocations;
 	TArray<FVector>& UsedLocations = BatchLocations ? *BatchLocations : LocalLocations;
 	const auto LogSpawnFailure = [Role](const FString& Message)
@@ -608,7 +494,6 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Message);
 		}
 	};
-	int32 AnchorIndex = 0;
 	for (const FASMonsterSpawnGroupUnitEntry& Unit : Units)
 	{
 		if (Unit.Count <= 0)
@@ -621,14 +506,12 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		if ((bMass && (!Config || !Mass)) || (!bMass && !MonsterClass))
 		{
 			LogSpawnFailure(TEXT("[ZoneSpawn] Unavailable monster class or Mass config/subsystem."));
-			AnchorIndex += Unit.Count;
 			continue;
 		}
 
 		TArray<FTransform> MassTransforms;
 		for (int32 Index = 0; Index < Unit.Count; ++Index)
 		{
-			const FTransform& Anchor = AnchorPoints[AnchorIndex++ % AnchorPoints.Num()];
 			FVector BestLocation = FVector::ZeroVector;
 			float BestNearestDistance = -1.0f;
 			bool bFound = false;
@@ -646,7 +529,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 					}
 					Location = Projected.Location;
 				}
-				if (IsSeen(Location))
+				if (Role == EPackRole::Wave && IsSeen(Location))
 				{
 					continue;
 				}
@@ -666,8 +549,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 					break;
 				}
 			}
-			if (!bFound || (Role == EPackRole::Wave && BestNearestDistance < FMath::Max(0.0f, Settings.MinSpawnSpacing))
-				|| (Role == EPackRole::Field && !IsInsideAnyCircle(BestLocation, Players, SpawnDefinition->DayCircleRadius)))
+			if (!bFound || (Role == EPackRole::Wave && BestNearestDistance < FMath::Max(0.0f, Settings.MinSpawnSpacing)))
 			{
 				continue;
 			}
@@ -696,7 +578,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 					Monster->AIControllerClass = AASCampMonsterAIController::StaticClass();
 				}
 				Monster->FinishSpawning(Transform);
-				if (IsSeen(Monster->GetActorLocation()))
+				if (Role == EPackRole::Wave && IsSeen(Monster->GetActorLocation()))
 				{
 					Monster->Destroy();
 					continue;
@@ -732,346 +614,117 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 	return Pack;
 }
 
-void UASZoneSpawnSubsystem::SpawnDayCycle()
-{
-	if (!IsActive() || !bRunning)
-	{
-		return;
-	}
-	if (!IsDay())
-	{
-		GetWorld()->GetTimerManager().ClearTimer(DaySpawnTimer);
-		return;
-	}
-	UpdateFieldPacks();
-	const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this);
-	if (!MapWorld || !SpawnDefinition->ZoneMonsterSpawnTable)
-	{
-		return;
-	}
-	const TArray<FVector> Players = GetLivingPlayerLocations();
-	const float Radius = SpawnDefinition->DayCircleRadius;
-	const double Now = GetWorld()->GetTimeSeconds();
-	struct FCandidate
-	{
-		AASMapZone* Zone;
-		int32 PointIndex;
-		FTransform Transform;
-	};
-	TArray<FCandidate> Candidates;
-	// 지점별로 한 번만 순회하므로 플레이어 원이 겹쳐도 중복되지 않는다.
-	for (AASMapZone* Zone : MapWorld->GetZones())
-	{
-		const TArray<FTransform> Points = Zone->GetSpawnTransforms();
-		for (int32 Index = 0; Index < Points.Num(); ++Index)
-		{
-			const FVector Location = Points[Index].GetLocation();
-			if (!IsInsideAnyCircle(Location, Players, Radius) || IsSeen(Location))
-			{
-				continue;
-			}
-			const FFieldPack* Previous = FieldPacks.FindByPredicate([Zone, Index](const FFieldPack& Field)
-			{
-				return Field.Pack.Zone == Zone && Field.Pack.PointIndex == Index;
-			});
-			if (Previous && (HasLivingMembers(Previous->Pack)
-				|| (Previous->LastDeathTime >= 0.0 && Now < Previous->LastDeathTime + SpawnDefinition->PointReuseCooldown)))
-			{
-				continue;
-			}
-			Candidates.Add({ Zone, Index, Points[Index] });
-		}
-	}
-	Shuffle(Candidates, Random);
-
-	TArray<FVector> AliveLocations;
-	for (const FFieldPack& Field : FieldPacks)
-	{
-		GetAlivePackLocations(Field.Pack, AliveLocations);
-	}
-	TArray<FASZoneMonsterSpawnRow*> Rows;
-	SpawnDefinition->ZoneMonsterSpawnTable->GetAllRows(TEXT("ZoneSpawnDay"), Rows);
-	int32 PickedCount = 0;
-	for (const FCandidate& Candidate : Candidates)
-	{
-		if (PickedCount >= SpawnDefinition->MaxSpawnPointsPerCycle || AliveLocations.Num() >= SpawnDefinition->MaxFieldMonstersTotal)
-		{
-			break;
-		}
-		int32 Danger;
-		if (!GetZoneDanger(Candidate.Zone->GetZoneId(), Danger))
-		{
-			continue;
-		}
-		TArray<const FASZoneMonsterSpawnRow*> EligibleRows;
-		TArray<float> Weights;
-		for (const FASZoneMonsterSpawnRow* Row : Rows)
-		{
-			if (ASSpawnRules::IsZoneSpawnRowEligible(*Row, Candidate.Zone->GetZoneId(), Danger))
-			{
-				EligibleRows.Add(Row);
-				Weights.Add(Row->Weight);
-			}
-		}
-		const int32 Selected = ASSpawnRules::PickWeightedIndex(Weights, Random);
-		if (Selected == INDEX_NONE)
-		{
-			continue;
-		}
-		const FASMonsterSpawnGroupDataRow* Group = FindSpawnGroup(EligibleRows[Selected]->MonsterGroupIndex);
-		if (!Group)
-		{
-			continue;
-		}
-		int64 GroupSize = 0;
-		for (const FASMonsterSpawnGroupUnitEntry& Unit : Group->Units)
-		{
-			GroupSize += FMath::Max(0, Unit.Count);
-		}
-		if (AliveLocations.Num() + GroupSize > SpawnDefinition->MaxFieldMonstersTotal)
-		{
-			continue;
-		}
-		bool bPlayerAtCap = false;
-		for (const FVector& Player : Players)
-		{
-			if (FVector::DistSquared2D(Candidate.Transform.GetLocation(), Player) > FMath::Square(Radius))
-			{
-				continue;
-			}
-			int32 Count = 0;
-			for (const FVector& Location : AliveLocations)
-			{
-				Count += FVector::DistSquared2D(Location, Player) <= FMath::Square(Radius) ? 1 : 0;
-			}
-			if (Count + GroupSize > SpawnDefinition->MaxFieldMonstersPerPlayer)
-			{
-				bPlayerAtCap = true;
-				break;
-			}
-		}
-		if (bPlayerAtCap)
-		{
-			continue;
-		}
-		FSpawnPack Pack = SpawnUnits(MakeArrayView(Group->Units),
-			MakeArrayView(&Candidate.Transform, 1), Candidate.Zone->GetSpawnSettings(), EPackRole::Field);
-		if (Pack.Members.IsEmpty())
-		{
-			continue;
-		}
-		++PickedCount;
-		Pack.Zone = Candidate.Zone;
-		Pack.PointIndex = Candidate.PointIndex;
-		GetAlivePackLocations(Pack, AliveLocations);
-		FFieldPack* Field = FieldPacks.FindByPredicate([&Candidate](const FFieldPack& Entry)
-		{
-			return Entry.Pack.Zone == Candidate.Zone && Entry.Pack.PointIndex == Candidate.PointIndex;
-		});
-		if (!Field)
-		{
-			Field = &FieldPacks.AddDefaulted_GetRef();
-		}
-		Field->Pack = MoveTemp(Pack);
-		Field->LastDeathTime = -1.0;
-		Field->OutsideSince = -1.0;
-	}
-}
-
-void UASZoneSpawnSubsystem::DestroyPack(FSpawnPack& Pack)
-{
-	TArray<FMassEntityHandle> Entities;
-	for (const FPackMember& Member : Pack.Members)
-	{
-		if (Member.Entity.IsSet())
-		{
-			Entities.Add(Member.Entity);
-		}
-		else if (AASMonsterCharacter* Monster = Member.Actor.Get(); IsValid(Monster) && !Monster->IsDead())
-		{
-			Monster->Destroy();
-		}
-	}
-	if (UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
-	{
-		Mass->DestroyMonsters(Entities);
-	}
-	Pack.Members.Reset();
-}
-
-void UASZoneSpawnSubsystem::UpdateFieldPacks()
-{
-	const double Now = GetWorld()->GetTimeSeconds();
-	const bool bCanDespawn = bRunning && IsDay();
-	const TArray<FVector> Players = bCanDespawn ? GetLivingPlayerLocations() : TArray<FVector>();
-	for (int32 Index = FieldPacks.Num() - 1; Index >= 0; --Index)
-	{
-		FFieldPack& Field = FieldPacks[Index];
-		TArray<FVector> Locations;
-		GetAlivePackLocations(Field.Pack, Locations);
-		if (Locations.IsEmpty())
-		{
-			if (Field.LastDeathTime < 0.0)
-			{
-				Field.LastDeathTime = Now;
-				Field.Pack.Members.Reset();
-			}
-			Field.OutsideSince = -1.0;
-			if (Field.LastDeathTime + SpawnDefinition->PointReuseCooldown <= Now)
-			{
-				FieldPacks.RemoveAtSwap(Index);
-			}
-			continue;
-		}
-		const bool bKeep = !bCanDespawn || Locations.ContainsByPredicate([this, &Players](const FVector& Location)
-		{
-			return IsInsideAnyCircle(Location, Players, SpawnDefinition->DayCircleRadius) || IsSeen(Location);
-		});
-		if (bKeep)
-		{
-			Field.OutsideSince = -1.0;
-			continue;
-		}
-		if (Field.OutsideSince < 0.0)
-		{
-			Field.OutsideSince = Now;
-		}
-		if (Now - Field.OutsideSince >= SpawnDefinition->FieldDespawnDelay)
-		{
-			DestroyPack(Field.Pack);
-			FieldPacks.RemoveAtSwap(Index);
-		}
-	}
-}
-
 void UASZoneSpawnSubsystem::GatherCamps()
 {
-	for (auto& Pair : Camps)
-	{
-		Pair.Value.Zone.Reset();
-		Pair.Value.Anchors.Reset();
-		Pair.Value.Row = nullptr;
-	}
-	if (const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this))
-	{
-		for (AASMapZone* Zone : MapWorld->GetZones())
-		{
-			for (const FASZoneCampPoint& Point : Zone->GetCampSpawnTransforms())
-			{
-				if (Point.CampId < 1)
-				{
-					continue;
-				}
-				FCamp& Camp = Camps.FindOrAdd(Point.CampId);
-				if (!Camp.Zone.IsValid())
-				{
-					Camp.Zone = Zone;
-				}
-				Camp.Anchors.Add(Point.Transform);
-			}
-		}
-	}
-	if (!SpawnDefinition->CampTable)
+	const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this);
+	if (!MapWorld)
 	{
 		return;
 	}
-	TArray<FASZoneCampRow*> Rows;
-	SpawnDefinition->CampTable->GetAllRows(TEXT("ZoneSpawnCamps"), Rows);
-	const double Now = GetWorld()->GetTimeSeconds();
-	for (const FASZoneCampRow* Row : Rows)
+	for (AASMapZone* Zone : MapWorld->GetZones())
 	{
-		FCamp* Camp = Camps.Find(Row->CampId);
-		if (Camp && !Camp->Anchors.IsEmpty())
+		const TArray<FASZoneSpawnPointEntry> Points = Zone->GetSpawnPointEntries();
+		if (!Zone->GetCampTable() && !Points.ContainsByPredicate([](const FASZoneSpawnPointEntry& Point) { return Point.CampId > 0; }))
 		{
-			Camp->Row = Row;
-			if (!Camp->bScheduled && Camp->SpawnAt < 0.0 && !HasLivingMembers(Camp->Pack))
+			continue;
+		}
+		TArray<FString> Warnings;
+		const bool bValidTable = Zone->ValidateCampTable(Warnings);
+		for (const FString& Warning : Warnings)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] %s"), *Warning);
+		}
+		if (!bValidTable)
+		{
+			continue;
+		}
+		TArray<FASZoneCampRow*> Rows;
+		Zone->GetCampTable()->GetAllRows(TEXT("ZoneSpawnCamps"), Rows);
+		// 매치 도중 테이블 재임포트가 발생해도 후보와 생성 당시 재생성 주기를 보존한다.
+		TSet<int32> CampIds;
+		for (const FASZoneSpawnPointEntry& Point : Points)
+		{
+			if (Point.CampId <= 0 || CampIds.Contains(Point.CampId))
 			{
-				Camp->bScheduled = true;
-				Camp->SpawnAt = Now + Row->FirstSpawnDelay;
+				// 음수는 일반 지점처럼 취급하고, 중복 번호는 첫 지점만 캠프로 사용한다.
+				continue;
 			}
+			CampIds.Add(Point.CampId);
+			FCamp Camp;
+			Camp.Zone = Zone;
+			Camp.CampId = Point.CampId;
+			Camp.Anchor = Point.Transform;
+			Camp.SpawnAt = GetWorld()->GetTimeSeconds();
+			for (const FASZoneCampRow* Row : Rows)
+			{
+				if (Row->CampId == Point.CampId)
+				{
+					Camp.Rows.Add(*Row);
+				}
+			}
+			if (Camp.Rows.IsEmpty())
+			{
+				// 활성화 시 한 번만 경고하고 이 캠프는 등록하지 않는다.
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Zone '%s': CampId %d has no CampTable row."),
+					*Zone->GetZoneId().ToString(), Point.CampId);
+				continue;
+			}
+			Camps.Add(MoveTemp(Camp));
 		}
 	}
 }
 
 void UASZoneSpawnSubsystem::SpawnDueCamps()
 {
-	const double Now = GetWorld()->GetTimeSeconds();
-	for (auto& Pair : Camps)
+	if (!bRunning || !IsDay())
 	{
-		FCamp& Camp = Pair.Value;
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (FCamp& Camp : Camps)
+	{
 		AASMapZone* Zone = Camp.Zone.Get();
-		if (Camp.SpawnAt < 0.0 || Now < Camp.SpawnAt || !Zone || !Camp.Row || HasLivingMembers(Camp.Pack))
+		if (Camp.SpawnAt < 0.0 || Now < Camp.SpawnAt || !Zone || HasLivingMembers(Camp.Pack))
 		{
 			continue;
 		}
-		if (Camp.Anchors.ContainsByPredicate([this](const FTransform& Anchor)
-		{
-			return IsSeen(Anchor.GetLocation());
-		}))
+		// 사망 처리 대기 중인 Mass 구성원을 덮어쓰면 밤 처치 보정이 누락된다.
+		if (Camp.Pack.Members.ContainsByPredicate([](const FPackMember& Member) { return !Member.bDeathHandled; }))
 		{
 			continue;
 		}
 		int32 Danger;
 		if (!GetZoneDanger(Zone->GetZoneId(), Danger))
 		{
-			Camp.SpawnAt = Now + Camp.Row->RespawnSeconds;
 			continue;
 		}
-		const FASMonsterSpawnGroupDataRow* Group = Camp.PendingGroupIndex != INDEX_NONE
-			? FindSpawnGroup(Camp.PendingGroupIndex, false) : nullptr;
-		if (!Group)
+		TArray<const FASZoneCampRow*> Candidates;
+		TArray<float> Weights;
+		for (const FASZoneCampRow& Row : Camp.Rows)
 		{
-			Camp.PendingGroupIndex = INDEX_NONE;
-			TArray<const FASZoneCampCandidate*> Candidates;
-			TArray<float> Weights;
-			for (const FASZoneCampCandidate& Candidate : Camp.Row->Candidates)
+			if (ASSpawnRules::IsDangerInRange(Danger, Row.MinDanger, Row.MaxDanger))
 			{
-				if (ASSpawnRules::IsDangerInRange(Danger, Candidate.MinDanger, Candidate.MaxDanger))
-				{
-					Candidates.Add(&Candidate);
-					Weights.Add(Candidate.Weight);
-				}
-			}
-			const int32 Selected = ASSpawnRules::PickWeightedIndex(Weights, Random);
-			Group = Selected != INDEX_NONE
-				? FindSpawnGroup(Candidates[Selected]->MonsterGroupIndex, false) : nullptr;
-			if (!Group)
-			{
-				if (!Camp.bDataWarningLogged)
-				{
-					if (Selected == INDEX_NONE)
-					{
-						UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampId %d has no eligible candidate for danger %d."), Pair.Key, Danger);
-					}
-					else
-					{
-						UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] CampId %d: MonsterSpawnGroupTable has no GroupIndex %d."),
-							Pair.Key, Candidates[Selected]->MonsterGroupIndex);
-					}
-					Camp.bDataWarningLogged = true;
-				}
-				Camp.SpawnAt = Now + Camp.Row->RespawnSeconds;
-				continue;
+				Candidates.Add(&Row);
+				Weights.Add(Row.Weight);
 			}
 		}
-		if (IsNight()
-			&& Group->Units.ContainsByPredicate([](const FASMonsterSpawnGroupUnitEntry& Unit)
-			{
-				return Unit.SpawnBackend == EASMonsterSpawnBackend::Actor;
-			}))
+		const int32 Selected = ASSpawnRules::PickWeightedIndex(Weights, Random);
+		if (Selected == INDEX_NONE)
 		{
-			// 캠프 타이머는 밤에도 돈다. Actor가 든 무리는 예정 시각을 유지한 채 낮까지 기다린다.
-			Camp.PendingGroupIndex = Group->GroupIndex;
+			if (!Camp.bDataWarningLogged)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Zone '%s': CampId %d has no positive-weight row for danger %d."),
+					*Zone->GetZoneId().ToString(), Camp.CampId, Danger);
+				Camp.bDataWarningLogged = true;
+			}
 			continue;
 		}
-		Camp.PendingGroupIndex = INDEX_NONE;
-		Camp.Pack = SpawnUnits(MakeArrayView(Group->Units), Camp.Anchors, Zone->GetSpawnSettings(), EPackRole::Camp);
-		Camp.Pack.Zone = Zone;
-		if (Camp.Pack.Members.IsEmpty())
-		{
-			UE_LOG(LogApocalypseSurvival, Verbose, TEXT("[ZoneSpawn] CampId %d spawned no members; retrying after %.1fs."), Pair.Key, Camp.Row->RespawnSeconds);
-		}
-		Camp.SpawnAt = Camp.Pack.Members.IsEmpty() ? Now + Camp.Row->RespawnSeconds : -1.0;
+		const FASZoneCampRow& Row = *Candidates[Selected];
+		Camp.RespawnSeconds = Row.RespawnSeconds;
+		Camp.Pack = SpawnUnits(MakeArrayView(Row.Units), Camp.Anchor,
+			Zone->GetSpawnSettings(), EPackRole::Camp);
+		// 배치 실패 시 같은 주기로 재시도한다. 성공한 캠프는 전멸 시점부터 시간을 센다.
+		Camp.SpawnAt = Camp.Pack.Members.IsEmpty() ? Now + Camp.RespawnSeconds : -1.0;
 	}
 }
 
@@ -1087,10 +740,13 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 		return;
 	}
 	AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
-	for (auto& Pair : Camps)
+	for (FCamp& Camp : Camps)
 	{
-		FCamp& Camp = Pair.Value;
-		int32 NewDeaths = 0;
+		// 전멸을 관측한 시각에 예약하고, Mass 사망 정산이 끝날 때까지 생성만 기다린다.
+		if (!Camp.Pack.Members.IsEmpty() && !HasLivingMembers(Camp.Pack) && Camp.SpawnAt < 0.0 && bRunning)
+		{
+			Camp.SpawnAt = GetWorld()->GetTimeSeconds() + Camp.RespawnSeconds;
+		}
 		for (FPackMember& Member : Camp.Pack.Members)
 		{
 			FVector Location;
@@ -1102,17 +758,11 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 					continue;
 				}
 				Member.bDeathHandled = true;
-				++NewDeaths;
 				if (bNight && GameMode)
 				{
 					GameMode->ReportWaveSpawned(1);
 				}
 			}
-		}
-		if (NewDeaths > 0 && !HasLivingMembers(Camp.Pack) && bRunning && Camp.Row)
-		{
-			// Mass만으로 된 캠프는 밤에도 재등장하고, Actor가 든 무리는 같은 예정 시각으로 낮을 기다린다.
-			Camp.SpawnAt = GetWorld()->GetTimeSeconds() + Camp.Row->RespawnSeconds;
 		}
 	}
 }

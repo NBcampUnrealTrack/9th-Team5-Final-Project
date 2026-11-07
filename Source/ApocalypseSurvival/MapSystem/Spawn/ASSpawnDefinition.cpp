@@ -33,15 +33,7 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 		}
 	};
 
-	CheckNonNegative(DayCircleRadius, AssetName + TEXT(": DayCircleRadius"));
 	CheckNonNegative(NightCircleRadius, AssetName + TEXT(": NightCircleRadius"));
-	CheckNonNegative(DaySpawnInterval, AssetName + TEXT(": DaySpawnInterval"));
-	CheckNonNegative(PointReuseCooldown, AssetName + TEXT(": PointReuseCooldown"));
-	CheckNonNegative(FieldDespawnDelay, AssetName + TEXT(": FieldDespawnDelay"));
-	if (MaxSpawnPointsPerCycle < 1 || MaxFieldMonstersPerPlayer < 0 || MaxFieldMonstersTotal < 0)
-	{
-		OutErrors.Add(AssetName + TEXT(": MaxSpawnPointsPerCycle must be >= 1 and field monster limits must be >= 0."));
-	}
 
 	TSet<int32> GroupIndices;
 	if (CheckTable(MonsterSpawnGroupTable, FASMonsterSpawnGroupDataRow::StaticStruct(), TEXT("MonsterSpawnGroupTable")))
@@ -62,61 +54,6 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 			OutErrors.Add(FString::Printf(TEXT("%s MonsterGroupIndex %d does not exist in MonsterSpawnGroupTable."), *Path, GroupIndex));
 		}
 	};
-	const auto CheckCandidate = [&OutErrors, &CheckGroup, &CheckNonNegative](int32 GroupIndex, int32 MinDanger, int32 MaxDanger, float Weight, const FString& Path)
-	{
-		CheckGroup(GroupIndex, Path);
-		if (MinDanger < 1 || MaxDanger > 5 || MinDanger > MaxDanger)
-		{
-			OutErrors.Add(Path + TEXT(" requires 1 <= MinDanger <= MaxDanger <= 5."));
-		}
-		CheckNonNegative(Weight, Path + TEXT(" Weight"));
-	};
-
-	if (CheckTable(ZoneMonsterSpawnTable, FASZoneMonsterSpawnRow::StaticStruct(), TEXT("ZoneMonsterSpawnTable")))
-	{
-		for (const auto& Pair : ZoneMonsterSpawnTable->GetRowMap())
-		{
-			const FString Path = FString::Printf(TEXT("%s: ZoneMonsterSpawnTable[%s]"), *AssetName, *Pair.Key.ToString());
-			const FASZoneMonsterSpawnRow* Row = reinterpret_cast<const FASZoneMonsterSpawnRow*>(Pair.Value);
-			if (!Row)
-			{
-				OutErrors.Add(Path + TEXT(" has no row data."));
-				continue;
-			}
-			CheckCandidate(Row->MonsterGroupIndex, Row->MinDanger, Row->MaxDanger, Row->Weight, Path);
-		}
-	}
-	if (CheckTable(CampTable, FASZoneCampRow::StaticStruct(), TEXT("CampTable")))
-	{
-		TSet<int32> CampIds;
-		for (const auto& Pair : CampTable->GetRowMap())
-		{
-			const FString Path = FString::Printf(TEXT("%s: CampTable[%s]"), *AssetName, *Pair.Key.ToString());
-			const FASZoneCampRow* Row = reinterpret_cast<const FASZoneCampRow*>(Pair.Value);
-			if (!Row)
-			{
-				OutErrors.Add(Path + TEXT(" has no row data."));
-				continue;
-			}
-			if (Row->CampId < 1)
-			{
-				OutErrors.Add(Path + TEXT(" CampId must be >= 1."));
-			}
-			if (CampIds.Contains(Row->CampId))
-			{
-				OutErrors.Add(Path + TEXT(" has duplicate CampId."));
-			}
-			CampIds.Add(Row->CampId);
-			CheckNonNegative(Row->FirstSpawnDelay, Path + TEXT(" FirstSpawnDelay"));
-			CheckNonNegative(Row->RespawnSeconds, Path + TEXT(" RespawnSeconds"));
-			for (int32 Index = 0; Index < Row->Candidates.Num(); ++Index)
-			{
-				const FASZoneCampCandidate& Candidate = Row->Candidates[Index];
-				CheckCandidate(Candidate.MonsterGroupIndex, Candidate.MinDanger, Candidate.MaxDanger, Candidate.Weight,
-					FString::Printf(TEXT("%s Candidates[%d]"), *Path, Index));
-			}
-		}
-	}
 	if (CheckTable(NightWaveTable, FASZoneNightWaveRow::StaticStruct(), TEXT("NightWaveTable")))
 	{
 		TSet<int32> Days;
