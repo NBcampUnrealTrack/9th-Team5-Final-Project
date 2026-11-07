@@ -94,8 +94,8 @@ private:
 	void CollectLevelZones() const;
 	/** 등록된 액터의 구역 설정을 만든다. 연결은 양방향 합집합으로 병합한다. */
 	void BuildZoneConfigs(TArray<FASZoneConfig>& OutConfigs) const;
-	/** 서버에서 구역별 생존 밤 웨이브 몬스터 수(구역 스폰 비활성 시 전체)와 플레이어 존재를 센다. */
-	TMap<FName, FASZonePhaseCounts> BuildPhaseCounts() const;
+	/** 서버에서 구역별 생존 플레이어 존재만 조사한다. */
+	TMap<FName, FASZonePlayerPresence> BuildPlayerPresence() const;
 
 	void HandleZoneRegistered(AASMapZone* Zone);
 	void HandleZoneUnregistered(AASMapZone* Zone);

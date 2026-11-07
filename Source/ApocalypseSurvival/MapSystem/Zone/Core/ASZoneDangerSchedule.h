@@ -4,7 +4,7 @@
 #include "Engine/DataTable.h"
 #include "ASZoneDangerSchedule.generated.h"
 
-/** 밤이 끝난 뒤 낮 시작(2일차부터)에 적용할 날짜별 위험도 증가 한도와 구역별 개체 수 규칙. */
+/** 밤이 끝난 뒤 낮 시작(2일차부터)에 적용할 날짜별 위험도 증가 한도와 플레이어 존재에 따른 추첨 확률. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneDangerScheduleRow : public FTableRowBase
 {
@@ -18,18 +18,11 @@ struct APOCALYPSESURVIVAL_API FASZoneDangerScheduleRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
 	int32 MaxRaisedZonesDay = 1;
 
-	/**
-	 * 시작 시점의 생존 몬스터 수가 이 값 이상이면 우선 증가 후보가 된다.
-	 * 0이면 모든 증가 가능 구역을 몬스터 구역으로 보고, 추첨 확률 없이 몬스터 수 순으로 증가시킨다.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
-	int32 MonsterCountThreshold = 3;
-
-	/** 시작 시점에 생존 플레이어가 없는 구역의 추가 추첨 확률. */
+	/** 시작 시점에 생존 플레이어가 없는 구역의 위험도 증가 확률. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0", ClampMax = "1"))
 	float BaseChance = 0.6f;
 
-	/** 시작 시점에 생존 플레이어가 있는 구역의 추가 추첨 확률. */
+	/** 시작 시점에 생존 플레이어가 있는 구역의 위험도 증가 확률. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0", ClampMax = "1"))
 	float PlayerZoneChance = 0.8f;
 };

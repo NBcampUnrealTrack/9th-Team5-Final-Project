@@ -76,10 +76,6 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 			{
 				OutErrors.Add(RowPath + TEXT(" MaxRaisedZonesDay must be >= 0."));
 			}
-			if (Row->MonsterCountThreshold < 0)
-			{
-				OutErrors.Add(RowPath + TEXT(" MonsterCountThreshold must be >= 0."));
-			}
 			if (!FMath::IsFinite(Row->BaseChance) || Row->BaseChance < 0.0f || Row->BaseChance > 1.0f)
 			{
 				OutErrors.Add(RowPath + TEXT(" BaseChance must be finite and in 0..1."));

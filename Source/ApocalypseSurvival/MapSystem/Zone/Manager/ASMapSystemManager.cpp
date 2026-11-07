@@ -2,7 +2,6 @@
 
 #include "ApocalypseSurvival.h"
 #include "AbilitySystemComponent.h"
-#include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -12,51 +11,10 @@
 #include "GAS/ASAbilityTags.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
-#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "MapSystem/Zone/Core/ASMapDefinition.h"
 #include "MapSystem/Zone/Core/ASMapStateComponent.h"
 #include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
-#include "Mass/Monster/Data/ASMassMonsterFragments.h"
-#include "Mass/Monster/Data/ASMassMonsterTags.h"
-#include "MassCommonFragments.h"
-#include "MassEntityQuery.h"
-#include "MassEntitySubsystem.h"
-#include "MassExecutionContext.h"
-
-namespace ASMapManagerPrivate
-{
-	static TArray<FVector> GetAliveMassMonsterLocations(UWorld* World)
-	{
-		TArray<FVector> Locations;
-		UMassEntitySubsystem* Subsystem = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
-		if (!Subsystem)
-		{
-			return Locations;
-		}
-
-		FMassEntityManager& EntityManager = Subsystem->GetMutableEntityManager();
-		FMassEntityQuery Query(EntityManager.AsShared());
-		Query.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
-		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-		Query.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
-		FMassExecutionContext Context(EntityManager, 0.0f, false);
-		Query.ForEachEntityChunk(Context, [&Locations](FMassExecutionContext& ChunkContext)
-		{
-			const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FASMassMonsterHealthFragment> Healths = ChunkContext.GetFragmentView<FASMassMonsterHealthFragment>();
-			for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
-			{
-				// 사망 태그는 늦게 추가되므로 HP로 Mass 몬스터의 생존을 판단한다.
-				if (Healths[EntityIt].CurrentHealth > 0.0f)
-				{
-					Locations.Add(Transforms[EntityIt].GetTransform().GetLocation());
-				}
-			}
-		});
-		return Locations;
-	}
-}
 
 AASMapSystemManager::AASMapSystemManager()
 {
@@ -195,10 +153,10 @@ void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseCont
 		return;
 	}
 
-	const TMap<FName, FASZonePhaseCounts> PhaseCounts = BuildPhaseCounts();
+	const TMap<FName, FASZonePlayerPresence> PlayerPresence = BuildPlayerPresence();
 	FASMapStateSnapshot Working = MapState->GetSnapshot();
 	FASMapEngineEvents Events;
-	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, PhaseCounts, Events))
+	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, PlayerPresence, Events))
 	{
 		CommitEvents(Working, Events);
 	}
@@ -224,47 +182,21 @@ void AASMapSystemManager::StopMap()
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map stopped. Final zone state kept for results."));
 }
 
-TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts() const
+TMap<FName, FASZonePlayerPresence> AASMapSystemManager::BuildPlayerPresence() const
 {
-	TMap<FName, FASZonePhaseCounts> Counts;
+	TMap<FName, FASZonePlayerPresence> PlayerPresence;
 	UWorld* World = GetWorld();
 	const UASMapStateComponent* State = MapState.Get();
 	if (!HasAuthority() || !World || !State)
 	{
-		return Counts;
+		return PlayerPresence;
 	}
 
-	// 빈 구역도 0으로 포함하며 호출할 때마다 새로 센다.
+	// 빈 구역도 플레이어 없음으로 포함하며 호출할 때마다 새로 조사한다.
 	for (const FASZoneRuntimeState& Zone : State->GetSnapshot().Zones)
 	{
-		Counts.Add(Zone.ZoneId);
+		PlayerPresence.Add(Zone.ZoneId);
 	}
-	TArray<FVector> MonsterLocations;
-	const UASZoneSpawnSubsystem* Spawn = World->GetSubsystem<UASZoneSpawnSubsystem>();
-	if (Spawn && Spawn->IsActive())
-	{
-		Spawn->GetAliveWaveMonsterLocations(MonsterLocations);
-	}
-	else
-	{
-		for (AASMonsterCharacter* Monster : TActorRange<AASMonsterCharacter>(World))
-		{
-			if (IsValid(Monster) && !Monster->IsDead())
-			{
-				MonsterLocations.Add(Monster->GetActorLocation());
-			}
-		}
-		MonsterLocations.Append(ASMapManagerPrivate::GetAliveMassMonsterLocations(World));
-	}
-
-	for (const FVector& Location : MonsterLocations)
-	{
-		if (FASZonePhaseCounts* ZoneCounts = Counts.Find(FindZoneAtLocation(Location)))
-		{
-			++ZoneCounts->MonsterCount;
-		}
-	}
-
 	if (const AGameStateBase* GameState = World->GetGameState())
 	{
 		for (const APlayerState* PlayerState : GameState->PlayerArray)
@@ -277,14 +209,14 @@ TMap<FName, FASZonePhaseCounts> AASMapSystemManager::BuildPhaseCounts() const
 			const UAbilitySystemComponent* AbilitySystem = ASMapAbilityUtils::FindAbilitySystemComponent(Pawn);
 			if (AbilitySystem && !AbilitySystem->HasMatchingGameplayTag(ASGameplayTags::State_Dead))
 			{
-				if (FASZonePhaseCounts* ZoneCounts = Counts.Find(FindZoneAtLocation(Pawn->GetActorLocation())))
+				if (FASZonePlayerPresence* ZonePresence = PlayerPresence.Find(FindZoneAtLocation(Pawn->GetActorLocation())))
 				{
-					ZoneCounts->bHasPlayers = true;
+					ZonePresence->bHasPlayers = true;
 				}
 			}
 		}
 	}
-	return Counts;
+	return PlayerPresence;
 }
 
 bool AASMapSystemManager::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
@@ -580,11 +512,11 @@ void AASMapSystemManager::DumpState() const
 		Snapshot.bMapReady ? 1 : 0, Snapshot.bMapRunning ? 1 : 0, MatchSeed, Snapshot.MatchId,
 		*Snapshot.CurrentPhase.GetPhaseKey().ToString());
 
-	const TMap<FName, FASZonePhaseCounts> Counts = BuildPhaseCounts();
+	const TMap<FName, FASZonePlayerPresence> PlayerPresence = BuildPlayerPresence();
 	for (const FASZoneRuntimeState& Zone : Snapshot.Zones)
 	{
-		const FASZonePhaseCounts ZoneCounts = Counts.FindRef(Zone.ZoneId);
-		UE_LOG(LogApocalypseSurvival, Log, TEXT("  %-12s danger=%d monsterCount=%d hasPlayers=%d"),
-			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZoneCounts.MonsterCount, ZoneCounts.bHasPlayers ? 1 : 0);
+		const FASZonePlayerPresence ZonePresence = PlayerPresence.FindRef(Zone.ZoneId);
+		UE_LOG(LogApocalypseSurvival, Log, TEXT("  %-12s danger=%d hasPlayers=%d"),
+			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZonePresence.bHasPlayers ? 1 : 0);
 	}
 }
