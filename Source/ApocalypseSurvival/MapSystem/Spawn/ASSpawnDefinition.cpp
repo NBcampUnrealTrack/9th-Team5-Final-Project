@@ -34,6 +34,14 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 	};
 
 	CheckNonNegative(NightCircleRadius, AssetName + TEXT(": NightCircleRadius"));
+	if (DangerMultipliers.Num() != 5)
+	{
+		OutErrors.Add(AssetName + TEXT(": DangerMultipliers must have exactly 5 entries (danger 1..5)."));
+	}
+	for (int32 Index = 0; Index < DangerMultipliers.Num(); ++Index)
+	{
+		CheckNonNegative(DangerMultipliers[Index], FString::Printf(TEXT("%s: DangerMultipliers[%d]"), *AssetName, Index));
+	}
 
 	TSet<int32> GroupIndices;
 	if (CheckTable(MonsterSpawnGroupTable, FASMonsterSpawnGroupDataRow::StaticStruct(), TEXT("MonsterSpawnGroupTable")))
@@ -80,9 +88,9 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 			{
 				OutErrors.Add(Path + TEXT(" IntervalSeconds must be finite and >= 0.1."));
 			}
-			if (!FMath::IsFinite(Row->PercentPerInterval) || Row->PercentPerInterval <= 0.0f || Row->PercentPerInterval > 100.0f)
+			if (Row->ReleaseCount < 1)
 			{
-				OutErrors.Add(Path + TEXT(" PercentPerInterval must be finite and in (0,100]."));
+				OutErrors.Add(Path + TEXT(" ReleaseCount must be >= 1."));
 			}
 			for (int32 Index = 0; Index < Row->MonsterGroups.Num(); ++Index)
 			{

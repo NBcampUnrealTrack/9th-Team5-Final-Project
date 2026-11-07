@@ -128,6 +128,10 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	}
 	StopWave();
 	bRunning = true;
+	if (const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>())
+	{
+		WavePlayerCount = GameState->PlayerArray.Num();
+	}
 	WavePack.Members.RemoveAll([this](const FPackMember& Member)
 	{
 		FVector Location;
@@ -199,19 +203,22 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 				{
 					for (int32 Index = 0; Index < Unit.Count; ++Index)
 					{
-						FASMonsterSpawnGroupUnitEntry& Pending = PendingWaveUnits.Add_GetRef(Unit);
-						Pending.Count = 1;
+						FASMonsterSpawnGroupUnitEntry& WaveUnit = WaveUnits.Add_GetRef(Unit);
+						WaveUnit.Count = 1;
+						// 웨이브는 고정 오프셋 없이 지점 주변에 산개한다.
+						WaveUnit.LocalOffsets.Reset();
 					}
 				}
 			}
 		}
 	}
-	if (PendingWaveUnits.IsEmpty())
+	if (WaveUnits.IsEmpty())
 	{
 		return;
 	}
-	Shuffle(PendingWaveUnits, Random);
-	WaveChunk = ASSpawnRules::GetNightChunkCount(PendingWaveUnits.Num(), Wave->PercentPerInterval);
+	Shuffle(WaveUnits, Random);
+	WaveReleaseCount = Wave->ReleaseCount;
+	WaveRoundsRemaining = WaveReleaseCount;
 	GetWorld()->GetTimerManager().SetTimer(WaveSpawnTimer, this, &UASZoneSpawnSubsystem::SpawnWaveTick,
 		Wave->IntervalSeconds, true, Wave->FirstSpawnDelay);
 }
@@ -219,9 +226,13 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 void UASZoneSpawnSubsystem::StopWave()
 {
 	GetWorld()->GetTimerManager().ClearTimer(WaveSpawnTimer);
-	PendingWaveUnits.Reset();
-	WaveDue = 0;
-	WaveChunk = 0;
+	WaveUnits.Reset();
+	WaveUnitIndex = 0;
+	WaveReleaseCount = 0;
+	WaveRoundsRemaining = 0;
+	WavePendingRounds = 0;
+	WavePlayerCount = 0;
+	WavePointAccumulators.Reset();
 }
 
 void UASZoneSpawnSubsystem::HandleNightEnded()
@@ -232,17 +243,22 @@ void UASZoneSpawnSubsystem::HandleNightEnded()
 
 bool UASZoneSpawnSubsystem::IsNightSpawnFinished() const
 {
-	return !IsActive() || PendingWaveUnits.IsEmpty();
+	return !IsActive() || (WaveRoundsRemaining == 0 && WavePendingRounds == 0);
 }
 
 void UASZoneSpawnSubsystem::SpawnWaveTick()
 {
-	if (!IsActive() || !IsNight() || PendingWaveUnits.IsEmpty())
+	if (!IsActive() || !IsNight() || WaveUnits.IsEmpty())
 	{
 		StopWave();
 		return;
 	}
-	WaveDue = ASSpawnRules::AccumulateNightDue(WaveDue, WaveChunk, PendingWaveUnits.Num());
+	// 예정 회차가 끝난 뒤의 재시도는 새 몫을 더하지 않는다.
+	if (WaveRoundsRemaining > 0)
+	{
+		--WaveRoundsRemaining;
+		++WavePendingRounds;
+	}
 	const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this);
 	if (!MapWorld)
 	{
@@ -251,16 +267,18 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	struct FCandidate
 	{
 		AASMapZone* Zone;
+		int32 PointIndex;
 		FTransform Transform;
 	};
 	TArray<FCandidate> Candidates;
 	const TArray<FVector> Players = GetLivingPlayerLocations();
 	for (AASMapZone* Zone : MapWorld->GetZones())
 	{
-		for (const FTransform& Point : ASSpawnRules::CollectNightCandidatePoints(Zone->GetSpawnTransforms(), Players,
+		const TArray<FTransform> Points = Zone->GetSpawnTransforms();
+		for (int32 PointIndex : ASSpawnRules::CollectNightCandidatePoints(Points, Players,
 			SpawnDefinition->NightCircleRadius, [this](const FVector& Location) { return IsSeen(Location); }))
 		{
-			Candidates.Add({ Zone, Point });
+			Candidates.Add({ Zone, PointIndex, Points[PointIndex] });
 		}
 	}
 	if (Candidates.IsEmpty())
@@ -268,33 +286,48 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 		return;
 	}
 	Shuffle(Candidates, Random);
-	TMap<AASMapZone*, TArray<FVector>> UsedLocations;
 	int32 Spawned = 0;
-	int32 CandidateIndex = 0;
-	for (int32 Index = PendingWaveUnits.Num() - 1; Index >= 0 && Spawned < WaveDue; --Index)
+	for (const FCandidate& Candidate : Candidates)
 	{
-		const FCandidate& Candidate = Candidates[CandidateIndex++ % Candidates.Num()];
-		FSpawnPack Pack = SpawnUnits(MakeArrayView(&PendingWaveUnits[Index], 1),
-			Candidate.Transform, Candidate.Zone->GetSpawnSettings(), EPackRole::Wave,
-			&UsedLocations.FindOrAdd(Candidate.Zone));
-		if (!Pack.Members.IsEmpty())
+		int32 Danger;
+		if (!GetZoneDanger(Candidate.Zone->GetZoneId(), Danger) ||
+			!SpawnDefinition->DangerMultipliers.IsValidIndex(Danger - 1))
 		{
+			continue;
+		}
+		double& Accumulator = WavePointAccumulators.FindOrAdd(Candidate.Zone).FindOrAdd(Candidate.PointIndex);
+		Accumulator += ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
+			WaveReleaseCount, SpawnDefinition->DangerMultipliers[Danger - 1]) * WavePendingRounds;
+		TArray<FVector> UsedLocations;
+		for (int32 Due = FMath::FloorToInt(Accumulator); Due > 0; --Due)
+		{
+			if (WaveUnitIndex == WaveUnits.Num())
+			{
+				Shuffle(WaveUnits, Random);
+				WaveUnitIndex = 0;
+			}
+			FSpawnPack Pack = SpawnUnits(MakeArrayView(&WaveUnits[WaveUnitIndex], 1),
+				Candidate.Transform, Candidate.Zone->GetSpawnSettings(), EPackRole::Wave, &UsedLocations);
+			if (Pack.Members.IsEmpty())
+			{
+				// 실패한 수량과 유닛 순서를 보존하고 다음 회차에서 다시 배치한다.
+				break;
+			}
+			++WaveUnitIndex;
+			Accumulator -= Pack.Members.Num();
 			Spawned += Pack.Members.Num();
 			WavePack.Members.Append(MoveTemp(Pack.Members));
-			PendingWaveUnits.RemoveAt(Index, 1, EAllowShrinking::No);
 		}
 	}
-	WaveDue -= Spawned;
-	if (Spawned > 0)
+	WavePendingRounds = 0;
+	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
-		if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
-		{
-			GameMode->ReportWaveSpawned(Spawned);
-		}
+		GameMode->ReportWaveSpawned(Spawned);
 	}
-	if (PendingWaveUnits.IsEmpty())
+	if (IsNightSpawnFinished())
 	{
-		StopWave();
+		// 완료 기준은 회차 처리이며 남은 잔량은 추가 회차를 만들지 않는다.
+		GetWorld()->GetTimerManager().ClearTimer(WaveSpawnTimer);
 	}
 }
 

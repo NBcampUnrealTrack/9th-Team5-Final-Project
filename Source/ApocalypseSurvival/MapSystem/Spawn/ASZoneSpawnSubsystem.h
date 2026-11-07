@@ -103,9 +103,16 @@ private:
 	bool bRunning = false;
 	FRandomStream Random;
 	FTimerHandle WaveSpawnTimer;
-	TArray<FASMonsterSpawnGroupUnitEntry> PendingWaveUnits;
-	int32 WaveChunk = 0;
-	int32 WaveDue = 0;
+	/** 행의 총량과 구성 비율을 보존하며 소진할 때마다 다시 섞는 순환 목록. */
+	TArray<FASMonsterSpawnGroupUnitEntry> WaveUnits;
+	int32 WaveUnitIndex = 0;
+	int32 WaveReleaseCount = 0;
+	int32 WaveRoundsRemaining = 0;
+	int32 WavePendingRounds = 0;
+	/** 밤 시작 시 GameState->PlayerArray.Num(): 생존 여부와 무관한 접속 인원. */
+	int32 WavePlayerCount = 0;
+	/** (구역, 원본 지점 인덱스)별 소수 잔량과 배치에 실패한 정수 수량. */
+	TMap<TWeakObjectPtr<AASMapZone>, TMap<int32, double>> WavePointAccumulators;
 	FSpawnPack WavePack;
 	mutable TWeakObjectPtr<AASFogOfWarManager> FogOfWarManager;
 	TArray<FCamp> Camps;

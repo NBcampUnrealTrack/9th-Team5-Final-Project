@@ -98,8 +98,9 @@ struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0.1", Units = "s"))
 	float IntervalSeconds = 20.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0.1", ClampMax = "100", Units = "%"))
-	float PercentPerInterval = 25.0f;
+	/** 회차 수. 첫 지연 후 일정 간격으로 이 횟수만큼 몫을 배정한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1", DisplayName = "회차 수"))
+	int32 ReleaseCount = 4;
 };
 
 namespace ASSpawnRules
@@ -107,10 +108,10 @@ namespace ASSpawnRules
 	APOCALYPSESURVIVAL_API bool IsDangerInRange(int32 Danger, int32 Min, int32 Max);
 	/** 위험도 필터링을 마친 후보들에서 가중치로 선택한다. 양수 가중치가 없으면 INDEX_NONE. */
 	APOCALYPSESURVIVAL_API int32 PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random);
-	/** 시야 밖이며 플레이어 원 안에 있는 지점을 입력 항목당 한 번만 반환한다. */
-	APOCALYPSESURVIVAL_API TArray<FTransform> CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
+	/** 시야 밖이며 플레이어 원 안에 있는 지점의 원본 인덱스를 항목당 한 번만 반환한다. */
+	APOCALYPSESURVIVAL_API TArray<int32> CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
 		TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen);
-	APOCALYPSESURVIVAL_API int32 GetNightChunkCount(int32 Total, float Percent);
-	/** 배치하지 못한 수량을 다음 틱으로 넘기며 남은 수량까지만 누적한다. */
-	APOCALYPSESURVIVAL_API int32 AccumulateNightDue(int32 Due, int32 Chunk, int32 Pending);
+	/** 한 회차의 지점별 몫. 플레이어 수는 밤 시작 시 PlayerArray의 접속 인원이다. */
+	APOCALYPSESURVIVAL_API double GetNightPointQuota(int32 Total, int32 PlayerCount,
+		int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier);
 }

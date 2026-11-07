@@ -23,6 +23,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "cm"))
 	float NightCircleRadius = 6000.0f;
 
+	/** 위험도 1~5에 대응하는 배율. 정확히 다섯 개의 유한한 음이 아닌 값이어야 한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, EditFixedSize, Category = "Night", meta = (ClampMin = "0"))
+	TArray<float> DangerMultipliers = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f };
+
 	/** 테이블 형식, 참조 그룹과 값 범위를 검사한다. 오류가 없으면 true. */
 	bool Validate(TArray<FString>& OutErrors) const;
 

@@ -49,19 +49,20 @@ int32 ASSpawnRules::PickWeightedIndex(TConstArrayView<float> Weights, FRandomStr
 	return LastPositiveIndex;
 }
 
-TArray<FTransform> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
+TArray<int32> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
 	TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen)
 {
-	TArray<FTransform> Candidates;
-	for (const FTransform& Point : Points)
+	TArray<int32> Candidates;
+	for (int32 Index = 0; Index < Points.Num(); ++Index)
 	{
+		const FTransform& Point = Points[Index];
 		for (const FVector& Player : Players)
 		{
 			if (FVector::DistSquared2D(Point.GetLocation(), Player) <= FMath::Square(Radius))
 			{
 				if (!IsSeen(Point.GetLocation()))
 				{
-					Candidates.Add(Point);
+					Candidates.Add(Index);
 				}
 				// 플레이어 원이 겹쳐도 같은 지점을 다시 추가하지 않는다.
 				break;
@@ -71,16 +72,13 @@ TArray<FTransform> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTr
 	return Candidates;
 }
 
-int32 ASSpawnRules::GetNightChunkCount(int32 Total, float Percent)
+double ASSpawnRules::GetNightPointQuota(int32 Total, int32 PlayerCount,
+	int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier)
 {
-	if (Total <= 0)
+	if (Total <= 0 || PlayerCount <= 0 || CandidateCount <= 0 || ReleaseCount <= 0 ||
+		!FMath::IsFinite(DangerMultiplier) || DangerMultiplier < 0.0f)
 	{
-		return 0;
+		return 0.0;
 	}
-	return FMath::CeilToInt(FMath::Clamp(Total * static_cast<double>(Percent) / 100.0, 1.0, static_cast<double>(Total)));
-}
-
-int32 ASSpawnRules::AccumulateNightDue(int32 Due, int32 Chunk, int32 Pending)
-{
-	return static_cast<int32>(FMath::Min(static_cast<int64>(Due) + Chunk, static_cast<int64>(Pending)));
+	return static_cast<double>(Total) * PlayerCount / CandidateCount / ReleaseCount * DangerMultiplier;
 }
