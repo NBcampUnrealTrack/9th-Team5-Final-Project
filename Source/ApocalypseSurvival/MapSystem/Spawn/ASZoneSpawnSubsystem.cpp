@@ -494,6 +494,14 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Message);
 		}
 	};
+	struct FResolvedUnit
+	{
+		const FASMonsterSpawnGroupUnitEntry* Unit = nullptr;
+		UMassEntityConfigAsset* Config = nullptr;
+		TSubclassOf<AASMonsterCharacter> MonsterClass;
+		TArray<FVector> FixedLocations;
+	};
+	TArray<FResolvedUnit> ResolvedUnits;
 	for (const FASMonsterSpawnGroupUnitEntry& Unit : Units)
 	{
 		if (Unit.Count <= 0)
@@ -509,13 +517,42 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 			continue;
 		}
 
+		FResolvedUnit& Resolved = ResolvedUnits.AddDefaulted_GetRef();
+		Resolved.Unit = &Unit;
+		Resolved.Config = Config;
+		Resolved.MonsterClass = MonsterClass;
+		if (Role == EPackRole::Camp)
+		{
+			// 모든 유닛의 고정 위치를 먼저 예약해 앞선 유닛의 산개도 이 위치들을 피하게 한다.
+			for (int32 Index = 0; Index < FMath::Min(Unit.Count, Unit.LocalOffsets.Num()); ++Index)
+			{
+				FVector Location = Anchor.TransformPosition(Unit.LocalOffsets[Index]);
+				FNavLocation Projected;
+				if (NavSys && NavSys->ProjectPointToNavigation(Location, Projected,
+					FVector(NavProjectionExtentXY, NavProjectionExtentXY, NavProjectionExtentZ)))
+				{
+					Location = Projected.Location;
+				}
+				Resolved.FixedLocations.Add(Location);
+				UsedLocations.Add(Location);
+			}
+		}
+	}
+
+	for (const FResolvedUnit& Resolved : ResolvedUnits)
+	{
+		const FASMonsterSpawnGroupUnitEntry& Unit = *Resolved.Unit;
+		const bool bMass = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass;
+		UMassEntityConfigAsset* Config = Resolved.Config;
+		const TSubclassOf<AASMonsterCharacter> MonsterClass = Resolved.MonsterClass;
 		TArray<FTransform> MassTransforms;
 		for (int32 Index = 0; Index < Unit.Count; ++Index)
 		{
-			FVector BestLocation = FVector::ZeroVector;
+			const bool bFixed = Resolved.FixedLocations.IsValidIndex(Index);
+			FVector BestLocation = bFixed ? Resolved.FixedLocations[Index] : FVector::ZeroVector;
 			float BestNearestDistance = -1.0f;
-			bool bFound = false;
-			for (int32 Attempt = 0; Attempt < ScatterAttemptCount; ++Attempt)
+			bool bFound = bFixed;
+			for (int32 Attempt = 0; !bFixed && Attempt < ScatterAttemptCount; ++Attempt)
 			{
 				const float Radius = FMath::Max(0.0f, Settings.ScatterRadius) * FMath::Sqrt(Random.FRand());
 				const float Angle = 2.0f * PI * Random.FRand();
@@ -553,7 +590,10 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 			{
 				continue;
 			}
-			UsedLocations.Add(BestLocation);
+			if (!bFixed)
+			{
+				UsedLocations.Add(BestLocation);
+			}
 			const FTransform Transform(Anchor.GetRotation(), BestLocation);
 			if (bMass)
 			{
