@@ -11,13 +11,6 @@ struct APOCALYPSESURVIVAL_API FASZoneConfig
 	int32 InitialDangerLevel = ASMap::MinDangerLevel;
 };
 
-/** 호출 한 번에서 위험도가 변경된 구역. */
-struct APOCALYPSESURVIVAL_API FASMapEngineEvents
-{
-	TSet<FName> ChangedZones;
-	bool HasStateChange() const { return ChangedZones.Num() > 0; }
-};
-
 /**
  * 밤이 끝나고 낮이 시작될 때(2일차부터) 날짜별 한도 안에서 위험도를 1씩 올리는 순수 규칙 엔진.
  * 시드 셔플과 생존 플레이어 존재에 따른 확률로 증가 구역을 추첨한다.
@@ -37,8 +30,7 @@ public:
 	 * ZonesWithPlayers는 생존 플레이어가 있는 구역이다. 이미 처리한 키이면 상태를 수정하지 않고 false를 반환한다.
 	 */
 	bool BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-		const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers,
-		FASMapEngineEvents& OutEvents);
+		const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers);
 
 	bool IsZoneKnown(FName ZoneId) const { return ZoneIndex.Contains(ZoneId); }
 

@@ -147,8 +147,7 @@ void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseCont
 	}
 
 	FASMapStateSnapshot Working = MapState->GetSnapshot();
-	FASMapEngineEvents Events;
-	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers(), Events))
+	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers()))
 	{
 		WriteSnapshot(Working);
 	}

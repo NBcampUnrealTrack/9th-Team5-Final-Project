@@ -10,12 +10,6 @@ class APOCALYPSESURVIVAL_API AASCampMonsterAIController : public AASMonsterAICon
 {
 	GENERATED_BODY()
 
-public:
-	AASCampMonsterAIController();
-	/** 기반 AASMonsterAIController가 private 경로에서 밤 이벤트를 늦게 바인딩하므로 Tick으로 확인한다. */
-	virtual void Tick(float DeltaTime) override;
-
 protected:
-	virtual void OnPossess(APawn* InPawn) override;
-	virtual void OnUnPossess() override;
+	virtual bool FollowsNightPhase() const override { return false; }
 };

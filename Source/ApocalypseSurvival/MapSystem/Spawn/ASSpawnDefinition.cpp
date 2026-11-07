@@ -49,10 +49,17 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 		for (const auto& Pair : MonsterSpawnGroupTable->GetRowMap())
 		{
 			const FASMonsterSpawnGroupDataRow* Row = reinterpret_cast<const FASMonsterSpawnGroupDataRow*>(Pair.Value);
-			if (Row)
+			if (!Row)
 			{
-				GroupIndices.Add(Row->GroupIndex);
+				continue;
 			}
+			// 런타임은 같은 GroupIndex의 첫 행만 쓰므로 어느 구성인지 모호해지지 않게 막는다.
+			if (GroupIndices.Contains(Row->GroupIndex))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: MonsterSpawnGroupTable[%s] has duplicate GroupIndex %d."),
+					*AssetName, *Pair.Key.ToString(), Row->GroupIndex));
+			}
+			GroupIndices.Add(Row->GroupIndex);
 		}
 	}
 	const auto CheckGroup = [&OutErrors, &GroupIndices](int32 GroupIndex, const FString& Path)

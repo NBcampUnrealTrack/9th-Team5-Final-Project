@@ -151,6 +151,7 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	int32 ExistingCount = 0;
 	// WavePack에 없는 Mass 소환수도 처치 수에 포함되므로 살아 있는 관리 Mass 전체를 이월한다.
 	// 위에서 생존을 확인한 WavePack에서는 Actor만 세어 Mass를 중복 집계하지 않는다.
+	// 이 시스템이 만들지 않은 Actor 몬스터(레벨 배치 등)는 이월 대상이 아니다. 지금 맵에는 없다고 가정한다.
 	for (const FPackMember& Member : WavePack.Members)
 	{
 		ExistingCount += Member.Entity.IsSet() ? 0 : 1;
@@ -211,6 +212,16 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 			{
 				for (const FASMonsterSpawnGroupUnitEntry& Unit : Group->Units)
 				{
+					// 에셋이 없는 몹이 대기열에서 매번 실패해 웨이브 전체를 멈추지 않도록 밤 시작에 미리 뺀다.
+					if (Unit.Count > 0 && !IsUnitSpawnable(Unit))
+					{
+						if (Repeat == 0)
+						{
+							UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] MonsterGroupIndex %d has a unit without a loadable monster class or Mass config; it is skipped."),
+								Entry.MonsterGroupIndex);
+						}
+						continue;
+					}
 					for (int32 Index = 0; Index < Unit.Count; ++Index)
 					{
 						FASMonsterSpawnGroupUnitEntry& WaveUnit = WaveUnits.Add_GetRef(Unit);
@@ -309,7 +320,7 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 		Accumulator += ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
 			WaveReleaseCount, SpawnDefinition->DangerMultipliers[Danger - 1]) * WavePendingRounds;
 		TArray<FVector> UsedLocations;
-		for (int32 Due = FMath::FloorToInt(Accumulator); Due > 0; --Due)
+		for (int32 Due = ASSpawnRules::WholeUnitsDue(Accumulator); Due > 0; --Due)
 		{
 			if (WaveUnitIndex == WaveUnits.Num())
 			{
@@ -338,6 +349,11 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	{
 		// 완료 기준은 회차 처리이며 남은 잔량은 추가 회차를 만들지 않는다.
 		GetWorld()->GetTimerManager().ClearTimer(WaveSpawnTimer);
+		// 처치 이벤트는 이미 끝났을 수 있으므로 마지막 회차 뒤 조기 종료를 직접 다시 확인한다.
+		if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
+		{
+			GameMode->TryEndNightEarly();
+		}
 	}
 }
 
@@ -393,6 +409,15 @@ bool UASZoneSpawnSubsystem::IsSeen(const FVector& Location) const
 	// 리슨 서버/스탠드얼론 전용: 호스트의 로컬 팀 마스크는 같은 팀의 모든 시야 소스를 합친다.
 	// 시야 경계에서 몬스터가 갑자기 나타나지 않도록 버퍼 여유를 의도적으로 둔다.
 	return Manager->IsLocationInLocalVisionBuffer(Location);
+}
+
+bool UASZoneSpawnSubsystem::IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry& Unit) const
+{
+	if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
+	{
+		return Unit.MassEntityConfig.LoadSynchronous() && GetWorld()->GetSubsystem<UASMassMonsterSubsystem>();
+	}
+	return Unit.MonsterClass.LoadSynchronous() != nullptr;
 }
 
 bool UASZoneSpawnSubsystem::GetZoneDanger(FName ZoneId, int32& OutDanger) const

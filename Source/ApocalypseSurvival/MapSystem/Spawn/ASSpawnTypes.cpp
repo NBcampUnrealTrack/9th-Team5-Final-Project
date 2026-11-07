@@ -72,3 +72,8 @@ double ASSpawnRules::GetNightPointQuota(int32 Total, int32 PlayerCount,
 	}
 	return static_cast<double>(Total) * PlayerCount / CandidateCount / ReleaseCount * DangerMultiplier;
 }
+
+int32 ASSpawnRules::WholeUnitsDue(double Accumulator)
+{
+	return FMath::Max(0, FMath::FloorToInt(Accumulator + 1.0e-6));
+}

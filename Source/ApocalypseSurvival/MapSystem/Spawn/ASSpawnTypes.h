@@ -81,4 +81,6 @@ namespace ASSpawnRules
 	/** 한 회차의 지점별 몫. 플레이어 수는 밤 시작 시 PlayerArray의 접속 인원이다. */
 	APOCALYPSESURVIVAL_API double GetNightPointQuota(int32 Total, int32 PlayerCount,
 		int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier);
+	/** 누적 몫에서 지금 내보낼 정수 마릿수. 0.1을 열 번 더한 0.9999…처럼 반복 덧셈 오차로 한 마리를 잃지 않게 보정한다. */
+	APOCALYPSESURVIVAL_API int32 WholeUnitsDue(double Accumulator);
 }

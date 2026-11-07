@@ -32,8 +32,7 @@ void FASMapRuleEngine::ResetMatch(int32 InMatchSeed, FASMapStateSnapshot& State)
 }
 
 bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers,
-	FASMapEngineEvents& OutEvents)
+	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers)
 {
 	const FName PhaseKey = Context.GetPhaseKey();
 	if (ProcessedPhaseKeys.Contains(PhaseKey))
@@ -81,7 +80,6 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 		{
 			++Zone->DangerLevel;
 			++RaisedZoneCount;
-			OutEvents.ChangedZones.Add(Zone->ZoneId);
 			if (RaisedZoneCount == Quota)
 			{
 				break;

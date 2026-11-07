@@ -103,6 +103,8 @@ private:
 	bool IsDay() const;
 	bool IsNight() const;
 	bool IsSeen(const FVector& Location) const;
+	/** 몬스터 클래스나 Mass 설정을 실제로 불러올 수 있는지 확인한다. */
+	bool IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry& Unit) const;
 	bool GetZoneDanger(FName ZoneId, int32& OutDanger) const;
 	TArray<FVector> GetLivingPlayerLocations() const;
 

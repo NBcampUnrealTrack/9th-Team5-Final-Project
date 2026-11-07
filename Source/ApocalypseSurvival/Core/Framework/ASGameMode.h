@@ -57,6 +57,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
 	void ReportWaveSpawned(int32 Count);
 	
+	// 밤에 웨이브 몬스터 모두 처치 시 밤 종료 (보스 날은 보스 포함)
+	void TryEndNightEarly();
+	
 	// 적이 죽었을 때 호출. Killer는 처치한 플레이어의 컨트롤러 (없으면 nullptr)
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
 	void OnEnemyKilled(AController* Killer);
@@ -220,8 +223,6 @@ protected:
 	void OnNightTimeUp();
 	void EndGame(bool bVictory);
 	
-	// 밤에 웨이브 몬스터 모두 처치 시 밤 종료 (보스 날은 보스 포함)
-	void TryEndNightEarly();
 	// 보스를 잡았는가
 	bool bBossDefeatedThisNight = false;
 	
