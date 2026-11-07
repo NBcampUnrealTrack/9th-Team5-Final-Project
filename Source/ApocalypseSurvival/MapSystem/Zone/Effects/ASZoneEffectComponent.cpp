@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "AbilitySystemComponent.h"
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
@@ -107,6 +108,7 @@ void UASZoneEffectComponent::BindMapState(UASMapStateComponent* NewMapState)
 
 void UASZoneEffectComponent::UpdateEffects()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASZoneEffect_Update);
 	UWorld* World = GetWorld();
 	if (!bRunning || bUpdating || !World || World->GetNetMode() == NM_Client || !GetOwner() || !GetOwner()->HasAuthority())
 	{

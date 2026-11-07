@@ -1,20 +1,17 @@
 ﻿#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 
 #include "ApocalypseSurvival.h"
-#include "AbilitySystemComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerState.h"
-#include "GAS/ASAbilityTags.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Spawn/ASCampMonsterAIController.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
 #include "MapSystem/Zone/Core/ASMapDefinition.h"
 #include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
@@ -34,6 +31,19 @@ namespace
 	// 내비게이션 투영의 수평/수직 탐색 범위.
 	constexpr float NavProjectionExtentXY = 100.0f;
 	constexpr float NavProjectionExtentZ = 500.0f;
+
+	// 캠프 재시도는 흔하므로 조용히 기록하고, 웨이브 실패는 경고한다.
+	void LogSpawnFailure(bool bCamp, const FString& Message)
+	{
+		if (bCamp)
+		{
+			UE_LOG(LogApocalypseSurvival, Verbose, TEXT("%s"), *Message);
+		}
+		else
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Message);
+		}
+	}
 
 	template <typename T>
 	void Shuffle(TArray<T>& Items, FRandomStream& Random)
@@ -369,15 +379,8 @@ bool UASZoneSpawnSubsystem::IsNight() const
 
 bool UASZoneSpawnSubsystem::IsSeen(const FVector& Location) const
 {
-	if (!FogOfWarManager.IsValid())
-	{
-		for (TActorIterator<AASFogOfWarManager> It(GetWorld()); It; ++It)
-		{
-			FogOfWarManager = *It;
-			break;
-		}
-	}
-	const AASFogOfWarManager* Manager = FogOfWarManager.Get();
+	const UASVisionWorldSubsystem* Vision = UASVisionWorldSubsystem::Get(this);
+	const AASFogOfWarManager* Manager = Vision ? Vision->GetFogOfWarManager() : nullptr;
 	if (!Manager)
 	{
 		return false;
@@ -406,22 +409,12 @@ bool UASZoneSpawnSubsystem::GetZoneDanger(FName ZoneId, int32& OutDanger) const
 
 TArray<FVector> UASZoneSpawnSubsystem::GetLivingPlayerLocations() const
 {
+	TArray<const APawn*> Pawns;
+	ASMapAbilityUtils::GetLivingPlayerPawns(GetWorld(), Pawns);
 	TArray<FVector> Locations;
-	if (const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>())
+	for (const APawn* Pawn : Pawns)
 	{
-		for (const APlayerState* PlayerState : GameState->PlayerArray)
-		{
-			const APawn* Pawn = IsValid(PlayerState) ? PlayerState->GetPawn() : nullptr;
-			if (!IsValid(Pawn))
-			{
-				continue;
-			}
-			const UAbilitySystemComponent* AbilitySystem = ASMapAbilityUtils::FindAbilitySystemComponent(Pawn);
-			if (AbilitySystem && !AbilitySystem->HasMatchingGameplayTag(ASGameplayTags::State_Dead))
-			{
-				Locations.Add(Pawn->GetActorLocation());
-			}
-		}
+		Locations.Add(Pawn->GetActorLocation());
 	}
 	return Locations;
 }
@@ -516,17 +509,6 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 	UASMassMonsterSubsystem* Mass = World->GetSubsystem<UASMassMonsterSubsystem>();
 	TArray<FVector> LocalLocations;
 	TArray<FVector>& UsedLocations = BatchLocations ? *BatchLocations : LocalLocations;
-	const auto LogSpawnFailure = [Role](const FString& Message)
-	{
-		if (Role == EPackRole::Camp)
-		{
-			UE_LOG(LogApocalypseSurvival, Verbose, TEXT("%s"), *Message);
-		}
-		else
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Message);
-		}
-	};
 	struct FResolvedUnit
 	{
 		const FASMonsterSpawnGroupUnitEntry* Unit = nullptr;
@@ -546,7 +528,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		const TSubclassOf<AASMonsterCharacter> MonsterClass = bMass ? nullptr : Unit.MonsterClass.LoadSynchronous();
 		if ((bMass && (!Config || !Mass)) || (!bMass && !MonsterClass))
 		{
-			LogSpawnFailure(TEXT("[ZoneSpawn] Unavailable monster class or Mass config/subsystem."));
+			LogSpawnFailure(Role == EPackRole::Camp, TEXT("[ZoneSpawn] Unavailable monster class or Mass config/subsystem."));
 			continue;
 		}
 
@@ -581,110 +563,141 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		TArray<FTransform> MassTransforms;
 		for (int32 Index = 0; Index < Unit.Count; ++Index)
 		{
-			const bool bFixed = Resolved.FixedLocations.IsValidIndex(Index);
-			FVector BestLocation = bFixed ? Resolved.FixedLocations[Index] : FVector::ZeroVector;
-			float BestNearestDistance = -1.0f;
-			bool bFound = bFixed;
-			for (int32 Attempt = 0; !bFixed && Attempt < ScatterAttemptCount; ++Attempt)
+			FVector Location;
+			if (Resolved.FixedLocations.IsValidIndex(Index))
 			{
-				const float Radius = FMath::Max(0.0f, Settings.ScatterRadius) * FMath::Sqrt(Random.FRand());
-				const float Angle = 2.0f * PI * Random.FRand();
-				FVector Location = Anchor.GetLocation() + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0.0f);
-				if (NavSys)
-				{
-					FNavLocation Projected;
-					if (!NavSys->ProjectPointToNavigation(Location, Projected, FVector(NavProjectionExtentXY, NavProjectionExtentXY, NavProjectionExtentZ)))
-					{
-						continue;
-					}
-					Location = Projected.Location;
-				}
-				if (Role == EPackRole::Wave && IsSeen(Location))
+				Location = Resolved.FixedLocations[Index];
+			}
+			else
+			{
+				if (!FindScatterLocation(Anchor, Settings, Role, UsedLocations, NavSys, Location))
 				{
 					continue;
 				}
-				float NearestDistance = TNumericLimits<float>::Max();
-				for (const FVector& Used : UsedLocations)
-				{
-					NearestDistance = FMath::Min(NearestDistance, static_cast<float>(FVector::Dist2D(Location, Used)));
-				}
-				if (NearestDistance > BestNearestDistance)
-				{
-					BestNearestDistance = NearestDistance;
-					BestLocation = Location;
-					bFound = true;
-				}
-				if (NearestDistance >= FMath::Max(0.0f, Settings.MinSpawnSpacing))
-				{
-					break;
-				}
+				UsedLocations.Add(Location);
 			}
-			if (!bFound || (Role == EPackRole::Wave && BestNearestDistance < FMath::Max(0.0f, Settings.MinSpawnSpacing)))
-			{
-				continue;
-			}
-			if (!bFixed)
-			{
-				UsedLocations.Add(BestLocation);
-			}
-			const FTransform Transform(Anchor.GetRotation(), BestLocation);
+			const FTransform Transform(Anchor.GetRotation(), Location);
 			if (bMass)
 			{
 				MassTransforms.Add(Transform);
-				continue;
 			}
-
-			AASMonsterCharacter* Monster = World->SpawnActorDeferred<AASMonsterCharacter>(MonsterClass,
-				Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
-			if (Monster)
+			else
 			{
-				const FASMassMonsterHomeSettings& Home = Settings.Home;
-				Monster->SetDayBehavior(Role == EPackRole::Wave ? EASMonsterDayBehavior::NightOnly : EASMonsterDayBehavior::ProximityAggro);
-				if (Role != EPackRole::Wave)
-				{
-					Monster->ConfigureSpawnHome(BestLocation, Home.LeashRadius, Home.ReturnAcceptanceRadius,
-						Home.ReturnHealthPercentPerSecond, Home.DetectionRadius, Home.LoseTargetRadius,
-						Home.ReturnMoveSpeedMultiplier);
-				}
-				if (Role == EPackRole::Camp)
-				{
-					Monster->AIControllerClass = AASCampMonsterAIController::StaticClass();
-				}
-				Monster->FinishSpawning(Transform);
-				if (Role == EPackRole::Wave && IsSeen(Monster->GetActorLocation()))
-				{
-					Monster->Destroy();
-					continue;
-				}
-				FPackMember& Member = Pack.Members.AddDefaulted_GetRef();
-				Member.Actor = Monster;
-				FVector Location;
-				Member.bDeathHandled = !GetAliveMemberLocation(Member, Location);
+				SpawnActorUnit(MonsterClass, Transform, Settings, Role, Pack);
 			}
 		}
 		if (!MassTransforms.IsEmpty())
 		{
-			TArray<FMassEntityHandle> Entities;
-			const FASMassMonsterSpawnResult Result = Mass->SpawnMonsters(*Config, MassTransforms,
-				Role == EPackRole::Wave ? EASMassMonsterWorldBehavior::NightAssault : EASMassMonsterWorldBehavior::DayTerritory, Entities);
-			if (!Result.IsSuccess())
-			{
-				LogSpawnFailure(FString::Printf(TEXT("[ZoneSpawn] Mass spawn failed: %s"), *Result.ErrorMessage));
-			}
-			if (Role != EPackRole::Wave)
-			{
-				Mass->ConfigureMonsterHomes(Entities, Settings.Home);
-			}
-			for (const FMassEntityHandle Entity : Entities)
-			{
-				FPackMember& Member = Pack.Members.AddDefaulted_GetRef();
-				Member.Entity = Entity;
-				FVector Location;
-				Member.bDeathHandled = !GetAliveMemberLocation(Member, Location);
-			}
+			SpawnMassUnits(*Config, MassTransforms, Settings, Role, Pack);
 		}
 	}
 	return Pack;
+}
+
+bool UASZoneSpawnSubsystem::FindScatterLocation(const FTransform& Anchor, const FASZoneSpawnSettings& Settings, EPackRole Role,
+	const TArray<FVector>& UsedLocations, const UNavigationSystemV1* NavSys, FVector& OutLocation)
+{
+	const float MinSpacing = FMath::Max(0.0f, Settings.MinSpawnSpacing);
+	float BestNearestDistance = -1.0f;
+	bool bFound = false;
+	for (int32 Attempt = 0; Attempt < ScatterAttemptCount; ++Attempt)
+	{
+		const float Radius = FMath::Max(0.0f, Settings.ScatterRadius) * FMath::Sqrt(Random.FRand());
+		const float Angle = 2.0f * PI * Random.FRand();
+		FVector Location = Anchor.GetLocation() + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0.0f);
+		if (NavSys)
+		{
+			FNavLocation Projected;
+			if (!NavSys->ProjectPointToNavigation(Location, Projected, FVector(NavProjectionExtentXY, NavProjectionExtentXY, NavProjectionExtentZ)))
+			{
+				continue;
+			}
+			Location = Projected.Location;
+		}
+		if (Role == EPackRole::Wave && IsSeen(Location))
+		{
+			continue;
+		}
+		float NearestDistance = TNumericLimits<float>::Max();
+		for (const FVector& Used : UsedLocations)
+		{
+			NearestDistance = FMath::Min(NearestDistance, static_cast<float>(FVector::Dist2D(Location, Used)));
+		}
+		if (NearestDistance > BestNearestDistance)
+		{
+			BestNearestDistance = NearestDistance;
+			OutLocation = Location;
+			bFound = true;
+		}
+		if (NearestDistance >= MinSpacing)
+		{
+			break;
+		}
+	}
+	// 캠프는 간격이 모자라도 가장 먼 자리를 쓴다. 웨이브는 다음 회차로 미룬다.
+	return bFound && (Role != EPackRole::Wave || BestNearestDistance >= MinSpacing);
+}
+
+void UASZoneSpawnSubsystem::SpawnActorUnit(TSubclassOf<AASMonsterCharacter> MonsterClass, const FTransform& Transform,
+	const FASZoneSpawnSettings& Settings, EPackRole Role, FSpawnPack& Pack)
+{
+	AASMonsterCharacter* Monster = GetWorld()->SpawnActorDeferred<AASMonsterCharacter>(MonsterClass,
+		Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (!Monster)
+	{
+		return;
+	}
+	const FASMassMonsterHomeSettings& Home = Settings.Home;
+	Monster->SetDayBehavior(Role == EPackRole::Wave ? EASMonsterDayBehavior::NightOnly : EASMonsterDayBehavior::ProximityAggro);
+	if (Role != EPackRole::Wave)
+	{
+		Monster->ConfigureSpawnHome(Transform.GetLocation(), Home.LeashRadius, Home.ReturnAcceptanceRadius,
+			Home.ReturnHealthPercentPerSecond, Home.DetectionRadius, Home.LoseTargetRadius,
+			Home.ReturnMoveSpeedMultiplier);
+	}
+	if (Role == EPackRole::Camp)
+	{
+		Monster->AIControllerClass = AASCampMonsterAIController::StaticClass();
+	}
+	Monster->FinishSpawning(Transform);
+	// 충돌 보정으로 밀려 시야 안에 들어간 웨이브 Actor는 바로 지운다.
+	if (Role == EPackRole::Wave && IsSeen(Monster->GetActorLocation()))
+	{
+		Monster->Destroy();
+		return;
+	}
+	AddPackMember(Pack, Monster, FMassEntityHandle());
+}
+
+void UASZoneSpawnSubsystem::SpawnMassUnits(UMassEntityConfigAsset& Config, TConstArrayView<FTransform> Transforms,
+	const FASZoneSpawnSettings& Settings, EPackRole Role, FSpawnPack& Pack)
+{
+	UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>();
+	TArray<FMassEntityHandle> Entities;
+	const FASMassMonsterSpawnResult Result = Mass->SpawnMonsters(Config, Transforms,
+		Role == EPackRole::Wave ? EASMassMonsterWorldBehavior::NightAssault : EASMassMonsterWorldBehavior::DayTerritory, Entities);
+	if (!Result.IsSuccess())
+	{
+		LogSpawnFailure(Role == EPackRole::Camp, FString::Printf(TEXT("[ZoneSpawn] Mass spawn failed: %s"), *Result.ErrorMessage));
+	}
+	if (Role != EPackRole::Wave)
+	{
+		Mass->ConfigureMonsterHomes(Entities, Settings.Home);
+	}
+	for (const FMassEntityHandle Entity : Entities)
+	{
+		AddPackMember(Pack, nullptr, Entity);
+	}
+}
+
+void UASZoneSpawnSubsystem::AddPackMember(FSpawnPack& Pack, AASMonsterCharacter* Actor, FMassEntityHandle Entity) const
+{
+	FPackMember& Member = Pack.Members.AddDefaulted_GetRef();
+	Member.Actor = Actor;
+	Member.Entity = Entity;
+	// 생성 직후 이미 죽은 개체는 정산 대상에서 뺀다.
+	FVector Location;
+	Member.bDeathHandled = !GetAliveMemberLocation(Member, Location);
 }
 
 void UASZoneSpawnSubsystem::GatherCamps()

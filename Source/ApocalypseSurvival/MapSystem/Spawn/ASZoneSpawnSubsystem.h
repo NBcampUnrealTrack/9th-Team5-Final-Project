@@ -2,15 +2,17 @@
 
 #include "CoreMinimal.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
+#include "MapSystem/Spawn/ASSpawnPointTypes.h"
 #include "MapSystem/Spawn/ASSpawnTypes.h"
 #include "Mass/EntityHandle.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASZoneSpawnSubsystem.generated.h"
 
-class AASFogOfWarManager;
 class AASMapZone;
 class AASMonsterCharacter;
 class UASSpawnDefinition;
+class UMassEntityConfigAsset;
+class UNavigationSystemV1;
 
 /** 서버의 구역별 낮 캠프와 전역 밤 웨이브 생성을 관리한다. */
 UCLASS()
@@ -87,6 +89,14 @@ private:
 	FSpawnPack SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
 		const FTransform& Anchor, const FASZoneSpawnSettings& Settings,
 		EPackRole Role, TArray<FVector>* BatchLocations = nullptr);
+	/** 기준점 주변 NavMesh 위에서 이미 쓴 위치와 가장 멀리 떨어진 자리를 찾는다. 웨이브는 보이는 자리와 간격 미달을 버린다. */
+	bool FindScatterLocation(const FTransform& Anchor, const FASZoneSpawnSettings& Settings, EPackRole Role,
+		const TArray<FVector>& UsedLocations, const UNavigationSystemV1* NavSys, FVector& OutLocation);
+	void SpawnActorUnit(TSubclassOf<AASMonsterCharacter> MonsterClass, const FTransform& Transform,
+		const FASZoneSpawnSettings& Settings, EPackRole Role, FSpawnPack& Pack);
+	void SpawnMassUnits(UMassEntityConfigAsset& Config, TConstArrayView<FTransform> Transforms,
+		const FASZoneSpawnSettings& Settings, EPackRole Role, FSpawnPack& Pack);
+	void AddPackMember(FSpawnPack& Pack, AASMonsterCharacter* Actor, FMassEntityHandle Entity) const;
 	bool GetAliveMemberLocation(const FPackMember& Member, FVector& Out) const;
 	bool IsMassDeathPending(const FPackMember& Member) const;
 	bool HasLivingMembers(const FSpawnPack& Pack) const;
@@ -114,6 +124,5 @@ private:
 	/** (구역, 원본 지점 인덱스)별 소수 잔량과 배치에 실패한 정수 수량. */
 	TMap<TWeakObjectPtr<AASMapZone>, TMap<int32, double>> WavePointAccumulators;
 	FSpawnPack WavePack;
-	mutable TWeakObjectPtr<AASFogOfWarManager> FogOfWarManager;
 	TArray<FCamp> Camps;
 };

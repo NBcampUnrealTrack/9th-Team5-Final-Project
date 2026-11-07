@@ -37,6 +37,7 @@ class APOCALYPSESURVIVAL_API UASMapWidget : public UUserWidget
 public:
 	UASMapWidget(const FObjectInitializer& ObjectInitializer);
 
+	/** 마지막으로 수집한 마커 위치. 로컬 PIE 테스트가 리플렉션으로 확인한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
 	TArray<FVector> GetMassEnemyMarkerLocations() const { return MassEnemyMarkerLocations; }
 

@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "MapSystem/Zone/Core/ASMapTypes.h"
-#include "MapSystem/Spawn/ASSpawnTypes.h"
+#include "MapSystem/Spawn/ASSpawnPointTypes.h"
 #include "ASMapZone.generated.h"
 
 class UASMapPolygonAreaComponent;
@@ -102,6 +102,9 @@ public:
 	/** 모든 다각형 오류에 구역 ID와 컴포넌트 이름을 붙여 추가한다. */
 	bool ValidateArea(TArray<FString>& OutErrors) const;
 
+	/** 이 구역 하나만으로 판단할 수 있는 검사. 맵 초기화를 막는 문제는 OutErrors, 나머지는 OutWarnings에 추가한다. */
+	void ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWarnings) const;
+
 	/** 직접 이동할 수 있는 구역. 어느 한쪽에서만 지정해도 양방향으로 연결된다. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Map")
 	TArray<TObjectPtr<AASMapZone>> AdjacentZones;
@@ -150,7 +153,7 @@ private:
 
 	/**
 	 * 뷰포트 위젯으로 편집하는 액터 기준 상대 리스폰 지점.
-	 * UASMapFunctionLibrary::GetZoneRespawnPoints가 구역 정보와 함께 스폰 시스템에 반환한다.
+	 * UASMapFunctionLibrary::GetZoneRespawnPoints가 구역 정보와 함께 반환한다. 게임 리스폰은 AASRespawnPoint를 쓴다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true", MakeEditWidget))
 	TArray<FTransform> RespawnPoints;

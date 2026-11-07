@@ -86,6 +86,14 @@ struct APOCALYPSESURVIVAL_API FASMapStateSnapshot
 	bool bMapRunning = false;
 
 	const FASZoneRuntimeState* FindZone(FName ZoneId) const;
+
+	bool operator==(const FASMapStateSnapshot& Other) const
+	{
+		return Zones == Other.Zones && CurrentPhase == Other.CurrentPhase && MatchId == Other.MatchId
+			&& bMapReady == Other.bMapReady && bMapRunning == Other.bMapRunning;
+	}
+
+	bool operator!=(const FASMapStateSnapshot& Other) const { return !(*this == Other); }
 };
 
 /** 스폰 시스템에 전달하는 월드 공간 지점과 구역 정보. */

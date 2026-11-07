@@ -2,16 +2,6 @@
 
 #include "Math/RandomStream.h"
 
-FASZoneSpawnSettings::FASZoneSpawnSettings()
-{
-	Home.LeashRadius = 2000.0f;
-	Home.ReturnAcceptanceRadius = 100.0f;
-	Home.DetectionRadius = 1000.0f;
-	Home.LoseTargetRadius = 1400.0f;
-	Home.ReturnHealthPercentPerSecond = 5.0f;
-	Home.ReturnMoveSpeedMultiplier = 3.0f;
-}
-
 bool ASSpawnRules::IsDangerInRange(int32 Danger, int32 Min, int32 Max)
 {
 	return Danger >= Min && Danger <= Max;

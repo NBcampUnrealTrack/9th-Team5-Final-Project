@@ -4,42 +4,9 @@
 #include "Containers/ArrayView.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "Engine/DataTable.h"
-#include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
 #include "ASSpawnTypes.generated.h"
 
 struct FRandomStream;
-
-/** 공통 상대 지점. 양수 CampId는 구역 안에서 고유하며 0은 일반 지점이다. */
-USTRUCT(BlueprintType)
-struct APOCALYPSESURVIVAL_API FASZoneSpawnPointEntry
-{
-	GENERATED_BODY()
-
-	/** 구역 액터 기준 상대 변환. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (MakeEditWidget))
-	FTransform Transform = FTransform::Identity;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
-	int32 CampId = 0;
-};
-
-/** 구역 안에서 공유하는 분산 배치와 낮 몬스터 귀환 설정. */
-USTRUCT(BlueprintType)
-struct APOCALYPSESURVIVAL_API FASZoneSpawnSettings
-{
-	GENERATED_BODY()
-
-	FASZoneSpawnSettings();
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0", Units = "cm"))
-	float ScatterRadius = 300.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0", Units = "cm"))
-	float MinSpawnSpacing = 90.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn")
-	FASMassMonsterHomeSettings Home;
-};
 
 /** 구역별 캠프 후보. 같은 CampId의 행을 현재 위험도로 필터링한 뒤 가중 추첨한다. */
 USTRUCT(BlueprintType)

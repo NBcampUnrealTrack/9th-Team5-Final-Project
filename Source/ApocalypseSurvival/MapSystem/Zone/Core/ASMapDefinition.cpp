@@ -1,5 +1,7 @@
 ﻿#include "MapSystem/Zone/Core/ASMapDefinition.h"
 
+#include "MapSystem/Shared/ASMapCoords.h"
+
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -119,10 +121,7 @@ FLinearColor UASMapDefinition::GetDangerColor(int32 DangerLevel) const
 
 FVector2D UASMapDefinition::WorldToMapUV(const FVector& WorldLocation) const
 {
-	const FVector2D Size = GetMapWorldSize();
-	return FVector2D(
-		(WorldLocation.Y - MapWorldMin.Y) / Size.Y,
-		1.0 - (WorldLocation.X - MapWorldMin.X) / Size.X);
+	return ASMapCoords::WorldToUV(FVector2D(WorldLocation), MapWorldMin, GetMapWorldSize());
 }
 
 #if WITH_EDITOR

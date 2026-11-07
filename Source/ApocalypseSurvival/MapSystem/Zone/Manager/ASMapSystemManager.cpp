@@ -1,17 +1,13 @@
 ﻿#include "MapSystem/Zone/Manager/ASMapSystemManager.h"
 
 #include "ApocalypseSurvival.h"
-#include "AbilitySystemComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerState.h"
-#include "GAS/ASAbilityTags.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
-#include "MapSystem/Shared/ASMapShapeUtils.h"
 #include "MapSystem/Zone/Core/ASMapDefinition.h"
+#include "MapSystem/Zone/Core/ASMapLevelValidation.h"
 #include "MapSystem/Zone/Core/ASMapStateComponent.h"
 #include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
@@ -64,7 +60,7 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 		}
 		CollectLevelZones();
 		BuildZoneConfigs(ZoneConfigs);
-		ValidateLevel(ZoneConfigs, ValidationErrors);
+		ValidateLevel(ValidationErrors);
 		LogZoneOverlaps();
 	}
 
@@ -86,28 +82,25 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 		}
 
 		// 이전 초기화 성공의 준비 플래그를 남기지 않는다.
-		if (UASMapStateComponent* State = MapState.Get())
+		if (const UASMapStateComponent* State = MapState.Get())
 		{
-			if (State->GetSnapshot().bMapReady)
-			{
-				FASMapStateSnapshot Snapshot = State->GetSnapshot();
-				Snapshot.bMapReady = false;
-				Snapshot.bMapRunning = false;
-				State->ServerWriteSnapshot(Snapshot);
-			}
+			FASMapStateSnapshot Snapshot = State->GetSnapshot();
+			Snapshot.bMapReady = false;
+			Snapshot.bMapRunning = false;
+			WriteSnapshot(Snapshot);
 		}
 		return false;
 	}
 
 	RuleEngine.Configure(ZoneConfigs);
 
-	UASMapStateComponent* State = MapState.Get();
+	const UASMapStateComponent* State = MapState.Get();
 
 	FASMapStateSnapshot Snapshot = State->GetSnapshot();
 	RuleEngine.ResetMatch(0, Snapshot);
 	Snapshot.bMapReady = true;
 	Snapshot.bMapRunning = false;
-	State->ServerWriteSnapshot(Snapshot);
+	WriteSnapshot(Snapshot);
 
 	bMapReady = true;
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map ready: %d zones from %s."), ZoneConfigs.Num(), *MapDefinition->GetName());
@@ -125,12 +118,12 @@ bool AASMapSystemManager::StartMap(int32 InMatchSeed)
 
 	MatchSeed = InMatchSeed;
 
-	UASMapStateComponent* State = MapState.Get();
+	const UASMapStateComponent* State = MapState.Get();
 	FASMapStateSnapshot Snapshot = State->GetSnapshot();
 	Snapshot.MatchId += 1;
 	RuleEngine.ResetMatch(MatchSeed, Snapshot);
 	Snapshot.bMapRunning = true;
-	State->ServerWriteSnapshot(Snapshot);
+	WriteSnapshot(Snapshot);
 
 	bMapRunning = true;
 
@@ -153,12 +146,11 @@ void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseCont
 		return;
 	}
 
-	const TMap<FName, FASZonePlayerPresence> PlayerPresence = BuildPlayerPresence();
 	FASMapStateSnapshot Working = MapState->GetSnapshot();
 	FASMapEngineEvents Events;
-	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, PlayerPresence, Events))
+	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers(), Events))
 	{
-		CommitEvents(Working, Events);
+		WriteSnapshot(Working);
 	}
 }
 
@@ -174,49 +166,34 @@ void AASMapSystemManager::StopMap()
 	if (UASMapStateComponent* State = MapState.Get())
 	{
 		FASMapStateSnapshot Working = State->GetSnapshot();
-		FASMapEngineEvents Events;
 		Working.bMapRunning = false;
-		CommitEvents(Working, Events);
+		WriteSnapshot(Working);
 	}
 
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map stopped. Final zone state kept for results."));
 }
 
-TMap<FName, FASZonePlayerPresence> AASMapSystemManager::BuildPlayerPresence() const
+TSet<FName> AASMapSystemManager::BuildZonesWithPlayers() const
 {
-	TMap<FName, FASZonePlayerPresence> PlayerPresence;
+	TSet<FName> ZonesWithPlayers;
 	UWorld* World = GetWorld();
-	const UASMapStateComponent* State = MapState.Get();
-	if (!HasAuthority() || !World || !State)
+	if (!HasAuthority() || !World)
 	{
-		return PlayerPresence;
+		return ZonesWithPlayers;
 	}
 
-	// 빈 구역도 플레이어 없음으로 포함하며 호출할 때마다 새로 조사한다.
-	for (const FASZoneRuntimeState& Zone : State->GetSnapshot().Zones)
+	// 호출할 때마다 새로 조사한다. 구역 밖의 플레이어는 어느 구역에도 넣지 않는다.
+	TArray<const APawn*> Pawns;
+	ASMapAbilityUtils::GetLivingPlayerPawns(World, Pawns);
+	for (const APawn* Pawn : Pawns)
 	{
-		PlayerPresence.Add(Zone.ZoneId);
-	}
-	if (const AGameStateBase* GameState = World->GetGameState())
-	{
-		for (const APlayerState* PlayerState : GameState->PlayerArray)
+		const FName ZoneId = FindZoneAtLocation(Pawn->GetActorLocation());
+		if (!ZoneId.IsNone())
 		{
-			const APawn* Pawn = IsValid(PlayerState) ? PlayerState->GetPawn() : nullptr;
-			if (!IsValid(Pawn))
-			{
-				continue;
-			}
-			const UAbilitySystemComponent* AbilitySystem = ASMapAbilityUtils::FindAbilitySystemComponent(Pawn);
-			if (AbilitySystem && !AbilitySystem->HasMatchingGameplayTag(ASGameplayTags::State_Dead))
-			{
-				if (FASZonePlayerPresence* ZonePresence = PlayerPresence.Find(FindZoneAtLocation(Pawn->GetActorLocation())))
-				{
-					ZonePresence->bHasPlayers = true;
-				}
-			}
+			ZonesWithPlayers.Add(ZoneId);
 		}
 	}
-	return PlayerPresence;
+	return ZonesWithPlayers;
 }
 
 bool AASMapSystemManager::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
@@ -246,35 +223,10 @@ void AASMapSystemManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AASMapSystemManager::CommitEvents(const FASMapStateSnapshot& WorkingState, const FASMapEngineEvents& Events)
-{
-	WriteSnapshot(WorkingState);
-	for (const FASZoneRuntimeState& ZoneState : WorkingState.Zones)
-	{
-		if (Events.ChangedZones.Contains(ZoneState.ZoneId))
-		{
-			OnZoneStateChanged.Broadcast(ZoneState.ZoneId, ZoneState);
-		}
-	}
-}
-
 void AASMapSystemManager::WriteSnapshot(const FASMapStateSnapshot& WorkingState)
 {
-	UASMapStateComponent* State = MapState.Get();
-	if (!State)
-	{
-		return;
-	}
-
-	// MapState 스냅샷만 저장된 사본이다. 변경이 없으면 기록을 생략한다.
-	const FASMapStateSnapshot& Current = State->GetSnapshot();
-	const bool bChanged = Current.Zones != WorkingState.Zones
-		|| Current.CurrentPhase != WorkingState.CurrentPhase
-		|| Current.MatchId != WorkingState.MatchId
-		|| Current.bMapReady != WorkingState.bMapReady
-		|| Current.bMapRunning != WorkingState.bMapRunning;
-
-	if (bChanged)
+	// MapState 스냅샷만 저장된 사본이다. 변경 여부는 MapState가 판단한다.
+	if (UASMapStateComponent* State = MapState.Get())
 	{
 		State->ServerWriteSnapshot(WorkingState);
 	}
@@ -306,42 +258,15 @@ void AASMapSystemManager::BuildZoneConfigs(TArray<FASZoneConfig>& OutConfigs) co
 	}
 
 	const TArray<AASMapZone*>& Zones = Subsystem->GetZones();
-	TMap<FName, int32> ConfigIndices;
 	for (const AASMapZone* Zone : Zones)
 	{
-		ConfigIndices.Add(Zone->GetZoneId(), OutConfigs.Num());
 		FASZoneConfig& Config = OutConfigs.AddDefaulted_GetRef();
 		Config.ZoneId = Zone->GetZoneId();
 		Config.InitialDangerLevel = Zone->GetInitialDangerLevel();
 	}
-
-	for (const AASMapZone* Zone : Zones)
-	{
-		const int32 ZoneIndex = ConfigIndices.FindChecked(Zone->GetZoneId());
-		for (const AASMapZone* AdjacentZone : Zone->GetAdjacentZones())
-		{
-			if (!IsValid(AdjacentZone) || AdjacentZone->GetZoneId() == Zone->GetZoneId())
-			{
-				continue;
-			}
-
-			if (const int32* AdjacentIndex = ConfigIndices.Find(AdjacentZone->GetZoneId()))
-			{
-				// 어느 한쪽에만 적혀 있어도 같은 양방향 연결을 생성한다.
-				OutConfigs[ZoneIndex].AdjacentZoneIds.AddUnique(AdjacentZone->GetZoneId());
-				OutConfigs[*AdjacentIndex].AdjacentZoneIds.AddUnique(Zone->GetZoneId());
-			}
-		}
-	}
-
-	// 액터와 배열의 편집 순서에 관계없이 규칙 입력 순서를 일정하게 유지한다.
-	for (FASZoneConfig& Config : OutConfigs)
-	{
-		Config.AdjacentZoneIds.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
-	}
 }
 
-bool AASMapSystemManager::ValidateLevel(const TArray<FASZoneConfig>& ZoneConfigs, TArray<FString>& OutErrors) const
+bool AASMapSystemManager::ValidateLevel(TArray<FString>& OutErrors) const
 {
 	const UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
 	if (!Subsystem)
@@ -349,71 +274,13 @@ bool AASMapSystemManager::ValidateLevel(const TArray<FASZoneConfig>& ZoneConfigs
 		OutErrors.Add(TEXT("ValidateLevel: map subsystem missing."));
 		return false;
 	}
-	const int32 InitialErrorCount = OutErrors.Num();
-	const TArray<AASMapZone*>& LevelZones = Subsystem->GetZones();
-	if (LevelZones.IsEmpty())
+	TArray<FString> Warnings;
+	const bool bValid = ASMapLevelValidation::ValidateZones(Subsystem->GetZones(), OutErrors, Warnings);
+	for (const FString& Warning : Warnings)
 	{
-		OutErrors.Add(TEXT("ValidateLevel: no zone actors in the level."));
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Warning);
 	}
-	TMap<FName, int32> LevelZoneCounts;
-	for (const AASMapZone* Zone : LevelZones)
-	{
-		if (Zone->GetZoneId().IsNone())
-		{
-			OutErrors.Add(FString::Printf(TEXT("Zone actor %s has no ZoneId."), *Zone->GetName()));
-		}
-		else
-		{
-			LevelZoneCounts.FindOrAdd(Zone->GetZoneId())++;
-		}
-		if (Zone->GetInitialDangerLevel() < ASMap::MinDangerLevel || Zone->GetInitialDangerLevel() > ASMap::MaxDangerLevel)
-		{
-			OutErrors.Add(FString::Printf(TEXT("Zone actor %s: InitialDangerLevel is outside 1..5."), *Zone->GetName()));
-		}
-		if (!Zone->HasAreaShapes())
-		{
-			OutErrors.Add(FString::Printf(TEXT("Zone actor %s (%s) has no area shapes."), *Zone->GetName(), *Zone->GetZoneId().ToString()));
-		}
-		Zone->ValidateArea(OutErrors);
-		TArray<FString> SpawnWarnings;
-		Zone->ValidateSpawnPoints(SpawnWarnings);
-		for (const FString& Warning : SpawnWarnings)
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Warning);
-		}
-		for (const AASMapZone* AdjacentZone : Zone->GetAdjacentZones())
-		{
-			if (!IsValid(AdjacentZone))
-			{
-				OutErrors.Add(FString::Printf(TEXT("Zone actor %s lists a null adjacent zone."), *Zone->GetName()));
-			}
-			else if (AdjacentZone == Zone)
-			{
-				OutErrors.Add(FString::Printf(TEXT("Zone actor %s lists itself as adjacent."), *Zone->GetName()));
-			}
-			else if (!LevelZones.Contains(AdjacentZone))
-			{
-				OutErrors.Add(FString::Printf(TEXT("Zone actor %s lists an unregistered adjacent zone %s."), *Zone->GetName(), *AdjacentZone->GetName()));
-			}
-		}
-	}
-	for (const TPair<FName, int32>& Pair : LevelZoneCounts)
-	{
-		if (Pair.Value > 1)
-		{
-			OutErrors.Add(FString::Printf(TEXT("ZoneId '%s' is used by %d zone actors."), *Pair.Key.ToString(), Pair.Value));
-		}
-	}
-
-	// 인접 정보는 디버그 표시에만 사용하므로 경고만 남긴다.
-	for (const FASZoneConfig& Config : ZoneConfigs)
-	{
-		if (Config.AdjacentZoneIds.IsEmpty())
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zone '%s' has no adjacent zone in the level; adjacency is only used for debug display."), *Config.ZoneId.ToString());
-		}
-	}
-	return OutErrors.Num() == InitialErrorCount;
+	return bValid;
 }
 
 void AASMapSystemManager::LogZoneOverlaps() const
@@ -425,36 +292,12 @@ void AASMapSystemManager::LogZoneOverlaps() const
 	}
 
 	// GetZones는 ZoneId 사전순이므로 겹친 위치는 앞쪽 구역으로 결정된다.
-	const TArray<AASMapZone*>& Zones = Subsystem->GetZones();
-	for (int32 IndexA = 0; IndexA < Zones.Num(); ++IndexA)
+	TArray<TPair<const AASMapZone*, const AASMapZone*>> Overlaps;
+	ASMapLevelValidation::FindOverlappingZones(Subsystem->GetZones(), Overlaps);
+	for (const TPair<const AASMapZone*, const AASMapZone*>& Pair : Overlaps)
 	{
-		const AASMapZone* ZoneA = Zones[IndexA];
-		if (ZoneA->GetZoneId().IsNone())
-		{
-			continue;
-		}
-		const TArray<TArray<FVector2D>>& OutlinesA = ZoneA->GetAreaOutlines();
-		for (int32 IndexB = IndexA + 1; IndexB < Zones.Num(); ++IndexB)
-		{
-			const AASMapZone* ZoneB = Zones[IndexB];
-			if (ZoneB->GetZoneId().IsNone())
-			{
-				continue;
-			}
-			const TArray<TArray<FVector2D>>& OutlinesB = ZoneB->GetAreaOutlines();
-			const bool bOverlaps = OutlinesA.ContainsByPredicate([&OutlinesB](const TArray<FVector2D>& OutlineA)
-			{
-				return OutlinesB.ContainsByPredicate([&OutlineA](const TArray<FVector2D>& OutlineB)
-				{
-					return ASMapShapeUtils::OutlinesOverlap(OutlineA, OutlineB);
-				});
-			});
-			if (bOverlaps)
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zones '%s' and '%s' overlap; locations in the overlap resolve to '%s' (ZoneId order)."),
-					*ZoneA->GetZoneId().ToString(), *ZoneB->GetZoneId().ToString(), *ZoneA->GetZoneId().ToString());
-			}
-		}
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zones '%s' and '%s' overlap; locations in the overlap resolve to '%s' (ZoneId order)."),
+			*Pair.Key->GetZoneId().ToString(), *Pair.Value->GetZoneId().ToString(), *Pair.Key->GetZoneId().ToString());
 	}
 }
 
@@ -490,11 +333,10 @@ void AASMapSystemManager::DumpState() const
 		Snapshot.bMapReady ? 1 : 0, Snapshot.bMapRunning ? 1 : 0, MatchSeed, Snapshot.MatchId,
 		*Snapshot.CurrentPhase.GetPhaseKey().ToString());
 
-	const TMap<FName, FASZonePlayerPresence> PlayerPresence = BuildPlayerPresence();
+	const TSet<FName> ZonesWithPlayers = BuildZonesWithPlayers();
 	for (const FASZoneRuntimeState& Zone : Snapshot.Zones)
 	{
-		const FASZonePlayerPresence ZonePresence = PlayerPresence.FindRef(Zone.ZoneId);
 		UE_LOG(LogApocalypseSurvival, Log, TEXT("  %-12s danger=%d hasPlayers=%d"),
-			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZonePresence.bHasPlayers ? 1 : 0);
+			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZonesWithPlayers.Contains(Zone.ZoneId) ? 1 : 0);
 	}
 }

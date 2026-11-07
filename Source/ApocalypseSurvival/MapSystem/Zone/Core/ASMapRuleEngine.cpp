@@ -32,7 +32,7 @@ void FASMapRuleEngine::ResetMatch(int32 InMatchSeed, FASMapStateSnapshot& State)
 }
 
 bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-	const FASZoneDangerScheduleRow& Rule, const TMap<FName, FASZonePlayerPresence>& PlayerPresence,
+	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers,
 	FASMapEngineEvents& OutEvents)
 {
 	const FName PhaseKey = Context.GetPhaseKey();
@@ -76,7 +76,7 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 	}
 	for (FASZoneRuntimeState* Zone : EligibleZones)
 	{
-		const float Chance = PlayerPresence.FindRef(Zone->ZoneId).bHasPlayers ? Rule.PlayerZoneChance : Rule.BaseChance;
+		const float Chance = ZonesWithPlayers.Contains(Zone->ZoneId) ? Rule.PlayerZoneChance : Rule.BaseChance;
 		if (Stream.FRand() < Chance)
 		{
 			++Zone->DangerLevel;

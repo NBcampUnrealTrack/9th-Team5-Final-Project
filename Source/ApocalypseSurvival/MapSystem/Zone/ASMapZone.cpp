@@ -1,5 +1,7 @@
 ﻿#include "MapSystem/Zone/ASMapZone.h"
 
+#include "MapSystem/Spawn/ASSpawnTypes.h"
+
 #include "ApocalypseSurvival.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -180,6 +182,24 @@ TArray<FASZoneSpawnPointEntry> AASMapZone::GetSpawnPointEntries() const
 	return Result;
 }
 
+void AASMapZone::ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWarnings) const
+{
+	if (ZoneId.IsNone())
+	{
+		OutErrors.Add(FString::Printf(TEXT("Zone actor %s has no ZoneId."), *GetName()));
+	}
+	if (InitialDangerLevel < ASMap::MinDangerLevel || InitialDangerLevel > ASMap::MaxDangerLevel)
+	{
+		OutErrors.Add(FString::Printf(TEXT("Zone actor %s: InitialDangerLevel is outside 1..5."), *GetName()));
+	}
+	if (!HasAreaShapes())
+	{
+		OutErrors.Add(FString::Printf(TEXT("Zone actor %s (%s) has no area shapes."), *GetName(), *ZoneId.ToString()));
+	}
+	ValidateArea(OutErrors);
+	ValidateSpawnPoints(OutWarnings);
+}
+
 void AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
 {
 	TSet<int32> CampIds;
@@ -220,7 +240,7 @@ bool AASMapZone::ValidateCampTable(TArray<FString>& OutWarnings) const
 	for (const auto& Pair : CampTable->GetRowMap())
 	{
 		const FASZoneCampRow* Row = reinterpret_cast<const FASZoneCampRow*>(Pair.Value);
-		if (!Row || Row->CampId < 1 || Row->MinDanger < 1 || Row->MaxDanger > 5 || Row->MinDanger > Row->MaxDanger
+		if (!Row || Row->CampId < 1 || Row->MinDanger < ASMap::MinDangerLevel || Row->MaxDanger > ASMap::MaxDangerLevel || Row->MinDanger > Row->MaxDanger
 			|| !FMath::IsFinite(Row->Weight) || Row->Weight < 0.0f
 			|| !FMath::IsFinite(Row->RespawnSeconds) || Row->RespawnSeconds < 0.0f || Row->Units.IsEmpty())
 		{
@@ -298,68 +318,16 @@ void AASMapZone::BuildBoundary()
 	// 피벗 위치와 무관하게 원판 윗면을 리본과 같은 액터 기준 높이에 맞춘다.
 	const FBoxSphereBounds CylinderBounds = BoundaryCylinderMesh->GetBounds();
 	const double JointTopOffset = (CylinderBounds.Origin.Z + CylinderBounds.BoxExtent.Z) * JointScale.Z;
+	TArray<FVector2D> InsetVertices;
 	for (const TArray<FVector2D>& Outline : Outlines)
 	{
-		// 길이가 없는 변과 중복된 마지막 점을 제거한 뒤 안쪽 중심선을 계산한다.
-		TArray<FVector2D> Vertices;
-		Vertices.Reserve(Outline.Num());
-		for (const FVector2D& Vertex : Outline)
-		{
-			if (Vertices.IsEmpty() || (Vertex - Vertices.Last()).SizeSquared() > FMath::Square(UE_KINDA_SMALL_NUMBER))
-			{
-				Vertices.Add(Vertex);
-			}
-		}
-		if (Vertices.Num() > 1 && (Vertices.Last() - Vertices[0]).SizeSquared() <= FMath::Square(UE_KINDA_SMALL_NUMBER))
-		{
-			Vertices.Pop();
-		}
-		if (Vertices.Num() < 3)
+		// 리본 중심선이 구역 안쪽에 오도록 폭의 절반만큼 민다.
+		if (!ASMapShapeUtils::ComputeInsetOutline(Outline, HalfWidth, InsetVertices))
 		{
 			continue;
 		}
-		// 부호 있는 면적으로 안쪽 법선 방향을 판단한다.
-		double TwiceArea = 0.0;
-		for (int32 Index = 1; Index + 1 < Vertices.Num(); ++Index)
+		for (const FVector2D& InsetVertex : InsetVertices)
 		{
-			TwiceArea += (Vertices[Index] - Vertices[0]) ^ (Vertices[Index + 1] - Vertices[0]);
-		}
-		if (FMath::IsNearlyZero(TwiceArea))
-		{
-			continue;
-		}
-		TArray<FVector2D> InwardNormals;
-		InwardNormals.Reserve(Vertices.Num());
-		for (int32 Index = 0; Index < Vertices.Num(); ++Index)
-		{
-			const FVector2D Edge = Vertices[(Index + 1) % Vertices.Num()] - Vertices[Index];
-			const FVector2D Direction = Edge / Edge.Size();
-			InwardNormals.Add(FVector2D(-Direction.Y, Direction.X) * (TwiceArea > 0.0 ? 1.0 : -1.0));
-		}
-		TArray<FVector2D> InsetVertices;
-		InsetVertices.Reserve(Vertices.Num());
-		for (int32 Index = 0; Index < Vertices.Num(); ++Index)
-		{
-			const FVector2D& IncomingNormal = InwardNormals[(Index + Vertices.Num() - 1) % Vertices.Num()];
-			const FVector2D& OutgoingNormal = InwardNormals[Index];
-			const FVector2D NormalSum = IncomingNormal + OutgoingNormal;
-			const double Denominator = 1.0 + FVector2D::DotProduct(IncomingNormal, OutgoingNormal);
-			FVector2D Offset;
-			// 예각의 긴 돌출과 반대 방향 법선의 영벡터를 피한다.
-			if (NormalSum.IsNearlyZero())
-			{
-				Offset = IncomingNormal * HalfWidth;
-			}
-			else if (Denominator < 0.25)
-			{
-				Offset = NormalSum.GetSafeNormal() * HalfWidth;
-			}
-			else
-			{
-				Offset = NormalSum * (HalfWidth / Denominator);
-			}
-			const FVector2D InsetVertex = Vertices[Index] + Offset;
-			InsetVertices.Add(InsetVertex);
 			const FVector JointLocation(InsetVertex.X, InsetVertex.Y, BoundaryZ - JointTopOffset);
 			BoundaryJointComponent->AddInstance(FTransform(FRotator::ZeroRotator, JointLocation, JointScale));
 		}

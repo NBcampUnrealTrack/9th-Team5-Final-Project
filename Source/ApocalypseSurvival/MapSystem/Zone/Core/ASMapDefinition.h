@@ -23,7 +23,7 @@ public:
 	TObjectPtr<UASSpawnDefinition> SpawnDefinition;
 
 	/**
-	 * 날짜별 낮/밤 위험도 증가 한도와 몬스터 우선·확률 규칙. 행 이름 대신 Day로 조회한다.
+	 * 날짜별 위험도 증가 한도(밤이 끝난 뒤 낮 시작, 2일차부터)와 플레이어 존재 확률 규칙. 행 이름 대신 Day로 조회한다.
 	 * 현재 날짜 이하의 가장 큰 Day 행을 사용하므로 Day 1 행 하나면 모든 날짜에 적용된다.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules", meta = (RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASZoneDangerScheduleRow"))

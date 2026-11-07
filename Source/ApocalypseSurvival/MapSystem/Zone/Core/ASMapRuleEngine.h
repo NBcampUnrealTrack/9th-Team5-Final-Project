@@ -4,18 +4,11 @@
 #include "MapSystem/Zone/Core/ASMapTypes.h"
 #include "MapSystem/Zone/Core/ASZoneDangerSchedule.h"
 
-/** 등록된 구역 액터의 초기 위험도와 양방향으로 병합한 인접 관계. */
+/** 등록된 구역 액터의 초기 위험도. */
 struct APOCALYPSESURVIVAL_API FASZoneConfig
 {
 	FName ZoneId;
 	int32 InitialDangerLevel = ASMap::MinDangerLevel;
-	TArray<FName> AdjacentZoneIds;
-};
-
-/** 낮/밤 시작 시점의 구역별 생존 플레이어 존재. 누락된 구역은 기본값으로 취급한다. */
-struct APOCALYPSESURVIVAL_API FASZonePlayerPresence
-{
-	bool bHasPlayers = false;
 };
 
 /** 호출 한 번에서 위험도가 변경된 구역. */
@@ -36,15 +29,15 @@ class APOCALYPSESURVIVAL_API FASMapRuleEngine
 public:
 	void Configure(const TArray<FASZoneConfig>& InZones);
 
-	/** 구역을 초기 위험도로 되돌리고 스텝 중복 기록을 지운다. MatchId와 공유 옵션은 유지한다. */
+	/** 구역을 초기 위험도로 되돌리고 스텝 중복 기록을 지운다. MatchId는 유지한다. */
 	void ResetMatch(int32 InMatchSeed, FASMapStateSnapshot& State);
 
 	/**
 	 * 모든 낮/밤 스텝의 키와 현재 단계를 기록하고, 2일차부터 낮 시작에만 위험도를 올린다.
-	 * 이미 처리한 키이면 상태를 수정하지 않고 false를 반환한다.
+	 * ZonesWithPlayers는 생존 플레이어가 있는 구역이다. 이미 처리한 키이면 상태를 수정하지 않고 false를 반환한다.
 	 */
 	bool BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-		const FASZoneDangerScheduleRow& Rule, const TMap<FName, FASZonePlayerPresence>& PlayerPresence,
+		const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers,
 		FASMapEngineEvents& OutEvents);
 
 	bool IsZoneKnown(FName ZoneId) const { return ZoneIndex.Contains(ZoneId); }
