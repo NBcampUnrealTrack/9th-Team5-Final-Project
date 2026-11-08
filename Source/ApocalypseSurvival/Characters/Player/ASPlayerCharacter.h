@@ -187,6 +187,13 @@ public:
 	UFUNCTION(Exec)
 	void DebugShowSelectedCharacter();
 
+	/** 이 캐릭터 외형에서 해당 소켓에 붙는 무기의 크기 배율. 지정이 없으면 1.0 */
+	float GetEquippedWeaponScale(const FName SocketName) const
+	{
+		const float* Found = EquippedWeaponScaleBySocket.Find(SocketName);
+		return Found ? *Found : 1.0f;
+	}
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -238,6 +245,13 @@ protected:
 	// 회전 시작 직후 남은 가속도로 회전이 취소되지 않도록 검사를 미루는 시간 (임시)
 	UPROPERTY(EditDefaultsOnly, Category="Movement")
 	float TurnCancelGraceTime = 0.15f;
+
+	/**
+	 * 캐릭터 외형별 장착 무기 크기 배율. 키는 무기 소켓 이름(아이템 정의의 EquippedSocketName).
+	 * 지정이 없으면 1.0. 무기 BP 크기에 곱해진다. 체격이 다른 외형에서 무기가 몸을 뚫을 때 줄이는 용도 (임시값)
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Equipment")
+	TMap<FName, float> EquippedWeaponScaleBySocket;
 	
 	/** 부활에 걸리는 시간 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "0.1", Units = "s"))
