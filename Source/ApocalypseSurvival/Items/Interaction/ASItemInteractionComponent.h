@@ -13,6 +13,7 @@ class UASInventoryBarWidget;
 class UInputComponent;
 class UASInventoryPanelWidget;
 class UASInventoryViewModel;
+enum class EASPlayerMenuTab : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASInventoryActionFailedSignature, FText, Message);
 
@@ -35,6 +36,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Item|Inventory")
 	void ToggleInventory();
+	/** Open a requested shared-menu page without toggling an already-open inventory closed. */
+	void OpenInventoryMenuTab(EASPlayerMenuTab Tab);
 	UFUNCTION(BlueprintCallable, Category = "Item|Inventory")
 	void CloseInventory();
 	UFUNCTION(BlueprintPure, Category = "Item|Inventory")
@@ -63,6 +66,9 @@ public:
 	/** Drop the current whole loot stack without requiring a free player-inventory slot. */
 	UFUNCTION(BlueprintCallable, Category = "Loot")
 	void RequestDropLoot(AASLootChest* Chest, FGuid InstanceId);
+
+	UFUNCTION(BlueprintCallable, Category = "Loot|Relic")
+	void RequestClaimRelic(AASLootChest* Chest);
 
 	UFUNCTION(BlueprintCallable, Category = "Item")
 	void RequestUseItem(FGuid InstanceId);
@@ -125,6 +131,9 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void ServerDropLoot(AASLootChest* Chest, FGuid InstanceId);
+
+	UFUNCTION(Server, Reliable)
+	void ServerClaimRelic(AASLootChest* Chest);
 
 	UFUNCTION(Server, Reliable)
 	void ServerUseItem(FGuid InstanceId);

@@ -36,6 +36,7 @@ public:
 	FASLootClosedSignature OnLootClosed;
 
 protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -51,6 +52,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UASInventoryViewModel> ViewModel;
 	int32 RenderedSlotCount = INDEX_NONE;
+
+	UFUNCTION()
+	void HandleRelicClaimClicked();
+
+	void RefreshRelicRewardButton();
 
 	UFUNCTION()
 	void HandleCloseClicked();
@@ -75,6 +81,14 @@ private:
 	TObjectPtr<UButton> CloseButton;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
 	TObjectPtr<UButton> HeaderCloseButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RelicClaimButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RelicClaimText;
+
+	bool bRelicClaimButtonGenerated = false;
 
 	/** Transparent hit area behind LootPanel so outside mouse input reaches this widget. */
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
