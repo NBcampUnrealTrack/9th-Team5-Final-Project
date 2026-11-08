@@ -2,10 +2,16 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilityTags.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
+
+namespace
+{
+    constexpr float EggHealthBarRevealDelay = 0.35f;
+}
 
 AASBossSpiderEgg::AASBossSpiderEgg()
 {
@@ -24,6 +30,16 @@ void AASBossSpiderEgg::InitializeEgg(AASMonsterCharacter* InBossMonster,
     bInitialized = true;
     BossMonster = InBossMonster;
     ActiveConfig = InConfig;
+
+    // 알은 플레이어에게는 기존 Pawn 충돌을 유지하지만, 소환한 보스가 알에 막히지는 않게 한다.
+    if (UCapsuleComponent* EggCapsule = GetCapsuleComponent())
+    {
+        EggCapsule->IgnoreActorWhenMoving(InBossMonster, true);
+    }
+    if (UCapsuleComponent* BossCapsule = InBossMonster->GetCapsuleComponent())
+    {
+        BossCapsule->IgnoreActorWhenMoving(this, true);
+    }
 }
 
 void AASBossSpiderEgg::BeginPlay()
@@ -75,6 +91,7 @@ void AASBossSpiderEgg::EndPlay(const EEndPlayReason::Type EndPlayReason)
         GetWorldTimerManager().ClearTimer(LandingTimerHandle);
         GetWorldTimerManager().ClearTimer(HatchTimerHandle);
         GetWorldTimerManager().ClearTimer(BossMonitorTimerHandle);
+        GetWorldTimerManager().ClearTimer(HealthBarRevealTimerHandle);
         SetDescentInvulnerable(false);
         ReleaseEggActiveTag();
     }
@@ -97,7 +114,28 @@ void AASBossSpiderEgg::HandleDeath()
 
 void AASBossSpiderEgg::OnRep_EggState()
 {
+    const bool bShowHealthBar = EggState == EASBossSpiderEggState::Incubating;
+    GetWorldTimerManager().ClearTimer(HealthBarRevealTimerHandle);
+    if (!bShowHealthBar)
+    {
+        SetHealthBarVisible(false);
+    }
+
     OnEggStateChanged(EggState);
+
+    if (bShowHealthBar)
+    {
+        GetWorldTimerManager().SetTimer(HealthBarRevealTimerHandle, this,
+            &ThisClass::ShowHealthBarAfterLanding, EggHealthBarRevealDelay, false);
+    }
+}
+
+void AASBossSpiderEgg::ShowHealthBarAfterLanding()
+{
+    if (EggState == EASBossSpiderEggState::Incubating)
+    {
+        SetHealthBarVisible(true);
+    }
 }
 
 void AASBossSpiderEgg::OnRep_LandingEndServerTime()

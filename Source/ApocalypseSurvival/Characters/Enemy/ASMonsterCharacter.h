@@ -102,6 +102,12 @@ public:
      */
     void SetFaceControllerFocus(bool bFaceControllerFocus);
 
+    /**
+     * 서버 권한에서 DesiredFacing까지 일정한 Yaw 속도로 회전한다.
+     * 패턴 중 제자리 회전 애니메이션과 실제 Actor 회전을 동기화할 때 사용한다.
+     */
+    void RotateTowardFacing(const FVector& DesiredFacing, float DegreesPerSecond = 180.0f);
+
     /** 서버 전용. 피해를 준 플레이어에게 즉시 어그로를 건다. */
     void NotifyDamagedBy(AActor* InstigatorActor);
 

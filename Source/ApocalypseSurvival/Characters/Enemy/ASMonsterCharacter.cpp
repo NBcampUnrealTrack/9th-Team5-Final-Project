@@ -14,6 +14,7 @@
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Team/ASTeamTypes.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
@@ -450,6 +451,28 @@ void AASMonsterCharacter::SetFaceControllerFocus(bool bFaceControllerFocus)
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
     MovementComponent->bOrientRotationToMovement = !bFaceControllerFocus;
     MovementComponent->bUseControllerDesiredRotation = bFaceControllerFocus;
+}
+
+void AASMonsterCharacter::RotateTowardFacing(const FVector& DesiredFacing, const float DegreesPerSecond)
+{
+    if (!HasAuthority() || DesiredFacing.IsNearlyZero())
+    {
+        return;
+    }
+
+    const UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    FRotator DesiredRotation = DesiredFacing.GetSafeNormal2D().Rotation();
+    DesiredRotation.Pitch = 0.0f;
+    DesiredRotation.Roll = 0.0f;
+
+    const FRotator NewRotation = FMath::RInterpConstantTo(
+        GetActorRotation(), DesiredRotation, World->GetDeltaSeconds(), FMath::Max(0.0f, DegreesPerSecond));
+    SetActorRotation(NewRotation);
 }
 
 void AASMonsterCharacter::NotifyDamagedBy(AActor* InstigatorActor)

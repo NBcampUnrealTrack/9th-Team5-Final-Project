@@ -243,7 +243,8 @@ void UASMonsterPatternAbility::InitializePresentationCueParameters(
 	}
 	if (!CueParameters.SourceObject.IsValid())
 	{
-		CueParameters.SourceObject = this;
+		// Ability instances are not network-supported objects for replicated Gameplay Cues.
+		CueParameters.SourceObject = Avatar;
 	}
 	CueParameters.AbilityLevel = GetAbilityLevel();
 }

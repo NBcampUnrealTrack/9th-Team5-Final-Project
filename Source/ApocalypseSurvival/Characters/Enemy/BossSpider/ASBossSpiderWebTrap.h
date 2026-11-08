@@ -81,6 +81,7 @@ private:
 
     void BeginArmedState();
     void MonitorTrap();
+    bool TryCaptureEligiblePlayerInRadius();
     void ExpireTrap();
     bool TryCapturePlayer(AASPlayerCharacter& Player);
     void ReleaseCapture(bool bRemoveBoundEffect);

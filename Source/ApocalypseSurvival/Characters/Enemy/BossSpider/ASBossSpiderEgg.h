@@ -63,6 +63,7 @@ private:
     void ReleaseEggActiveTag();
     void SetDescentInvulnerable(bool bInvulnerable);
     void SetEggState(EASBossSpiderEggState NewState);
+    void ShowHealthBarAfterLanding();
 
     UPROPERTY(ReplicatedUsing = OnRep_EggState)
     EASBossSpiderEggState EggState = EASBossSpiderEggState::Descending;
@@ -78,6 +79,7 @@ private:
     FTimerHandle LandingTimerHandle;
     FTimerHandle HatchTimerHandle;
     FTimerHandle BossMonitorTimerHandle;
+    FTimerHandle HealthBarRevealTimerHandle;
     bool bInitialized = false;
 	bool bEggActiveTagRegistered = false;
     bool bDescentInvulnerable = false;

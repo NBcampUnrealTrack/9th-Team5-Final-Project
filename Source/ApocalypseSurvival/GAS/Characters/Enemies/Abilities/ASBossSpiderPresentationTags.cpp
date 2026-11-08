@@ -2,6 +2,8 @@
 
 namespace ASBossSpiderPresentationTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Fan_Windup, "GameplayCue.BossSpider.Fan.Windup");
+	UE_DEFINE_GAMEPLAY_TAG(Fan_Spray, "GameplayCue.BossSpider.Fan.Spray");
 	UE_DEFINE_GAMEPLAY_TAG(Fan_Impact, "GameplayCue.BossSpider.Fan.Impact");
 
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Move, "GameplayCue.BossSpider.Charge.Move");

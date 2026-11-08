@@ -376,7 +376,7 @@ void UASBossSpiderEggSummonAbility::ApplyLockedFacing()
 {
     if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter()))
     {
-        Monster->SetActorRotation(LockedFacing.Rotation());
+        Monster->RotateTowardFacing(LockedFacing);
     }
 }
 

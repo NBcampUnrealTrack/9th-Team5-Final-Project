@@ -5,6 +5,8 @@
 /** Boss Spider Native Ability가 복제 연출을 요청할 때 사용하는 GameplayCue 태그. */
 namespace ASBossSpiderPresentationTags
 {
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Fan_Windup);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Fan_Spray);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Fan_Impact);
 
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Charge_Move);

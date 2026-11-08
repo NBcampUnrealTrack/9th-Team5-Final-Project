@@ -53,21 +53,14 @@ void AASBossSpiderWebTrap::BeginPlay()
     }
 
     const double CurrentTime = GetWorldTimeSeconds();
-    ArmEndServerTime = static_cast<float>(CurrentTime + FMath::Max(0.0f, ActiveConfig.ArmTime));
+    // 착지한 프레임부터 함정 판정은 활성이다. ArmTime은 게임플레이 지연에 사용하지 않는다.
+    ArmEndServerTime = static_cast<float>(CurrentTime);
     // 서버는 RepNotify를 받지 않으므로, BP Cosmetic 자식도 Arming 상태를 즉시 표현하게 한다.
     OnRep_TrapState();
     OnRep_EscapeProgress();
     GetWorldTimerManager().SetTimer(ExpireTimerHandle, this, &ThisClass::ExpireTrap,
         FMath::Max(0.1f, ActiveConfig.Lifetime), false);
-
-    if (ActiveConfig.ArmTime <= 0.0f)
-    {
-        BeginArmedState();
-        return;
-    }
-
-    GetWorldTimerManager().SetTimer(ArmTimerHandle, this, &ThisClass::BeginArmedState,
-        ActiveConfig.ArmTime, false);
+    BeginArmedState();
 }
 
 void AASBossSpiderWebTrap::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -154,6 +147,7 @@ void AASBossSpiderWebTrap::BeginArmedState()
 
     SetTrapState(EASBossSpiderWebTrapState::Armed);
     GetWorldTimerManager().SetTimer(MonitorTimerHandle, this, &ThisClass::MonitorTrap, 0.05f, true);
+    MonitorTrap();
 }
 
 void AASBossSpiderWebTrap::MonitorTrap()
@@ -186,6 +180,11 @@ void AASBossSpiderWebTrap::MonitorTrap()
         return;
     }
 
+    TryCaptureEligiblePlayerInRadius();
+}
+
+bool AASBossSpiderWebTrap::TryCaptureEligiblePlayerInRadius()
+{
     AASPlayerCharacter* BestCandidate = nullptr;
     float BestDistanceSquared = FMath::Square(TrapRadius);
     for (TActorIterator<AASPlayerCharacter> It(GetWorld()); It; ++It)
@@ -206,8 +205,10 @@ void AASBossSpiderWebTrap::MonitorTrap()
 
     if (BestCandidate)
     {
-        TryCapturePlayer(*BestCandidate);
+        return TryCapturePlayer(*BestCandidate);
     }
+
+    return false;
 }
 
 void AASBossSpiderWebTrap::ExpireTrap()

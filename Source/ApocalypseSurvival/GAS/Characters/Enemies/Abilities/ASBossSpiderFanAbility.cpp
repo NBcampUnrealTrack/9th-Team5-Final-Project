@@ -8,6 +8,7 @@
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Engine/World.h"
 #include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
@@ -21,11 +22,28 @@
 
 namespace
 {
+    const FName FanAttackOriginSocketName(TEXT("VFX_Mouth"));
+
     float GetFanActorCapsuleRadius(const AActor& Actor)
     {
         const ACharacter* Character = Cast<ACharacter>(&Actor);
         const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
         return Capsule ? Capsule->GetScaledCapsuleRadius() : 0.0f;
+    }
+
+    FVector GetFanAttackOriginBase(const AASMonsterCharacter& Monster)
+    {
+        const FVector ActorLocation = Monster.GetActorLocation();
+        const USkeletalMeshComponent* Mesh = Monster.GetMesh();
+        if (!IsValid(Mesh) || !Mesh->DoesSocketExist(FanAttackOriginSocketName))
+        {
+            return ActorLocation;
+        }
+
+        FVector Origin = Mesh->GetSocketLocation(FanAttackOriginSocketName);
+        // Damage queries are 2D and the sector indicator must remain on the gameplay plane.
+        Origin.Z = ActorLocation.Z;
+        return Origin;
     }
 }
 
@@ -53,7 +71,7 @@ void UASBossSpiderFanAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
         return;
     }
 
-    const FVector InitialFacing = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+    const FVector InitialFacing = (Target->GetActorLocation() - GetFanAttackOriginBase(*Monster)).GetSafeNormal2D();
     if (InitialFacing.IsNearlyZero() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
     {
         FinishComboStep(true);
@@ -66,10 +84,10 @@ void UASBossSpiderFanAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     LockedFacing = InitialFacing;
     bHasActiveConfig = true;
     bStrikeEffectApplied = false;
-    LockedAttackOrigin = ResolveLockedAttackOrigin(*Monster);
     bCleanupComplete = false;
     StopAIMovement();
     UpdateFacing();
+    LockedAttackOrigin = ResolveLockedAttackOrigin(*Monster);
 
     if (ActivePattern.FacingPolicy != EASMonsterPatternFacingPolicy::None)
     {
@@ -78,6 +96,13 @@ void UASBossSpiderFanAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     }
 
     SpawnFanIndicator();
+
+    FGameplayCueParameters WindupCueParameters;
+    WindupCueParameters.Location = LockedAttackOrigin;
+    WindupCueParameters.Normal = LockedFacing;
+    WindupCueParameters.RawMagnitude = ActiveConfig.WindupTime;
+    AddPresentationCue(ASBossSpiderPresentationTags::Fan_Windup, WindupCueParameters);
+
     StartWindupPresentation();
     OnFanWindupStarted();
     if (ActiveConfig.WindupTime <= 0.0f)
@@ -172,6 +197,15 @@ void UASBossSpiderFanAbility::BeginFanStrike()
         return;
     }
 
+    RemovePresentationCue(ASBossSpiderPresentationTags::Fan_Windup);
+
+    FGameplayCueParameters SprayCueParameters;
+    SprayCueParameters.Location = LockedAttackOrigin;
+    SprayCueParameters.Normal = LockedFacing;
+    SprayCueParameters.RawMagnitude = ActiveConfig.SectorRadius;
+    SprayCueParameters.NormalizedMagnitude = FMath::Clamp(ActiveConfig.SectorAngleDegrees / 360.0f, 0.0f, 1.0f);
+    ExecutePresentationCue(ASBossSpiderPresentationTags::Fan_Spray, SprayCueParameters);
+
     const float ActionDuration = FMath::Max(0.0f, ActiveConfig.ActionDuration);
     const float HitDelay = FMath::Clamp(ActiveConfig.ActionHitDelay, 0.0f, ActionDuration);
     if (HitDelay <= 0.0f)
@@ -208,6 +242,7 @@ void UASBossSpiderFanAbility::ApplyFanStrikeEffect()
     CueParameters.Location = LockedAttackOrigin;
     CueParameters.Normal = LockedFacing;
     CueParameters.RawMagnitude = ActiveConfig.SectorRadius;
+    CueParameters.NormalizedMagnitude = FMath::Clamp(ActiveConfig.SectorAngleDegrees / 360.0f, 0.0f, 1.0f);
     ExecutePresentationCue(ASBossSpiderPresentationTags::Fan_Impact, CueParameters);
 
     OnFanStrike();
@@ -290,7 +325,10 @@ void UASBossSpiderFanAbility::UpdateFacing()
     {
         if (const AActor* Target = LockedTarget.Get())
         {
-            const FVector TargetFacing = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+            const FVector FacingOrigin = LockedAttackOrigin.IsNearlyZero()
+                ? GetFanAttackOriginBase(*Monster)
+                : LockedAttackOrigin;
+            const FVector TargetFacing = (Target->GetActorLocation() - FacingOrigin).GetSafeNormal2D();
             if (!TargetFacing.IsNearlyZero())
             {
                 LockedFacing = TargetFacing;
@@ -298,13 +336,16 @@ void UASBossSpiderFanAbility::UpdateFacing()
         }
     }
 
-    Monster->SetActorRotation(LockedFacing.Rotation());
+    Monster->RotateTowardFacing(LockedFacing);
+    if (AASMonsterAttackIndicatorActor* Indicator = ActiveIndicator.Get())
+    {
+        Indicator->SetActorRotation(Monster->GetActorRotation());
+    }
 }
 
 FVector UASBossSpiderFanAbility::ResolveLockedAttackOrigin(const AASMonsterCharacter& Monster) const
 {
-    return Monster.GetActorLocation()
-        + LockedFacing * ActiveConfig.AttackOriginForwardOffset;
+    return GetFanAttackOriginBase(Monster) + LockedFacing * ActiveConfig.AttackOriginForwardOffset;
 }
 
 void UASBossSpiderFanAbility::StopAIMovement()

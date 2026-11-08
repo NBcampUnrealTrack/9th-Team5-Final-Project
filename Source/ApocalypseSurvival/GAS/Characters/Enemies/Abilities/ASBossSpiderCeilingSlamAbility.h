@@ -9,6 +9,7 @@
 
 class AASMonsterAttackIndicatorActor;
 class AASMonsterCharacter;
+class AASBossSpiderCeilingWebTether;
 
 /** 상승·추적·위치 확정·착지·Shockwave를 서버 C++로 실행하는 보스 스파이더 특수 패턴이다. */
 UCLASS(Abstract, Blueprintable)
@@ -25,6 +26,17 @@ public:
         bool bReplicatedEndAbility, bool bWasCancelled) override;
 
 protected:
+    virtual void StartWindupPresentation() override;
+    virtual void StartActionPresentation() override;
+
+    /** Tail 예비동작과 Rise를 한 번 재생하고, 자산의 Auto Blend Out 비활성화로 공중 마지막 자세를 유지한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Ceiling Slam|Presentation")
+    FASMonsterPresentationMontage RisePresentationMontage;
+
+    /** 착지 순간 Land와 Recovery를 연속 재생한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Ceiling Slam|Presentation")
+    FASMonsterPresentationMontage LandingPresentationMontage;
+
     UFUNCTION(BlueprintImplementableEvent, Category = "Boss Spider|Ceiling Slam|Cosmetic")
     void OnCeilingSlamRiseStarted();
 
@@ -48,6 +60,8 @@ private:
     bool IsTargetInActivationRange(const AASMonsterCharacter& Monster, const AActor& Target,
         const FASMonsterPatternEntry& Pattern) const;
     void BeginRise();
+    void AttachRiseWeb();
+    void BeginRiseMovement();
     void UpdateRise();
     void BeginTracking();
     void UpdateTracking();
@@ -55,6 +69,8 @@ private:
     void LandAndApplyImpact();
     void BeginNextShockwave();
     void BeginRecovery();
+    void CompleteRecovery();
+    void TryFinishCeilingSlam();
     void FinishCeilingSlam();
     void CancelCeilingSlam();
     void CleanupCeilingSlam(bool bWasCancelled);
@@ -71,6 +87,8 @@ private:
     void RemoveCeilingUntargetableEffect();
     void DisableElevatedMeshShadow();
     void RestoreElevatedMeshShadow();
+    void SpawnCeilingWebTether();
+    void DestroyCeilingWebTether();
     void StopAIMovement();
     void RestoreAIFacing();
     void RestoreCharacterMovement();
@@ -79,10 +97,13 @@ private:
     FASMonsterPatternEntry ActivePattern;
     TWeakObjectPtr<AActor> LockedTarget;
     TWeakObjectPtr<AASMonsterAttackIndicatorActor> ActiveIndicator;
+    TWeakObjectPtr<AASBossSpiderCeilingWebTether> ActiveWebTether;
     FVector RiseOrigin = FVector::ZeroVector;
     FVector LockedLandingLocation = FVector::ZeroVector;
     FVector LockedFacing = FVector::ForwardVector;
     double PhaseStartTime = 0.0;
+    FTimerHandle RiseStartTimerHandle;
+    FTimerHandle WebAttachTimerHandle;
     FTimerHandle RiseTimerHandle;
     FTimerHandle TrackingTimerHandle;
     FTimerHandle LandingTimerHandle;
@@ -96,6 +117,8 @@ private:
     bool bMovementModeChanged = false;
     bool bIsElevated = false;
     bool bHasLanded = false;
+    bool bShockwavesComplete = false;
+    bool bRecoveryComplete = false;
     bool bPreviousMeshCastShadow = true;
     bool bMeshShadowStateCaptured = false;
     bool bCleanupComplete = true;

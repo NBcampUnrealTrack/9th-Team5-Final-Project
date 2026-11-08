@@ -5,6 +5,7 @@
 #include "AbilitySystemInterface.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/BossSpider/ASBossSpiderCeilingWebTether.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Player/ASPlayerCharacter.h"
@@ -14,6 +15,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "GameplayAbilitySpec.h"
@@ -74,6 +76,8 @@ void UASBossSpiderCeilingSlamAbility::ActivateAbility(const FGameplayAbilitySpec
     bCleanupComplete = false;
     bIsElevated = false;
     bHasLanded = false;
+    bShockwavesComplete = false;
+    bRecoveryComplete = false;
     bMeshShadowStateCaptured = false;
     bPreviousMeshCastShadow = true;
     StopAIMovement();
@@ -87,6 +91,19 @@ void UASBossSpiderCeilingSlamAbility::EndAbility(const FGameplayAbilitySpecHandl
 {
     CleanupCeilingSlam(bWasCancelled);
     Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicatedEndAbility, bWasCancelled);
+}
+
+void UASBossSpiderCeilingSlamAbility::StartWindupPresentation()
+{
+    PlayPresentationMontage(RisePresentationMontage);
+}
+
+void UASBossSpiderCeilingSlamAbility::StartActionPresentation()
+{
+    if (!PlayPresentationMontage(LandingPresentationMontage))
+    {
+        StopPresentationMontage();
+    }
 }
 
 bool UASBossSpiderCeilingSlamAbility::ResolveCeilingSlamConfig(FASBossSpiderCeilingSlamConfig& OutConfig,
@@ -139,9 +156,53 @@ void UASBossSpiderCeilingSlamAbility::BeginRise()
         return;
     }
 
+    StartWindupPresentation();
+
+    if (ActiveConfig.RiseMovementStartDelay <= 0.0f)
+    {
+        AttachRiseWeb();
+        return;
+    }
+
+    Monster->GetWorldTimerManager().SetTimer(RiseStartTimerHandle, this, &ThisClass::AttachRiseWeb,
+        ActiveConfig.RiseMovementStartDelay, false);
+}
+
+void UASBossSpiderCeilingSlamAbility::AttachRiseWeb()
+{
+    AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+    if (!IsActive() || !bHasActiveConfig || !IsValid(Monster))
+    {
+        CancelCeilingSlam();
+        return;
+    }
+
+    SpawnCeilingWebTether();
+
+    const float LeadTime = FMath::Max(0.0f, ActiveConfig.WebAttachLeadTime);
+    if (LeadTime <= 0.0f)
+    {
+        BeginRiseMovement();
+        return;
+    }
+
+    Monster->GetWorldTimerManager().SetTimer(WebAttachTimerHandle, this, &ThisClass::BeginRiseMovement,
+        LeadTime, false);
+}
+
+void UASBossSpiderCeilingSlamAbility::BeginRiseMovement()
+{
+    AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+    if (!IsActive() || !bHasActiveConfig || !IsValid(Monster))
+    {
+        CancelCeilingSlam();
+        return;
+    }
+
     PhaseStartTime = Monster->GetWorld()->GetTimeSeconds();
     DisableElevatedMeshShadow();
     OnCeilingSlamRiseStarted();
+
     UpdateRise();
     Monster->GetWorldTimerManager().SetTimer(RiseTimerHandle, this, &ThisClass::UpdateRise, 0.02f, true);
 }
@@ -227,8 +288,16 @@ void UASBossSpiderCeilingSlamAbility::BeginLandingTelegraph()
     }
 
     DestroyIndicator();
+    DestroyCeilingWebTether();
     SpawnIndicator(ActiveConfig.LandingTelegraphDuration, true);
     OnCeilingSlamLandingTelegraph(LockedLandingLocation);
+
+    FGameplayCueParameters CueParameters;
+    CueParameters.Location = LockedLandingLocation;
+    CueParameters.Normal = FVector::DownVector;
+    CueParameters.RawMagnitude = ActiveConfig.LandingTelegraphDuration;
+    ExecutePresentationCue(ASBossSpiderPresentationTags::CeilingSlam_Fall, CueParameters);
+
     Monster->GetWorldTimerManager().SetTimer(LandingTimerHandle, this, &ThisClass::LandAndApplyImpact,
         ActiveConfig.LandingTelegraphDuration, false);
 }
@@ -251,8 +320,17 @@ void UASBossSpiderCeilingSlamAbility::LandAndApplyImpact()
     bHasLanded = true;
     RestoreElevatedMeshShadow();
     RemoveCeilingUntargetableEffect();
+    StartActionPresentation();
     OnCeilingSlamLanded(LockedLandingLocation);
+
+    FGameplayCueParameters CueParameters;
+    CueParameters.Location = LockedLandingLocation;
+    CueParameters.Normal = FVector::UpVector;
+    CueParameters.RawMagnitude = ActiveConfig.LandingRadius;
+    ExecutePresentationCue(ASBossSpiderPresentationTags::CeilingSlam_Land, CueParameters);
+
     ApplyRadialDamage(ActiveConfig.LandingRadius, 1.0f, true);
+    BeginRecovery();
     BeginNextShockwave();
 }
 
@@ -264,15 +342,32 @@ void UASBossSpiderCeilingSlamAbility::BeginNextShockwave()
         return;
     }
 
-    if (NextShockwaveIndex >= FMath::Clamp(ActiveConfig.ShockwaveCount, 0, 3))
+    const int32 ShockwaveCount = FMath::Clamp(ActiveConfig.ShockwaveCount, 0, 3);
+    if (NextShockwaveIndex >= ShockwaveCount)
     {
-        BeginRecovery();
+        bShockwavesComplete = true;
+        TryFinishCeilingSlam();
         return;
     }
 
     ++NextShockwaveIndex;
     ApplyRadialDamage(ActiveConfig.ShockwaveRadius, ActiveConfig.ShockwaveDamageMultiplier, false);
     OnCeilingSlamShockwave(NextShockwaveIndex, LockedLandingLocation, ActiveConfig.ShockwaveRadius);
+
+    FGameplayCueParameters CueParameters;
+    CueParameters.Location = LockedLandingLocation;
+    CueParameters.Normal = FVector::UpVector;
+    CueParameters.RawMagnitude = ActiveConfig.ShockwaveRadius;
+    CueParameters.GameplayEffectLevel = NextShockwaveIndex;
+    ExecutePresentationCue(ASBossSpiderPresentationTags::CeilingSlam_Shockwave, CueParameters);
+
+    if (NextShockwaveIndex >= ShockwaveCount)
+    {
+        bShockwavesComplete = true;
+        TryFinishCeilingSlam();
+        return;
+    }
+
     if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter()))
     {
         Monster->GetWorldTimerManager().SetTimer(ShockwaveTimerHandle, this, &ThisClass::BeginNextShockwave,
@@ -291,12 +386,31 @@ void UASBossSpiderCeilingSlamAbility::BeginRecovery()
 
     if (ActiveConfig.RecoveryTime <= 0.0f)
     {
-        FinishCeilingSlam();
+        CompleteRecovery();
         return;
     }
 
-    Monster->GetWorldTimerManager().SetTimer(RecoveryTimerHandle, this, &ThisClass::FinishCeilingSlam,
+    Monster->GetWorldTimerManager().SetTimer(RecoveryTimerHandle, this, &ThisClass::CompleteRecovery,
         ActiveConfig.RecoveryTime, false);
+}
+
+void UASBossSpiderCeilingSlamAbility::CompleteRecovery()
+{
+    if (!IsActive())
+    {
+        return;
+    }
+
+    bRecoveryComplete = true;
+    TryFinishCeilingSlam();
+}
+
+void UASBossSpiderCeilingSlamAbility::TryFinishCeilingSlam()
+{
+    if (IsActive() && bShockwavesComplete && bRecoveryComplete)
+    {
+        FinishCeilingSlam();
+    }
 }
 
 void UASBossSpiderCeilingSlamAbility::FinishCeilingSlam()
@@ -327,6 +441,8 @@ void UASBossSpiderCeilingSlamAbility::CleanupCeilingSlam(const bool bWasCancelle
     {
         if (UWorld* World = Monster->GetWorld())
         {
+            World->GetTimerManager().ClearTimer(RiseStartTimerHandle);
+            World->GetTimerManager().ClearTimer(WebAttachTimerHandle);
             World->GetTimerManager().ClearTimer(RiseTimerHandle);
             World->GetTimerManager().ClearTimer(TrackingTimerHandle);
             World->GetTimerManager().ClearTimer(LandingTimerHandle);
@@ -340,6 +456,7 @@ void UASBossSpiderCeilingSlamAbility::CleanupCeilingSlam(const bool bWasCancelle
     }
 
     DestroyIndicator();
+    DestroyCeilingWebTether();
     RemoveCeilingUntargetableEffect();
     RestoreElevatedMeshShadow();
     RestoreCharacterMovement();
@@ -347,6 +464,8 @@ void UASBossSpiderCeilingSlamAbility::CleanupCeilingSlam(const bool bWasCancelle
     LockedTarget.Reset();
     bHasActiveConfig = false;
     bIsElevated = false;
+    bShockwavesComplete = false;
+    bRecoveryComplete = false;
     OnCeilingSlamFinished(bWasCancelled);
 }
 
@@ -376,6 +495,44 @@ void UASBossSpiderCeilingSlamAbility::RestoreElevatedMeshShadow()
         Monster->SetMonsterMeshShadowEnabled(bPreviousMeshCastShadow);
     }
     bMeshShadowStateCaptured = false;
+}
+
+void UASBossSpiderCeilingSlamAbility::SpawnCeilingWebTether()
+{
+    if (ActiveWebTether.IsValid())
+    {
+        return;
+    }
+
+    AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+    UWorld* World = Monster ? Monster->GetWorld() : nullptr;
+    if (!IsValid(Monster) || !World)
+    {
+        return;
+    }
+
+    const FVector CeilingAnchor = RiseOrigin + FVector::UpVector * ActiveConfig.RiseHeight;
+    const FTransform SpawnTransform(FRotator::ZeroRotator, RiseOrigin);
+    AASBossSpiderCeilingWebTether* Tether = World->SpawnActorDeferred<AASBossSpiderCeilingWebTether>(
+        AASBossSpiderCeilingWebTether::StaticClass(), SpawnTransform, Monster, Monster,
+        ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+    if (!Tether)
+    {
+        return;
+    }
+
+    Tether->InitializeTether(Monster, CeilingAnchor);
+    Tether->FinishSpawning(SpawnTransform);
+    ActiveWebTether = Tether;
+}
+
+void UASBossSpiderCeilingSlamAbility::DestroyCeilingWebTether()
+{
+    if (AASBossSpiderCeilingWebTether* Tether = ActiveWebTether.Get())
+    {
+        Tether->Destroy();
+    }
+    ActiveWebTether.Reset();
 }
 
 FVector UASBossSpiderCeilingSlamAbility::ResolveGroundLocation(const FVector& CandidateLocation) const

@@ -177,9 +177,10 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
                     *Entry.PatternId.ToString()));
             }
             if (CeilingSlamConfig->LandingRadius <= 0.0f || CeilingSlamConfig->ShockwaveRadius <= 0.0f
-                || CeilingSlamConfig->RiseDuration <= 0.0f || CeilingSlamConfig->LandingTelegraphDuration <= 0.0f)
+                || CeilingSlamConfig->RiseDuration <= 0.0f || CeilingSlamConfig->LandingTelegraphDuration <= 0.0f
+                || CeilingSlamConfig->RecoveryTime <= 0.0f)
             {
-                AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' requires positive RiseDuration, LandingTelegraphDuration, LandingRadius and ShockwaveRadius."),
+                AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' requires positive RiseDuration, LandingTelegraphDuration, RecoveryTime, LandingRadius and ShockwaveRadius."),
                     *Entry.PatternId.ToString()));
             }
             if (CeilingSlamConfig->LandingCapsuleClearance < 0.0f)

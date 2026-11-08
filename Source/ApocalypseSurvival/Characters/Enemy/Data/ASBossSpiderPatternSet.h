@@ -200,7 +200,7 @@ struct FASBossSpiderFanConfig : public FASMonsterPatternRuntimeConfig
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fan", meta = (ClampMin = "1.0", ClampMax = "360.0", Units = "deg"))
     float SectorAngleDegrees = 110.0f;
 
-    /** Commit 시 잠그는 Fan 원점의 전방 오프셋이다. Indicator와 Cone 피해가 이 동일한 XY 원점을 쓴다. */
+    /** VFX_Mouth 소켓을 지면 높이에 투영해 잠근 Fan 원점의 전방 오프셋이다. Indicator와 Cone 피해가 이 동일한 XY 원점을 쓴다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fan|Origin", meta = (Units = "cm"))
     float AttackOriginForwardOffset = 0.0f;
 
@@ -351,8 +351,16 @@ struct FASBossSpiderCeilingSlamConfig : public FASMonsterPatternRuntimeConfig
 {
     GENERATED_BODY()
 
+    /** Rise Montage 시작 뒤 실제 Actor 상승 이동을 시작하기까지의 지연이다. Tail 0~40f와 Rise 이륙 예비동작을 포함한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float RiseMovementStartDelay = 1.65f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float WebAttachLeadTime = 0.25f;
+
+    /** Rise 애니메이션의 이륙 프레임부터 마지막 자세까지 Actor root가 상승하는 시간이다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Timing", meta = (ClampMin = "0.05", Units = "s"))
-    float RiseDuration = 0.8f;
+    float RiseDuration = 0.67f;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Timing", meta = (ClampMin = "0.0", Units = "s"))
     float TargetTrackingDuration = 1.5f;
@@ -360,8 +368,9 @@ struct FASBossSpiderCeilingSlamConfig : public FASMonsterPatternRuntimeConfig
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Timing", meta = (ClampMin = "0.05", Units = "s"))
     float LandingTelegraphDuration = 0.9f;
 
+    /** 착지 순간부터 Land+Recovery Montage가 끝날 때까지의 전체 시간이다. Shockwave 진행과 동시에 계산한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Timing", meta = (ClampMin = "0.0", Units = "s"))
-    float RecoveryTime = 0.35f;
+    float RecoveryTime = 1.8f;
 
     /** 상승 중 보스 Actor root가 실제로 이동하는 높이다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Movement", meta = (ClampMin = "0.0", Units = "cm"))

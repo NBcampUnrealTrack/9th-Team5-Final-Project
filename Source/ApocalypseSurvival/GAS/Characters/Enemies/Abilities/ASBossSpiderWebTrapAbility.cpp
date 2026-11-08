@@ -158,13 +158,19 @@ void UASBossSpiderWebTrapAbility::LaunchWebProjectiles()
     bProjectilesLaunched = true;
     SpawnFlightIndicators();
 
-    FGameplayCueParameters CueParameters;
-    CueParameters.Location = Monster->GetActorLocation();
-    CueParameters.Normal = FVector::UpVector;
-    CueParameters.RawMagnitude = static_cast<float>(LockedTrapLocations.Num());
-    ExecutePresentationCue(ASBossSpiderPresentationTags::WebTrap_Cast, CueParameters);
-
     const float FlightTime = FMath::Max(0.0f, ActiveConfig.ProjectileFlightTime);
+    for (const FVector& TrapLocation : LockedTrapLocations)
+    {
+        // Cast cue contract: Location is the landing point, RawMagnitude is flight time in seconds,
+        // and NormalizedMagnitude carries the trap radius for cosmetic scaling.
+        FGameplayCueParameters CueParameters;
+        CueParameters.Location = TrapLocation;
+        CueParameters.Normal = (TrapLocation - Monster->GetActorLocation()).GetSafeNormal();
+        CueParameters.RawMagnitude = FlightTime;
+        CueParameters.NormalizedMagnitude = ActiveConfig.TrapRadius;
+        ExecutePresentationCue(ASBossSpiderPresentationTags::WebTrap_Cast, CueParameters);
+    }
+
     if (FlightTime <= 0.0f)
     {
         SpawnWebTraps();
@@ -421,7 +427,7 @@ void UASBossSpiderWebTrapAbility::ApplyLockedFacing()
 {
     if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter()))
     {
-        Monster->SetActorRotation(LockedFacing.Rotation());
+        Monster->RotateTowardFacing(LockedFacing);
     }
 }
 

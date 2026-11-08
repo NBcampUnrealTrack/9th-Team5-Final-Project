@@ -333,7 +333,7 @@ void UASBossSpiderChargeAbility::ApplyLockedFacing()
 {
     if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter()))
     {
-        Monster->SetActorRotation(LockedChargeDirection.Rotation());
+        Monster->RotateTowardFacing(LockedChargeDirection);
     }
 }
 
