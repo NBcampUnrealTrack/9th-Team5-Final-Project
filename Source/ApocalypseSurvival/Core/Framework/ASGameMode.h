@@ -174,6 +174,10 @@ protected:
 	// 사망 후 리스폰까지 대기 시간 (초)
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn")
 	float RespawnDelay = 3.f;
+	
+	/** 켜면 죽은 자리에서 부활한다. 끄면 리스폰 포인트(없으면 PlayerStart)에서 부활한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn")
+	bool bRespawnAtDeathLocation = true;
 
 	/** 리스폰 직후 자신에게 적용할 무적 효과. BP에서 GE_Invulnerable을 지정한다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn")
@@ -182,6 +186,14 @@ protected:
 	/** 0이면 리스폰 무적을 적용하지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn", meta = (ClampMin = "0.0", Units = "s"))
 	float RespawnInvulnerabilityDuration = 3.f;
+	
+	/** 리스폰 시 몬스터를 밀어내는 반경. 0이면 넉백하지 않는다. (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn", meta = (ClampMin = "0.0", Units = "cm"))
+	float RespawnKnockbackRadius = 500.f;
+
+	/** 리스폰 시 몬스터가 밀려나는 거리. 일반 저항 몬스터만 밀린다. (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn", meta = (ClampMin = "0.0", Units = "cm"))
+	float RespawnKnockbackDistance = 300.f;
 	
 	// 행 이름 Wave_01, Wave_02 ... 에 따라 날짜별 스웜을 정의한 DataTable.
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Wave")
@@ -216,6 +228,12 @@ protected:
 	UASPlayerRecordComponent* GetOrCreateRecord(AController* Controller) const;
 	void RespawnPlayer(AController* Controller);
 	void ApplyRespawnInvulnerability(AController* Controller) const;
+	
+	/** 리스폰 위치 주변의 일반 몬스터(Actor, Mass)를 바깥쪽으로 밀어낸다. 서버 전용. */
+	void ApplyRespawnKnockback(APawn* RespawnedPawn);
+
+	/** Mass 처리 중이라 넉백을 다음 틱으로 미룰 때 쓰는 타이머. */
+	FTimerHandle RespawnKnockbackTimerHandle;
 	
 	// 리스폰 시 바닥에 박히지 않도록 높이 보간 (캡슐 절반 높이, 없으면 100cm)
 	float GetSpawnHeightOffset(AController* Controller);
