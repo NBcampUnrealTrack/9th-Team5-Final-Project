@@ -1,6 +1,5 @@
 #include "Core/UI/ASLobbyWidget.h"
 #include "Components/Button.h"
-#include "Components/TextBlock.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerState.h"
@@ -8,10 +7,12 @@
 #include "Engine/GameInstance.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
+#include "Core/UI/ViewModels/ASLobbyViewModel.h"
 #include "Engine/LocalPlayer.h"
 
 void UASLobbyWidget::NativeConstruct()
 {
+	if (!LobbyViewModel) LobbyViewModel = NewObject<UASLobbyViewModel>(this);
 	Super::NativeConstruct();
 	if (GetWorld()) GetWorld()->GameStateSetEvent.AddUObject(this, &ThisClass::HandleGameStateSet);
 	HandleGameStateSet(GetLobbyState());
@@ -99,28 +100,6 @@ void UASLobbyWidget::ConfirmLeaveRoom()
 
 void UASLobbyWidget::HandleLobbyUpdated()
 {
-	const AASLobbyGameState* State = GetLobbyState();
-	if (ReadyButton) ReadyButton->SetIsEnabled(State && !State->bGameStarting);
-	if (StartGameButton) StartGameButton->SetIsEnabled(State && IsLocalHost() && State->bCanStartGame);
-	if (StartGameButton) StartGameButton->SetVisibility(IsLocalHost() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	if (PlayerListText)
-	{
-		FString PlayerList;
-		if (State)
-		{
-			for (const FASLobbyPlayerInfo& Player : State->LobbyPlayers)
-			{
-				PlayerList += FString::Printf(TEXT("%s%s : %s\n"), *Player.PlayerName,
-					Player.bIsHost ? TEXT(" (방장)") : TEXT(""), Player.bIsReady ? TEXT("준비 완료") : TEXT("준비 중"));
-			}
-		}
-		PlayerListText->SetText(FText::FromString(PlayerList));
-	}
-	if (LobbyStatusText)
-	{
-		LobbyStatusText->SetText(FText::FromString(State && State->bGameStarting ? TEXT("게임으로 이동 중입니다.")
-			: State && State->bCanStartGame ? TEXT("전원 준비 완료. 방장이 게임을 시작할 수 있습니다.")
-			: TEXT("참가 인원과 전원의 준비 완료를 기다리고 있습니다.")));
-	}
+	if (LobbyViewModel) LobbyViewModel->Refresh(GetLobbyState(), IsLocalHost());
 	OnLobbyUpdated();
 }
