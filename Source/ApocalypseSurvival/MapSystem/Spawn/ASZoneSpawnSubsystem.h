@@ -86,7 +86,6 @@ private:
 	void SpawnDueCamps();
 	void SpawnWaveTick();
 	void StopWave();
-	const FASMonsterSpawnGroupDataRow* FindSpawnGroup(int32 GroupIndex) const;
 	FSpawnPack SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
 		const FTransform& Anchor, const FASZoneSpawnSettings& Settings,
 		EPackRole Role, TArray<FVector>* BatchLocations = nullptr);

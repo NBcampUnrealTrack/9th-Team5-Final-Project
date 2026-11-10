@@ -16,14 +16,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tables", meta = (RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASZoneNightWaveRow"))
 	TObjectPtr<UDataTable> NightWaveTable;
 
-	/** 행 이름 대신 GroupIndex로 그룹 구성을 찾는다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tables", meta = (RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASMonsterSpawnGroupDataRow"))
-	TObjectPtr<UDataTable> MonsterSpawnGroupTable;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "cm"))
 	float NightCircleRadius = 6000.0f;
 
-	/** 테이블 형식, 참조 그룹과 값 범위를 검사한다. 오류가 없으면 true. */
+	/** 테이블 형식과 값 범위를 검사한다. 오류가 없으면 true. */
 	bool Validate(TArray<FString>& OutErrors) const;
 
 #if WITH_EDITOR

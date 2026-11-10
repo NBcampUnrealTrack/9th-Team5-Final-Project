@@ -1,6 +1,5 @@
 ﻿#include "MapSystem/Spawn/ASSpawnDefinition.h"
 
-#include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "MapSystem/Spawn/ASSpawnTypes.h"
 
 #if WITH_EDITOR
@@ -35,32 +34,6 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 
 	CheckNonNegative(NightCircleRadius, AssetName + TEXT(": NightCircleRadius"));
 
-	TSet<int32> GroupIndices;
-	if (CheckTable(MonsterSpawnGroupTable, FASMonsterSpawnGroupDataRow::StaticStruct(), TEXT("MonsterSpawnGroupTable")))
-	{
-		for (const auto& Pair : MonsterSpawnGroupTable->GetRowMap())
-		{
-			const FASMonsterSpawnGroupDataRow* Row = reinterpret_cast<const FASMonsterSpawnGroupDataRow*>(Pair.Value);
-			if (!Row)
-			{
-				continue;
-			}
-			// 런타임은 같은 GroupIndex의 첫 행만 쓰므로 어느 구성인지 모호해지지 않게 막는다.
-			if (GroupIndices.Contains(Row->GroupIndex))
-			{
-				OutErrors.Add(FString::Printf(TEXT("%s: MonsterSpawnGroupTable[%s] has duplicate GroupIndex %d."),
-					*AssetName, *Pair.Key.ToString(), Row->GroupIndex));
-			}
-			GroupIndices.Add(Row->GroupIndex);
-		}
-	}
-	const auto CheckGroup = [&OutErrors, &GroupIndices](int32 GroupIndex, const FString& Path)
-	{
-		if (GroupIndex < 0 || !GroupIndices.Contains(GroupIndex))
-		{
-			OutErrors.Add(FString::Printf(TEXT("%s MonsterGroupIndex %d does not exist in MonsterSpawnGroupTable."), *Path, GroupIndex));
-		}
-	};
 	if (CheckTable(NightWaveTable, FASZoneNightWaveRow::StaticStruct(), TEXT("NightWaveTable")))
 	{
 		TSet<int32> Days;
@@ -90,16 +63,6 @@ bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
 			if (Row->ReleaseCount < 1)
 			{
 				OutErrors.Add(Path + TEXT(" ReleaseCount must be >= 1."));
-			}
-			for (int32 Index = 0; Index < Row->MonsterGroups.Num(); ++Index)
-			{
-				const FASZoneNightWaveGroup& Group = Row->MonsterGroups[Index];
-				const FString GroupPath = FString::Printf(TEXT("%s MonsterGroups[%d]"), *Path, Index);
-				CheckGroup(Group.MonsterGroupIndex, GroupPath);
-				if (Group.RepeatCount < 1)
-				{
-					OutErrors.Add(GroupPath + TEXT(" RepeatCount must be >= 1."));
-				}
 			}
 		}
 	}

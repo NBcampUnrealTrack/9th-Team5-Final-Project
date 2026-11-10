@@ -206,33 +206,21 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	{
 		return;
 	}
-	for (const FASZoneNightWaveGroup& Entry : Wave->MonsterGroups)
+	for (const FASMonsterSpawnGroupUnitEntry& Unit : Wave->Units)
 	{
-		if (const FASMonsterSpawnGroupDataRow* Group = FindSpawnGroup(Entry.MonsterGroupIndex))
+		// 에셋이 없는 몹이 대기열에서 매번 실패해 웨이브 전체를 멈추지 않도록 밤 시작에 미리 뺀다.
+		if (Unit.Count > 0 && !IsUnitSpawnable(Unit))
 		{
-			for (int32 Repeat = 0; Repeat < Entry.RepeatCount; ++Repeat)
-			{
-				for (const FASMonsterSpawnGroupUnitEntry& Unit : Group->Units)
-				{
-					// 에셋이 없는 몹이 대기열에서 매번 실패해 웨이브 전체를 멈추지 않도록 밤 시작에 미리 뺀다.
-					if (Unit.Count > 0 && !IsUnitSpawnable(Unit))
-					{
-						if (Repeat == 0)
-						{
-							UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] MonsterGroupIndex %d has a unit without a loadable monster class or Mass config; it is skipped."),
-								Entry.MonsterGroupIndex);
-						}
-						continue;
-					}
-					for (int32 Index = 0; Index < Unit.Count; ++Index)
-					{
-						FASMonsterSpawnGroupUnitEntry& WaveUnit = WaveUnits.Add_GetRef(Unit);
-						WaveUnit.Count = 1;
-						// 웨이브는 고정 오프셋 없이 지점 주변에 산개한다.
-						WaveUnit.LocalOffsets.Reset();
-					}
-				}
-			}
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] NightWaveTable Day %d has a unit without a loadable monster class or Mass config; it is skipped."),
+				Wave->Day);
+			continue;
+		}
+		for (int32 Index = 0; Index < Unit.Count; ++Index)
+		{
+			FASMonsterSpawnGroupUnitEntry& WaveUnit = WaveUnits.Add_GetRef(Unit);
+			WaveUnit.Count = 1;
+			// 웨이브는 고정 오프셋 없이 지점 주변에 산개한다.
+			WaveUnit.LocalOffsets.Reset();
 		}
 	}
 	if (WaveUnits.IsEmpty())
@@ -501,24 +489,6 @@ bool UASZoneSpawnSubsystem::HasLivingMembers(const FSpawnPack& Pack) const
 		}
 	}
 	return false;
-}
-
-const FASMonsterSpawnGroupDataRow* UASZoneSpawnSubsystem::FindSpawnGroup(int32 GroupIndex) const
-{
-	if (SpawnDefinition->MonsterSpawnGroupTable)
-	{
-		TArray<FASMonsterSpawnGroupDataRow*> Rows;
-		SpawnDefinition->MonsterSpawnGroupTable->GetAllRows(TEXT("ZoneSpawnPack"), Rows);
-		for (const FASMonsterSpawnGroupDataRow* Row : Rows)
-		{
-			if (Row->GroupIndex == GroupIndex)
-			{
-				return Row;
-			}
-		}
-	}
-	UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] MonsterSpawnGroupTable has no GroupIndex %d."), GroupIndex);
-	return nullptr;
 }
 
 UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,

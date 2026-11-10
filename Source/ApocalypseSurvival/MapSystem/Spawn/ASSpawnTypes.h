@@ -34,19 +34,6 @@ struct APOCALYPSESURVIVAL_API FASZoneCampRow : public FTableRowBase
 	TArray<FASMonsterSpawnGroupUnitEntry> Units;
 };
 
-/** 밤 웨이브에 포함할 그룹과 반복 횟수. */
-USTRUCT(BlueprintType)
-struct APOCALYPSESURVIVAL_API FASZoneNightWaveGroup
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
-	int32 MonsterGroupIndex = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1"))
-	int32 RepeatCount = 1;
-};
-
 /** 현재 날짜 이하의 가장 큰 Day 행을 사용하며 마지막 행은 이후에도 적용한다. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
@@ -56,8 +43,9 @@ struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1"))
 	int32 Day = 1;
 
+	/** 그날 밤의 전체 몬스터. 웨이브는 지점 주변에 흩어 배치하므로 LocalOffsets는 쓰지 않는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn")
-	TArray<FASZoneNightWaveGroup> MonsterGroups;
+	TArray<FASMonsterSpawnGroupUnitEntry> Units;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0", Units = "s"))
 	float FirstSpawnDelay = 10.0f;
