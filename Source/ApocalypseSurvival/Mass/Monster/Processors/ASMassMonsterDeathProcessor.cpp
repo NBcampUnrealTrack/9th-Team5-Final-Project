@@ -11,6 +11,7 @@
 #include "GameFramework/Pawn.h"
 #include "Items/Loot/ASMonsterDropSubsystem.h"
 #include "Quests/ASQuestEventLibrary.h"
+#include "Core/Combat/ASCombatEvents.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "MassCommonFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
@@ -141,7 +142,10 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 					PendingDrops = MoveTemp(PendingDrops), PendingQuestKills = MoveTemp(PendingQuestKills)]()
 				{
 					for (const FASPendingQuestKill& Kill : PendingQuestKills)
+					{
 						FASQuestEventLibrary::ReportMonsterDefeated(World, Kill.Definition.Get(), Kill.Killer.Get());
+						ASCombatEvents::ReportEnemyKilled(Kill.Killer.Get());
+					}
 					if (AASGameMode* GameMode = WeakMode.Get())
 					{
 						GameMode->OnEnemiesKilled(NewlyDeadCount);

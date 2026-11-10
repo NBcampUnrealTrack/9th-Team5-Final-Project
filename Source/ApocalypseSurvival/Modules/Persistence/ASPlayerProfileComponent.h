@@ -2,11 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Modules/Data/ASModuleTypes.h"
+#include "Core/Framework/ASGameTypes.h"
 #include "Quests/Persistence/ASQuestSaveData.h"
 #include "ASPlayerProfileComponent.generated.h"
 
 class UASModuleCollectionSubsystem;
 class UASQuestComponent;
+class AASGameState;
+class AGameStateBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FASOnPlayerProfileChanged);
 
@@ -25,6 +29,16 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Profile")
 	FString GetLastProfileError() const { return LastProfileError; }
+
+	UFUNCTION(BlueprintPure, Category = "Profile|Modules")
+	EASModuleLoadoutSyncState GetModuleSyncState() const { return ModuleSyncState; }
+	bool HasConfirmedLobbyLoadout() const { return bHasConfirmedLobbyLoadout; }
+	UFUNCTION(BlueprintPure, Category = "Profile|Modules")
+	FText GetModuleSyncMessage() const { return ModuleSyncMessage; }
+	TArray<FASModuleInstanceData> GetLobbyDisplayModules() const;
+	bool RequestEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError);
+	/** Server-side checkpoint before travel/teardown and explicit saves. */
+	void FlushQuestProgress();
 
 	/** Server-side input for a future personal drop roll. Empty until this player's profile is ready. */
 	UFUNCTION(BlueprintPure, BlueprintAuthorityOnly, Category = "Profile|Modules")
@@ -49,6 +63,8 @@ private:
 	void TryLoadOwnerProfile();
 	void FailInitialization(const FString& Error);
 	void ReportLocalProfileError(const FString& Error);
+	void BindQuestSavePhase(AGameStateBase* State);
+	UFUNCTION() void HandleQuestSavePhase(EGamePhase Phase);
 	bool ResolveUnlockedModules(const TArray<FName>& Ids, TArray<FName>& OutIds, FString& OutError) const;
 
 	UFUNCTION()
@@ -69,6 +85,16 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void ServerUpdateUnlockedModules(const TArray<FName>& UnlockedModules);
+
+	/** Uses the existing trusted local co-op profile model; accepted only in the waiting lobby. */
+	UFUNCTION(Server, Reliable)
+	void ServerUpdateLobbyModules(const TArray<FASModuleInstanceData>& Equipped);
+	UFUNCTION(Server, Reliable)
+	void ServerSubmitLobbyLoadout(int32 RequestId, const TArray<FName>& Unlocked, const TArray<FASModuleInstanceData>& Equipped);
+	UFUNCTION(Client, Reliable)
+	void ClientLobbyLoadoutResult(int32 RequestId, bool bAccepted, const FString& Error, const TArray<FASModuleInstanceData>& Confirmed);
+	void ApplyLobbyLoadoutRequest(int32 RequestId, const TArray<FName>& Unlocked, const TArray<FASModuleInstanceData>& Equipped);
+	void SubmitLocalLobbyModules();
 
 	UFUNCTION(Server, Reliable)
 	void ServerReportLoadFailure(const FString& Error);
@@ -91,6 +117,17 @@ private:
 
 	TWeakObjectPtr<UASModuleCollectionSubsystem> LocalCollection;
 	FTimerHandle LoadRetryTimer;
+	FTimerHandle QuestSaveTimer;
+	FTimerHandle ModuleAckTimer;
+	FASQuestSaveData LastPublishedQuests;
+	bool bHasPublishedQuests = false;
+	EASModuleLoadoutSyncState ModuleSyncState = EASModuleLoadoutSyncState::NotReady;
+	FText ModuleSyncMessage;
+	TArray<FASModuleInstanceData> ConfirmedLoadout;
+	int32 LatestModuleRequestId = 0;
+	bool bReconcilingLoadout = false;
+	bool bHasConfirmedLobbyLoadout = false;
+	TWeakObjectPtr<AASGameState> SavePhaseState;
 	bool bInitializationFailed = false;
 	bool bLocalProfileSubmitted = false;
 };
