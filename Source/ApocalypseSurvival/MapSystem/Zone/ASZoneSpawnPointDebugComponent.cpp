@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 #include "Engine/World.h"
+#include "MapSystem/Spawn/ASSpawnTypes.h"
 #endif
 
 #if WITH_EDITOR
@@ -13,6 +14,7 @@ namespace ASZoneSpawnPointDebugPrivate
 	constexpr float PointArrowLength = 120.0f;
 	constexpr float PointArrowHeadSize = 20.0f;
 	constexpr float CampPoleHeight = 400.0f;
+	constexpr float ProblemLabelOffset = 80.0f;
 	const FVector CampBoxExtent(100.0, 100.0, 60.0);
 
 	class FZoneSpawnPointSceneProxy : public FDebugRenderSceneProxy
@@ -25,11 +27,53 @@ namespace ASZoneSpawnPointDebugPrivate
 			ViewFlagName = TEXT("Editor");
 			ViewFlagIndex = uint32(FEngineShowFlags::FindIndexByName(TEXT("Editor")));
 
+			const UDataTable* CampTable = Zone->GetCampTable();
+			TArray<FString> Warnings;
+			// 행 형식과 내용은 런타임 검증을 그대로 사용하고 경고를 출력하지 않는다.
+			const bool bValidCampTable = CampTable && Zone->ValidateCampTable(Warnings);
+			TSet<int32> CampRowIds;
+			if (bValidCampTable)
+			{
+				TArray<FASZoneCampRow*> Rows;
+				CampTable->GetAllRows(TEXT("ZoneSpawnPointDebug"), Rows);
+				for (const FASZoneCampRow* Row : Rows)
+				{
+					CampRowIds.Add(Row->CampId);
+				}
+			}
+
+			TSet<int32> CampIds;
 			for (const FASZoneSpawnPointEntry& Point : Zone->GetSpawnPointEntries())
 			{
 				const FVector Location = Point.Transform.GetLocation();
 				const bool bIsCamp = Point.CampId > 0;
-				const FColor Color = bIsCamp ? FColor::Orange : FColor::Green;
+				TArray<FString> Problems;
+				if (!Zone->ContainsLocation(Location))
+				{
+					Problems.Add(TEXT("outside zone"));
+				}
+				if (bIsCamp)
+				{
+					if (!CampTable)
+					{
+						Problems.Add(TEXT("no CampTable"));
+					}
+					else if (!bValidCampTable)
+					{
+						Problems.Add(TEXT("invalid CampTable"));
+					}
+					else if (!CampRowIds.Contains(Point.CampId))
+					{
+						Problems.Add(FString::Printf(TEXT("no row for Camp %d"), Point.CampId));
+					}
+					if (CampIds.Contains(Point.CampId))
+					{
+						Problems.Add(FString::Printf(TEXT("duplicate Camp %d (ignored)"), Point.CampId));
+					}
+					// 영역 밖이거나 행이 없어도 첫 지점이 번호를 선점한다.
+					CampIds.Add(Point.CampId);
+				}
+				const FColor Color = !Problems.IsEmpty() ? FColor::Red : (bIsCamp ? FColor::Orange : FColor::Green);
 
 				if (bIsCamp)
 				{
@@ -49,6 +93,14 @@ namespace ASZoneSpawnPointDebugPrivate
 
 				ArrowLines.Emplace(Location, Location + Point.Transform.GetRotation().GetForwardVector() * PointArrowLength,
 					Color, PointArrowHeadSize);
+
+				if (!Problems.IsEmpty())
+				{
+					// 캠프 번호 위에 문제를 표시하고 일반 지점은 구 위에 표시한다.
+					const FVector ProblemLabelLocation = Location + FVector(0.0, 0.0,
+						(bIsCamp ? CampPoleHeight : PointRadius) + ProblemLabelOffset);
+					Texts.Emplace(FString::Join(Problems, TEXT(", ")), ProblemLabelLocation, FLinearColor(FColor::Red));
+				}
 			}
 		}
 
@@ -95,6 +147,12 @@ FBoxSphereBounds UASZoneSpawnPointDebugComponent::CalcBounds(const FTransform& L
 			const FVector ArrowEnd = Location + Point.Transform.GetRotation().GetForwardVector() * ASZoneSpawnPointDebugPrivate::PointArrowLength;
 			SpawnBounds += Location;
 			SpawnBounds += FBox(ArrowEnd - ArrowExtent, ArrowEnd + ArrowExtent);
+
+			// 문제 유무와 무관하게 추가 라벨의 기준점 주변을 보수적으로 포함한다.
+			const FVector ProblemLabelLocation = Location + FVector(0.0, 0.0,
+				(Point.CampId > 0 ? ASZoneSpawnPointDebugPrivate::CampPoleHeight : ASZoneSpawnPointDebugPrivate::PointRadius)
+				+ ASZoneSpawnPointDebugPrivate::ProblemLabelOffset);
+			SpawnBounds += FBox(ProblemLabelLocation - LabelExtent, ProblemLabelLocation + LabelExtent);
 
 			if (Point.CampId > 0)
 			{
