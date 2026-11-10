@@ -8,13 +8,19 @@
 
 UASMapDefinition::UASMapDefinition()
 {
-	DangerColors = {
+	const FLinearColor Colors[] = {
 		FLinearColor(0.20f, 0.80f, 0.30f, 1.0f),
 		FLinearColor(0.65f, 0.85f, 0.20f, 1.0f),
 		FLinearColor(1.00f, 0.80f, 0.10f, 1.0f),
 		FLinearColor(1.00f, 0.45f, 0.10f, 1.0f),
 		FLinearColor(0.90f, 0.10f, 0.10f, 1.0f)
 	};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Colors); ++Index)
+	{
+		FASDangerLevelSettings& Level = DangerLevels.AddDefaulted_GetRef();
+		Level.Color = Colors[Index];
+		Level.NightSpawnMultiplier = Index + 1.0f;
+	}
 }
 
 const FASZoneDangerScheduleRow* UASMapDefinition::FindDangerScheduleRow(int32 Day) const
@@ -100,9 +106,17 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 		OutErrors.Add(FString::Printf(TEXT("%s: MapWorldMax must be finite and greater than MapWorldMin."), *AssetName));
 	}
 
-	if (DangerColors.Num() != ASMap::MaxDangerLevel)
+	if (DangerLevels.Num() != ASMap::MaxDangerLevel)
 	{
-		OutErrors.Add(FString::Printf(TEXT("%s: DangerColors needs %d entries."), *AssetName, ASMap::MaxDangerLevel));
+		OutErrors.Add(FString::Printf(TEXT("%s: DangerLevels needs %d entries."), *AssetName, ASMap::MaxDangerLevel));
+	}
+	for (int32 Index = 0; Index < DangerLevels.Num(); ++Index)
+	{
+		const float Multiplier = DangerLevels[Index].NightSpawnMultiplier;
+		if (!FMath::IsFinite(Multiplier) || Multiplier < 0.0f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: DangerLevels[%d].NightSpawnMultiplier must be finite and >= 0."), *AssetName, Index));
+		}
 	}
 
 	return OutErrors.Num() == InitialErrorCount;
@@ -110,13 +124,19 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 
 FLinearColor UASMapDefinition::GetDangerColor(int32 DangerLevel) const
 {
-	if (DangerColors.Num() == 0)
+	if (DangerLevels.Num() == 0)
 	{
 		return FLinearColor::White;
 	}
 
-	const int32 Index = FMath::Clamp(DangerLevel - ASMap::MinDangerLevel, 0, DangerColors.Num() - 1);
-	return DangerColors[Index];
+	const int32 Index = FMath::Clamp(DangerLevel - ASMap::MinDangerLevel, 0, DangerLevels.Num() - 1);
+	return DangerLevels[Index].Color;
+}
+
+float UASMapDefinition::GetNightSpawnMultiplier(int32 DangerLevel) const
+{
+	const int32 Index = DangerLevel - ASMap::MinDangerLevel;
+	return DangerLevels.IsValidIndex(Index) ? DangerLevels[Index].NightSpawnMultiplier : 0.0f;
 }
 
 FVector2D UASMapDefinition::WorldToMapUV(const FVector& WorldLocation) const

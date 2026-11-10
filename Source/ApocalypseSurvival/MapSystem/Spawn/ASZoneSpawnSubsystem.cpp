@@ -67,6 +67,7 @@ void UASZoneSpawnSubsystem::Deinitialize()
 	Camps.Reset();
 	WavePack.Members.Reset();
 	SpawnDefinition = nullptr;
+	MapDefinition = nullptr;
 	Super::Deinitialize();
 }
 
@@ -79,8 +80,8 @@ void UASZoneSpawnSubsystem::Activate()
 {
 	// 활성화는 의도적으로 매치당 한 번(첫 낮)에만 시도한다.
 	bActivationAttempted = true;
-	const UASMapDefinition* MapDefinition = UASMapFunctionLibrary::GetMapDefinition(this);
-	UASSpawnDefinition* Definition = MapDefinition ? MapDefinition->SpawnDefinition.Get() : nullptr;
+	UASMapDefinition* Map = UASMapFunctionLibrary::GetMapDefinition(this);
+	UASSpawnDefinition* Definition = Map ? Map->SpawnDefinition.Get() : nullptr;
 	if (!IsValid(Definition))
 	{
 		return;
@@ -97,6 +98,7 @@ void UASZoneSpawnSubsystem::Activate()
 		return;
 	}
 	SpawnDefinition = Definition;
+	MapDefinition = Map;
 	Random.GenerateNewSeed();
 
 	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
@@ -311,14 +313,13 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	for (const FCandidate& Candidate : Candidates)
 	{
 		int32 Danger;
-		if (!GetZoneDanger(Candidate.Zone->GetZoneId(), Danger) ||
-			!SpawnDefinition->DangerMultipliers.IsValidIndex(Danger - 1))
+		if (!GetZoneDanger(Candidate.Zone->GetZoneId(), Danger))
 		{
 			continue;
 		}
 		double& Accumulator = WavePointAccumulators.FindOrAdd(Candidate.Zone).FindOrAdd(Candidate.PointIndex);
 		Accumulator += ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
-			WaveReleaseCount, SpawnDefinition->DangerMultipliers[Danger - 1]) * WavePendingRounds;
+			WaveReleaseCount, MapDefinition->GetNightSpawnMultiplier(Danger)) * WavePendingRounds;
 		TArray<FVector> UsedLocations;
 		for (int32 Due = ASSpawnRules::WholeUnitsDue(Accumulator); Due > 0; --Due)
 		{

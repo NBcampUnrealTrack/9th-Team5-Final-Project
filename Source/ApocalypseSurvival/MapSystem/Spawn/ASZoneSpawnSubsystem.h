@@ -10,6 +10,7 @@
 
 class AASMapZone;
 class AASMonsterCharacter;
+class UASMapDefinition;
 class UASSpawnDefinition;
 class UMassEntityConfigAsset;
 class UNavigationSystemV1;
@@ -110,6 +111,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASSpawnDefinition> SpawnDefinition;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASMapDefinition> MapDefinition;
 
 	bool bActivationAttempted = false;
 	bool bRunning = false;

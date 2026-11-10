@@ -9,6 +9,20 @@
 class UTexture2D;
 class UASSpawnDefinition;
 
+/** 위험도 한 단계의 표시 색과 밤 웨이브 배율. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASDangerLevelSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger")
+	FLinearColor Color = FLinearColor::White;
+
+	/** 밤 웨이브 지점별 몫에 곱한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger", meta = (ClampMin = "0"))
+	float NightSpawnMultiplier = 1.0f;
+};
+
 /** 맵 공통 규칙과 표시 리소스. 구역별 데이터는 레벨 액터에 둔다. */
 UCLASS(BlueprintType)
 class APOCALYPSESURVIVAL_API UASMapDefinition : public UPrimaryDataAsset
@@ -47,8 +61,8 @@ public:
 	TObjectPtr<UTexture2D> MapTexture;
 
 	/** 인덱스 0은 위험도 1이다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation", meta = (EditFixedSize))
-	TArray<FLinearColor> DangerColors;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Danger", meta = (EditFixedSize))
+	TArray<FASDangerLevelSettings> DangerLevels;
 
 	/**
 	 * 공통 규칙과 표시 설정의 값 범위를 검사한다.
@@ -58,6 +72,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	FLinearColor GetDangerColor(int32 DangerLevel) const;
+
+	/** 범위 밖의 위험도는 0을 반환해 스폰하지 않는다. */
+	float GetNightSpawnMultiplier(int32 DangerLevel) const;
 
 	/** 월드 위치를 [0,1] 맵 UV로 변환한다. 범위 밖의 값은 [0,1] 밖에 놓인다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
