@@ -104,6 +104,7 @@ void AASPlayerState::ServerSubmitCharacterSelection_Implementation(const UASChar
 
 void AASPlayerState::CopyProperties(APlayerState* PlayerState)
 {
+	if (PlayerProfileComponent) PlayerProfileComponent->FlushQuestProgress();
 	Super::CopyProperties(PlayerState);
 	if (AASPlayerState* Destination = Cast<AASPlayerState>(PlayerState))
 	{

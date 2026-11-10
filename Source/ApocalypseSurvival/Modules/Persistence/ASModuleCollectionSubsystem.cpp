@@ -4,7 +4,7 @@
 #include "Engine/World.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "GameFramework/PlayerController.h"
-#include "Kismet/GameplayStatics.h"
+#include "Core/Persistence/ASPlayerProfileStorage.h"
 #include "Modules/Data/ASModuleSettings.h"
 #include "Modules/Persistence/ASModuleSaveGame.h"
 
@@ -74,22 +74,16 @@ bool UASModuleCollectionSubsystem::LoadProfile(FString& OutError)
 	FASQuestSaveData LoadedQuests;
 	LoadedEquipped.SetNum(Settings->GetSlotCount());
 	const FString SaveSlotName = GetSaveSlotName();
-	if (UGameplayStatics::DoesSaveGameExist(SaveSlotName, 0))
+	UASModuleSaveGame* Save = nullptr;
+	if (!ASPlayerProfileStorage::Load(SaveSlotName, Save, OutError))
 	{
-		const UASModuleSaveGame* Save = Cast<UASModuleSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlotName, 0));
-		if (!Save || (Save->DataVersion != UASModuleSaveGame::LegacyModuleVersion && Save->DataVersion != UASModuleSaveGame::CurrentVersion))
-		{
-			OutError = TEXT("Module save is unreadable or has an unsupported version. Existing data was preserved.");
-			bProfileLoaded = false;
-			return false;
-		}
+		bProfileLoaded = false;
+		return false;
+	}
+	if (Save)
+	{
 		if (Save->DataVersion == UASModuleSaveGame::CurrentVersion)
 		{
-			if (!Save->QuestProgress.Validate(OutError))
-			{
-				bProfileLoaded = false;
-				return false;
-			}
 			LoadedQuests = Save->QuestProgress;
 		}
 		for (FName Id : Save->UnlockedModuleIds) if (!Id.IsNone()) LoadedUnlocked.AddUnique(Id);
@@ -139,14 +133,15 @@ bool UASModuleCollectionSubsystem::CommitPlayerProfile(const TArray<FName>& NewU
 	OutError.Reset();
 	if (!bProfileLoaded) { OutError = TEXT("Load a valid module profile before modifying progression."); return false; }
 	if (!NewQuests.Validate(OutError)) return false;
-	UASModuleSaveGame* Save = Cast<UASModuleSaveGame>(UGameplayStatics::CreateSaveGameObject(UASModuleSaveGame::StaticClass()));
+	const bool bModulesChanged = UnlockedModuleIds != NewUnlocked || OwnedModules != NewOwned || EquippedModuleInstanceIds != NewEquipped;
+	if (!bModulesChanged && QuestProgress.IsEquivalentTo(NewQuests)) return true;
+	UASModuleSaveGame* Save = NewObject<UASModuleSaveGame>();
 	if (!Save) { OutError = TEXT("Could not create module save data."); return false; }
 	Save->UnlockedModuleIds = NewUnlocked;
 	Save->OwnedModules = NewOwned;
 	Save->EquippedModuleInstanceIds = NewEquipped;
 	Save->QuestProgress = NewQuests;
-	if (!UGameplayStatics::SaveGameToSlot(Save, GetSaveSlotName(), 0)) { OutError = TEXT("Could not save module progression. No in-memory changes were committed."); return false; }
-	const bool bModulesChanged = UnlockedModuleIds != NewUnlocked || OwnedModules != NewOwned || EquippedModuleInstanceIds != NewEquipped;
+	if (!ASPlayerProfileStorage::Save(GetSaveSlotName(), Save, OutError)) return false;
 	UnlockedModuleIds = NewUnlocked;
 	OwnedModules = NewOwned;
 	EquippedModuleInstanceIds = NewEquipped;
@@ -205,4 +200,23 @@ bool UASModuleCollectionSubsystem::EquipModule(int32 SlotIndex, FGuid InstanceId
 	NewEquipped[SlotIndex] = InstanceId;
 	if (!Settings->ResolveInstanceLoadout(BuildLoadout(OwnedModules, NewEquipped), OutError)) return false;
 	return CommitProfile(UnlockedModuleIds, OwnedModules, NewEquipped, OutError);
+}
+
+bool UASModuleCollectionSubsystem::ReconcileEquippedModules(const TArray<FASModuleInstanceData>& Confirmed, FString& OutError)
+{
+	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
+	if (!Settings->ResolveInstanceLoadout(Confirmed, OutError)) return false;
+	TArray<FGuid> Ids;
+	Ids.SetNum(Settings->GetSlotCount());
+	for (int32 Slot = 0; Slot < Confirmed.Num(); ++Slot)
+	{
+		if (Confirmed[Slot].IsEmpty()) continue;
+		if (!OwnsModuleInstance(Confirmed[Slot].InstanceId))
+		{
+			OutError = TEXT("서버의 장착 모듈을 개인 소유 목록에서 찾지 못했습니다.");
+			return false;
+		}
+		Ids[Slot] = Confirmed[Slot].InstanceId;
+	}
+	return CommitProfile(UnlockedModuleIds, OwnedModules, Ids, OutError);
 }

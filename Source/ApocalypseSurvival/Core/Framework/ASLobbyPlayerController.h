@@ -21,6 +21,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void StartLobbyGame();
 	bool IsReady() const { return bReadyOnServer; }
+	void InvalidateReadyForModuleChange();
 	UFUNCTION(BlueprintCallable, Category = "CharacterSelect")
 	void SelectLobbyCharacter(int32 Index);
 	UFUNCTION(BlueprintCallable, Category = "CharacterSelect")

@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "Characters/Player/UI/ASCharacterSelectWidget.h"
 #include "Core/Cheats/ASCheatManager.h"
+#include "Modules/Persistence/ASPlayerProfileComponent.h"
+#include "GameFramework/PlayerState.h"
 
 AASLobbyPlayerController::AASLobbyPlayerController()
 {
@@ -159,7 +161,23 @@ void AASLobbyPlayerController::SetCharacterSelectionOnServer(const int32 Index, 
 
 void AASLobbyPlayerController::SetReady(const bool bReady)
 {
+	if (bReady && IsLocalController())
+	{
+		const UASPlayerProfileComponent* Profile = PlayerState ? PlayerState->FindComponentByClass<UASPlayerProfileComponent>() : nullptr;
+		if (!Profile || Profile->GetModuleSyncState() != EASModuleLoadoutSyncState::Applied)
+		{
+			ClientMessage(TEXT("모듈의 서버 적용이 완료된 뒤 준비해 주세요."));
+			return;
+		}
+	}
 	if (IsLocalController()) ServerSetReady(bReady);
+}
+
+void AASLobbyPlayerController::InvalidateReadyForModuleChange()
+{
+	if (!HasAuthority() || !bReadyOnServer) return;
+	bReadyOnServer = false;
+	if (AASLobbyGameMode* Mode = GetWorld()->GetAuthGameMode<AASLobbyGameMode>()) Mode->RefreshLobby();
 }
 
 void AASLobbyPlayerController::StartLobbyGame()
