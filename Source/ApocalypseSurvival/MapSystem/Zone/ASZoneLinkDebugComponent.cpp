@@ -125,6 +125,12 @@ FBoxSphereBounds UASZoneLinkDebugComponent::CalcBounds(const FTransform& LocalTo
 	return FBoxSphereBounds(LocalToWorld.GetLocation(), FVector(2.0), 2.0);
 }
 
+void UASZoneLinkDebugComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+	MarkRenderStateDirty();
+}
+
 FDebugRenderSceneProxy* UASZoneLinkDebugComponent::CreateDebugSceneProxy()
 {
 #if WITH_EDITOR

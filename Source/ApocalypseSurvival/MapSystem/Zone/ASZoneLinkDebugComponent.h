@@ -19,4 +19,6 @@ public:
 
 protected:
 	virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
+	/** 프록시가 월드 좌표를 미리 계산하므로 Details 입력처럼 액터 알림 없이 움직여도 다시 만든다. */
+	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
 };

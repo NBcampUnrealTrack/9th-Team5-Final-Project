@@ -178,6 +178,12 @@ FBoxSphereBounds UASZoneSpawnPointDebugComponent::CalcBounds(const FTransform& L
 	return FBoxSphereBounds(LocalToWorld.GetLocation(), FVector(2.0), 2.0);
 }
 
+void UASZoneSpawnPointDebugComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+	MarkRenderStateDirty();
+}
+
 FDebugRenderSceneProxy* UASZoneSpawnPointDebugComponent::CreateDebugSceneProxy()
 {
 #if WITH_EDITOR

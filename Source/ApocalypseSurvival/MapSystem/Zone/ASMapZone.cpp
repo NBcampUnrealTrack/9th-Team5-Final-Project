@@ -365,6 +365,13 @@ void AASMapZone::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	RefreshLinkDebugComponents();
 }
 
+void AASMapZone::PostEditUndo()
+{
+	Super::PostEditUndo();
+	bAreaShapesCached = false;
+	RefreshLinkDebugComponents();
+}
+
 void AASMapZone::RefreshLinkDebugComponents()
 {
 #if WITH_EDITORONLY_DATA
