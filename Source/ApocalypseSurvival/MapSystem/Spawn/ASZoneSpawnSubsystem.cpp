@@ -297,7 +297,9 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 		return;
 	}
 	Shuffle(Candidates, Random);
-	int32 Spawned = 0;
+	// 지점마다 내림하면 지점이 많을수록 잔량이 버려진다. 회차 전체 몫의 정수 부분을 누적 몫이 큰 지점부터 나눈다.
+	TArray<FCandidate> Quoted;
+	TArray<double> Accumulators;
 	for (const FCandidate& Candidate : Candidates)
 	{
 		int32 Danger;
@@ -308,8 +310,18 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 		double& Accumulator = WavePointAccumulators.FindOrAdd(Candidate.Zone).FindOrAdd(Candidate.PointIndex);
 		Accumulator += ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
 			WaveReleaseCount, MapDefinition->GetNightSpawnMultiplier(Danger)) * WavePendingRounds;
+		Quoted.Add(Candidate);
+		Accumulators.Add(Accumulator);
+	}
+	const TArray<int32> DueCounts = ASSpawnRules::AllocateWholeUnits(Accumulators);
+	int32 Spawned = 0;
+	for (int32 QuotedIndex = 0; QuotedIndex < Quoted.Num(); ++QuotedIndex)
+	{
+		const FCandidate& Candidate = Quoted[QuotedIndex];
+		// 위 반복이 끝난 뒤에는 맵에 추가하지 않으므로 참조가 유지된다.
+		double& Accumulator = WavePointAccumulators.FindChecked(Candidate.Zone).FindChecked(Candidate.PointIndex);
 		TArray<FVector> UsedLocations;
-		for (int32 Due = ASSpawnRules::WholeUnitsDue(Accumulator); Due > 0; --Due)
+		for (int32 Due = DueCounts[QuotedIndex]; Due > 0; --Due)
 		{
 			if (WaveUnitIndex == WaveUnits.Num())
 			{

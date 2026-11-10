@@ -77,3 +77,29 @@ int32 ASSpawnRules::WholeUnitsDue(double Accumulator)
 {
 	return FMath::Max(0, FMath::FloorToInt(Accumulator + 1.0e-6));
 }
+
+TArray<int32> ASSpawnRules::AllocateWholeUnits(TConstArrayView<double> Accumulators)
+{
+	TArray<int32> Counts;
+	Counts.Init(0, Accumulators.Num());
+	TArray<double> Remaining(Accumulators.GetData(), Accumulators.Num());
+	double Sum = 0.0;
+	for (double Accumulator : Accumulators)
+	{
+		Sum += Accumulator;
+	}
+	for (int32 Due = WholeUnitsDue(Sum); Due > 0; --Due)
+	{
+		int32 Best = 0;
+		for (int32 Index = 1; Index < Remaining.Num(); ++Index)
+		{
+			if (Remaining[Index] > Remaining[Best])
+			{
+				Best = Index;
+			}
+		}
+		++Counts[Best];
+		Remaining[Best] -= 1.0;
+	}
+	return Counts;
+}
