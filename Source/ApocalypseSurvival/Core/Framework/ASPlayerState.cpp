@@ -109,6 +109,12 @@ void AASPlayerState::CopyProperties(APlayerState* PlayerState)
 	{
 		Destination->SetCharacterDefinition(CharacterDefinition);
 		if (bCharacterSelectionReceived) Destination->MarkCharacterSelectionReceived();
+		if (ModuleComponent->HasConfiguredLoadout())
+		{
+			FString Error;
+			if (!Destination->ModuleComponent->ConfigureLoadout(ModuleComponent->GetEquippedModules(), Error))
+				UE_LOG(LogTemp, Error, TEXT("[Modules] Failed to transfer lobby equipment: %s"), *Error);
+		}
 	}
 }
 

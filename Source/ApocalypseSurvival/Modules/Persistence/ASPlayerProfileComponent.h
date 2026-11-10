@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Modules/Data/ASModuleTypes.h"
 #include "Quests/Persistence/ASQuestSaveData.h"
 #include "ASPlayerProfileComponent.generated.h"
 
@@ -69,6 +70,11 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void ServerUpdateUnlockedModules(const TArray<FName>& UnlockedModules);
+
+	/** Uses the existing trusted local co-op profile model; accepted only in the waiting lobby. */
+	UFUNCTION(Server, Reliable)
+	void ServerUpdateLobbyModules(const TArray<FASModuleInstanceData>& Equipped);
+	void SubmitLocalLobbyModules();
 
 	UFUNCTION(Server, Reliable)
 	void ServerReportLoadFailure(const FString& Error);

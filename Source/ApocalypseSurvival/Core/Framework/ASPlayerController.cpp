@@ -106,6 +106,27 @@ void AASPlayerController::ToggleCrafting()
 	CraftingComponent->ToggleCrafting();
 }
 
+bool AASPlayerController::PrepareForModuleMenu()
+{
+	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return false;
+	ItemInteractionComponent->CloseInventory();
+	CraftingComponent->CloseCrafting();
+	ItemInteractionComponent->CloseLoot();
+	OnMoveCompleted();
+	OnStop();
+	OnCameraCenterCompleted();
+	bHasPendingAttackMoveRequest = false;
+	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent())
+	{
+		if (Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
+		if (AbilityInputConfig)
+			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
+				Abilities->AbilityInputTagReleased(Entry.InputTag);
+	}
+	FlushPressedKeys();
+	return true;
+}
+
 void AASPlayerController::ToggleInventory()
 {
 	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
@@ -684,6 +705,8 @@ void AASPlayerController::ServerAcknowledgeBossIntro_Implementation(AASBossEncou
 void AASPlayerController::SetBossIntroInputBlocked(bool bBlocked)
 {
 	if (bBossIntroInputBlocked == bBlocked) return;
+	if (bBlocked && GetLocalPlayer())
+		if (UASUIManagerSubsystem* UI = GetLocalPlayer()->GetSubsystem<UASUIManagerSubsystem>()) UI->CloseScreen(TEXT("ModuleMenu"), false);
 	if (bBlocked) { CraftingComponent->CloseCrafting(); ItemInteractionComponent->CloseInventory(); }
 	if (bBlocked)
 	{

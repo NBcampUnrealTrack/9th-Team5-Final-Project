@@ -24,6 +24,7 @@ void UASModuleLoadoutWidget::NativeConstruct()
 {
 	if (!ViewModel) ViewModel = NewObject<UASModuleLoadoutViewModel>(this);
 	ViewModel->Initialize(GetOwningPlayer());
+	if (PreviewLoadout.IsSet()) ViewModel->SetPreviewLoadout(PreviewLoadout.GetValue());
 	Super::NativeConstruct();
 	ASItemViewBinding::Set(this, TEXT("ModuleLoadoutVM"), ViewModel);
 	ViewModel->RemoveAllFieldValueChangedDelegates(this);
@@ -38,6 +39,20 @@ void UASModuleLoadoutWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
+void UASModuleLoadoutWidget::ShowLobbyLoadout(const TArray<FASModuleInstanceData>& Instances)
+{
+	PreviewLoadout = Instances;
+	if (ViewModel) ViewModel->SetPreviewLoadout(Instances);
+	Refresh();
+}
+
+void UASModuleLoadoutWidget::ShowAppliedLoadout()
+{
+	PreviewLoadout.Reset();
+	if (ViewModel) ViewModel->ClearPreviewLoadout();
+	Refresh();
+}
+
 void UASModuleLoadoutWidget::Refresh()
 {
 	if (!Rows) return;
@@ -50,7 +65,9 @@ void UASModuleLoadoutWidget::Refresh()
 		Parent->AddChildToVerticalBox(Block)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 	};
 	Text(Rows, NSLOCTEXT("Modules", "EquipmentTitle", "장착 모듈"), 24, ASMenuStyle::Text, true);
-	Text(Rows, NSLOCTEXT("Modules", "LobbyEquipmentHint", "이번 출격에 적용된 모듈입니다. 교체는 로비에서 할 수 있습니다."), 13, ASMenuStyle::Muted);
+	Text(Rows, PreviewLoadout.IsSet()
+		? NSLOCTEXT("Modules", "PreviewEquipmentHint", "다음 출격에 사용할 모듈입니다.")
+		: NSLOCTEXT("Modules", "LobbyEquipmentHint", "이번 출격에 적용된 모듈입니다. 교체는 로비에서 할 수 있습니다."), 13, ASMenuStyle::Muted);
 	UHorizontalBox* Slots = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Rows->AddChildToVerticalBox(Slots)->SetPadding(FMargin(0.f, 20.f, 0.f, 0.f));
 	if (!ViewModel) return;

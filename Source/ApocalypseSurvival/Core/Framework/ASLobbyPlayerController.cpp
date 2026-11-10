@@ -8,6 +8,12 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Characters/Player/UI/ASCharacterSelectWidget.h"
+#include "Core/Cheats/ASCheatManager.h"
+
+AASLobbyPlayerController::AASLobbyPlayerController()
+{
+	CheatClass = UASCheatManager::StaticClass();
+}
 
 void AASLobbyPlayerController::BeginPlay()
 {

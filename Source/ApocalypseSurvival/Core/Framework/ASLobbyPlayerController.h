@@ -15,6 +15,7 @@ class APOCALYPSESURVIVAL_API AASLobbyPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	AASLobbyPlayerController();
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void SetReady(bool bReady);
 	UFUNCTION(BlueprintCallable, Category = "Lobby")

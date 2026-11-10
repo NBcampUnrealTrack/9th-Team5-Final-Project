@@ -3,6 +3,10 @@
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "Modules/Data/ASModuleSettings.h"
+#include "Modules/ASModuleComponent.h"
+#include "Core/Framework/ASLobbyGameState.h"
+#include "Core/Framework/ASLobbyPlayerController.h"
+#include "Engine/World.h"
 #include "Modules/Persistence/ASModuleCollectionSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Quests/ASQuestComponent.h"
@@ -87,6 +91,7 @@ void UASPlayerProfileComponent::ClientLoadLocalProfile_Implementation()
 	Collection->OnCollectionChanged.AddUniqueDynamic(this, &ThisClass::HandleLocalModulesChanged);
 	bLocalProfileSubmitted = true;
 	ServerRestoreLocalProfile(Collection->GetSavedQuestProgress(), Collection->GetUnlockedModuleIds());
+	SubmitLocalLobbyModules();
 }
 
 bool UASPlayerProfileComponent::ResolveUnlockedModules(const TArray<FName>& Ids, TArray<FName>& OutIds, FString& OutError) const
@@ -167,7 +172,38 @@ void UASPlayerProfileComponent::HandleLocalModulesChanged()
 	if (bLocalProfileSubmitted && LocalCollection.IsValid())
 	{
 		ServerUpdateUnlockedModules(LocalCollection->GetUnlockedModuleIds());
+		SubmitLocalLobbyModules();
 	}
+}
+
+void UASPlayerProfileComponent::SubmitLocalLobbyModules()
+{
+	const AASLobbyGameState* Lobby = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
+	const APlayerState* State = Cast<APlayerState>(GetOwner());
+	const APlayerController* Player = State ? State->GetPlayerController() : nullptr;
+	// The lobby controller can arrive before the replicated lobby state on a joining client.
+	if (LocalCollection.IsValid() && Player && Player->IsA<AASLobbyPlayerController>()
+		&& (!Lobby || (Lobby->LobbyPhase == EASLobbyPhase::Waiting && !Lobby->bGameStarting)))
+		ServerUpdateLobbyModules(LocalCollection->GetEquippedModules());
+}
+
+void UASPlayerProfileComponent::ServerUpdateLobbyModules_Implementation(const TArray<FASModuleInstanceData>& Equipped)
+{
+	const AASLobbyGameState* Lobby = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
+	if (!bProfileInitialized || !Lobby || Lobby->LobbyPhase != EASLobbyPhase::Waiting || Lobby->bGameStarting) return;
+	FString Error;
+	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
+	if (!Settings->ResolveInstanceLoadout(Equipped, Error)) { ClientReportProfileError(Error); return; }
+	for (const FASModuleInstanceData& Instance : Equipped)
+	{
+		if (!Instance.IsEmpty() && !PersonalUnlockedModuleIds.Contains(Instance.ModuleId))
+		{
+			ClientReportProfileError(TEXT("해금하지 않은 모듈은 장착할 수 없습니다."));
+			return;
+		}
+	}
+	UASModuleComponent* Modules = GetOwner()->FindComponentByClass<UASModuleComponent>();
+	if (Modules && !Modules->ConfigureLoadout(Equipped, Error)) ClientReportProfileError(Error);
 }
 
 void UASPlayerProfileComponent::HandleQuestsChanged()

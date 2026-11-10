@@ -1,6 +1,8 @@
 #include "Modules/Persistence/ASModuleCollectionSubsystem.h"
 
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "Core/Framework/ASLobbyGameState.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Modules/Data/ASModuleSettings.h"
@@ -188,6 +190,12 @@ bool UASModuleCollectionSubsystem::GrantModuleInstance(const FASModuleInstanceDa
 bool UASModuleCollectionSubsystem::EquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError)
 {
 	OutError.Reset();
+	const AASLobbyGameState* Lobby = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
+	if (!Lobby || Lobby->LobbyPhase != EASLobbyPhase::Waiting || Lobby->bGameStarting)
+	{
+		OutError = TEXT("모듈은 게임 시작 전 로비에서만 변경할 수 있습니다.");
+		return false;
+	}
 	if (!bProfileLoaded) { OutError = TEXT("The module profile is not loaded."); return false; }
 	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
 	if (SlotIndex < 0 || SlotIndex >= Settings->GetSlotCount()) { OutError = TEXT("Invalid module slot."); return false; }
