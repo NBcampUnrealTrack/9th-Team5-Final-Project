@@ -6,6 +6,7 @@
 #include "ASMonsterAttackIndicatorActor.generated.h"
 
 class USceneComponent;
+class UDecalComponent;
 
 /** 공격 직전 위험 범위를 표현하는 형태. 실제 피해 판정에는 사용하지 않는다. */
 UENUM(BlueprintType)
@@ -68,6 +69,14 @@ public:
     float GetAngleDegrees() const { return AngleDegrees; }
 
 protected:
+    /** All monster indicators use this border thickness in world centimetres. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "1.0"))
+    float WorldBorderWidth = 18.0f;
+
+    /** Anti-aliasing softness expressed in world centimetres, not UV scale. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "0.1"))
+    float WorldEdgeSoftness = 3.0f;
+
     /** Blueprint에서 Mesh/Decal/Niagara의 모양과 크기를 초기화한다. */
     UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Indicator")
     void BP_OnIndicatorInitialized();
@@ -81,6 +90,8 @@ private:
     void OnRep_IndicatorConfig();
 
     void NotifyIndicatorInitialized();
+    void ApplyCommonIndicatorMaterialParameters();
+    float GetMaterialReferenceExtent() const;
     float GetSynchronizedWorldTime() const;
 
     UPROPERTY(VisibleAnywhere, Category = "Components")

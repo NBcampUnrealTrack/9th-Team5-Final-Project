@@ -1,6 +1,8 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 #include "CollisionQueryParams.h"
@@ -202,7 +204,66 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
 
     bIndicatorInitialized = true;
     BP_OnIndicatorInitialized();
+    ApplyCommonIndicatorMaterialParameters();
     BP_OnIndicatorProgress(GetProgress());
+}
+
+void AASMonsterAttackIndicatorActor::ApplyCommonIndicatorMaterialParameters()
+{
+    const float ReferenceExtent = GetMaterialReferenceExtent();
+    if (ReferenceExtent <= KINDA_SMALL_NUMBER)
+    {
+        return;
+    }
+
+    const float NormalizedBorderWidth = WorldBorderWidth / ReferenceExtent;
+    const float NormalizedEdgeSoftness = WorldEdgeSoftness / ReferenceExtent;
+
+    TInlineComponentArray<UDecalComponent*> DecalComponents(this);
+    for (UDecalComponent* DecalComponent : DecalComponents)
+    {
+        if (!IsValid(DecalComponent))
+        {
+            continue;
+        }
+
+        UMaterialInstanceDynamic* DecalMID = Cast<UMaterialInstanceDynamic>(DecalComponent->GetDecalMaterial());
+        if (!DecalMID)
+        {
+            DecalMID = DecalComponent->CreateDynamicMaterialInstance();
+        }
+
+        if (!DecalMID)
+        {
+            continue;
+        }
+
+        DecalMID->SetScalarParameterValue(TEXT("OutlineWidth"), NormalizedBorderWidth);
+        DecalMID->SetScalarParameterValue(TEXT("EdgeSoftness"), NormalizedEdgeSoftness);
+
+        // Concentric indicators use a second border at their inner radius.
+        // Giving it the same normalized width keeps both borders at WorldBorderWidth.
+        DecalMID->SetScalarParameterValue(TEXT("InnerOutlineWidth"), NormalizedBorderWidth);
+    }
+}
+
+float AASMonsterAttackIndicatorActor::GetMaterialReferenceExtent() const
+{
+    switch (Shape)
+    {
+    case EASMonsterAttackIndicatorShape::Circle:
+    case EASMonsterAttackIndicatorShape::Sector:
+        // Circle/sector shaders map normalized radius 1.0 to Radius centimetres.
+        return FMath::Max(Radius, 0.0f);
+
+    case EASMonsterAttackIndicatorShape::Rectangle:
+        // M_Telegraph_Charge uses Width as its SDF reference axis and compensates
+        // the length axis with AspectRatio = Length / Width.
+        return FMath::Max(Width, 0.0f);
+
+    default:
+        return 0.0f;
+    }
 }
 
 float AASMonsterAttackIndicatorActor::GetSynchronizedWorldTime() const

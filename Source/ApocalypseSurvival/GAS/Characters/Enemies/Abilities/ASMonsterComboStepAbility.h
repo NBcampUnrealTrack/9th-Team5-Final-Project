@@ -22,5 +22,5 @@ protected:
 	FGameplayTag CompletionEventTag;
 
 	/** 정상 완료/취소를 정리하고, 정상 완료인 경우에만 Combo 완료 이벤트를 보낸다. */
-	void FinishComboStep(bool bWasCancelled);
+	void FinishComboStep(bool bWasCancelled, const FGameplayEventData* CompletionPayload = nullptr);
 };
