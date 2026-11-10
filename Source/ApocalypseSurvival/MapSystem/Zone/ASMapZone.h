@@ -112,7 +112,6 @@ public:
 	const TArray<TObjectPtr<AASMapZone>>& GetAdjacentZones() const { return AdjacentZones; }
 
 protected:
-	virtual void PostLoad() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -143,10 +142,6 @@ private:
 	/** 공통 상대 지점 목록. 캠프도 밤 웨이브 후보로 사용한다. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true"))
 	TArray<FASZoneSpawnPointEntry> ZoneSpawnPoints;
-
-	/** UHT가 _DEPRECATED를 제외한 기존 SpawnPoints 이름으로 로드한다. PostLoad에서 한 번 옮긴다. */
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ZoneSpawnPoints."))
-	TArray<FTransform> SpawnPoints_DEPRECATED;
 
 	UPROPERTY(EditInstanceOnly, Category = "Spawn")
 	FASZoneSpawnSettings SpawnSettings;

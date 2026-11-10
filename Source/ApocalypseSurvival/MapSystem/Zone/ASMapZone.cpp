@@ -155,23 +155,6 @@ TArray<FTransform> AASMapZone::GetRespawnTransforms() const
 	return Result;
 }
 
-void AASMapZone::PostLoad()
-{
-	Super::PostLoad();
-	if (!SpawnPoints_DEPRECATED.IsEmpty())
-	{
-		// 구형 데이터가 있으면 아키타입에서 물려받은 항목을 대체하고 일반 지점으로 옮긴다.
-		ZoneSpawnPoints.Reset(SpawnPoints_DEPRECATED.Num());
-		for (const FTransform& Transform : SpawnPoints_DEPRECATED)
-		{
-			FASZoneSpawnPointEntry& Point = ZoneSpawnPoints.AddDefaulted_GetRef();
-			Point.Transform = Transform;
-			Point.CampId = 0;
-		}
-		SpawnPoints_DEPRECATED.Empty();
-	}
-}
-
 TArray<FASZoneSpawnPointEntry> AASMapZone::GetSpawnPointEntries() const
 {
 	TArray<FASZoneSpawnPointEntry> Result = ZoneSpawnPoints;
