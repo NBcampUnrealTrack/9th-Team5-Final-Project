@@ -20,7 +20,8 @@ class APOCALYPSESURVIVAL_API UASZoneEffectComponent : public UActorComponent
 public:
 	UASZoneEffectComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Effects")
+	/** BeginPlay에서 맵 정의의 구역 효과 정의를 가져온다. */
+	UPROPERTY(VisibleInstanceOnly, Transient, BlueprintReadOnly, Category = "Zone Effects")
 	TObjectPtr<UASZoneEffectDefinition> ZoneEffectDefinition;
 
 	/** 이 컴포넌트가 Actor의 ASC에 적용한 위험도. 효과가 없으면 0이다. */

@@ -8,6 +8,8 @@
 
 class UTexture2D;
 class UASSpawnDefinition;
+class UASVisionDefinition;
+class UASZoneEffectDefinition;
 
 /** 위험도 한 단계의 표시 색과 밤 웨이브 배율. */
 USTRUCT(BlueprintType)
@@ -35,6 +37,14 @@ public:
 	/** 비워 두면 새 구역 스폰 시스템을 사용하지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
 	TObjectPtr<UASSpawnDefinition> SpawnDefinition;
+
+	/** 비워 두면 시야와 안개를 사용하지 않는다. 레벨에 배치한 안개 매니저가 자기 정의를 가지면 그 정의를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vision")
+	TObjectPtr<UASVisionDefinition> VisionDefinition;
+
+	/** 비워 두면 구역 효과를 사용하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Zone Effects")
+	TObjectPtr<UASZoneEffectDefinition> ZoneEffectDefinition;
 
 	/**
 	 * 날짜별 위험도 증가 한도(밤이 끝난 뒤 낮 시작, 2일차부터)와 플레이어 존재 확률 규칙. 행 이름 대신 Day로 조회한다.
