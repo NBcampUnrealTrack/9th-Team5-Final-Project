@@ -1,6 +1,6 @@
 ﻿#include "MapSystem/UI/ASMapWidget.h"
 
-#include "AbilitySystemComponent.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -10,10 +10,9 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
-#include "GAS/ASAbilityTags.h"
-#include "GeomTools.h"
 #include "Items/Loot/ASLootChest.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
 #include "MapSystem/Zone/Core/ASMapDefinition.h"
 #include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
@@ -291,6 +290,7 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	MarkerRefreshTimeRemaining -= InDeltaTime;
 	if (MarkerRefreshTimeRemaining <= 0.0f)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ASMapWidget_CollectMarkers);
 		MarkerRefreshTimeRemaining = ASMapWidgetPrivate::MarkerRefreshInterval;
 		ASMapWidgetPrivate::RefreshMassEnemyMarkerLocations(GetWorld(), MassEnemyMarkerLocations);
 		ASMapWidgetPrivate::RefreshLootChestMarkerLocations(GetWorld(), FogManager, LootChestMarkerLocations);
@@ -314,8 +314,7 @@ bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinitio
 			CenterUV = Definition->WorldToMapUV(Pawn->GetActorLocation());
 		}
 
-		// U는 월드 Y를, V는 월드 X를 따른다.
-		const FVector2D HalfUV(MinimapViewRadius / WorldSize.Y, MinimapViewRadius / WorldSize.X);
+		const FVector2D HalfUV = ASMapCoords::WorldExtentToUV(MinimapViewRadius, WorldSize);
 		const double WidgetAspect = LocalSize.X / LocalSize.Y;
 		OutView.UVMin = CenterUV - FVector2D(HalfUV.X * WidgetAspect, HalfUV.Y);
 		OutView.UVMax = CenterUV + FVector2D(HalfUV.X * WidgetAspect, HalfUV.Y);
@@ -370,16 +369,9 @@ UASMapWidget::FZoneAreaCache& UASMapWidget::GetCachedZoneArea(const AASMapZone* 
 		{
 			TArray<FVector2D>& Triangles = Cache.WorldTriangles.AddDefaulted_GetRef();
 			FString Error;
-			if (!ASMapShapeUtils::ValidatePolygon(Outline, Error))
+			if (ASMapShapeUtils::ValidatePolygon(Outline, Error))
 			{
-				continue;
-			}
-			// UE 5.8의 귀 자르기는 양의 외적(CCW)을 요구한다. 출력 배열은 비워서 전달한다.
-			TArray<FVector2D> CounterClockwise;
-			FGeomTools2D::CorrectPolygonWinding(CounterClockwise, Outline, false);
-			if (!FGeomTools2D::TriangulatePoly(Triangles, CounterClockwise))
-			{
-				Triangles.Reset();
+				ASMapShapeUtils::TriangulatePolygon(Outline, Triangles);
 			}
 		}
 	}
@@ -413,6 +405,7 @@ int32 UASMapWidget::NativePaint(
 	bool bParentEnabled) const
 {
 	using namespace ASMapWidgetPrivate;
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASMapWidget_Paint);
 
 	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
@@ -490,7 +483,7 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 	for (const AASMapZone* Zone : Zones)
 	{
 		const FASZoneRuntimeState* State = Snapshot.FindZone(Zone->GetZoneId());
-		const int32 Danger = State ? State->DangerLevel : 1;
+		const int32 Danger = State ? State->DangerLevel : ASMap::MinDangerLevel;
 
 		FZoneAreaCache& Area = GetCachedZoneArea(Zone);
 		FLinearColor Fill = Context.Definition.GetDangerColor(Danger);
@@ -602,8 +595,7 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 			continue;
 		}
 
-		const UAbilitySystemComponent* AbilitySystem = ASMapAbilityUtils::FindAbilitySystemComponent(Pawn);
-		if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(ASGameplayTags::State_Dead))
+		if (ASMapAbilityUtils::HasDeadTag(Pawn))
 		{
 			if (DeadPlayerColor.A > 0.0f)
 			{

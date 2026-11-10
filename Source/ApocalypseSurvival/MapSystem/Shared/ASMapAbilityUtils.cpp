@@ -2,8 +2,11 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
+#include "GAS/ASAbilityTags.h"
 
 namespace ASMapAbilityUtils
 {
@@ -29,5 +32,29 @@ namespace ASMapAbilityUtils
 		}
 
 		return nullptr;
+	}
+
+	bool HasDeadTag(const AActor* Actor)
+	{
+		const UAbilitySystemComponent* AbilitySystem = FindAbilitySystemComponent(Actor);
+		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(ASGameplayTags::State_Dead);
+	}
+
+	void GetLivingPlayerPawns(const UWorld* World, TArray<const APawn*>& OutPawns)
+	{
+		OutPawns.Reset();
+		const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+		if (!GameState)
+		{
+			return;
+		}
+		for (const APlayerState* PlayerState : GameState->PlayerArray)
+		{
+			const APawn* Pawn = IsValid(PlayerState) ? PlayerState->GetPawn() : nullptr;
+			if (IsValid(Pawn) && FindAbilitySystemComponent(Pawn) && !HasDeadTag(Pawn))
+			{
+				OutPawns.Add(Pawn);
+			}
+		}
 	}
 }

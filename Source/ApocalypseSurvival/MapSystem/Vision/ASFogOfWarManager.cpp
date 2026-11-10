@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Vision/ASFogOfWarManager.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ApocalypseSurvival.h"
 #include "Components/SceneComponent.h"
 #include "CoreGlobals.h"
@@ -185,6 +186,7 @@ void AASFogOfWarManager::TickVision()
 
 bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASFogOfWar_EnsureConfigured);
 	TArray<FString> Errors;
 	if (!VisionDefinition)
 	{

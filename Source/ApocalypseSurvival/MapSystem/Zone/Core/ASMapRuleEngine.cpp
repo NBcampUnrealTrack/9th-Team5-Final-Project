@@ -32,8 +32,7 @@ void FASMapRuleEngine::ResetMatch(int32 InMatchSeed, FASMapStateSnapshot& State)
 }
 
 bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-	const FASZoneDangerScheduleRow& Rule, const TMap<FName, FASZonePhaseCounts>& PhaseCounts,
-	FASMapEngineEvents& OutEvents)
+	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers)
 {
 	const FName PhaseKey = Context.GetPhaseKey();
 	if (ProcessedPhaseKeys.Contains(PhaseKey))
@@ -42,14 +41,13 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 	}
 	ProcessedPhaseKeys.Add(PhaseKey);
 	State.CurrentPhase = Context;
-	const int32 Quota = Context.DayPhase == EASDayPhase::Night ? Rule.MaxRaisedZonesNight : Rule.MaxRaisedZonesDay;
-	if (Quota <= 0)
+	const int32 Quota = Rule.MaxRaisedZonesDay;
+	if (Context.DayPhase != EASDayPhase::Day || Context.Day <= 1 || Quota <= 0)
 	{
 		return true;
 	}
 
 	TArray<FASZoneRuntimeState*> EligibleZones;
-	TArray<FASZoneRuntimeState*> MonsterZones;
 	for (const FASZoneConfig& Config : Zones)
 	{
 		FASZoneRuntimeState* ZoneState = State.Zones.FindByPredicate([&Config](const FASZoneRuntimeState& Zone)
@@ -61,35 +59,9 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 			continue;
 		}
 		EligibleZones.Add(ZoneState);
-		// 첫 스텝도 현재 생존 몬스터 수로 우선 후보를 정한다.
-		if (PhaseCounts.FindRef(Config.ZoneId).MonsterCount >= Rule.MonsterCountThreshold)
-		{
-			MonsterZones.Add(ZoneState);
-		}
 	}
-	MonsterZones.Sort([&PhaseCounts](const FASZoneRuntimeState& A, const FASZoneRuntimeState& B)
-	{
-		const int32 CountA = PhaseCounts.FindRef(A.ZoneId).MonsterCount;
-		const int32 CountB = PhaseCounts.FindRef(B.ZoneId).MonsterCount;
-		return CountA == CountB ? A.ZoneId.LexicalLess(B.ZoneId) : CountA > CountB;
-	});
 
-	TSet<FName> RaisedZones;
-	for (FASZoneRuntimeState* Zone : MonsterZones)
-	{
-		++Zone->DangerLevel;
-		RaisedZones.Add(Zone->ZoneId);
-		OutEvents.ChangedZones.Add(Zone->ZoneId);
-		if (RaisedZones.Num() == Quota)
-		{
-			return true;
-		}
-	}
-	EligibleZones.RemoveAll([&RaisedZones](const FASZoneRuntimeState* Zone)
-	{
-		return RaisedZones.Contains(Zone->ZoneId);
-	});
-
+	int32 RaisedZoneCount = 0;
 	// FName 내부 인덱스 대신 문자열 CRC를 사용해 같은 매치와 스텝을 재현한다.
 	const FString StepString = PhaseKey.ToString().ToLower();
 	const uint32 StepHash = FCrc::StrCrc32(*StepString);
@@ -103,13 +75,12 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 	}
 	for (FASZoneRuntimeState* Zone : EligibleZones)
 	{
-		const float Chance = PhaseCounts.FindRef(Zone->ZoneId).bHasPlayers ? Rule.PlayerZoneChance : Rule.BaseChance;
+		const float Chance = ZonesWithPlayers.Contains(Zone->ZoneId) ? Rule.PlayerZoneChance : Rule.BaseChance;
 		if (Stream.FRand() < Chance)
 		{
 			++Zone->DangerLevel;
-			RaisedZones.Add(Zone->ZoneId);
-			OutEvents.ChangedZones.Add(Zone->ZoneId);
-			if (RaisedZones.Num() == Quota)
+			++RaisedZoneCount;
+			if (RaisedZoneCount == Quota)
 			{
 				break;
 			}

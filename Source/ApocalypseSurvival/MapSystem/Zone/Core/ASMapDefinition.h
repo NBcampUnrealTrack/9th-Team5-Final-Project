@@ -7,6 +7,23 @@
 #include "ASMapDefinition.generated.h"
 
 class UTexture2D;
+class UASSpawnDefinition;
+class UASVisionDefinition;
+class UASZoneEffectDefinition;
+
+/** 위험도 한 단계의 표시 색과 밤 웨이브 배율. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASDangerLevelSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger")
+	FLinearColor Color = FLinearColor::White;
+
+	/** 밤 웨이브 지점별 몫에 곱한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger", meta = (ClampMin = "0"))
+	float NightSpawnMultiplier = 1.0f;
+};
 
 /** 맵 공통 규칙과 표시 리소스. 구역별 데이터는 레벨 액터에 둔다. */
 UCLASS(BlueprintType)
@@ -17,8 +34,20 @@ class APOCALYPSESURVIVAL_API UASMapDefinition : public UPrimaryDataAsset
 public:
 	UASMapDefinition();
 
+	/** 비워 두면 새 구역 스폰 시스템을 사용하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
+	TObjectPtr<UASSpawnDefinition> SpawnDefinition;
+
+	/** 비워 두면 시야와 안개를 사용하지 않는다. 레벨에 배치한 안개 매니저가 자기 정의를 가지면 그 정의를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vision")
+	TObjectPtr<UASVisionDefinition> VisionDefinition;
+
+	/** 비워 두면 구역 효과를 사용하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Zone Effects")
+	TObjectPtr<UASZoneEffectDefinition> ZoneEffectDefinition;
+
 	/**
-	 * 날짜별 낮/밤 위험도 증가 한도와 몬스터 우선·확률 규칙. 행 이름 대신 Day로 조회한다.
+	 * 날짜별 위험도 증가 한도(밤이 끝난 뒤 낮 시작, 2일차부터)와 플레이어 존재 확률 규칙. 행 이름 대신 Day로 조회한다.
 	 * 현재 날짜 이하의 가장 큰 Day 행을 사용하므로 Day 1 행 하나면 모든 날짜에 적용된다.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules", meta = (RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASZoneDangerScheduleRow"))
@@ -42,8 +71,8 @@ public:
 	TObjectPtr<UTexture2D> MapTexture;
 
 	/** 인덱스 0은 위험도 1이다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation", meta = (EditFixedSize))
-	TArray<FLinearColor> DangerColors;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Danger", meta = (EditFixedSize))
+	TArray<FASDangerLevelSettings> DangerLevels;
 
 	/**
 	 * 공통 규칙과 표시 설정의 값 범위를 검사한다.
@@ -53,6 +82,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	FLinearColor GetDangerColor(int32 DangerLevel) const;
+
+	/** 범위 밖의 위험도는 0을 반환해 스폰하지 않는다. */
+	float GetNightSpawnMultiplier(int32 DangerLevel) const;
 
 	/** 월드 위치를 [0,1] 맵 UV로 변환한다. 범위 밖의 값은 [0,1] 밖에 놓인다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map")

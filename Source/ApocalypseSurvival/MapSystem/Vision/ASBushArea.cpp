@@ -147,11 +147,8 @@ void AASBushArea::ValidateVisionWalls(const UASVisionDefinition& Definition)
 				continue;
 			}
 
-			const FBox ComponentBounds = Component->Bounds.GetBox();
-			const TArray<FVector2D> ComponentOutline = {
-				FVector2D(ComponentBounds.Min.X, ComponentBounds.Min.Y), FVector2D(ComponentBounds.Max.X, ComponentBounds.Min.Y),
-				FVector2D(ComponentBounds.Max.X, ComponentBounds.Max.Y), FVector2D(ComponentBounds.Min.X, ComponentBounds.Max.Y)
-			};
+			TArray<FVector2D> ComponentOutline;
+			ASMapShapeUtils::MakeBoundsOutline(Component->Bounds.GetBox(), ComponentOutline);
 			if (ASMapShapeUtils::OutlinesOverlap(Outline, ComponentOutline))
 			{
 				WarnedActors.Add(WallActor);

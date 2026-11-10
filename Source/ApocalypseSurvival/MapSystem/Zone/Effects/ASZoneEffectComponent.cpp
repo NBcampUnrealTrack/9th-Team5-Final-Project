@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "AbilitySystemComponent.h"
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
@@ -9,12 +10,13 @@
 #include "GameplayEffect.h"
 #include "GenericTeamAgentInterface.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Zone/Core/ASMapDefinition.h"
 #include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/Core/ASMapStateComponent.h"
 #include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "MapSystem/Zone/Manager/ASMapGameFlowComponent.h"
 #include "TimerManager.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace ASZoneEffectComponentPrivate
 {
@@ -33,9 +35,6 @@ UASZoneEffectComponent::UASZoneEffectComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(false);
-	static ConstructorHelpers::FObjectFinder<UASZoneEffectDefinition> ZoneEffectDefinitionFinder(
-		TEXT("/Game/ApocalypseSurvival/MapSystem/Data/DA_ZoneEffectDefinition.DA_ZoneEffectDefinition"));
-	ZoneEffectDefinition = ZoneEffectDefinitionFinder.Object;
 }
 
 void UASZoneEffectComponent::BeginPlay()
@@ -52,16 +51,18 @@ void UASZoneEffectComponent::BeginPlay()
 		return;
 	}
 
-	TArray<FString> Errors;
+	const UASMapGameFlowComponent* MapFlow = GetOwner()->FindComponentByClass<UASMapGameFlowComponent>();
+	const UASMapDefinition* MapDefinition = MapFlow ? MapFlow->GetMapDefinition() : nullptr;
+	ZoneEffectDefinition = MapDefinition ? MapDefinition->ZoneEffectDefinition.Get() : nullptr;
+
 	if (!IsValid(ZoneEffectDefinition))
 	{
-		Errors.Add(TEXT("ZoneEffectDefinition is null."));
+		// 비워 둔 것은 의도된 설정이므로 오류가 아니다.
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zone effects disabled: the map definition has no ZoneEffectDefinition."));
+		return;
 	}
-	else
-	{
-		ZoneEffectDefinition->ValidateDefinition(Errors);
-	}
-	if (!Errors.IsEmpty())
+	TArray<FString> Errors;
+	if (!ZoneEffectDefinition->ValidateDefinition(Errors))
 	{
 		UE_LOG(LogApocalypseSurvival, Error, TEXT("Zone effects disabled: %s"), *FString::Join(Errors, TEXT("; ")));
 		return;
@@ -107,6 +108,7 @@ void UASZoneEffectComponent::BindMapState(UASMapStateComponent* NewMapState)
 
 void UASZoneEffectComponent::UpdateEffects()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASZoneEffect_Update);
 	UWorld* World = GetWorld();
 	if (!bRunning || bUpdating || !World || World->GetNetMode() == NM_Client || !GetOwner() || !GetOwner()->HasAuthority())
 	{

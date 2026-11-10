@@ -1,5 +1,59 @@
 ﻿#include "MapSystem/Vision/ASFogMask.h"
 
+bool ASFogMask::RasterizeEllipse(TArray<uint8>& Cells, int32 Width, int32 Height,
+	const FVector2D& Center, const FVector2D& Radii, FIntRect& OutBounds)
+{
+	if (Radii.X <= 0.0 || Radii.Y <= 0.0)
+	{
+		return false;
+	}
+
+	OutBounds = FIntRect(
+		FMath::Max(0, FMath::FloorToInt(Center.X - Radii.X)), FMath::Max(0, FMath::FloorToInt(Center.Y - Radii.Y)),
+		FMath::Min(Width - 1, FMath::CeilToInt(Center.X + Radii.X)), FMath::Min(Height - 1, FMath::CeilToInt(Center.Y + Radii.Y)));
+	for (int32 Y = OutBounds.Min.Y; Y <= OutBounds.Max.Y; ++Y)
+	{
+		const double DY = (Y + 0.5 - Center.Y) / Radii.Y;
+		for (int32 X = OutBounds.Min.X; X <= OutBounds.Max.X; ++X)
+		{
+			const double DX = (X + 0.5 - Center.X) / Radii.X;
+			if (DX * DX + DY * DY <= 1.0)
+			{
+				Cells[Y * Width + X] = 1;
+			}
+		}
+	}
+	return true;
+}
+
+bool ASFogMask::RasterizeTriangle(TArray<uint8>& Cells, int32 Width, int32 Height,
+	const FVector2D& A, const FVector2D& B, const FVector2D& C, FIntRect& OutBounds)
+{
+	OutBounds = FIntRect(
+		FMath::Max(0, FMath::FloorToInt(FMath::Min3(A.X, B.X, C.X))), FMath::Max(0, FMath::FloorToInt(FMath::Min3(A.Y, B.Y, C.Y))),
+		FMath::Min(Width - 1, FMath::CeilToInt(FMath::Max3(A.X, B.X, C.X))), FMath::Min(Height - 1, FMath::CeilToInt(FMath::Max3(A.Y, B.Y, C.Y))));
+	if (OutBounds.Min.X > OutBounds.Max.X || OutBounds.Min.Y > OutBounds.Max.Y)
+	{
+		return false;
+	}
+
+	const double Area = (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X);
+	if (FMath::IsNearlyZero(Area))
+	{
+		return false;
+	}
+	for (int32 Y = OutBounds.Min.Y; Y <= OutBounds.Max.Y; ++Y)
+	{
+		int32 SpanMinX;
+		int32 SpanMaxX;
+		if (TriangleRowSpan(A, B, C, Area, Y, OutBounds.Min.X, OutBounds.Max.X, SpanMinX, SpanMaxX))
+		{
+			FMemory::Memset(Cells.GetData() + Y * Width + SpanMinX, 1, SpanMaxX - SpanMinX + 1);
+		}
+	}
+	return true;
+}
+
 FIntPoint ASFogMask::ComputeResolution(FVector2D WorldSize, int32 ShortSide)
 {
 	if (!FMath::IsFinite(WorldSize.X) || !FMath::IsFinite(WorldSize.Y) || WorldSize.X <= 0.0 || WorldSize.Y <= 0.0)

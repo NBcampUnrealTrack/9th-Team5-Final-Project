@@ -114,6 +114,20 @@ namespace ASMapShapeUtils
 		return true;
 	}
 
+	bool TriangulatePolygon(const TArray<FVector2D>& Polygon, TArray<FVector2D>& OutTriangles)
+	{
+		// UE 5.8의 귀 자르기는 양의 외적(CCW)을 요구한다. 출력 배열은 비워서 전달한다.
+		OutTriangles.Reset();
+		TArray<FVector2D> CounterClockwise;
+		FGeomTools2D::CorrectPolygonWinding(CounterClockwise, Polygon, false);
+		if (!FGeomTools2D::TriangulatePoly(OutTriangles, CounterClockwise))
+		{
+			OutTriangles.Reset();
+			return false;
+		}
+		return true;
+	}
+
 	static bool TriangleHasSeparatingAxis(const FVector2D* A, const FVector2D* B)
 	{
 		for (int32 EdgeIndex = 0; EdgeIndex < 3; ++EdgeIndex)
@@ -166,14 +180,9 @@ namespace ASMapShapeUtils
 		}
 
 		// 삼각분할 후 삼각형 쌍 분리축 검사, 접촉은 분리로 본다
-		TArray<FVector2D> CounterClockwiseA;
-		TArray<FVector2D> CounterClockwiseB;
-		FGeomTools2D::CorrectPolygonWinding(CounterClockwiseA, A, false);
-		FGeomTools2D::CorrectPolygonWinding(CounterClockwiseB, B, false);
 		TArray<FVector2D> TrianglesA;
 		TArray<FVector2D> TrianglesB;
-		if (!FGeomTools2D::TriangulatePoly(TrianglesA, CounterClockwiseA)
-			|| !FGeomTools2D::TriangulatePoly(TrianglesB, CounterClockwiseB))
+		if (!TriangulatePolygon(A, TrianglesA) || !TriangulatePolygon(B, TrianglesB))
 		{
 			return false;
 		}
@@ -224,6 +233,79 @@ namespace ASMapShapeUtils
 			const FVector World = ComponentToWorld.TransformPosition(Local);
 			Out.Emplace(World.X, World.Y);
 		}
+	}
+
+	void MakeBoundsOutline(const FBox& Bounds, TArray<FVector2D>& Out)
+	{
+		Out = {
+			FVector2D(Bounds.Min.X, Bounds.Min.Y), FVector2D(Bounds.Max.X, Bounds.Min.Y),
+			FVector2D(Bounds.Max.X, Bounds.Max.Y), FVector2D(Bounds.Min.X, Bounds.Max.Y)
+		};
+	}
+
+	bool ComputeInsetOutline(const TArray<FVector2D>& Outline, double Inset, TArray<FVector2D>& OutVertices)
+	{
+		OutVertices.Reset();
+		// 길이가 없는 변과 중복된 마지막 점을 제거한 뒤 안쪽 중심선을 계산한다.
+		TArray<FVector2D> Vertices;
+		Vertices.Reserve(Outline.Num());
+		for (const FVector2D& Vertex : Outline)
+		{
+			if (Vertices.IsEmpty() || (Vertex - Vertices.Last()).SizeSquared() > FMath::Square(UE_KINDA_SMALL_NUMBER))
+			{
+				Vertices.Add(Vertex);
+			}
+		}
+		if (Vertices.Num() > 1 && (Vertices.Last() - Vertices[0]).SizeSquared() <= FMath::Square(UE_KINDA_SMALL_NUMBER))
+		{
+			Vertices.Pop();
+		}
+		if (Vertices.Num() < 3)
+		{
+			return false;
+		}
+		// 부호 있는 면적으로 안쪽 법선 방향을 판단한다.
+		double TwiceArea = 0.0;
+		for (int32 Index = 1; Index + 1 < Vertices.Num(); ++Index)
+		{
+			TwiceArea += (Vertices[Index] - Vertices[0]) ^ (Vertices[Index + 1] - Vertices[0]);
+		}
+		if (FMath::IsNearlyZero(TwiceArea))
+		{
+			return false;
+		}
+		TArray<FVector2D> InwardNormals;
+		InwardNormals.Reserve(Vertices.Num());
+		for (int32 Index = 0; Index < Vertices.Num(); ++Index)
+		{
+			const FVector2D Edge = Vertices[(Index + 1) % Vertices.Num()] - Vertices[Index];
+			const FVector2D Direction = Edge / Edge.Size();
+			InwardNormals.Add(FVector2D(-Direction.Y, Direction.X) * (TwiceArea > 0.0 ? 1.0 : -1.0));
+		}
+		OutVertices.Reserve(Vertices.Num());
+		for (int32 Index = 0; Index < Vertices.Num(); ++Index)
+		{
+			const FVector2D& IncomingNormal = InwardNormals[(Index + Vertices.Num() - 1) % Vertices.Num()];
+			const FVector2D& OutgoingNormal = InwardNormals[Index];
+			const FVector2D NormalSum = IncomingNormal + OutgoingNormal;
+			const double Denominator = 1.0 + FVector2D::DotProduct(IncomingNormal, OutgoingNormal);
+			FVector2D Offset;
+			// 예각의 긴 돌출과 반대 방향 법선의 영벡터를 피한다.
+			if (NormalSum.IsNearlyZero())
+			{
+				Offset = IncomingNormal * Inset;
+			}
+			else if (Denominator < 0.25)
+			{
+				Offset = NormalSum.GetSafeNormal() * Inset;
+			}
+			else
+			{
+				Offset = NormalSum * (Inset / Denominator);
+			}
+			OutVertices.Add(Vertices[Index] + Offset);
+		}
+		return true;
 	}
 
 	bool ShapeContainsLocation(const UPrimitiveComponent* Component, const FVector& Location, bool bIgnoreHeight)
@@ -357,11 +439,7 @@ namespace ASMapShapeUtils
 			else if (Component->IsA<UShapeComponent>())
 			{
 				// 알 수 없는 도형 유형: 월드 경계 사각형으로 대체한다.
-				const FBox Bounds = Component->Bounds.GetBox();
-				Outline = {
-					FVector2D(Bounds.Min.X, Bounds.Min.Y), FVector2D(Bounds.Max.X, Bounds.Min.Y),
-					FVector2D(Bounds.Max.X, Bounds.Max.Y), FVector2D(Bounds.Min.X, Bounds.Max.Y)
-				};
+				MakeBoundsOutline(Component->Bounds.GetBox(), Outline);
 			}
 			else
 			{
