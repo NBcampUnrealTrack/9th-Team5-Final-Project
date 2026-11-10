@@ -4,6 +4,15 @@
 #include "Engine/EngineTypes.h"
 #include "ASVisionTypes.generated.h"
 
+/** 로컬 플레이어 안개 표시 갱신 빈도. */
+UENUM(BlueprintType)
+enum class EASFogDisplayRate : uint8
+{
+	Hz30 UMETA(DisplayName = "30 Hz"),
+	Hz60 UMETA(DisplayName = "60 Hz"),
+	Hz90 UMETA(DisplayName = "90 Hz"),
+};
+
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASVisionSettings
 {
@@ -23,6 +32,20 @@ struct APOCALYPSESURVIVAL_API FASVisionSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "1.0", ClampMax = "60.0"))
 	float UpdateHz = 10.0f;
+
+	/** 로컬 플레이어 안개 표시만 갱신하는 빈도. 높이면 이동이 부드러워지지만 로컬 마스크 비용이 늘며, UpdateHz 이하면 기존 갱신을 유지한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog")
+	EASFogDisplayRate LocalDisplayRate = EASFogDisplayRate::Hz30;
+
+	float GetLocalDisplayUpdateHz() const
+	{
+		switch (LocalDisplayRate)
+		{
+		case EASFogDisplayRate::Hz60: return 60.0f;
+		case EASFogDisplayRate::Hz90: return 90.0f;
+		default: return 30.0f;
+		}
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules")
 	bool bWallOcclusionByDefault = true;

@@ -81,11 +81,17 @@ void UASFogDisplayComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		return;
 	}
 
-	if (NeedsImmediateLocalMaskRefresh())
+	const FASVisionSettings& Settings = VisionDefinition->Settings;
+	const float LocalDisplayUpdateHz = Settings.GetLocalDisplayUpdateHz();
+	const bool bDisplayOnly = LocalDisplayUpdateHz > Settings.UpdateHz;
+	const bool bCanRefresh = !bDisplayOnly || (bHasLocalVisionMask && !bMaskDirty);
+	const bool bLocalRefreshDue = bDisplayOnly && bCanRefresh
+		&& GetWorld()->GetTimeSeconds() - LastLocalRebuildTime >= 1.0 / LocalDisplayUpdateHz;
+	if (bCanRefresh && (NeedsImmediateLocalMaskRefresh() || bLocalRefreshDue))
 	{
-		// 대시나 시야 반경 급변은 다음 UpdateHz 타이머까지 기다리지 않는다.
-		// UpdateLocalMask가 FogTexture와 Material Snapshot을 한 번에 갱신한다.
-		UpdateLocalMask();
+		// 대시나 시야 반경 급변은 주기와 무관하게 즉시 반영한다.
+		// 추가 갱신도 FogTexture와 Material Snapshot을 한 번에 갱신한다.
+		UpdateLocalMask(bDisplayOnly);
 		return;
 	}
 
@@ -188,6 +194,7 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 		CurrentVisibleTiles.Init(0, TilesX * TilesY);
 		PendingFadeTiles.Init(0, TilesX * TilesY);
 		LocalRegion = FIntRect(0, 0, 0, 0);
+		TeamLocalRegion = FIntRect(0, 0, 0, 0);
 		RawChangedRegions.Reset();
 		RawChangedRegions.Reserve(TilesX * TilesY);
 		LogicalChangedRegions.Reset();
@@ -201,6 +208,7 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 		bHasLocalVisionMask = false;
 		bInitializeShownAlpha = true;
 		bHasPendingFade = false;
+		LastLocalRebuildTime = 0.0;
 
 		if (GetNetMode() != NM_DedicatedServer)
 		{
@@ -331,7 +339,7 @@ void UASFogDisplayComponent::ResetExplored()
 	bMaskDirty = true;
 }
 
-void UASFogDisplayComponent::UpdateLocalMask()
+void UASFogDisplayComponent::UpdateLocalMask(bool bDisplayOnly)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ASFogOfWar_LocalMask);
 
@@ -349,6 +357,12 @@ void UASFogDisplayComponent::UpdateLocalMask()
 		return;
 	}
 
+	// 전체 마스크가 준비되거나 초기화될 때까지 기존 타이머를 기다린다.
+	if (bDisplayOnly && (!bHasLocalVisionMask || bMaskDirty))
+	{
+		return;
+	}
+
 	FLocalMaskContext Context{
 		Manager->IsWallOcclusionEnabled(), Manager->GetNightAlpha(),
 		UASVisionFunctionLibrary::GetLocalTeamId(this), GetFogWorldSize(),
@@ -360,14 +374,21 @@ void UASFogDisplayComponent::UpdateLocalMask()
 		Context.LocalCenter = FVector2D(Context.LocalOrigin.X, Context.LocalOrigin.Y);
 		Context.LocalRadius = Context.LocalSource->GetVisionRadius(VisionDefinition->Settings, Context.NightAlpha);
 	}
+	LastLocalRebuildTime = GetWorld()->GetTimeSeconds();
 	AdvancePendingFade();
-	ClearPreviousVisibleCells();
-	const FIntRect PreviousLocalRegion = RasterizeTeamSources(*Subsystem, *Evaluator, Context);
-	// VisibleCells는 여기부터 현재 로컬 팀 시야를 나타낸다. 초기 빈 배열을 표현 컬링에 쓰지 않는다.
-	bHasLocalVisionMask = true;
-	RebuildMassVisibilityBuffer();
+	if (!bDisplayOnly)
+	{
+		ClearPreviousVisibleCells();
+	}
+	const FIntRect PreviousLocalRegion = RasterizeTeamSources(*Subsystem, *Evaluator, Context, bDisplayOnly);
+	if (!bDisplayOnly)
+	{
+		// VisibleCells는 여기부터 현재 로컬 팀 시야를 나타낸다. 초기 빈 배열을 표현 컬링에 쓰지 않는다.
+		bHasLocalVisionMask = true;
+		RebuildMassVisibilityBuffer();
+	}
 	const bool bLocalRegionChanged = LocalRegion != PreviousLocalRegion;
-	const bool bFullRecompute = RebuildRawAlpha(PreviousLocalRegion, bLocalRegionChanged);
+	const bool bFullRecompute = RebuildRawAlpha(PreviousLocalRegion, bLocalRegionChanged, bDisplayOnly);
 	if (!bFullRecompute && RawChangedRegions.IsEmpty() && !bLocalRegionChanged)
 	{
 		UploadLogicalChanges();
@@ -380,11 +401,11 @@ void UASFogDisplayComponent::UpdateLocalMask()
 	}
 	// B 채널은 페이드된 월드 안개가 아니라 현재 논리 시야 자체를 기록한다.
 	// 시야가 바뀐 타일은 다음 페이드 Tick을 기다리지 않고 즉시 반영한다.
-	if (!bFullRecompute && !RawChangedRegions.IsEmpty())
+	if (!bDisplayOnly && !bFullRecompute && !RawChangedRegions.IsEmpty())
 	{
 		UploadTexture(RawChangedRegions);
 	}
-	BlurChangedRegions(bFullRecompute, bLocalRegionChanged, Context.BlurRadius);
+	BlurChangedRegions(bFullRecompute, bLocalRegionChanged, Context.BlurRadius, bDisplayOnly);
 
 	// 현재 시야는 부드러운 탐색 안개와 달리 즉시 표시해야 한다. 이전 로컬 영역에서
 	// 빠져나온 셀은 A 채널에 남아 있던 밝은 Fade 값을 목표값으로 확정해 잔상을 제거한다.
@@ -402,7 +423,11 @@ void UASFogDisplayComponent::UpdateLocalMask()
 	{
 		UploadTexture(ImmediateUploadRegions);
 	}
-	StartLocalFade(VisionDefinition->Settings.FogFadeSeconds);
+	if (!bDisplayOnly)
+	{
+		// 로컬 표시 갱신으로 팀 안개의 진행 중인 Fade를 다시 시작하지 않는다.
+		StartLocalFade(VisionDefinition->Settings.FogFadeSeconds);
+	}
 	UploadLogicalChanges();
 
 	// 위에서 업로드한 FogTexture와 완전히 같은 시점의 원점/반경만 Material에 전달한다.
@@ -502,32 +527,36 @@ void UASFogDisplayComponent::TraceSource(const UASVisionEvaluatorComponent& Eval
 }
 
 FIntRect UASFogDisplayComponent::RasterizeTeamSources(const UASVisionWorldSubsystem& Subsystem,
-	const UASVisionEvaluatorComponent& Evaluator, const FLocalMaskContext& Context)
+	const UASVisionEvaluatorComponent& Evaluator, const FLocalMaskContext& Context, bool bDisplayOnly)
 {
 	const FASVisionSettings& Settings = VisionDefinition->Settings;
-	for (const UASVisionSourceComponent* Source : Subsystem.GetVisionSources())
+	// 추가 표시 갱신은 마지막 UpdateHz의 팀원 마스크를 그대로 재사용한다.
+	if (!bDisplayOnly)
 	{
-		if (Source == Context.LocalSource || Source->GetTeamId() != Context.LocalTeam
-			|| !Source->IsProvidingVision(VisionDefinition->DeadStateTag))
+		for (const UASVisionSourceComponent* Source : Subsystem.GetVisionSources())
 		{
-			continue;
-		}
-		const FVector Origin = Evaluator.GetTraceLocation(Source->GetOwner());
-		const float Radius = Source->GetVisionRadius(Settings, Context.NightAlpha);
-		const FVector2D CenterGrid = WorldToGrid(Origin);
-		if (!Context.bWallOcclusion)
-		{
-			const FVector2D Radii = ASMapCoords::WorldExtentToUV(Radius, Context.WorldSize) * FVector2D(ResolutionX, ResolutionY);
-			RasterizeEllipse(OthersCells, CenterGrid, Radii);
-			RasterizeEllipse(OthersVisibleCells, CenterGrid, Radii);
-			continue;
-		}
-		TraceSource(Evaluator, Source, Origin, Radius, Radius, Context.LocalSource);
-		for (int32 Index = 0; Index < OcclusionPoints.Num(); ++Index)
-		{
-			const int32 Next = (Index + 1) % OcclusionPoints.Num();
-			RasterizeTriangle(OthersVisibleCells, CenterGrid, OcclusionPoints[Index], OcclusionPoints[Next]);
-			RasterizeTriangle(OthersCells, CenterGrid, DisplayOcclusionPoints[Index], DisplayOcclusionPoints[Next]);
+			if (Source == Context.LocalSource || Source->GetTeamId() != Context.LocalTeam
+				|| !Source->IsProvidingVision(VisionDefinition->DeadStateTag))
+			{
+				continue;
+			}
+			const FVector Origin = Evaluator.GetTraceLocation(Source->GetOwner());
+			const float Radius = Source->GetVisionRadius(Settings, Context.NightAlpha);
+			const FVector2D CenterGrid = WorldToGrid(Origin);
+			if (!Context.bWallOcclusion)
+			{
+				const FVector2D Radii = ASMapCoords::WorldExtentToUV(Radius, Context.WorldSize) * FVector2D(ResolutionX, ResolutionY);
+				RasterizeEllipse(OthersCells, CenterGrid, Radii);
+				RasterizeEllipse(OthersVisibleCells, CenterGrid, Radii);
+				continue;
+			}
+			TraceSource(Evaluator, Source, Origin, Radius, Radius, Context.LocalSource);
+			for (int32 Index = 0; Index < OcclusionPoints.Num(); ++Index)
+			{
+				const int32 Next = (Index + 1) % OcclusionPoints.Num();
+				RasterizeTriangle(OthersVisibleCells, CenterGrid, OcclusionPoints[Index], OcclusionPoints[Next]);
+				RasterizeTriangle(OthersCells, CenterGrid, DisplayOcclusionPoints[Index], DisplayOcclusionPoints[Next]);
+			}
 		}
 	}
 
@@ -566,7 +595,10 @@ FIntRect UASFogDisplayComponent::RasterizeTeamSources(const UASVisionWorldSubsys
 			const int32 MaxX = FMath::CeilToInt(Max.X);
 			const int32 MaxY = FMath::CeilToInt(Max.Y);
 			// 로컬 전용 타일도 복사 전에 표시한다.
-			MarkVisibleTiles(FMath::Max(0, MinX), FMath::Max(0, MinY), FMath::Min(ResolutionX - 1, MaxX), FMath::Min(ResolutionY - 1, MaxY));
+			if (!bDisplayOnly)
+			{
+				MarkVisibleTiles(FMath::Max(0, MinX), FMath::Max(0, MinY), FMath::Min(ResolutionX - 1, MaxX), FMath::Min(ResolutionY - 1, MaxY));
+			}
 			const int32 Padding = Context.BlurRadius + 1;
 			LocalRegion = FIntRect(FMath::Clamp(MinX - Padding, 0, ResolutionX), FMath::Clamp(MinY - Padding, 0, ResolutionY),
 				FMath::Clamp(MaxX + 1 + Padding, 0, ResolutionX), FMath::Clamp(MaxY + 1 + Padding, 0, ResolutionY));
@@ -577,44 +609,75 @@ FIntRect UASFogDisplayComponent::RasterizeTeamSources(const UASVisionWorldSubsys
 		}
 	}
 
-	for (int32 TileIndex = 0; TileIndex < CurrentVisibleTiles.Num(); ++TileIndex)
+	if (bDisplayOnly)
 	{
-		if (!CurrentVisibleTiles[TileIndex])
+		// A는 UpdateHz의 자기 시야를 포함한다. 이전 원도 G/R로 덮어
+		// 대시나 반경 축소 뒤에 캐시된 A의 밝은 잔상이 드러나지 않게 한다.
+		if (TeamLocalRegion.Width() > 0 && TeamLocalRegion.Height() > 0)
 		{
-			continue;
+			if (LocalRegion.Width() <= 0 || LocalRegion.Height() <= 0)
+			{
+				LocalRegion = TeamLocalRegion;
+			}
+			else
+			{
+				LocalRegion.Union(TeamLocalRegion);
+			}
 		}
-		const FIntRect Region = TileRegion(TileIndex);
-		for (int32 Y = Region.Min.Y; Y < Region.Max.Y; ++Y)
+		for (int32 Y = LocalRegion.Min.Y; Y < LocalRegion.Max.Y; ++Y)
 		{
-			const int32 Start = Y * ResolutionX + Region.Min.X;
-			FMemory::Memcpy(VisibleCells.GetData() + Start, OthersVisibleCells.GetData() + Start, Region.Width());
-			FMemory::Memcpy(TeamDisplayCells.GetData() + Start, OthersCells.GetData() + Start, Region.Width());
-			FMemory::Memcpy(DisplayCells.GetData() + Start, OthersCells.GetData() + Start, Region.Width());
+			const int32 Start = Y * ResolutionX + LocalRegion.Min.X;
+			FMemory::Memcpy(DisplayCells.GetData() + Start, OthersCells.GetData() + Start, LocalRegion.Width());
+		}
+	}
+	else
+	{
+		TeamLocalRegion = LocalRegion;
+		for (int32 TileIndex = 0; TileIndex < CurrentVisibleTiles.Num(); ++TileIndex)
+		{
+			if (!CurrentVisibleTiles[TileIndex])
+			{
+				continue;
+			}
+			const FIntRect Region = TileRegion(TileIndex);
+			for (int32 Y = Region.Min.Y; Y < Region.Max.Y; ++Y)
+			{
+				const int32 Start = Y * ResolutionX + Region.Min.X;
+				FMemory::Memcpy(VisibleCells.GetData() + Start, OthersVisibleCells.GetData() + Start, Region.Width());
+				FMemory::Memcpy(TeamDisplayCells.GetData() + Start, OthersCells.GetData() + Start, Region.Width());
+				FMemory::Memcpy(DisplayCells.GetData() + Start, OthersCells.GetData() + Start, Region.Width());
+			}
 		}
 	}
 	if (Context.LocalSource)
 	{
 		if (!Context.bWallOcclusion)
 		{
-			RasterizeEllipse(VisibleCells, LocalCenter, LocalRadii);
-			RasterizeEllipse(TeamDisplayCells, LocalCenter, LocalRadii);
-			RasterizeEllipse(DisplayCells, LocalCenter, DisplayRadii);
+			if (!bDisplayOnly)
+			{
+				RasterizeEllipse(VisibleCells, LocalCenter, LocalRadii);
+				RasterizeEllipse(TeamDisplayCells, LocalCenter, LocalRadii);
+			}
+			RasterizeEllipse(DisplayCells, LocalCenter, DisplayRadii, !bDisplayOnly);
 		}
 		else
 		{
 			for (int32 Index = 0; Index < OcclusionPoints.Num(); ++Index)
 			{
 				const int32 Next = (Index + 1) % OcclusionPoints.Num();
-				RasterizeTriangle(VisibleCells, LocalCenter, OcclusionPoints[Index], OcclusionPoints[Next]);
-				RasterizeTriangle(TeamDisplayCells, LocalCenter, DisplayOcclusionPoints[Index], DisplayOcclusionPoints[Next]);
-				RasterizeTriangle(DisplayCells, LocalCenter, ExtendedOcclusionPoints[Index], ExtendedOcclusionPoints[Next]);
+				if (!bDisplayOnly)
+				{
+					RasterizeTriangle(VisibleCells, LocalCenter, OcclusionPoints[Index], OcclusionPoints[Next]);
+					RasterizeTriangle(TeamDisplayCells, LocalCenter, DisplayOcclusionPoints[Index], DisplayOcclusionPoints[Next]);
+				}
+				RasterizeTriangle(DisplayCells, LocalCenter, ExtendedOcclusionPoints[Index], ExtendedOcclusionPoints[Next], !bDisplayOnly);
 			}
 		}
 	}
 	return PreviousLocalRegion;
 }
 
-bool UASFogDisplayComponent::RebuildRawAlpha(const FIntRect& PreviousLocalRegion, bool bLocalRegionChanged)
+bool UASFogDisplayComponent::RebuildRawAlpha(const FIntRect& PreviousLocalRegion, bool bLocalRegionChanged, bool bDisplayOnly)
 {
 	RawChangedRegions.Reset();
 	LogicalChangedRegions.Reset();
@@ -626,7 +689,8 @@ bool UASFogDisplayComponent::RebuildRawAlpha(const FIntRect& PreviousLocalRegion
 		FIntRect LocalTileRegion = Region;
 		LocalTileRegion.Clip(LocalRegion);
 		const bool bLocalTile = LocalTileRegion.Width() > 0 && LocalTileRegion.Height() > 0;
-		if (!bMaskDirty && !PreviousVisibleTiles[TileIndex] && !CurrentVisibleTiles[TileIndex] && !bLocalTile)
+		if ((bDisplayOnly && !bLocalTile)
+			|| (!bMaskDirty && !PreviousVisibleTiles[TileIndex] && !CurrentVisibleTiles[TileIndex] && !bLocalTile))
 		{
 			continue;
 		}
@@ -640,11 +704,11 @@ bool UASFogDisplayComponent::RebuildRawAlpha(const FIntRect& PreviousLocalRegion
 			for (int32 X = Region.Min.X; X < Region.Max.X; ++X)
 			{
 				const int32 Index = Y * ResolutionX + X;
-				if (CurrentVisibleTiles[TileIndex])
+				if (!bDisplayOnly && CurrentVisibleTiles[TileIndex])
 				{
 					ExploredCells[Index] |= TeamDisplayCells[Index];
 				}
-				bLogicalChanged |= UploadedVisibleCells[Index] != VisibleCells[Index];
+				bLogicalChanged |= !bDisplayOnly && UploadedVisibleCells[Index] != VisibleCells[Index];
 				const uint8 BaseAlpha = ExploredCells[Index] ? Explored : Unexplored;
 				const uint8 Alpha = TeamDisplayCells[Index] ? 0 : BaseAlpha;
 				bool bLocalChanged = false;
@@ -656,14 +720,17 @@ bool UASFogDisplayComponent::RebuildRawAlpha(const FIntRect& PreviousLocalRegion
 					DisplayRawAlpha[Index] = DisplayAlpha;
 					OthersRawAlpha[Index] = OthersAlpha;
 				}
-				if (!bMaskDirty && (RawAlpha[Index] != Alpha || bLocalChanged))
+				if (!bMaskDirty && ((!bDisplayOnly && RawAlpha[Index] != Alpha) || bLocalChanged))
 				{
 					ChangedMinX = FMath::Min(ChangedMinX, X);
 					ChangedMinY = FMath::Min(ChangedMinY, Y);
 					ChangedMaxX = FMath::Max(ChangedMaxX, X + 1);
 					ChangedMaxY = FMath::Max(ChangedMaxY, Y + 1);
 				}
-				RawAlpha[Index] = Alpha;
+				if (!bDisplayOnly)
+				{
+					RawAlpha[Index] = Alpha;
+				}
 			}
 		}
 		if (bLogicalChanged)
@@ -676,10 +743,13 @@ bool UASFogDisplayComponent::RebuildRawAlpha(const FIntRect& PreviousLocalRegion
 		}
 	}
 
-	Swap(PreviousVisibleTiles, CurrentVisibleTiles);
-	FMemory::Memzero(CurrentVisibleTiles.GetData(), CurrentVisibleTiles.Num());
-	const bool bFullRecompute = bMaskDirty;
-	bMaskDirty = false;
+	const bool bFullRecompute = !bDisplayOnly && bMaskDirty;
+	if (!bDisplayOnly)
+	{
+		Swap(PreviousVisibleTiles, CurrentVisibleTiles);
+		FMemory::Memzero(CurrentVisibleTiles.GetData(), CurrentVisibleTiles.Num());
+		bMaskDirty = false;
+	}
 	if (bLocalRegionChanged)
 	{
 		if (!bInitializeShownAlpha)
@@ -687,8 +757,11 @@ bool UASFogDisplayComponent::RebuildRawAlpha(const FIntRect& PreviousLocalRegion
 			// 새로 들어온 셀은 현재 A에서 시작한다.
 			CopyLocalAlphaOutsideRegion(DisplayShownAlpha, OthersShownAlpha, ShownAlpha, LocalRegion, PreviousLocalRegion);
 		}
-		MarkPendingTiles(LocalRegion);
-		MarkPendingTiles(PreviousLocalRegion);
+		if (!bDisplayOnly)
+		{
+			MarkPendingTiles(LocalRegion);
+			MarkPendingTiles(PreviousLocalRegion);
+		}
 	}
 	return bFullRecompute;
 }
@@ -735,8 +808,14 @@ void UASFogDisplayComponent::BlurLocalAlpha(const FIntRect& Region, int32 BlurRa
 	ASFogMask::BlurAlphaRegion(OthersRawAlpha, OthersTargetAlpha, ResolutionX, ResolutionY, BlurRadius, LocalTileRegion, BlurScratch);
 }
 
-void UASFogDisplayComponent::BlurChangedRegions(bool bFullRecompute, bool bLocalRegionChanged, int32 BlurRadius)
+void UASFogDisplayComponent::BlurChangedRegions(bool bFullRecompute, bool bLocalRegionChanged, int32 BlurRadius, bool bDisplayOnly)
 {
+	if (bDisplayOnly)
+	{
+		BlurLocalAlpha(LocalRegion, BlurRadius);
+		return;
+	}
+
 	if (bFullRecompute)
 	{
 		ASFogMask::BlurAlphaRegion(RawAlpha, TargetAlpha, ResolutionX, ResolutionY, BlurRadius, FIntRect(0, 0, ResolutionX, ResolutionY), BlurScratch);
@@ -1063,19 +1142,19 @@ void UASFogDisplayComponent::MarkPendingTiles(const FIntRect& Region)
 	}
 }
 
-void UASFogDisplayComponent::RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii)
+void UASFogDisplayComponent::RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii, bool bMarkTiles)
 {
 	FIntRect Bounds;
-	if (ASFogMask::RasterizeEllipse(Cells, ResolutionX, ResolutionY, Center, Radii, Bounds))
+	if (ASFogMask::RasterizeEllipse(Cells, ResolutionX, ResolutionY, Center, Radii, Bounds) && bMarkTiles)
 	{
 		MarkVisibleTiles(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
 	}
 }
 
-void UASFogDisplayComponent::RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C)
+void UASFogDisplayComponent::RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C, bool bMarkTiles)
 {
 	FIntRect Bounds;
-	if (ASFogMask::RasterizeTriangle(Cells, ResolutionX, ResolutionY, A, B, C, Bounds))
+	if (ASFogMask::RasterizeTriangle(Cells, ResolutionX, ResolutionY, A, B, C, Bounds) && bMarkTiles)
 	{
 		MarkVisibleTiles(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
 	}
