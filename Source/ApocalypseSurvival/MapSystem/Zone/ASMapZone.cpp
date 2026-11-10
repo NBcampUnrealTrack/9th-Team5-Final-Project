@@ -18,6 +18,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "MapSystem/Zone/ASZoneLinkDebugComponent.h"
+#include "MapSystem/Zone/ASZoneSpawnPointDebugComponent.h"
 #endif
 
 #if WITH_EDITOR
@@ -58,6 +59,11 @@ AASMapZone::AASMapZone()
 	if (LinkDebugComponent)
 	{
 		LinkDebugComponent->SetupAttachment(SceneRoot);
+	}
+	SpawnPointDebugComponent = CreateEditorOnlyDefaultSubobject<UASZoneSpawnPointDebugComponent>(TEXT("SpawnPointDebugComponent"));
+	if (SpawnPointDebugComponent)
+	{
+		SpawnPointDebugComponent->SetupAttachment(SceneRoot);
 	}
 #endif
 }
@@ -372,6 +378,11 @@ void AASMapZone::RefreshLinkDebugComponents()
 	};
 
 	RefreshZone(this);
+	if (SpawnPointDebugComponent)
+	{
+		SpawnPointDebugComponent->UpdateBounds();
+		SpawnPointDebugComponent->MarkRenderStateDirty();
+	}
 	// 연결 삭제 시 이전 이웃의 역방향 선도 사라지도록 모든 구역의 프록시를 갱신한다.
 	if (UWorld* World = GetWorld())
 	{

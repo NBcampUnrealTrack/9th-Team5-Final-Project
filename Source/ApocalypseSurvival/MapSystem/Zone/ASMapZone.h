@@ -10,6 +10,7 @@ class UASMapPolygonAreaComponent;
 class USceneComponent;
 class UPrimitiveComponent;
 class UASZoneLinkDebugComponent;
+class UASZoneSpawnPointDebugComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
@@ -174,9 +175,13 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> BoundaryJointComponent;
 
 #if WITH_EDITORONLY_DATA
-	/** 레벨 편집 중 인접 구역 연결선과 스폰·리스폰 지점을 표시한다. */
+	/** 레벨 편집 중 선택한 구역의 인접 연결선과 리스폰 지점을 표시한다. */
 	UPROPERTY()
 	TObjectPtr<UASZoneLinkDebugComponent> LinkDebugComponent;
+
+	/** 레벨 편집 중 선택 여부와 무관하게 일반·캠프 스폰 지점을 표시한다. */
+	UPROPERTY()
+	TObjectPtr<UASZoneSpawnPointDebugComponent> SpawnPointDebugComponent;
 #endif
 
 	/** 영역 컴포넌트는 이 액터가 소유한다. 약한 포인터로 리플렉션 대상인 가변 캐시를 피한다. */

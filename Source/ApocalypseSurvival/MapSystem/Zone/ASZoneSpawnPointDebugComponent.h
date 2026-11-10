@@ -1,0 +1,23 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "Debug/DebugDrawComponent.h"
+#include "ASZoneSpawnPointDebugComponent.generated.h"
+
+/**
+ * 레벨 편집 중 선택 여부와 무관하게 구역 스폰 지점을 표시한다.
+ * 일반 지점은 초록색 구, 캠프는 주황색 회전 박스·기둥·번호로 구분한다.
+ * 모든 지점에 전방 화살표를 표시하며 게임 뷰에서는 숨긴다.
+ */
+UCLASS()
+class APOCALYPSESURVIVAL_API UASZoneSpawnPointDebugComponent : public UDebugDrawComponent
+{
+	GENERATED_BODY()
+
+public:
+	UASZoneSpawnPointDebugComponent();
+	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+
+protected:
+	virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
+};

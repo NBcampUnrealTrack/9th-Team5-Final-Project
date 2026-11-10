@@ -63,23 +63,6 @@ namespace ASZoneLinkDebugPrivate
 				}
 			};
 			AddPoints(Zone->GetRespawnTransforms(), FColor::Blue);
-			TArray<FTransform> CampTransforms;
-			TArray<FTransform> OtherTransforms;
-			for (const FASZoneSpawnPointEntry& Point : Zone->GetSpawnPointEntries())
-			{
-				if (Point.CampId > 0)
-				{
-					CampTransforms.Add(Point.Transform);
-					Texts.Emplace(FString::Printf(TEXT("Camp %d"), Point.CampId),
-						Point.Transform.GetLocation() + FVector(0.0, 0.0, PointRadius), FLinearColor(FColor::Orange));
-				}
-				else
-				{
-					OtherTransforms.Add(Point.Transform);
-				}
-			}
-			AddPoints(CampTransforms, FColor::Orange);
-			AddPoints(OtherTransforms, FColor::Green);
 		}
 
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
@@ -113,7 +96,7 @@ FBoxSphereBounds UASZoneLinkDebugComponent::CalcBounds(const FTransform& LocalTo
 #if WITH_EDITOR
 	if (const AASMapZone* Zone = Cast<AASMapZone>(GetOwner()))
 	{
-		// 연결선 끝점과 지점의 구·화살표 전체를 포함해 화면 밖 구역에서도 표시한다.
+		// 연결선 끝점과 리스폰 지점의 구·화살표를 포함해 화면 밖 구역에서도 표시한다.
 		FBox LinkBounds(ForceInit);
 		LinkBounds += Zone->GetZoneCenter();
 		for (const AASMapZone* AdjacentZone : ASZoneLinkDebugPrivate::GetLinkedZones(Zone))
@@ -135,7 +118,6 @@ FBoxSphereBounds UASZoneLinkDebugComponent::CalcBounds(const FTransform& LocalTo
 				LinkBounds += FBox(ArrowEnd - ArrowExtent, ArrowEnd + ArrowExtent);
 			}
 		};
-		AddPointBounds(Zone->GetSpawnTransforms());
 		AddPointBounds(Zone->GetRespawnTransforms());
 		return FBoxSphereBounds(LinkBounds.ExpandBy(2.0));
 	}
