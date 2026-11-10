@@ -215,10 +215,10 @@ void AASMonsterAIController::StartAggroLoop()
 
     if (AASGameState* GameState = GetWorld()->GetGameState<AASGameState>())
     {
-       bNightAggressive = FollowsNightPhase() && GameState->GetCurrentPhase() == EGamePhase::Night;
+       bNightAggressive = GameState->GetCurrentPhase() == EGamePhase::Night;
     }
 
-    if (AASGameMode* GameMode = FollowsNightPhase() ? GetWorld()->GetAuthGameMode<AASGameMode>() : nullptr)
+    if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
     {
        if (!NightStartedHandle.IsValid())
        {

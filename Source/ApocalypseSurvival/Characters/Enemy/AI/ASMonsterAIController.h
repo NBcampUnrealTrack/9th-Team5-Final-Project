@@ -54,8 +54,6 @@ public:
 protected:
     virtual void OnPossess(APawn* InPawn) override;
     virtual void OnUnPossess() override;
-    /** 낮/밤 전환에 따라 공격 모드를 바꿀지 여부. 밤에도 낮 행동을 유지하는 몬스터는 false를 반환한다. */
-    virtual bool FollowsNightPhase() const { return true; }
 
 private:
     /** 조건이 갖춰졌을 때만 StateTree 를 시작한다. 여러 번 불려도 안전하다. */

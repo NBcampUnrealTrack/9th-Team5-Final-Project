@@ -8,7 +8,6 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
-#include "MapSystem/Spawn/ASCampMonsterAIController.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
@@ -662,10 +661,6 @@ void UASZoneSpawnSubsystem::SpawnActorUnit(TSubclassOf<AASMonsterCharacter> Mons
 		Monster->ConfigureSpawnHome(Transform.GetLocation(), Home.LeashRadius, Home.ReturnAcceptanceRadius,
 			Home.ReturnHealthPercentPerSecond, Home.DetectionRadius, Home.LoseTargetRadius,
 			Home.ReturnMoveSpeedMultiplier);
-	}
-	if (Role == EPackRole::Camp)
-	{
-		Monster->AIControllerClass = AASCampMonsterAIController::StaticClass();
 	}
 	Monster->FinishSpawning(Transform);
 	// 충돌 보정으로 밀려 시야 안에 들어간 웨이브 Actor는 바로 지운다.
