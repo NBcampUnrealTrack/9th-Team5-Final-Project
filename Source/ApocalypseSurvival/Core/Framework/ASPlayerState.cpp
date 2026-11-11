@@ -104,11 +104,18 @@ void AASPlayerState::ServerSubmitCharacterSelection_Implementation(const UASChar
 
 void AASPlayerState::CopyProperties(APlayerState* PlayerState)
 {
+	if (PlayerProfileComponent) PlayerProfileComponent->FlushQuestProgress();
 	Super::CopyProperties(PlayerState);
 	if (AASPlayerState* Destination = Cast<AASPlayerState>(PlayerState))
 	{
 		Destination->SetCharacterDefinition(CharacterDefinition);
 		if (bCharacterSelectionReceived) Destination->MarkCharacterSelectionReceived();
+		if (ModuleComponent->HasConfiguredLoadout())
+		{
+			FString Error;
+			if (!Destination->ModuleComponent->ConfigureLoadout(ModuleComponent->GetEquippedModules(), Error))
+				UE_LOG(LogTemp, Error, TEXT("[Modules] Failed to transfer lobby equipment: %s"), *Error);
+		}
 	}
 }
 

@@ -12,6 +12,15 @@ enum class EASModuleCategory : uint8
 	Utility
 };
 
+UENUM(BlueprintType)
+enum class EASModuleLoadoutSyncState : uint8
+{
+	NotReady,
+	Pending,
+	Applied,
+	Failed
+};
+
 /** Additive equipment bonuses supported by the existing character attribute sets. */
 UENUM(BlueprintType)
 enum class EASModuleStat : uint8

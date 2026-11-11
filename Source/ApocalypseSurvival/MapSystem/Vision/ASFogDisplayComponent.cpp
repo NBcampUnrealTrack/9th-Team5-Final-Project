@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
@@ -462,8 +463,7 @@ bool UASFogDisplayComponent::NeedsImmediateLocalMaskRefresh() const
 	const FVector Center = Evaluator->GetTraceLocation(Source->GetOwner());
 	const FVector2D CurrentCenter(Center.X, Center.Y);
 	const float CurrentRadius = Source->GetVisionRadius(VisionDefinition->Settings, Manager->GetNightAlpha());
-	const FVector2D WorldSize = GetFogWorldSize();
-	const float TexelWorldSize = FMath::Max(WorldSize.Y / ResolutionX, WorldSize.X / ResolutionY);
+	const float TexelWorldSize = ASMapCoords::GridCellWorldSize(GetFogWorldSize(), ResolutionX, ResolutionY);
 	const float RefreshThreshold = FMath::Max(1.0f, TexelWorldSize);
 
 	return FVector2D::Distance(CurrentCenter, LocalVisionCenter) >= RefreshThreshold
@@ -517,7 +517,7 @@ FIntRect UASFogDisplayComponent::RasterizeTeamSources(const UASVisionWorldSubsys
 		const FVector2D CenterGrid = WorldToGrid(Origin);
 		if (!Context.bWallOcclusion)
 		{
-			const FVector2D Radii(Radius / Context.WorldSize.Y * ResolutionX, Radius / Context.WorldSize.X * ResolutionY);
+			const FVector2D Radii = ASMapCoords::WorldExtentToUV(Radius, Context.WorldSize) * FVector2D(ResolutionX, ResolutionY);
 			RasterizeEllipse(OthersCells, CenterGrid, Radii);
 			RasterizeEllipse(OthersVisibleCells, CenterGrid, Radii);
 			continue;
@@ -542,8 +542,8 @@ FIntRect UASFogDisplayComponent::RasterizeTeamSources(const UASVisionWorldSubsys
 		const float Radius = Context.LocalRadius;
 		const float DisplayRadius = Radius + FMath::Max(0.0f, Settings.LocalVisionMargin);
 		LocalCenter = WorldToGrid(Origin);
-		LocalRadii = FVector2D(Radius / Context.WorldSize.Y * ResolutionX, Radius / Context.WorldSize.X * ResolutionY);
-		DisplayRadii = FVector2D(DisplayRadius / Context.WorldSize.Y * ResolutionX, DisplayRadius / Context.WorldSize.X * ResolutionY);
+		LocalRadii = ASMapCoords::WorldExtentToUV(Radius, Context.WorldSize) * FVector2D(ResolutionX, ResolutionY);
+		DisplayRadii = ASMapCoords::WorldExtentToUV(DisplayRadius, Context.WorldSize) * FVector2D(ResolutionX, ResolutionY);
 		FVector2D Min = LocalCenter - DisplayRadii;
 		FVector2D Max = LocalCenter + DisplayRadii;
 		if (Context.bWallOcclusion)
@@ -934,10 +934,7 @@ FVector2D UASFogDisplayComponent::WorldToGrid(const FVector& Location) const
 	{
 		return FVector2D::ZeroVector;
 	}
-	const FVector2D Size = GetFogWorldSize();
-	const FVector2D UV(
-		(Location.Y - FogWorldMin.Y) / Size.Y,
-		1.0 - (Location.X - FogWorldMin.X) / Size.X);
+	const FVector2D UV = ASMapCoords::WorldToUV(FVector2D(Location), FogWorldMin, GetFogWorldSize());
 	return FVector2D(UV.X * ResolutionX, UV.Y * ResolutionY);
 }
 
@@ -996,8 +993,7 @@ void UASFogDisplayComponent::RebuildMassVisibilityBuffer()
 		return;
 	}
 
-	const FVector2D WorldSize = GetFogWorldSize();
-	const float CellSize = FMath::Max(1.0f, FMath::Max(WorldSize.Y / ResolutionX, WorldSize.X / ResolutionY));
+	const float CellSize = FMath::Max(1.0f, static_cast<float>(ASMapCoords::GridCellWorldSize(GetFogWorldSize(), ResolutionX, ResolutionY)));
 	const int32 BufferRadiusCells = FMath::CeilToInt(
 		FMath::Max(0.0f, VisionDefinition->Settings.MassVisibilityBufferDistance) / CellSize);
 	int32 MinTileX = TilesX;
@@ -1069,62 +1065,19 @@ void UASFogDisplayComponent::MarkPendingTiles(const FIntRect& Region)
 
 void UASFogDisplayComponent::RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii)
 {
-	if (Radii.X <= 0.0 || Radii.Y <= 0.0)
+	FIntRect Bounds;
+	if (ASFogMask::RasterizeEllipse(Cells, ResolutionX, ResolutionY, Center, Radii, Bounds))
 	{
-		return;
-	}
-
-	const int32 MinX = FMath::Max(0, FMath::FloorToInt(Center.X - Radii.X));
-	const int32 MaxX = FMath::Min(ResolutionX - 1, FMath::CeilToInt(Center.X + Radii.X));
-	const int32 MinY = FMath::Max(0, FMath::FloorToInt(Center.Y - Radii.Y));
-	const int32 MaxY = FMath::Min(ResolutionY - 1, FMath::CeilToInt(Center.Y + Radii.Y));
-	MarkVisibleTiles(MinX, MinY, MaxX, MaxY);
-
-	for (int32 Y = MinY; Y <= MaxY; ++Y)
-	{
-		const double DY = (Y + 0.5 - Center.Y) / Radii.Y;
-		for (int32 X = MinX; X <= MaxX; ++X)
-		{
-			const double DX = (X + 0.5 - Center.X) / Radii.X;
-			if (DX * DX + DY * DY <= 1.0)
-			{
-				Cells[Y * ResolutionX + X] = 1;
-			}
-		}
+		MarkVisibleTiles(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
 	}
 }
 
 void UASFogDisplayComponent::RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C)
 {
-	const int32 MinX = FMath::Max(0, FMath::FloorToInt(FMath::Min3(A.X, B.X, C.X)));
-	const int32 MaxX = FMath::Min(ResolutionX - 1, FMath::CeilToInt(FMath::Max3(A.X, B.X, C.X)));
-	const int32 MinY = FMath::Max(0, FMath::FloorToInt(FMath::Min3(A.Y, B.Y, C.Y)));
-	const int32 MaxY = FMath::Min(ResolutionY - 1, FMath::CeilToInt(FMath::Max3(A.Y, B.Y, C.Y)));
-	if (MinX > MaxX || MinY > MaxY)
+	FIntRect Bounds;
+	if (ASFogMask::RasterizeTriangle(Cells, ResolutionX, ResolutionY, A, B, C, Bounds))
 	{
-		return;
-	}
-
-	auto Edge = [](const FVector2D& P0, const FVector2D& P1, const FVector2D& P)
-	{
-		return (P1.X - P0.X) * (P.Y - P0.Y) - (P1.Y - P0.Y) * (P.X - P0.X);
-	};
-
-	const double Area = Edge(A, B, C);
-	if (FMath::IsNearlyZero(Area))
-	{
-		return;
-	}
-	MarkVisibleTiles(MinX, MinY, MaxX, MaxY);
-
-	for (int32 Y = MinY; Y <= MaxY; ++Y)
-	{
-		int32 SpanMinX;
-		int32 SpanMaxX;
-		if (ASFogMask::TriangleRowSpan(A, B, C, Area, Y, MinX, MaxX, SpanMinX, SpanMaxX))
-		{
-			FMemory::Memset(Cells.GetData() + Y * ResolutionX + SpanMinX, 1, SpanMaxX - SpanMinX + 1);
-		}
+		MarkVisibleTiles(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
 	}
 }
 
@@ -1157,6 +1110,7 @@ void UASFogDisplayComponent::UploadLogicalChanges()
 
 void UASFogDisplayComponent::UploadTexture(const TArray<FIntRect>& DirtyRegions)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASFogOfWar_Upload);
 	if (!FogTexture || ResolutionX <= 0 || ResolutionY <= 0 || DirtyRegions.IsEmpty())
 	{
 		return;
@@ -1206,10 +1160,8 @@ void UASFogDisplayComponent::UploadTexture(const TArray<FIntRect>& DirtyRegions)
 				Pixel[3] = ShownAlpha[Index];
 				if (bBossIntroActive)
 				{
-					const FVector2D WorldSize = GetFogWorldSize();
-					const FVector2D WorldLocation(
-						FogWorldMin.X + (1.0 - (GridY + 0.5) / ResolutionY) * WorldSize.X,
-						FogWorldMin.Y + (GridX + 0.5) / ResolutionX * WorldSize.Y);
+					const FVector2D WorldLocation = ASMapCoords::UVToWorld(
+						FVector2D((GridX + 0.5) / ResolutionX, (GridY + 0.5) / ResolutionY), FogWorldMin, GetFogWorldSize());
 					const float OpacityScale = GetBossIntroFogOpacityScale(WorldLocation);
 					for (int32 Channel = 1; Channel < 4; ++Channel)
 					{

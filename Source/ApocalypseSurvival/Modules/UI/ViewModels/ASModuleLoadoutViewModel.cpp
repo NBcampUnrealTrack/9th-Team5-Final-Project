@@ -17,6 +17,19 @@ void UASModuleLoadoutViewModel::Shutdown()
 	if (Modules.IsValid()) Modules->OnLoadoutChanged.RemoveDynamic(this, &ThisClass::Refresh);
 	if (ObservedController.IsValid()) ObservedController->OnLocalPawnChanged.RemoveDynamic(this, &ThisClass::HandlePawnChanged);
 	Modules.Reset(); ObservedController.Reset(); Player.Reset();
+	PreviewLoadout.Reset();
+}
+
+void UASModuleLoadoutViewModel::SetPreviewLoadout(const TArray<FASModuleInstanceData>& Instances)
+{
+	PreviewLoadout = Instances;
+	Refresh();
+}
+
+void UASModuleLoadoutViewModel::ClearPreviewLoadout()
+{
+	PreviewLoadout.Reset();
+	Refresh();
 }
 
 void UASModuleLoadoutViewModel::BeginDestroy() { Shutdown(); Super::BeginDestroy(); }
@@ -33,7 +46,8 @@ void UASModuleLoadoutViewModel::Refresh()
 		if (Modules.IsValid()) Modules->OnLoadoutChanged.AddUniqueDynamic(this, &ThisClass::Refresh);
 	}
 	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
-	const auto Equipped = Source ? Source->GetEquippedModules() : TArray<FASModuleInstanceData>();
+	const auto Equipped = PreviewLoadout.IsSet() ? PreviewLoadout.GetValue()
+		: Source ? Source->GetEquippedModules() : TArray<FASModuleInstanceData>();
 	FASModuleLoadoutPresentation Value;
 	for (int32 Index = 0; Index < Settings->GetSlotCount(); ++Index)
 	{

@@ -27,6 +27,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	AASMapSystemManager* GetMapManager() const { return MapManager; }
 
+	/** 시야와 구역 효과 컴포넌트도 이 정의에서 자기 설정을 가져온다. */
+	UFUNCTION(BlueprintPure, Category = "AS|Map")
+	UASMapDefinition* GetMapDefinition() const { return MapDefinition; }
+
 	/** 맵 규칙을 재시작하고 현재 낮/밤 단계를 다시 적용한다. 시드 0은 무작위 시드를 고른다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Map")
 	void RestartMap(int32 NewSeed);

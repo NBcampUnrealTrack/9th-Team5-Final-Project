@@ -56,6 +56,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Modules")
 	bool AreEffectsApplied() const { return bEffectsApplied; }
+	bool HasConfiguredLoadout() const { return bLoadoutConfigured; }
 
 	/** Core magnitude captured for this run, also available to special module abilities. */
 	UFUNCTION(BlueprintPure, Category = "Modules")

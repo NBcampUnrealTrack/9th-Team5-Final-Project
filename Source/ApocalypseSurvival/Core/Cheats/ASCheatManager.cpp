@@ -3,6 +3,8 @@
 #include "Core/Framework/ASPlayerController.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Modules/Data/ASModuleSettings.h"
+#include "Modules/Persistence/ASModuleCollectionSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ASCheatManagerPrivate
@@ -33,6 +35,82 @@ namespace ASCheatManagerPrivate
 	}
 }
 #endif
+
+void UASCheatManager::DebugGiveRandomModule(int32 Quantity)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Player = Cast<APlayerController>(GetOuter());
+	FString Message;
+	GiveRandomModulesToPlayer(Player, Quantity, Message);
+	UE_LOG(LogTemp, Log, TEXT("[DebugGiveRandomModule] %s"), *Message);
+	if (Player) Player->ClientMessage(TEXT("[DebugGiveRandomModule] ") + Message);
+#endif
+}
+
+bool UASCheatManager::GiveRandomModulesToPlayer(APlayerController* PlayerController, int32 Quantity, FString& OutMessage)
+{
+	OutMessage.Reset();
+#if !UE_BUILD_SHIPPING
+	if (!IsValid(PlayerController) || !PlayerController->IsLocalController())
+	{
+		OutMessage = TEXT("본인 로컬 플레이어의 모듈 목록에만 지급할 수 있습니다.");
+		return false;
+	}
+	if (Quantity < 1 || Quantity > 100)
+	{
+		OutMessage = TEXT("사용법: DebugGiveRandomModule [1~100]. 수량을 생략하면 1개 지급합니다.");
+		return false;
+	}
+	UASModuleCollectionSubsystem* Collection = UASModuleCollectionSubsystem::Get(PlayerController);
+	if (!Collection || !Collection->IsProfileLoaded())
+	{
+		OutMessage = TEXT("모듈 프로필이 준비되지 않아 지급하지 않았습니다.");
+		return false;
+	}
+	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
+	const UDataTable* Table = Settings->ModuleBalanceTable.LoadSynchronous();
+	if (!Table || Table->GetRowStruct() != FASModuleBalanceRow::StaticStruct())
+	{
+		OutMessage = TEXT("모듈 데이터 테이블 설정을 확인해 주세요.");
+		return false;
+	}
+	FRandomStream Random(FMath::Rand());
+	TArray<FName> Candidates;
+	for (FName Id : Table->GetRowNames())
+	{
+		FASModuleInstanceData Probe;
+		FString Error;
+		if (Settings->GenerateInstanceFromConfiguredWeights(Id, Random, Probe, Error)) Candidates.Add(Id);
+	}
+	if (Candidates.IsEmpty())
+	{
+		OutMessage = TEXT("지급 가능한 모듈이 없습니다. 모듈 정의와 옵션 가중치 설정을 확인해 주세요.");
+		return false;
+	}
+	Candidates.Sort(FNameLexicalLess());
+	TArray<FString> Names;
+	for (int32 Index = 0; Index < Quantity; ++Index)
+	{
+		const FName Id = Candidates[Random.RandRange(0, Candidates.Num() - 1)];
+		FASModuleInstanceData Reward;
+		FString Error;
+		if (!Settings->GenerateInstanceFromConfiguredWeights(Id, Random, Reward, Error)
+			|| !Collection->GrantModuleInstance(Reward, Error))
+		{
+			OutMessage = FString::Printf(TEXT("%d/%d개 지급 후 중단: %s"), Index, Quantity, *Error);
+			return false;
+		}
+		const FASModuleBalanceRow* Row = Settings->FindModule(Id, Error);
+		Names.Add(Row ? Row->DisplayName.ToString() : Id.ToString());
+	}
+	OutMessage = FString::Printf(TEXT("랜덤 모듈 %d개 지급 및 저장 완료: %s. 로비에서 U를 눌러 장착하세요."),
+		Quantity, *FString::Join(Names, TEXT(", ")));
+	return true;
+#else
+	OutMessage = TEXT("Shipping 빌드에서는 사용할 수 없습니다.");
+	return false;
+#endif
+}
 
 void UASCheatManager::DebugGiveItem(FName ItemName, int32 Quantity)
 {

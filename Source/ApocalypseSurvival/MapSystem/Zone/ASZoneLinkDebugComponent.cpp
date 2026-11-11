@@ -62,8 +62,24 @@ namespace ASZoneLinkDebugPrivate
 						Color, PointArrowHeadSize);
 				}
 			};
-			AddPoints(Zone->GetSpawnTransforms(), FColor::Green);
 			AddPoints(Zone->GetRespawnTransforms(), FColor::Blue);
+			TArray<FTransform> CampTransforms;
+			TArray<FTransform> OtherTransforms;
+			for (const FASZoneSpawnPointEntry& Point : Zone->GetSpawnPointEntries())
+			{
+				if (Point.CampId > 0)
+				{
+					CampTransforms.Add(Point.Transform);
+					Texts.Emplace(FString::Printf(TEXT("Camp %d"), Point.CampId),
+						Point.Transform.GetLocation() + FVector(0.0, 0.0, PointRadius), FLinearColor(FColor::Orange));
+				}
+				else
+				{
+					OtherTransforms.Add(Point.Transform);
+				}
+			}
+			AddPoints(CampTransforms, FColor::Orange);
+			AddPoints(OtherTransforms, FColor::Green);
 		}
 
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override

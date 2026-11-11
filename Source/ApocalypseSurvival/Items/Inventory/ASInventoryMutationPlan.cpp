@@ -7,6 +7,26 @@ EASInventoryExchangeResult FASInventoryMutationPlan::Build(const TArray<TObjectP
 	int32 SlotLimit, const TArray<FASItemGrant>& Costs, const TArray<FASItemGrant>& Rewards,
 	FASInventoryMutationPlan& OutPlan)
 {
+	return FASInventorySnapshot::Capture(Items, SlotLimit).BuildPlan(Costs, Rewards, OutPlan);
+}
+
+FASInventorySnapshot FASInventorySnapshot::Capture(const TArray<TObjectPtr<UASItemInstance>>& Items, int32 SlotLimit)
+{
+	FASInventorySnapshot Snapshot;
+	Snapshot.SlotLimit = SlotLimit;
+	for (UASItemInstance* Item : Items)
+	{
+		if (!IsValid(Item) || !Item->IsValidItemInstance()) continue;
+		Snapshot.OwnedCounts.FindOrAdd(Item->GetItemDefinition()) += Item->GetQuantity();
+		if (Item->GetInventorySlot() >= 0)
+			Snapshot.Stacks.Add({Item, Item->GetItemDefinition(), Item->GetQuantity(), Item->GetInventorySlot()});
+	}
+	return Snapshot;
+}
+
+EASInventoryExchangeResult FASInventorySnapshot::BuildPlan(const TArray<FASItemGrant>& Costs,
+	const TArray<FASItemGrant>& Rewards, FASInventoryMutationPlan& OutPlan) const
+{
 	OutPlan = FASInventoryMutationPlan();
 	FASInventoryMutationPlan Plan;
 	TMap<UASItemDefinition*, int64> Required;
@@ -25,18 +45,17 @@ EASInventoryExchangeResult FASInventoryMutationPlan::Build(const TArray<TObjectP
 			return EASInventoryExchangeResult::InvalidRequest;
 
 	TSet<int32> Occupied;
-	for (UASItemInstance* Item : Items)
+	for (const FStack& Stack : Stacks)
 	{
-		if (!IsValid(Item) || !Item->IsValidItemInstance() || Item->GetInventorySlot() < 0) continue;
-		int32 Quantity = Item->GetQuantity();
-		if (int64* Remaining = Required.Find(Item->GetItemDefinition()))
+		int32 Quantity = Stack.Quantity;
+		if (int64* Remaining = Required.Find(Stack.Definition))
 		{
 			const int32 Consumed = static_cast<int32>(FMath::Min<int64>(Quantity, *Remaining));
 			Quantity -= Consumed;
 			*Remaining -= Consumed;
 		}
-		Plan.Quantities.Add(Item, Quantity);
-		if (Quantity > 0) Occupied.Add(Item->GetInventorySlot());
+		Plan.Quantities.Add(Stack.Instance, Quantity);
+		if (Quantity > 0) Occupied.Add(Stack.Slot);
 	}
 	for (const auto& Entry : Required)
 		if (Entry.Value > 0) return EASInventoryExchangeResult::MissingMaterials;
@@ -44,10 +63,10 @@ EASInventoryExchangeResult FASInventoryMutationPlan::Build(const TArray<TObjectP
 	for (const FASItemGrant& Reward : Rewards)
 	{
 		int32 Remaining = Reward.Quantity;
-		for (UASItemInstance* Item : Items)
+		for (const FStack& Stack : Stacks)
 		{
-			int32* Quantity = Plan.Quantities.Find(Item);
-			if (!Quantity || *Quantity <= 0 || Item->GetItemDefinition() != Reward.ItemDefinition) continue;
+			int32* Quantity = Plan.Quantities.Find(Stack.Instance);
+			if (!Quantity || *Quantity <= 0 || Stack.Definition != Reward.ItemDefinition) continue;
 			const int32 Added = FMath::Min(Remaining, FMath::Max(0, Reward.ItemDefinition->MaxStackSize - *Quantity));
 			*Quantity += Added;
 			Remaining -= Added;
