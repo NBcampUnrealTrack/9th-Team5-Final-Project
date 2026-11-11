@@ -9,7 +9,6 @@
 class UASMapPolygonAreaComponent;
 class USceneComponent;
 class UPrimitiveComponent;
-class UASZoneLinkDebugComponent;
 class UASZoneSpawnPointDebugComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
@@ -81,9 +80,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	TArray<FTransform> GetSpawnTransforms() const;
 
-	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	TArray<FTransform> GetRespawnTransforms() const;
-
 	/** 모든 지점의 월드 변환과 구역 범위의 캠프 번호를 반환한다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	TArray<FASZoneSpawnPointEntry> GetSpawnPointEntries() const;
@@ -106,12 +102,6 @@ public:
 	/** 이 구역 하나만으로 판단할 수 있는 검사. 맵 초기화를 막는 문제는 OutErrors, 나머지는 OutWarnings에 추가한다. */
 	void ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWarnings) const;
 
-	/** 직접 이동할 수 있는 구역. 어느 한쪽에서만 지정해도 양방향으로 연결된다. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Map")
-	TArray<TObjectPtr<AASMapZone>> AdjacentZones;
-
-	const TArray<TObjectPtr<AASMapZone>>& GetAdjacentZones() const { return AdjacentZones; }
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -127,16 +117,12 @@ private:
 	void BuildBoundary();
 
 #if WITH_EDITOR
-	void RefreshLinkDebugComponents();
+	void RefreshDebugComponents();
 #endif
 
 	/** 레벨 안에서 고유한 구역 식별자. None은 초기화 오류다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true"))
 	FName ZoneId;
-
-	/** 단층 맵은 높이를 무시해 점프나 경사로에서도 구역을 벗어나지 않는다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true"))
-	bool bIgnoreHeight = true;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true", RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASZoneCampRow"))
 	TObjectPtr<UDataTable> CampTable;
@@ -147,13 +133,6 @@ private:
 
 	UPROPERTY(EditInstanceOnly, Category = "Spawn")
 	FASZoneSpawnSettings SpawnSettings;
-
-	/**
-	 * 뷰포트 위젯으로 편집하는 액터 기준 상대 리스폰 지점.
-	 * UASMapFunctionLibrary::GetZoneRespawnPoints가 구역 정보와 함께 반환한다. 게임 리스폰은 AASRespawnPoint를 쓴다.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true", MakeEditWidget))
-	TArray<FTransform> RespawnPoints;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -176,10 +155,6 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> BoundaryJointComponent;
 
 #if WITH_EDITORONLY_DATA
-	/** 레벨 편집 중 선택한 구역의 인접 연결선과 리스폰 지점을 표시한다. */
-	UPROPERTY()
-	TObjectPtr<UASZoneLinkDebugComponent> LinkDebugComponent;
-
 	/** 레벨 편집 중 선택 여부와 무관하게 일반·캠프 스폰 지점을 표시한다. */
 	UPROPERTY()
 	TObjectPtr<UASZoneSpawnPointDebugComponent> SpawnPointDebugComponent;

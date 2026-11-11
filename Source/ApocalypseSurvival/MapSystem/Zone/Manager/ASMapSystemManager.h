@@ -47,16 +47,13 @@ public:
 	void StopMap();
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	bool GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const;
-
-	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	FName FindZoneAtLocation(const FVector& Location) const;
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	bool IsMapReady() const { return bMapReady; }
+	bool IsMapReady() const;
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	bool IsMapRunning() const { return bMapRunning; }
+	bool IsMapRunning() const;
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	int32 GetMatchSeed() const { return MatchSeed; }
@@ -92,9 +89,6 @@ private:
 	/** 서버에서 생존 플레이어가 있는 구역을 조사한다. */
 	TSet<FName> BuildZonesWithPlayers() const;
 
-	void HandleZoneRegistered(AASMapZone* Zone);
-	void HandleZoneUnregistered(AASMapZone* Zone);
-
 	UPROPERTY(Transient)
 	TObjectPtr<UASMapDefinition> MapDefinition;
 
@@ -103,9 +97,5 @@ private:
 
 	FASMapRuleEngine RuleEngine;
 	TArray<FString> ValidationErrors;
-	FDelegateHandle ZoneRegisteredHandle;
-	FDelegateHandle ZoneUnregisteredHandle;
 	int32 MatchSeed = 0;
-	bool bMapReady = false;
-	bool bMapRunning = false;
 };

@@ -88,7 +88,7 @@ private:
 	void BlurChangedRegions(bool bFullRecompute, bool bLocalRegionChanged, int32 BlurRadius, bool bDisplayOnly);
 	void CommitLocalMaterialChannels(const FIntRect& Region);
 	void ResolveExitedLocalRegion(const FIntRect& PreviousLocalRegion, TArray<FIntRect>& OutUploadRegions);
-	void StartLocalFade(float FadeSeconds);
+	void StartTeamFogFade(float FadeSeconds);
 
 	FVector2D GetFogWorldSize() const { return (FogWorldMax - FogWorldMin).ComponentMax(FVector2D(1.0, 1.0)); }
 	FVector2D WorldToGrid(const FVector& Location) const;

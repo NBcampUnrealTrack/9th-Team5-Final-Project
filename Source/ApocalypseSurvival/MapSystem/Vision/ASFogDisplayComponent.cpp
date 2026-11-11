@@ -14,6 +14,7 @@
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
+#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHI.h"
@@ -36,15 +37,13 @@ bool UASFogDisplayComponent::HasLocalPlayer() const
 
 const UASVisionSourceComponent* UASFogDisplayComponent::GetLocalVisionSource() const
 {
-	const UWorld* World = GetWorld();
-	const ULocalPlayer* Player = World ? World->GetFirstLocalPlayerFromController() : nullptr;
-	const APlayerController* Controller = Player ? Player->GetPlayerController(World) : nullptr;
-	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
 	const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
 	if (!Pawn || !Subsystem || !VisionDefinition)
 	{
 		return nullptr;
 	}
+	// 등록된 소스 중 로컬 팀이면서 사망·비활성이 아닌 것만 쓴다.
 	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
 	for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
 	{
@@ -426,7 +425,7 @@ void UASFogDisplayComponent::UpdateLocalMask(bool bDisplayOnly)
 	if (!bDisplayOnly)
 	{
 		// 로컬 표시 갱신으로 팀 안개의 진행 중인 Fade를 다시 시작하지 않는다.
-		StartLocalFade(VisionDefinition->Settings.FogFadeSeconds);
+		StartTeamFogFade(VisionDefinition->Settings.FogFadeSeconds);
 	}
 	UploadLogicalChanges();
 
@@ -923,7 +922,7 @@ void UASFogDisplayComponent::ResolveExitedLocalRegion(const FIntRect& PreviousLo
 	}
 }
 
-void UASFogDisplayComponent::StartLocalFade(float FadeSeconds)
+void UASFogDisplayComponent::StartTeamFogFade(float FadeSeconds)
 {
 	if (bInitializeShownAlpha)
 	{

@@ -35,7 +35,8 @@ FName AASBushArea::GetBushId() const
 
 bool AASBushArea::ContainsLocation(const FVector& Location) const
 {
-	return ASMapShapeUtils::AnyShapeContainsLocation(AreaShapes, Location, bIgnoreHeight);
+	// 평면 맵이므로 높이를 무시한다.
+	return ASMapShapeUtils::AnyShapeContainsLocation(AreaShapes, Location, true);
 }
 
 void AASBushArea::BeginPlay()

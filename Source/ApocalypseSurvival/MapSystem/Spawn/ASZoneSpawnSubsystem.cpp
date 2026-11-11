@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Shared/ASMapDayRows.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
@@ -129,10 +130,6 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 {
 	// 이미 밤으로 바뀐 뒤라, 아직 정산하지 않은 사망은 낮에 일어난 것으로 처리한다.
 	SettleCampDeathsInternal(false);
-	if (!bActivationAttempted)
-	{
-		Activate();
-	}
 	if (!IsActive())
 	{
 		return;
@@ -145,8 +142,7 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	}
 	WavePack.Members.RemoveAll([this](const FPackMember& Member)
 	{
-		FVector Location;
-		return !GetAliveMemberLocation(Member, Location);
+		return !IsMemberAlive(Member);
 	});
 
 	int32 ExistingCount = 0;
@@ -167,8 +163,7 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 			{
 				for (const FPackMember& Member : Camp.Pack.Members)
 				{
-					FVector Location;
-					if (!Member.Entity.IsSet() || !GetAliveMemberLocation(Member, Location))
+					if (!Member.Entity.IsSet() || !IsMemberAlive(Member))
 					{
 						continue;
 					}
@@ -188,19 +183,7 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 		GameMode->ReportWaveSpawned(ExistingCount);
 	}
 
-	const FASZoneNightWaveRow* Wave = nullptr;
-	if (SpawnDefinition->NightWaveTable)
-	{
-		TArray<FASZoneNightWaveRow*> Rows;
-		SpawnDefinition->NightWaveTable->GetAllRows(TEXT("ZoneSpawnNight"), Rows);
-		for (const FASZoneNightWaveRow* Row : Rows)
-		{
-			if (Row->Day <= Day && (!Wave || Row->Day > Wave->Day))
-			{
-				Wave = Row;
-			}
-		}
-	}
+	const FASZoneNightWaveRow* Wave = ASMapDayRows::FindForDay<FASZoneNightWaveRow>(SpawnDefinition->NightWaveTable, Day);
 	if (!Wave)
 	{
 		return;
@@ -297,7 +280,7 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	}
 	Shuffle(Candidates, Random);
 	// 지점마다 내림하면 지점이 많을수록 잔량이 버려진다. 회차 전체 몫의 정수 부분을 누적 몫이 큰 지점부터 나눈다.
-	TArray<FCandidate> Quoted;
+	TArray<FCandidate> QuotaCandidates;
 	TArray<double> Accumulators;
 	for (const FCandidate& Candidate : Candidates)
 	{
@@ -309,18 +292,18 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 		double& Accumulator = WavePointAccumulators.FindOrAdd(Candidate.Zone).FindOrAdd(Candidate.PointIndex);
 		Accumulator += ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
 			WaveReleaseCount, MapDefinition->GetNightSpawnMultiplier(Danger)) * WavePendingRounds;
-		Quoted.Add(Candidate);
+		QuotaCandidates.Add(Candidate);
 		Accumulators.Add(Accumulator);
 	}
 	const TArray<int32> DueCounts = ASSpawnRules::AllocateWholeUnits(Accumulators);
 	int32 Spawned = 0;
-	for (int32 QuotedIndex = 0; QuotedIndex < Quoted.Num(); ++QuotedIndex)
+	for (int32 QuotaIndex = 0; QuotaIndex < QuotaCandidates.Num(); ++QuotaIndex)
 	{
-		const FCandidate& Candidate = Quoted[QuotedIndex];
+		const FCandidate& Candidate = QuotaCandidates[QuotaIndex];
 		// 위 반복이 끝난 뒤에는 맵에 추가하지 않으므로 참조가 유지된다.
 		double& Accumulator = WavePointAccumulators.FindChecked(Candidate.Zone).FindChecked(Candidate.PointIndex);
 		TArray<FVector> UsedLocations;
-		for (int32 Due = DueCounts[QuotedIndex]; Due > 0; --Due)
+		for (int32 Due = DueCounts[QuotaIndex]; Due > 0; --Due)
 		{
 			if (WaveUnitIndex == WaveUnits.Num())
 			{
@@ -444,17 +427,12 @@ TArray<FVector> UASZoneSpawnSubsystem::GetLivingPlayerLocations() const
 	return Locations;
 }
 
-bool UASZoneSpawnSubsystem::GetAliveMemberLocation(const FPackMember& Member, FVector& Out) const
+bool UASZoneSpawnSubsystem::IsMemberAlive(const FPackMember& Member) const
 {
 	if (!Member.Entity.IsSet())
 	{
 		const AASMonsterCharacter* Monster = Member.Actor.Get();
-		if (!IsValid(Monster) || Monster->IsActorBeingDestroyed() || Monster->IsDead())
-		{
-			return false;
-		}
-		Out = Monster->GetActorLocation();
-		return true;
+		return IsValid(Monster) && !Monster->IsActorBeingDestroyed() && !Monster->IsDead();
 	}
 
 	const UMassEntitySubsystem* Mass = GetWorld()->GetSubsystem<UMassEntitySubsystem>();
@@ -468,13 +446,7 @@ bool UASZoneSpawnSubsystem::GetAliveMemberLocation(const FPackMember& Member, FV
 		return false;
 	}
 	const FASMassMonsterHealthFragment* Health = Manager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Member.Entity);
-	const FTransformFragment* Transform = Manager.GetFragmentDataPtr<FTransformFragment>(Member.Entity);
-	if (!Health || !(Health->CurrentHealth > 0.0f) || !Transform)
-	{
-		return false;
-	}
-	Out = Transform->GetTransform().GetLocation();
-	return true;
+	return Health && Health->CurrentHealth > 0.0f && Manager.GetFragmentDataPtr<FTransformFragment>(Member.Entity);
 }
 
 bool UASZoneSpawnSubsystem::IsMassDeathPending(const FPackMember& Member) const
@@ -493,8 +465,7 @@ bool UASZoneSpawnSubsystem::HasLivingMembers(const FSpawnPack& Pack) const
 {
 	for (const FPackMember& Member : Pack.Members)
 	{
-		FVector Location;
-		if (GetAliveMemberLocation(Member, Location))
+		if (IsMemberAlive(Member))
 		{
 			return true;
 		}
@@ -699,8 +670,7 @@ void UASZoneSpawnSubsystem::AddPackMember(FSpawnPack& Pack, AASMonsterCharacter*
 	Member.Actor = Actor;
 	Member.Entity = Entity;
 	// 생성 직후 이미 죽은 개체는 정산 대상에서 뺀다.
-	FVector Location;
-	Member.bDeathHandled = !GetAliveMemberLocation(Member, Location);
+	Member.bDeathHandled = !IsMemberAlive(Member);
 }
 
 void UASZoneSpawnSubsystem::GatherCamps()
@@ -838,8 +808,7 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 		}
 		for (FPackMember& Member : Camp.Pack.Members)
 		{
-			FVector Location;
-			if (!Member.bDeathHandled && !GetAliveMemberLocation(Member, Location))
+			if (!Member.bDeathHandled && !IsMemberAlive(Member))
 			{
 				// 사망 처리기와 같은 시점 기준으로 정산하도록, 아직 처리하지 않은 Mass 사망은 기다린다.
 				if (IsMassDeathPending(Member))

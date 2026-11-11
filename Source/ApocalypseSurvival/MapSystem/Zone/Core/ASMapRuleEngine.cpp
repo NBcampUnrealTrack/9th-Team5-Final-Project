@@ -10,11 +10,6 @@ void FASMapRuleEngine::Configure(const TArray<FASZoneConfig>& InZones)
 	{
 		return A.ZoneId.LexicalLess(B.ZoneId);
 	});
-	ZoneIndex.Reset();
-	for (int32 Index = 0; Index < Zones.Num(); ++Index)
-	{
-		ZoneIndex.Add(Zones[Index].ZoneId, Index);
-	}
 }
 
 void FASMapRuleEngine::ResetMatch(int32 InMatchSeed, FASMapStateSnapshot& State)

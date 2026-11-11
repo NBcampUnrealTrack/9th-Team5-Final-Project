@@ -29,12 +29,7 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 		return false;
 	}
 
-	if (bMapRunning)
-	{
-		StopMap();
-	}
-
-	bMapReady = false;
+	StopMap();
 	ValidationErrors.Reset();
 
 	MapDefinition = InMapDefinition;
@@ -62,15 +57,6 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 		BuildZoneConfigs(ZoneConfigs);
 		ValidateLevel(ValidationErrors);
 		LogZoneOverlaps();
-	}
-
-	if (UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this))
-	{
-		if (!ZoneRegisteredHandle.IsValid())
-		{
-			ZoneRegisteredHandle = Subsystem->OnZoneRegistered.AddUObject(this, &AASMapSystemManager::HandleZoneRegistered);
-			ZoneUnregisteredHandle = Subsystem->OnZoneUnregistered.AddUObject(this, &AASMapSystemManager::HandleZoneUnregistered);
-		}
 	}
 
 	if (ValidationErrors.Num() > 0)
@@ -102,7 +88,6 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 	Snapshot.bMapRunning = false;
 	WriteSnapshot(Snapshot);
 
-	bMapReady = true;
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map ready: %d zones from %s."), ZoneConfigs.Num(), *MapDefinition->GetName());
 	OnMapReady.Broadcast(this);
 	return true;
@@ -110,7 +95,7 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 
 bool AASMapSystemManager::StartMap(int32 InMatchSeed)
 {
-	if (!HasAuthority() || !bMapReady || !MapState.IsValid())
+	if (!HasAuthority() || !IsMapReady())
 	{
 		UE_LOG(LogApocalypseSurvival, Error, TEXT("StartMap called before the map was ready."));
 		return false;
@@ -125,15 +110,13 @@ bool AASMapSystemManager::StartMap(int32 InMatchSeed)
 	Snapshot.bMapRunning = true;
 	WriteSnapshot(Snapshot);
 
-	bMapRunning = true;
-
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map started. MatchSeed=%d MatchId=%d"), MatchSeed, Snapshot.MatchId);
 	return true;
 }
 
 void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseContext)
 {
-	if (!HasAuthority() || !bMapRunning || !MapState.IsValid())
+	if (!HasAuthority() || !IsMapRunning())
 	{
 		UE_LOG(LogApocalypseSurvival, Warning, TEXT("HandlePhaseChanged ignored: map is not running."));
 		return;
@@ -155,19 +138,14 @@ void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseCont
 
 void AASMapSystemManager::StopMap()
 {
-	if (!bMapRunning)
+	if (!IsMapRunning())
 	{
 		return;
 	}
 
-	bMapRunning = false;
-
-	if (UASMapStateComponent* State = MapState.Get())
-	{
-		FASMapStateSnapshot Working = State->GetSnapshot();
-		Working.bMapRunning = false;
-		WriteSnapshot(Working);
-	}
+	FASMapStateSnapshot Working = MapState->GetSnapshot();
+	Working.bMapRunning = false;
+	WriteSnapshot(Working);
 
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map stopped. Final zone state kept for results."));
 }
@@ -195,12 +173,6 @@ TSet<FName> AASMapSystemManager::BuildZonesWithPlayers() const
 	return ZonesWithPlayers;
 }
 
-bool AASMapSystemManager::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
-{
-	const UASMapStateComponent* State = MapState.Get();
-	return State ? State->GetZoneState(ZoneId, OutState) : false;
-}
-
 FName AASMapSystemManager::FindZoneAtLocation(const FVector& Location) const
 {
 	const UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
@@ -210,16 +182,20 @@ FName AASMapSystemManager::FindZoneAtLocation(const FVector& Location) const
 void AASMapSystemManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopMap();
-
-	if (UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this))
-	{
-		Subsystem->OnZoneRegistered.Remove(ZoneRegisteredHandle);
-		Subsystem->OnZoneUnregistered.Remove(ZoneUnregisteredHandle);
-	}
-	ZoneRegisteredHandle.Reset();
-	ZoneUnregisteredHandle.Reset();
-
 	Super::EndPlay(EndPlayReason);
+}
+
+bool AASMapSystemManager::IsMapReady() const
+{
+	// 준비/실행 여부는 복제되는 스냅샷에만 보관한다.
+	const UASMapStateComponent* State = MapState.Get();
+	return State && State->GetSnapshot().bMapReady;
+}
+
+bool AASMapSystemManager::IsMapRunning() const
+{
+	const UASMapStateComponent* State = MapState.Get();
+	return State && State->GetSnapshot().bMapRunning;
 }
 
 void AASMapSystemManager::WriteSnapshot(const FASMapStateSnapshot& WorkingState)
@@ -297,24 +273,6 @@ void AASMapSystemManager::LogZoneOverlaps() const
 	{
 		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zones '%s' and '%s' overlap; locations in the overlap resolve to '%s' (ZoneId order)."),
 			*Pair.Key->GetZoneId().ToString(), *Pair.Value->GetZoneId().ToString(), *Pair.Key->GetZoneId().ToString());
-	}
-}
-
-void AASMapSystemManager::HandleZoneRegistered(AASMapZone* Zone)
-{
-	if (bMapReady && Zone && !RuleEngine.IsZoneKnown(Zone->GetZoneId()))
-	{
-		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zone actor %s registered after init with unknown id '%s'; it is ignored by the rules."),
-			*Zone->GetName(), *Zone->GetZoneId().ToString());
-	}
-}
-
-void AASMapSystemManager::HandleZoneUnregistered(AASMapZone* Zone)
-{
-	if (bMapRunning && Zone)
-	{
-		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zone actor %s (%s) unregistered while the map is running; location lookups will miss it."),
-			*Zone->GetName(), *Zone->GetZoneId().ToString());
 	}
 }
 

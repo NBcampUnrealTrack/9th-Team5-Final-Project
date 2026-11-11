@@ -97,7 +97,7 @@ private:
 	void SpawnMassUnits(UMassEntityConfigAsset& Config, TConstArrayView<FTransform> Transforms,
 		const FASZoneSpawnSettings& Settings, EPackRole Role, FSpawnPack& Pack);
 	void AddPackMember(FSpawnPack& Pack, AASMonsterCharacter* Actor, FMassEntityHandle Entity) const;
-	bool GetAliveMemberLocation(const FPackMember& Member, FVector& Out) const;
+	bool IsMemberAlive(const FPackMember& Member) const;
 	bool IsMassDeathPending(const FPackMember& Member) const;
 	bool HasLivingMembers(const FSpawnPack& Pack) const;
 	bool IsDay() const;

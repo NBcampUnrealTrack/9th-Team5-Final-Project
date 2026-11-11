@@ -32,11 +32,8 @@ public:
 	bool BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
 		const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers);
 
-	bool IsZoneKnown(FName ZoneId) const { return ZoneIndex.Contains(ZoneId); }
-
 private:
 	TArray<FASZoneConfig> Zones;
-	TMap<FName, int32> ZoneIndex;
 	TSet<FName> ProcessedPhaseKeys;
 	int32 MatchSeed = 0;
 };

@@ -73,7 +73,7 @@ void AASFogOfWarManager::SetDebugMapRevealed(bool bEnabled)
 	if (!HasAuthority() || bDebugMapRevealed == bEnabled) return;
 	bDebugMapRevealed = bEnabled;
 	OnRep_DebugMapRevealed();
-	if (HasActorBegunPlay()) TickVision();
+	if (HasActorBegunPlay()) UpdateVision();
 	ForceNetUpdate();
 #endif
 }
@@ -139,7 +139,7 @@ void AASFogOfWarManager::BeginPlay()
 
 	// 시야 정의가 복제될 때까지 낮은 빈도로 확인한 뒤 UpdateHz로 전환한다.
 	ActiveInterval = 0.25f;
-	GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::TickVision, ActiveInterval, true);
+	GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::UpdateVision, ActiveInterval, true);
 	EnsureConfigured();
 }
 
@@ -165,7 +165,7 @@ void AASFogOfWarManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AASFogOfWarManager::TickVision()
+void AASFogOfWarManager::UpdateVision()
 {
 	if (!EnsureConfigured(true))
 	{
@@ -242,7 +242,7 @@ bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 	if (!FMath::IsNearlyEqual(WantedInterval, ActiveInterval))
 	{
 		ActiveInterval = WantedInterval;
-		GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::TickVision, ActiveInterval, true);
+		GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::UpdateVision, ActiveInterval, true);
 	}
 
 	if (HasAuthority() && !bAutoAttachInitialized)

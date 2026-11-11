@@ -25,7 +25,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASOnWallOcclusionChangedSignature, 
  * 마스크를 누적하고 둘을 하나의 텍스처에 업로드한다. 탐색 데이터는 지형만
  * 유지한다. 적 위치는 저장하지 않는다.
  *
- * 게임 흐름 컴포넌트가 스폰하거나 (복제, 항상 관련 있음) 레벨에 배치한다.
+ * 시야 설정 컴포넌트(UASVisionSetupComponent)가 스폰하거나 (복제, 항상 관련 있음) 레벨에 배치한다.
  * 이 액터는 공유 구역 상태를 변경하지 않는다.
  */
 UCLASS(Blueprintable)
@@ -112,7 +112,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	void TickVision();
+	void UpdateVision();
 	bool EnsureConfigured(bool bLogMissingDefinition = false);
 	int32 AutoAttachVisionComponents(AActor* Actor);
 

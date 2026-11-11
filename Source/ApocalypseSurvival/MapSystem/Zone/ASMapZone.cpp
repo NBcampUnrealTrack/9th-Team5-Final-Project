@@ -17,13 +17,7 @@
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITORONLY_DATA
-#include "MapSystem/Zone/ASZoneLinkDebugComponent.h"
 #include "MapSystem/Zone/ASZoneSpawnPointDebugComponent.h"
-#endif
-
-#if WITH_EDITOR
-#include "Engine/World.h"
-#include "EngineUtils.h"
 #endif
 
 namespace
@@ -53,13 +47,8 @@ AASMapZone::AASMapZone()
 	BoundaryMaterial = BoundaryMaterialFinder.Object;
 
 #if WITH_EDITORONLY_DATA
-	// 상호 참조하는 구역과 레지스트리를 위해 모든 구역을 항상 로드한다.
+	// 구역 레지스트리를 위해 모든 구역을 항상 로드한다.
 	bIsSpatiallyLoaded = false;
-	LinkDebugComponent = CreateEditorOnlyDefaultSubobject<UASZoneLinkDebugComponent>(TEXT("LinkDebugComponent"));
-	if (LinkDebugComponent)
-	{
-		LinkDebugComponent->SetupAttachment(SceneRoot);
-	}
 	SpawnPointDebugComponent = CreateEditorOnlyDefaultSubobject<UASZoneSpawnPointDebugComponent>(TEXT("SpawnPointDebugComponent"));
 	if (SpawnPointDebugComponent)
 	{
@@ -71,7 +60,8 @@ AASMapZone::AASMapZone()
 bool AASMapZone::ContainsLocation(const FVector& Location) const
 {
 	RefreshAreaShapes();
-	return ASMapShapeUtils::AnyShapeContainsLocation(CachedAreaShapes, Location, bIgnoreHeight);
+	// 평면 맵이므로 높이를 무시해 점프나 경사로에서도 구역을 벗어나지 않는다.
+	return ASMapShapeUtils::AnyShapeContainsLocation(CachedAreaShapes, Location, true);
 }
 
 const TArray<TArray<FVector2D>>& AASMapZone::GetAreaOutlines() const
@@ -147,16 +137,6 @@ TArray<FTransform> AASMapZone::GetSpawnTransforms() const
 	for (const FASZoneSpawnPointEntry& Point : ZoneSpawnPoints)
 	{
 		Result.Add(Point.Transform * GetActorTransform());
-	}
-	return Result;
-}
-
-TArray<FTransform> AASMapZone::GetRespawnTransforms() const
-{
-	TArray<FTransform> Result;
-	for (const FTransform& Point : RespawnPoints)
-	{
-		Result.Add(Point * GetActorTransform());
 	}
 	return Result;
 }
@@ -355,48 +335,30 @@ void AASMapZone::PostEditMove(bool bFinished)
 {
 	Super::PostEditMove(bFinished);
 	bAreaShapesCached = false;
-	RefreshLinkDebugComponents();
+	RefreshDebugComponents();
 }
 
 void AASMapZone::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	bAreaShapesCached = false;
-	RefreshLinkDebugComponents();
+	RefreshDebugComponents();
 }
 
 void AASMapZone::PostEditUndo()
 {
 	Super::PostEditUndo();
 	bAreaShapesCached = false;
-	RefreshLinkDebugComponents();
+	RefreshDebugComponents();
 }
 
-void AASMapZone::RefreshLinkDebugComponents()
+void AASMapZone::RefreshDebugComponents()
 {
 #if WITH_EDITORONLY_DATA
-	auto RefreshZone = [](AASMapZone* Zone)
-	{
-		if (IsValid(Zone) && Zone->LinkDebugComponent)
-		{
-			Zone->LinkDebugComponent->UpdateBounds();
-			Zone->LinkDebugComponent->MarkRenderStateDirty();
-		}
-	};
-
-	RefreshZone(this);
 	if (SpawnPointDebugComponent)
 	{
 		SpawnPointDebugComponent->UpdateBounds();
 		SpawnPointDebugComponent->MarkRenderStateDirty();
-	}
-	// 연결 삭제 시 이전 이웃의 역방향 선도 사라지도록 모든 구역의 프록시를 갱신한다.
-	if (UWorld* World = GetWorld())
-	{
-		for (TActorIterator<AASMapZone> It(World); It; ++It)
-		{
-			RefreshZone(*It);
-		}
 	}
 #endif
 }

@@ -11,7 +11,7 @@ class AASMapZone;
 namespace ASMapLevelValidation
 {
 	/**
-	 * 구역별 검사(ZoneId, 초기 위험도, 영역, 스폰 지점)와 구역 간 검사(ZoneId 중복, 인접 대상)를 수행한다.
+	 * 구역별 검사(ZoneId, 초기 위험도, 영역, 스폰 지점)와 구역 간 검사(ZoneId 중복)를 수행한다.
 	 * 맵 초기화를 막는 문제는 OutErrors에, 막지 않는 문제는 OutWarnings에 추가한다. 오류가 없으면 true.
 	 */
 	APOCALYPSESURVIVAL_API bool ValidateZones(const TArray<AASMapZone*>& Zones, TArray<FString>& OutErrors, TArray<FString>& OutWarnings);
