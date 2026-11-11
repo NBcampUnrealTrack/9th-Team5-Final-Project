@@ -691,6 +691,12 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 		}
 		AttackingCharacter->GetCharacterMovement()->StopMovementImmediately();
 	}
+	const float AttackYaw = CachedAimDirection.Rotation().Yaw;
+    
+	// 원거리는 0프레임에 총알·총구 화염·반동이 함께 나온다. 몽타주 시작 전에 즉시 돌려 둬야
+	// 첫 프레임부터 목표 방향을 본다. 근접은 부드럽게 돈다 (판정 방향은 CachedAimDirection 이라 회전 중에도 정확).
+	const bool bSnapTurn = Context.Profile && Context.Profile->IsA<UASRangedAttackProfile>();
+    
 	if (AASPlayerCharacter* TurningCharacter = Cast<AASPlayerCharacter>(Context.Avatar))
 	{
 		// 감속 중 남은 속도 때문에 이동 방향으로 다시 돌아가지 않도록 즉시 정지
@@ -698,20 +704,26 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 		{
 			MoveComp->StopMovementImmediately();
 		}
-		TurningCharacter->TurnToYaw(CachedAimDirection.Rotation().Yaw);
+    
+		if (bSnapTurn)
+		{
+			// 남은 이동 입력·가속도·길찾기 요청 속도를 모두 비운다. 하나라도 남으면 다음 이동 계산에서
+			// 이동 방향으로 몸이 다시 돌아간다 (bOrientRotationToMovement). 길찾기 이동은 요청 속도를 쓰므로
+			// 입력 벡터만 비우는 것으로는 부족하다.
+			TurningCharacter->ConsumeMovementInputVector();
+			if (UCharacterMovementComponent* SnapMoveComp = TurningCharacter->GetCharacterMovement())
+			{
+				SnapMoveComp->StopActiveMovement();
+			}
+			TurningCharacter->SetActorRotation(FRotator(0.0f, AttackYaw, 0.0f));
+		}
+    
+		// 즉시 돈 경우에도 호출한다. 이전 공격의 회전 목표가 남아 있으면 Tick 이 예전 방향으로 되돌리기 때문이다.
+		TurningCharacter->TurnToYaw(AttackYaw);
 	}
 	else
 	{
-		Context.Avatar->SetActorRotation(FRotator(0.0f, CachedAimDirection.Rotation().Yaw, 0.0f));
-	}
-	// 공격 방향으로 부드럽게 돈다. 판정 방향은 CachedAimDirection 이라 회전 중에도 정확하다.
-	if (AASPlayerCharacter* TurningCharacter = Cast<AASPlayerCharacter>(Context.Avatar))
-	{
-		TurningCharacter->TurnToYaw(CachedAimDirection.Rotation().Yaw);
-	}
-	else
-	{
-		Context.Avatar->SetActorRotation(FRotator(0.0f, CachedAimDirection.Rotation().Yaw, 0.0f));
+		Context.Avatar->SetActorRotation(FRotator(0.0f, AttackYaw, 0.0f));
 	}
 
 	bool bScaleToInterval = true;

@@ -12,6 +12,7 @@ class UTextBlock;
 class UButton;
 class AASLobbyGameState;
 class UASLeaveRoomConfirmationWidget;
+class UASCharacterSelectViewModel;
 
 /* 선택 화면에 표시할 캐릭터 정보 (정의 DA 의 표시용 값만 모은 것) */
 USTRUCT(BlueprintType)
@@ -101,6 +102,11 @@ public:
 	FASCharacterSelectEvent OnBackRequested;
 	
 protected:
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "CharacterSelect|MVVM")
+	TObjectPtr<UASCharacterSelectViewModel> CharacterSelectViewModel;
+	// Enable only after the widget's View Bindings are configured.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CharacterSelect|MVVM")
+	bool bUseViewModelBindings = false;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
@@ -116,11 +122,11 @@ protected:
 	// 닫기 키
 	UPROPERTY(EditDefaultsOnly, Category = "CharacterSelect|Input")
 	FKey BackKey = EKeys::Escape;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CharacterSelectionTimeText;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CharacterSelectionStatusText;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UButton> CharacterReadyButton;
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ConfirmButton;

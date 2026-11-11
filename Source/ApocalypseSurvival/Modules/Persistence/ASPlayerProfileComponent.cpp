@@ -3,6 +3,11 @@
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "Modules/Data/ASModuleSettings.h"
+#include "Modules/ASModuleComponent.h"
+#include "Core/Framework/ASLobbyGameState.h"
+#include "Core/Framework/ASLobbyPlayerController.h"
+#include "Core/Framework/ASGameState.h"
+#include "Engine/World.h"
 #include "Modules/Persistence/ASModuleCollectionSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Quests/ASQuestComponent.h"
@@ -30,6 +35,8 @@ void UASPlayerProfileComponent::BeginPlay()
 	Super::BeginPlay();
 	if (GetOwner()->HasAuthority())
 	{
+		GetWorld()->GameStateSetEvent.AddUObject(this, &ThisClass::BindQuestSavePhase);
+		BindQuestSavePhase(GetWorld()->GetGameState());
 		if (UASQuestComponent* Quests = GetQuests())
 		{
 			Quests->OnQuestsChanged.AddDynamic(this, &ThisClass::HandleQuestsChanged);
@@ -42,6 +49,11 @@ void UASPlayerProfileComponent::BeginPlay()
 
 void UASPlayerProfileComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	FlushQuestProgress();
+	GetWorld()->GetTimerManager().ClearTimer(QuestSaveTimer);
+	GetWorld()->GetTimerManager().ClearTimer(ModuleAckTimer);
+	GetWorld()->GameStateSetEvent.RemoveAll(this);
+	if (SavePhaseState.IsValid()) SavePhaseState->OnPhaseChanged.RemoveDynamic(this, &ThisClass::HandleQuestSavePhase);
 	GetWorld()->GetTimerManager().ClearTimer(LoadRetryTimer);
 	if (UASQuestComponent* Quests = GetQuests())
 	{
@@ -52,6 +64,18 @@ void UASPlayerProfileComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 		LocalCollection->OnCollectionChanged.RemoveDynamic(this, &ThisClass::HandleLocalModulesChanged);
 	}
 	Super::EndPlay(EndPlayReason);
+}
+
+void UASPlayerProfileComponent::BindQuestSavePhase(AGameStateBase* State)
+{
+	if (SavePhaseState.IsValid()) SavePhaseState->OnPhaseChanged.RemoveDynamic(this, &ThisClass::HandleQuestSavePhase);
+	SavePhaseState = Cast<AASGameState>(State);
+	if (SavePhaseState.IsValid()) SavePhaseState->OnPhaseChanged.AddUniqueDynamic(this, &ThisClass::HandleQuestSavePhase);
+}
+
+void UASPlayerProfileComponent::HandleQuestSavePhase(EGamePhase Phase)
+{
+	FlushQuestProgress();
 }
 
 void UASPlayerProfileComponent::TryLoadOwnerProfile()
@@ -87,6 +111,7 @@ void UASPlayerProfileComponent::ClientLoadLocalProfile_Implementation()
 	Collection->OnCollectionChanged.AddUniqueDynamic(this, &ThisClass::HandleLocalModulesChanged);
 	bLocalProfileSubmitted = true;
 	ServerRestoreLocalProfile(Collection->GetSavedQuestProgress(), Collection->GetUnlockedModuleIds());
+	SubmitLocalLobbyModules();
 }
 
 bool UASPlayerProfileComponent::ResolveUnlockedModules(const TArray<FName>& Ids, TArray<FName>& OutIds, FString& OutError) const
@@ -164,23 +189,170 @@ TArray<FName> UASPlayerProfileComponent::GetPersonalDropModuleIds() const
 
 void UASPlayerProfileComponent::HandleLocalModulesChanged()
 {
-	if (bLocalProfileSubmitted && LocalCollection.IsValid())
+	if (bLocalProfileSubmitted && LocalCollection.IsValid() && !bReconcilingLoadout)
 	{
 		ServerUpdateUnlockedModules(LocalCollection->GetUnlockedModuleIds());
+		SubmitLocalLobbyModules();
 	}
+}
+
+void UASPlayerProfileComponent::SubmitLocalLobbyModules()
+{
+	const AASLobbyGameState* Lobby = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
+	const APlayerState* State = Cast<APlayerState>(GetOwner());
+	const APlayerController* Player = State ? State->GetPlayerController() : nullptr;
+	// The lobby controller can arrive before the replicated lobby state on a joining client.
+	if (LocalCollection.IsValid() && Player && Player->IsA<AASLobbyPlayerController>()
+		&& (!Lobby || (Lobby->LobbyPhase == EASLobbyPhase::Waiting && !Lobby->bGameStarting)))
+	{
+		LatestModuleRequestId = LatestModuleRequestId == MAX_int32 ? 1 : LatestModuleRequestId + 1;
+		ModuleSyncState = EASModuleLoadoutSyncState::Pending;
+		ModuleSyncMessage = NSLOCTEXT("Modules", "ApplyingLoadout", "저장 완료 · 서버에 장착 적용 중...");
+		GetWorld()->GetTimerManager().SetTimer(ModuleAckTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			ModuleSyncState = EASModuleLoadoutSyncState::Failed;
+			ModuleSyncMessage = NSLOCTEXT("Modules", "ApplyTimeout", "서버 장착 응답을 받지 못했습니다. 연결을 확인한 뒤 다시 장착해 주세요.");
+			OnProfileChanged.Broadcast();
+		}), 8.0f, false);
+		OnProfileChanged.Broadcast();
+		ServerSubmitLobbyLoadout(LatestModuleRequestId, LocalCollection->GetUnlockedModuleIds(), LocalCollection->GetEquippedModules());
+	}
+}
+
+void UASPlayerProfileComponent::ServerUpdateLobbyModules_Implementation(const TArray<FASModuleInstanceData>& Equipped)
+{
+	// Keep the previous reflected entry point compatible; all requests share one validation path.
+	ApplyLobbyLoadoutRequest(0, PersonalUnlockedModuleIds, Equipped);
+}
+
+void UASPlayerProfileComponent::ServerSubmitLobbyLoadout_Implementation(int32 RequestId,
+	const TArray<FName>& Unlocked, const TArray<FASModuleInstanceData>& Equipped)
+{
+	ApplyLobbyLoadoutRequest(RequestId, Unlocked, Equipped);
+}
+
+void UASPlayerProfileComponent::ApplyLobbyLoadoutRequest(int32 RequestId,
+	const TArray<FName>& Unlocked, const TArray<FASModuleInstanceData>& Equipped)
+{
+	UASModuleComponent* Modules = GetOwner()->FindComponentByClass<UASModuleComponent>();
+	const AASLobbyGameState* Lobby = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
+	FString Error;
+	const auto Respond = [&](bool bAccepted)
+	{
+		ClientLobbyLoadoutResult(RequestId, bAccepted, Error, Modules ? Modules->GetEquippedModules() : TArray<FASModuleInstanceData>());
+	};
+	if (!bProfileInitialized || !Modules || !Lobby || Lobby->LobbyPhase != EASLobbyPhase::Waiting || Lobby->bGameStarting)
+	{
+		Error = TEXT("게임 시작 절차가 진행 중이거나 프로필이 준비되지 않아 장착을 변경하지 못했습니다.");
+		Respond(false);
+		return;
+	}
+	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
+	TArray<FName> ResolvedUnlocked;
+	if (!ResolveUnlockedModules(Unlocked, ResolvedUnlocked, Error) || !Settings->ResolveInstanceLoadout(Equipped, Error)) { Respond(false); return; }
+	for (const FASModuleInstanceData& Instance : Equipped)
+	{
+		if (!Instance.IsEmpty() && !ResolvedUnlocked.Contains(Instance.ModuleId))
+		{
+			Error = TEXT("해금하지 않은 모듈은 장착할 수 없습니다.");
+			Respond(false);
+			return;
+		}
+	}
+	TArray<FASModuleInstanceData> Normalized = Equipped;
+	Normalized.SetNum(Settings->GetSlotCount());
+	const bool bChanged = Normalized != Modules->GetEquippedModules();
+	if (!Modules->ConfigureLoadout(Equipped, Error)) { Respond(false); return; }
+	PersonalUnlockedModuleIds = MoveTemp(ResolvedUnlocked);
+	bHasConfirmedLobbyLoadout = true;
+	if (bChanged)
+		if (const APlayerState* State = Cast<APlayerState>(GetOwner()))
+			if (auto* Player = Cast<AASLobbyPlayerController>(State->GetPlayerController())) Player->InvalidateReadyForModuleChange();
+	Respond(true);
+}
+
+void UASPlayerProfileComponent::ClientLobbyLoadoutResult_Implementation(int32 RequestId, bool bAccepted,
+	const FString& Error, const TArray<FASModuleInstanceData>& Confirmed)
+{
+	if (RequestId != LatestModuleRequestId) return;
+	GetWorld()->GetTimerManager().ClearTimer(ModuleAckTimer);
+	ConfirmedLoadout = Confirmed;
+	ModuleSyncState = bAccepted ? EASModuleLoadoutSyncState::Applied : EASModuleLoadoutSyncState::Failed;
+	ModuleSyncMessage = bAccepted ? NSLOCTEXT("Modules", "LoadoutApplied", "저장 및 서버 장착 적용 완료") : FText::FromString(Error);
+	if (!bAccepted && LocalCollection.IsValid())
+	{
+		TGuardValue<bool> Guard(bReconcilingLoadout, true);
+		FString ReconcileError;
+		if (!LocalCollection->ReconcileEquippedModules(Confirmed, ReconcileError))
+			ModuleSyncMessage = FText::FromString(Error + TEXT("\n") + ReconcileError);
+	}
+	OnProfileChanged.Broadcast();
+}
+
+TArray<FASModuleInstanceData> UASPlayerProfileComponent::GetLobbyDisplayModules() const
+{
+	return ModuleSyncState == EASModuleLoadoutSyncState::Failed ? ConfirmedLoadout
+		: LocalCollection.IsValid() ? LocalCollection->GetEquippedModules() : TArray<FASModuleInstanceData>();
+}
+
+bool UASPlayerProfileComponent::RequestEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError)
+{
+	OutError.Reset();
+	if (!bLocalProfileSubmitted || !LocalCollection.IsValid() || ModuleSyncState == EASModuleLoadoutSyncState::Pending)
+	{
+		OutError = TEXT("프로필 준비 또는 서버 장착 적용이 끝난 뒤 다시 시도해 주세요.");
+		return false;
+	}
+	if (const APlayerState* State = Cast<APlayerState>(GetOwner()))
+		if (AASLobbyPlayerController* Player = Cast<AASLobbyPlayerController>(State->GetPlayerController())) Player->SetReady(false);
+	if (!LocalCollection->EquipModule(SlotIndex, InstanceId, OutError))
+	{
+		ModuleSyncState = EASModuleLoadoutSyncState::Failed;
+		ModuleSyncMessage = FText::FromString(OutError);
+		OnProfileChanged.Broadcast();
+		return false;
+	}
+	// An unchanged selection produces no collection event, but can retry a previously failed submission.
+	if (ModuleSyncState != EASModuleLoadoutSyncState::Pending && ModuleSyncState != EASModuleLoadoutSyncState::Applied)
+		SubmitLocalLobbyModules();
+	return true;
 }
 
 void UASPlayerProfileComponent::HandleQuestsChanged()
 {
 	if (GetOwner()->HasAuthority() && bProfileInitialized)
 	{
-		if (const UASQuestComponent* Quests = GetQuests()) ClientSaveQuestProgress(Quests->ExportSaveData());
+		const UASQuestComponent* Quests = GetQuests();
+		if (!Quests) return;
+		const FASQuestSaveData Snapshot = Quests->ExportSaveData();
+		if (bHasPublishedQuests && Snapshot.IsEquivalentTo(LastPublishedQuests)) return;
+		const AASGameState* State = GetWorld()->GetGameState<AASGameState>();
+		if (!bHasPublishedQuests || !Snapshot.HasSameQuestStates(LastPublishedQuests) || (State && State->IsGameEnded()))
+			FlushQuestProgress();
+		else if (!GetWorld()->GetTimerManager().IsTimerActive(QuestSaveTimer))
+			GetWorld()->GetTimerManager().SetTimer(QuestSaveTimer, this, &ThisClass::FlushQuestProgress, 0.3f, false);
+	}
+}
+
+void UASPlayerProfileComponent::FlushQuestProgress()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !bProfileInitialized) return;
+	GetWorld()->GetTimerManager().ClearTimer(QuestSaveTimer);
+	if (const UASQuestComponent* Quests = GetQuests())
+	{
+		const FASQuestSaveData Snapshot = Quests->ExportSaveData();
+		if (bHasPublishedQuests && Snapshot.IsEquivalentTo(LastPublishedQuests)) return;
+		LastPublishedQuests = Snapshot;
+		bHasPublishedQuests = true;
+		ClientSaveQuestProgress(Snapshot);
 	}
 }
 
 void UASPlayerProfileComponent::ServerSaveProfile_Implementation()
 {
-	HandleQuestsChanged();
+	// Explicit checkpoint also retries a snapshot whose previous disk write failed.
+	bHasPublishedQuests = false;
+	FlushQuestProgress();
 }
 
 void UASPlayerProfileComponent::ClientSaveQuestProgress_Implementation(const FASQuestSaveData& Quests)

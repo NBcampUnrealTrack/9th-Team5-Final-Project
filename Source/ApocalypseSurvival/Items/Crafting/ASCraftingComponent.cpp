@@ -9,6 +9,7 @@
 #include "Items/Crafting/ASCraftingCatalog.h"
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/Inventory/ASInventoryMutationPlan.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/UI/ASCraftingWidget.h"
@@ -17,50 +18,6 @@
 
 namespace
 {
-	struct FMaterialStack
-	{
-		int64 EndQuantity;
-		int32 Slot;
-	};
-	struct FMaterialContents
-	{
-		int64 Quantity = 0;
-		TArray<FMaterialStack> Stacks;
-	};
-	struct FInventoryPreview
-	{
-		TMap<const UASItemDefinition*, FMaterialContents> Materials;
-		TMap<int32, int32> OccupantsPerSlot;
-		int32 SlotLimit = 0;
-		bool bHasFreeSlot = true;
-
-		EASCraftingResult Evaluate(const UASCraftingRecipeDefinition& Recipe) const
-		{
-			TMap<const UASItemDefinition*, int64> Required;
-			for (const FASItemGrant& Cost : Recipe.Ingredients) Required.FindOrAdd(Cost.ItemDefinition) += Cost.Quantity;
-			for (const auto& Cost : Required)
-			{
-				const FMaterialContents* Contents = Materials.Find(Cost.Key);
-				if (!Contents || Contents->Quantity < Cost.Value) return EASCraftingResult::MissingMaterials;
-			}
-			if (bHasFreeSlot) return EASCraftingResult::Success;
-
-			// Valid recipes grant one unstackable weapon. Only a free backpack slot is needed.
-			// Prefix quantities reproduce the transaction's stack consumption order without building a plan.
-			TMap<int32, int32> RemovedPerSlot;
-			for (const auto& Cost : Required)
-			{
-				for (const FMaterialStack& Stack : Materials.FindChecked(Cost.Key).Stacks)
-				{
-					if (Stack.EndQuantity > Cost.Value) break;
-					if (Stack.Slot < SlotLimit && ++RemovedPerSlot.FindOrAdd(Stack.Slot) == OccupantsPerSlot.FindChecked(Stack.Slot))
-						return EASCraftingResult::Success;
-				}
-			}
-			return EASCraftingResult::InventoryFull;
-		}
-	};
-
 	EASCraftingResult ToCraftingResult(EASInventoryExchangeResult Result)
 	{
 		switch (Result)
@@ -119,39 +76,22 @@ EASCraftingResult UASCraftingComponent::CanCraft(FName RecipeId) const
 FASCraftingPreview UASCraftingComponent::BuildPreview() const
 {
 	FASCraftingPreview Preview;
-	FInventoryPreview Contents;
-	if (const UASInventoryComponent* Inventory = GetInventory())
-	{
-		Contents.SlotLimit = Inventory->GetMaxSlots();
-		for (const UASItemInstance* Item : Inventory->GetItemInstances())
-		{
-			if (!IsValid(Item) || !Item->IsValidItemInstance()) continue;
-			const UASItemDefinition* Definition = Item->GetItemDefinition();
-			Preview.OwnedCounts.FindOrAdd(Definition) += Item->GetQuantity();
-			if (Item->GetInventorySlot() < 0) continue;
-			++Contents.OccupantsPerSlot.FindOrAdd(Item->GetInventorySlot());
-			if (Definition->ItemType == EASItemType::CraftingMaterial)
-			{
-				FMaterialContents& Material = Contents.Materials.FindOrAdd(Definition);
-				Material.Quantity += Item->GetQuantity();
-				Material.Stacks.Add({Material.Quantity, Item->GetInventorySlot()});
-			}
-		}
-		int32 FirstFree = 0;
-		while (Contents.OccupantsPerSlot.Contains(FirstFree)) ++FirstFree;
-		Contents.bHasFreeSlot = Contents.SlotLimit <= 0 || FirstFree < Contents.SlotLimit;
-	}
+	const UASInventoryComponent* Inventory = GetInventory();
+	const FASInventorySnapshot Snapshot = Inventory
+		? FASInventorySnapshot::Capture(Inventory->GetItemInstances(), Inventory->GetMaxSlots()) : FASInventorySnapshot();
+	Preview.OwnedCounts = Snapshot.OwnedCounts;
 	const bool bPlayerCanCraft = CanPlayerCraft();
 	for (const UASCraftingRecipeDefinition* Recipe : GetAvailableRecipes())
 	{
 		FString Error;
+		FASInventoryMutationPlan Plan;
 		const EASCraftingResult Result = !Recipe->ValidateRecipe(Error) ? EASCraftingResult::InvalidRecipe
-			: !bPlayerCanCraft ? EASCraftingResult::InvalidPlayer : Contents.Evaluate(*Recipe);
+			: !bPlayerCanCraft ? EASCraftingResult::InvalidPlayer
+			: ToCraftingResult(Snapshot.BuildPlan(Recipe->Ingredients, {Recipe->Result}, Plan));
 		Preview.Results.Add(Recipe->RecipeId, Result);
 	}
 	return Preview;
 }
-
 void UASCraftingComponent::RequestCraft(FName RecipeId)
 {
 	const APlayerController* Controller = Cast<APlayerController>(GetOwner());
@@ -216,9 +156,9 @@ FText UASCraftingComponent::GetResultText(EASCraftingResult Result)
 {
 	switch (Result)
 	{
-	case EASCraftingResult::Success: return NSLOCTEXT("ASCrafting", "Success", "제작 완료! 무기가 가방에 추가되었습니다.");
+	case EASCraftingResult::Success: return NSLOCTEXT("ASCrafting", "ItemsCreated", "제작 완료! 아이템이 인벤토리에 추가되었습니다.");
 	case EASCraftingResult::MissingMaterials: return NSLOCTEXT("ASCrafting", "Materials", "재료가 부족합니다.");
-	case EASCraftingResult::InventoryFull: return NSLOCTEXT("ASCrafting", "Full", "무기를 보관할 가방 공간이 부족합니다.");
+	case EASCraftingResult::InventoryFull: return NSLOCTEXT("ASCrafting", "ResultInventoryFull", "제작 결과를 보관할 인벤토리 공간이 부족합니다.");
 	case EASCraftingResult::InvalidPlayer: return NSLOCTEXT("ASCrafting", "Player", "현재 제작할 수 없는 상태입니다.");
 	case EASCraftingResult::UnknownRecipe: return NSLOCTEXT("ASCrafting", "Unknown", "등록된 레시피를 선택해 주세요.");
 	default: return NSLOCTEXT("ASCrafting", "Invalid", "레시피 설정을 확인해 주세요.");

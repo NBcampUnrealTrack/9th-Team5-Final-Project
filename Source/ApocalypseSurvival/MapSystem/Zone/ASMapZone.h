@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "MapSystem/Zone/Core/ASMapTypes.h"
+#include "MapSystem/Spawn/ASSpawnPointTypes.h"
 #include "ASMapZone.generated.h"
 
 class UASMapPolygonAreaComponent;
@@ -12,6 +13,7 @@ class UASZoneLinkDebugComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
+class UDataTable;
 
 /**
  * 고정 맵 구역 중 하나. 레벨에 배치하며 모든 머신에 존재한다.
@@ -81,10 +83,27 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	TArray<FTransform> GetRespawnTransforms() const;
 
+	/** 모든 지점의 월드 변환과 구역 범위의 캠프 번호를 반환한다. */
+	UFUNCTION(BlueprintPure, Category = "AS|Map")
+	TArray<FASZoneSpawnPointEntry> GetSpawnPointEntries() const;
+
+	/** 오류가 있으면 이 구역의 캠프만 비활성화한다. 누락된 테이블도 여기에 포함한다. */
+	bool ValidateCampTable(TArray<FString>& OutWarnings) const;
+
+	const UDataTable* GetCampTable() const { return CampTable; }
+
+	const FASZoneSpawnSettings& GetSpawnSettings() const { return SpawnSettings; }
+
+	/** 공통 지점의 영역과 캠프 번호를 검증해 OutWarnings에 경고를 추가한다. */
+	void ValidateSpawnPoints(TArray<FString>& OutWarnings) const;
+
 	bool HasAreaShapes() const;
 
 	/** 모든 다각형 오류에 구역 ID와 컴포넌트 이름을 붙여 추가한다. */
 	bool ValidateArea(TArray<FString>& OutErrors) const;
+
+	/** 이 구역 하나만으로 판단할 수 있는 검사. 맵 초기화를 막는 문제는 OutErrors, 나머지는 OutWarnings에 추가한다. */
+	void ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWarnings) const;
 
 	/** 직접 이동할 수 있는 구역. 어느 한쪽에서만 지정해도 양방향으로 연결된다. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Map")
@@ -117,16 +136,19 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true"))
 	bool bIgnoreHeight = true;
 
-	/**
-	 * 뷰포트 위젯으로 편집하는 액터 기준 상대 스폰 지점.
-	 * UASMapFunctionLibrary::GetZoneSpawnPoints가 구역 정보와 함께 스폰 시스템에 반환한다.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true", MakeEditWidget))
-	TArray<FTransform> SpawnPoints;
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true", RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASZoneCampRow"))
+	TObjectPtr<UDataTable> CampTable;
+
+	/** 공통 상대 지점 목록. 캠프도 밤 웨이브 후보로 사용한다. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true"))
+	TArray<FASZoneSpawnPointEntry> ZoneSpawnPoints;
+
+	UPROPERTY(EditInstanceOnly, Category = "Spawn")
+	FASZoneSpawnSettings SpawnSettings;
 
 	/**
 	 * 뷰포트 위젯으로 편집하는 액터 기준 상대 리스폰 지점.
-	 * UASMapFunctionLibrary::GetZoneRespawnPoints가 구역 정보와 함께 스폰 시스템에 반환한다.
+	 * UASMapFunctionLibrary::GetZoneRespawnPoints가 구역 정보와 함께 반환한다. 게임 리스폰은 AASRespawnPoint를 쓴다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone", meta = (AllowPrivateAccess = "true", MakeEditWidget))
 	TArray<FTransform> RespawnPoints;

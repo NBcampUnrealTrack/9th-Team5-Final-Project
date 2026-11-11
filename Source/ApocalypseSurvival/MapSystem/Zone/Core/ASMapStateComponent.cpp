@@ -38,7 +38,8 @@ void UASMapStateComponent::ServerSetMapDefinition(UASMapDefinition* InMapDefinit
 
 void UASMapStateComponent::ServerWriteSnapshot(const FASMapStateSnapshot& NewSnapshot)
 {
-	if (!GetOwner() || !GetOwner()->HasAuthority())
+	// 바뀐 내용이 없으면 복제와 알림을 모두 생략한다.
+	if (!GetOwner() || !GetOwner()->HasAuthority() || Snapshot == NewSnapshot)
 	{
 		return;
 	}

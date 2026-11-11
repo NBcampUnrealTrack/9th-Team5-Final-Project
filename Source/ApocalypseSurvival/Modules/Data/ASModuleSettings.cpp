@@ -81,6 +81,8 @@ bool UASModuleSettings::ResolveOptionPool(FName ModuleId, TArray<FASResolvedModu
 bool UASModuleSettings::ValidateConfiguration(FString& OutError) const
 {
 	OutError.Reset();
+	double Total = 0.0;
+	if (!ValidateOptionCountWeights(3, Total, OutError)) return false;
 	const UDataTable* Modules = ModuleBalanceTable.LoadSynchronous();
 	const UDataTable* Options = OptionBalanceTable.LoadSynchronous();
 	if (!Modules || Modules->GetRowStruct() != FASModuleBalanceRow::StaticStruct()
@@ -94,7 +96,28 @@ bool UASModuleSettings::ValidateConfiguration(FString& OutError) const
 	{
 		TArray<FASResolvedModuleOption> Pool;
 		if (!ResolveOptionPool(Pair.Key, Pool, OutError)) return false;
+		if (!ValidateOptionCountWeights(Pool.Num(), Total, OutError))
+		{
+			OutError = FString::Printf(TEXT("Module %s: %s"), *Pair.Key.ToString(), *OutError);
+			return false;
+		}
 	}
+	return true;
+}
+
+bool UASModuleSettings::ValidateOptionCountWeights(int32 AvailableOptionCount, double& OutTotal, FString& OutError) const
+{
+	OutError.Reset();
+	OutTotal = 0.0;
+	if (OptionCountWeights.Num() != 4) { OutError = TEXT("Configure four option-count weights (for 0, 1, 2, and 3)."); return false; }
+	for (int32 Index = 0; Index < OptionCountWeights.Num(); ++Index)
+	{
+		const float Weight = OptionCountWeights[Index];
+		if (!FMath::IsFinite(Weight) || Weight < 0.0f) { OutError = TEXT("Option-count weights must be finite and non-negative."); return false; }
+		if (Weight > 0.0f && Index > AvailableOptionCount) { OutError = TEXT("Option-count weights request more options than the module pool can provide."); return false; }
+		OutTotal += Weight;
+	}
+	if (OutTotal <= 0.0) { OutError = TEXT("At least one option-count weight must be positive."); return false; }
 	return true;
 }
 
@@ -173,18 +196,10 @@ bool UASModuleSettings::GenerateInstance(FName ModuleId, int32 OptionCount, FRan
 bool UASModuleSettings::GenerateInstanceFromConfiguredWeights(FName ModuleId, FRandomStream& Random, FASModuleInstanceData& OutInstance, FString& OutError) const
 {
 	OutInstance = FASModuleInstanceData(); OutError.Reset();
-	if (OptionCountWeights.Num() != 4) { OutError = TEXT("Configure four option-count weights (for 0, 1, 2, and 3) before weighted generation."); return false; }
 	TArray<FASResolvedModuleOption> Pool;
 	if (!ResolveOptionPool(ModuleId, Pool, OutError)) return false;
 	double Total = 0.0;
-	for (int32 Index = 0; Index < 4; ++Index)
-	{
-		const float Weight = OptionCountWeights[Index];
-		if (!FMath::IsFinite(Weight) || Weight < 0.0f) { OutError = TEXT("Option-count weights must be finite and non-negative."); return false; }
-		if (Weight > 0.0f && Index > Pool.Num()) { OutError = TEXT("Option-count weights request more options than the module pool can provide."); return false; }
-		Total += Weight;
-	}
-	if (Total <= 0.0) { OutError = TEXT("At least one option-count weight must be positive."); return false; }
+	if (!ValidateOptionCountWeights(Pool.Num(), Total, OutError)) return false;
 	double Pick = Random.FRand() * Total;
 	int32 ChosenCount = 0;
 	for (int32 Index = 0; Index < 4; ++Index)

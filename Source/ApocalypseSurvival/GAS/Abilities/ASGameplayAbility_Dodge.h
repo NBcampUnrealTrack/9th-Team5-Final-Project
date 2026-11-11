@@ -4,6 +4,8 @@
 #include "Abilities/GameplayAbility.h"
 #include "ASGameplayAbility_Dodge.generated.h"
 
+class UAnimMontage;
+
 /**
  * 회피. 커서 방향으로 짧고 빠르게 이동한다.
  *
@@ -56,4 +58,12 @@ private:
 	/** 이동에 걸리는 시간(초). */
 	UPROPERTY(EditDefaultsOnly, Category = "Dodge", meta = (ClampMin = "0.01", Units = "s"))
 	float DodgeDuration = 0.3f;
+	
+	/** 대시 연출 몽타주. 비어 있으면 연출 없이 이동만 한다. 이동은 루트 모션 힘이 담당하므로 제자리 애니메이션이어야 한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Dodge|Animation")
+	TObjectPtr<UAnimMontage> DodgeMontage;
+
+	/** true면 몽타주 길이를 DodgeDuration에 맞춰 재생 속도를 조절한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Dodge|Animation")
+	bool bScaleMontageToDuration = true;
 };

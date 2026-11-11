@@ -21,7 +21,7 @@ void UASLeaveRoomConfirmationWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-	Background->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
+	Background->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
 	Background->SetHorizontalAlignment(HAlign_Center);
 	Background->SetVerticalAlignment(VAlign_Center);
 	WidgetTree->RootWidget = Background;

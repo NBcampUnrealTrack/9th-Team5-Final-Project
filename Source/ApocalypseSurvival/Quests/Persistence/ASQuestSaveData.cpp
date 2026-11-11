@@ -1,5 +1,27 @@
 #include "Quests/Persistence/ASQuestSaveData.h"
 
+bool FASQuestSaveData::HasSameQuestStates(const FASQuestSaveData& Other) const
+{
+	if (DataVersion != Other.DataVersion || Quests.Num() != Other.Quests.Num()) return false;
+	for (int32 Index = 0; Index < Quests.Num(); ++Index)
+		if (Quests[Index].QuestId != Other.Quests[Index].QuestId || Quests[Index].Status != Other.Quests[Index].Status) return false;
+	return true;
+}
+
+bool FASQuestSaveData::IsEquivalentTo(const FASQuestSaveData& Other) const
+{
+	if (!HasSameQuestStates(Other)) return false;
+	for (int32 Index = 0; Index < Quests.Num(); ++Index)
+	{
+		const auto& A = Quests[Index].Objectives;
+		const auto& B = Other.Quests[Index].Objectives;
+		if (A.Num() != B.Num()) return false;
+		for (int32 Objective = 0; Objective < A.Num(); ++Objective)
+			if (A[Objective].ObjectiveId != B[Objective].ObjectiveId || A[Objective].CurrentCount != B[Objective].CurrentCount) return false;
+	}
+	return true;
+}
+
 bool FASQuestSaveData::Validate(FString& OutError) const
 {
 	OutError.Reset();

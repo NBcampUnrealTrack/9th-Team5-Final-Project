@@ -5,6 +5,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "GameFramework/GameUserSettings.h"
 #include "InputCoreTypes.h"
 
@@ -18,18 +19,19 @@ void UASVideoModeConfirmationWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-	Background->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f));
+	Background->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
 	Background->SetHorizontalAlignment(HAlign_Center);
 	Background->SetVerticalAlignment(VAlign_Center);
 	WidgetTree->RootWidget = Background;
 	USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-	Size->SetWidthOverride(480.0f);
+	Size->SetWidthOverride(640.0f);
 	Background->SetContent(Size);
 	UVerticalBox* Layout = WidgetTree->ConstructWidget<UVerticalBox>();
 	Size->SetContent(Layout);
 	CountdownText = WidgetTree->ConstructWidget<UTextBlock>();
 	CountdownText->SetAutoWrapText(true);
-	Layout->AddChildToVerticalBox(CountdownText);
+	CountdownText->SetJustification(ETextJustify::Center);
+	Layout->AddChildToVerticalBox(CountdownText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 16.0f));
 	auto AddButton = [this, Layout](const TCHAR* Label)
 	{
 		UButton* Button = WidgetTree->ConstructWidget<UButton>();
@@ -56,7 +58,7 @@ void UASVideoModeConfirmationWidget::NativeTick(const FGeometry& MyGeometry, flo
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	const int32 Seconds = FMath::Max(0, FMath::CeilToInt(Deadline - FPlatformTime::Seconds()));
-	CountdownText->SetText(FText::FromString(FString::Printf(TEXT("변경한 화면 설정을 유지하시겠습니까? %d초 후 자동 복구됩니다."), Seconds)));
+	CountdownText->SetText(FText::FromString(FString::Printf(TEXT("변경한 화면 설정을 유지하시겠습니까?\n\n%d초 후 자동으로 복구됩니다."), Seconds)));
 	if (Seconds == 0) Revert();
 }
 

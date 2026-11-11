@@ -57,12 +57,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
 	void ReportWaveSpawned(int32 Count);
 	
+	// 밤에 웨이브 몬스터 모두 처치 시 밤 종료 (보스 날은 보스 포함)
+	void TryEndNightEarly();
+	
 	// 적이 죽었을 때 호출. Killer는 처치한 플레이어의 컨트롤러 (없으면 nullptr)
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
 	void OnEnemyKilled(AController* Killer);
 
 	/** Mass Processor처럼 한 프레임에 여러 적이 죽는 경로에서 집계를 한 번에 반영한다. */
-	void OnEnemiesKilled(int32 Count, AController* Killer = nullptr);
+	// bDiedAtNight: 사망이 처리된 시점이 밤이었는지 (Mass는 사망 처리기 실행 시점 기준)
+	void OnEnemiesKilled(int32 Count, AController* Killer = nullptr, bool bDiedAtNight = true);
 	
 	// 보스가 죽었을 때 호출
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
@@ -174,6 +178,10 @@ protected:
 	// 사망 후 리스폰까지 대기 시간 (초)
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn")
 	float RespawnDelay = 3.f;
+	
+	/** 켜면 죽은 자리에서 부활한다. 끄면 리스폰 포인트(없으면 PlayerStart)에서 부활한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn")
+	bool bRespawnAtDeathLocation = true;
 
 	/** 리스폰 직후 자신에게 적용할 무적 효과. BP에서 GE_Invulnerable을 지정한다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn")
@@ -182,6 +190,14 @@ protected:
 	/** 0이면 리스폰 무적을 적용하지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn", meta = (ClampMin = "0.0", Units = "s"))
 	float RespawnInvulnerabilityDuration = 3.f;
+	
+	/** 리스폰 시 몬스터를 밀어내는 반경. 0이면 넉백하지 않는다. (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn", meta = (ClampMin = "0.0", Units = "cm"))
+	float RespawnKnockbackRadius = 500.f;
+
+	/** 리스폰 시 몬스터가 밀려나는 거리. 일반 저항 몬스터만 밀린다. (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Respawn", meta = (ClampMin = "0.0", Units = "cm"))
+	float RespawnKnockbackDistance = 300.f;
 	
 	// 행 이름 Wave_01, Wave_02 ... 에 따라 날짜별 스웜을 정의한 DataTable.
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Wave")
@@ -207,8 +223,6 @@ protected:
 	void OnNightTimeUp();
 	void EndGame(bool bVictory);
 	
-	// 밤에 웨이브 몬스터 모두 처치 시 밤 종료 (보스 날은 보스 포함)
-	void TryEndNightEarly();
 	// 보스를 잡았는가
 	bool bBossDefeatedThisNight = false;
 	
@@ -216,6 +230,12 @@ protected:
 	UASPlayerRecordComponent* GetOrCreateRecord(AController* Controller) const;
 	void RespawnPlayer(AController* Controller);
 	void ApplyRespawnInvulnerability(AController* Controller) const;
+	
+	/** 리스폰 위치 주변의 일반 몬스터(Actor, Mass)를 바깥쪽으로 밀어낸다. 서버 전용. */
+	void ApplyRespawnKnockback(APawn* RespawnedPawn);
+
+	/** Mass 처리 중이라 넉백을 다음 틱으로 미룰 때 쓰는 타이머. */
+	FTimerHandle RespawnKnockbackTimerHandle;
 	
 	// 리스폰 시 바닥에 박히지 않도록 높이 보간 (캡슐 절반 높이, 없으면 100cm)
 	float GetSpawnHeightOffset(AController* Controller);

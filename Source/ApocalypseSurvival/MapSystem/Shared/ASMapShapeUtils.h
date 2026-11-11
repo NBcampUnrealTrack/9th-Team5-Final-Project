@@ -6,7 +6,7 @@ class AActor;
 class UPrimitiveComponent;
 class UShapeComponent;
 
-/** 구역과 수풀이 공유하는 포함 판정 헬퍼. 충돌이나 오버랩 이벤트 없이 동작한다. */
+/** 구역·수풀·지도가 공유하는 도형 수집, 포함 판정, 외곽선, 삼각분할 헬퍼. 충돌이나 오버랩 이벤트 없이 동작한다. */
 namespace ASMapShapeUtils
 {
 	/** 짝홀수 규칙으로 오목/볼록 다각형을 검사한다. 변 위의 점도 내부에 포함한다. */
@@ -15,6 +15,9 @@ namespace ASMapShapeUtils
 	/** 점 3개 이상, 면적 1 cm² 이상, 비인접 변의 교차가 없는 다각형인지 검사한다. */
 	APOCALYPSESURVIVAL_API bool ValidatePolygon(const TArray<FVector2D>& Polygon, FString& OutError);
 
+	/** 감기 방향을 반시계로 맞춘 뒤 귀 자르기로 삼각분할한다. 실패하면 OutTriangles를 비우고 false를 반환한다. */
+	APOCALYPSESURVIVAL_API bool TriangulatePolygon(const TArray<FVector2D>& Polygon, TArray<FVector2D>& OutTriangles);
+
 	/** 두 다각형이 양의 면적으로 겹치는지 검사한다. 공유 경계와 꼭짓점 접촉은 겹침으로 세지 않는다. */
 	APOCALYPSESURVIVAL_API bool OutlinesOverlap(const TArray<FVector2D>& A, const TArray<FVector2D>& B);
 
@@ -22,6 +25,15 @@ namespace ASMapShapeUtils
 	APOCALYPSESURVIVAL_API void MakeBoxOutline(const FTransform& ComponentToWorld, const FVector& UnscaledExtent, TArray<FVector2D>& Out);
 	/** 로컬 XY 원에 회전과 스케일을 적용한 월드 XY 외곽선. */
 	APOCALYPSESURVIVAL_API void MakeCircleOutline(const FTransform& ComponentToWorld, float UnscaledRadius, int32 Segments, TArray<FVector2D>& Out);
+	/** 월드 경계 상자의 XY 사각형 외곽선. */
+	APOCALYPSESURVIVAL_API void MakeBoundsOutline(const FBox& Bounds, TArray<FVector2D>& Out);
+
+	/**
+	 * 감기 방향과 무관하게 외곽선을 안쪽으로 Inset만큼 민 꼭짓점을 만든다.
+	 * 길이가 없는 변과 중복된 닫는 점은 먼저 지우며, 예각에서는 돌출 길이를 제한한다.
+	 * 꼭짓점이 3개 미만이거나 면적이 없으면 false를 반환한다.
+	 */
+	APOCALYPSESURVIVAL_API bool ComputeInsetOutline(const TArray<FVector2D>& Outline, double Inset, TArray<FVector2D>& OutVertices);
 
 	/**
 	 * 위치가 다각형, 박스, 구, 캡슐 안에 있으면 true를 반환한다.

@@ -12,6 +12,14 @@ namespace ASFogMask
 	APOCALYPSESURVIVAL_API bool TriangleRowSpan(const FVector2D& A, const FVector2D& B, const FVector2D& C, double Area,
 		int32 Y, int32 MinX, int32 MaxX, int32& OutMinX, int32& OutMaxX);
 
+	/** 셀 중심이 타원 안에 드는 칸을 1로 쓴다. 격자로 자른 경계 상자(양 끝 포함)를 OutBounds에 돌려주며 반경이 0 이하면 false이다. */
+	APOCALYPSESURVIVAL_API bool RasterizeEllipse(TArray<uint8>& Cells, int32 Width, int32 Height,
+		const FVector2D& Center, const FVector2D& Radii, FIntRect& OutBounds);
+
+	/** 셀 중심이 삼각형 안에 드는 칸을 1로 쓴다. 격자로 자른 경계 상자(양 끝 포함)를 OutBounds에 돌려주며 상자가 비거나 면적이 없으면 false이다. */
+	APOCALYPSESURVIVAL_API bool RasterizeTriangle(TArray<uint8>& Cells, int32 Width, int32 Height,
+		const FVector2D& A, const FVector2D& B, const FVector2D& C, FIntRect& OutBounds);
+
 	/** Region 안에서만 3-4 chamfer 거리를 계산해 Visible 셀에서 RadiusCells*3 이내인 셀을 OutBuffer에 1로 쓴다.
 	 * 잘린 영역의 나머지는 0, 영역 밖은 유지한다. 음수 반경은 0이며 잘못된 크기/빈 영역은 무시한다.
 	 * Scratch는 잘린 영역 크기의 거리를 보관하는 재사용 버퍼이며 영역 밖 이웃은 무시한다. */
