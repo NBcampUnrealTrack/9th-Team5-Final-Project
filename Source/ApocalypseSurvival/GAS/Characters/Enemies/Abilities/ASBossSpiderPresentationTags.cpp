@@ -6,6 +6,11 @@ namespace ASBossSpiderPresentationTags
 	UE_DEFINE_GAMEPLAY_TAG(Fan_Spray, "GameplayCue.BossSpider.Fan.Spray");
 	UE_DEFINE_GAMEPLAY_TAG(Fan_Impact, "GameplayCue.BossSpider.Fan.Impact");
 
+	UE_DEFINE_GAMEPLAY_TAG(Melee_Light_Trail, "GameplayCue.BossSpider.Melee.Light.Trail");
+	UE_DEFINE_GAMEPLAY_TAG(Melee_Light_Impact, "GameplayCue.BossSpider.Melee.Light.Impact");
+	UE_DEFINE_GAMEPLAY_TAG(Melee_Heavy_Trail, "GameplayCue.BossSpider.Melee.Heavy.Trail");
+	UE_DEFINE_GAMEPLAY_TAG(Melee_Heavy_Impact, "GameplayCue.BossSpider.Melee.Heavy.Impact");
+
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Move, "GameplayCue.BossSpider.Charge.Move");
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Impact, "GameplayCue.BossSpider.Charge.Impact");
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Stop, "GameplayCue.BossSpider.Charge.Stop");

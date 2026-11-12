@@ -10,7 +10,8 @@ bool UASMonsterComboStepAbility::ExecutePatternEffect()
 	return false;
 }
 
-void UASMonsterComboStepAbility::FinishComboStep(const bool bWasCancelled)
+void UASMonsterComboStepAbility::FinishComboStep(const bool bWasCancelled,
+	const FGameplayEventData* CompletionPayload)
 {
 	if (!IsActive())
 	{
@@ -20,10 +21,13 @@ void UASMonsterComboStepAbility::FinishComboStep(const bool bWasCancelled)
 	AActor* Avatar = GetAvatarActorFromActorInfo();
 	if (!bWasCancelled && Avatar && CompletionEventTag.IsValid())
 	{
-		FGameplayEventData EventData;
+		FGameplayEventData EventData = CompletionPayload ? *CompletionPayload : FGameplayEventData();
 		EventData.EventTag = CompletionEventTag;
 		EventData.Instigator = Avatar;
-		EventData.Target = Avatar;
+		if (!IsValid(EventData.Target.Get()))
+		{
+			EventData.Target = Avatar;
+		}
 		UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Avatar, CompletionEventTag, EventData);
 	}
 

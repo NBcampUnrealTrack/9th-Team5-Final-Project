@@ -1,5 +1,6 @@
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 
+#include "AIController.h"
 #include "AbilitySystemInterface.h"
 #include "Characters/Enemy/ASMonsterCharacter.h" // 추가됨: 체력 조회를 위한 몬스터 캐릭터 헤더
 #include "GAS/Attributes/ASHealthAttributeSet.h" // 추가됨: 체력 AttributeSet 헤더
@@ -33,6 +34,7 @@ void UASMonsterCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 	}
 	AbilityEndedHandle.Reset();
 	BoundAbilitySystemComponent.Reset();
+	bPatternFacingPreparationActive = false;
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -55,6 +57,9 @@ void UASMonsterCombatComponent::ConfigurePatterns(const TArray<FASMonsterPattern
 	ActivePatternAbilityHandle = FGameplayAbilitySpecHandle();
 	LastStartedPatternId = FGameplayTag();
 	PatternStartSerial = 0;
+	bPatternFacingPreparationActive = false;
+	ResetTacticalMovementHistory();
+	ResetCloseEscapePressure();
 	EnsureAbilityEndedBinding();
 
     for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
@@ -65,6 +70,103 @@ void UASMonsterCombatComponent::ConfigurePatterns(const TArray<FASMonsterPattern
           Runtime.AbilityHandle = InAbilityHandles[PatternIndex];
        }
     }
+}
+
+void UASMonsterCombatComponent::GetTacticalMovementHistory(uint8& OutLastMoveMode,
+	int32& OutConsecutiveMoveCount, double& OutNextDisengageAllowedTime) const
+{
+	OutLastMoveMode = LastTacticalMoveMode;
+	OutConsecutiveMoveCount = ConsecutiveTacticalMoveCount;
+	OutNextDisengageAllowedTime = NextTacticalDisengageAllowedTime;
+}
+
+void UASMonsterCombatComponent::RecordTacticalMovement(const uint8 MoveMode,
+	const double InNextDisengageAllowedTime)
+{
+	ConsecutiveTacticalMoveCount = MoveMode == LastTacticalMoveMode
+		? ConsecutiveTacticalMoveCount + 1 : 1;
+	LastTacticalMoveMode = MoveMode;
+	NextTacticalDisengageAllowedTime = FMath::Max(
+		NextTacticalDisengageAllowedTime, InNextDisengageAllowedTime);
+}
+
+void UASMonsterCombatComponent::ResetTacticalMovementHistory()
+{
+	LastTacticalMoveMode = 0;
+	ConsecutiveTacticalMoveCount = 0;
+	NextTacticalDisengageAllowedTime = 0.0;
+}
+
+void UASMonsterCombatComponent::UpdateCloseEscapePressure(AActor* Target,
+	const float EnterDistance, const float ExitDistance, const float RequiredDuration)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target))
+	{
+		ClosePressureTarget.Reset();
+		ClosePressureStartTime = 0.0;
+		bClosePressureActive = false;
+		bCloseEscapeReady = false;
+		return;
+	}
+
+	const double CurrentTime = GetWorldTimeSeconds();
+	const float SafeEnterDistance = FMath::Max(0.0f, EnterDistance);
+	const float SafeExitDistance = FMath::Max(SafeEnterDistance, ExitDistance);
+	const float SurfaceDistance = FMath::Max(0.0f,
+		FVector::Dist2D(GetOwner()->GetActorLocation(), Target->GetActorLocation())
+		- GetCapsuleRadius(GetOwner()) - GetCapsuleRadius(Target));
+
+	if (ClosePressureTarget.Get() != Target || SurfaceDistance >= SafeExitDistance)
+	{
+		ClosePressureTarget = Target;
+		ClosePressureStartTime = 0.0;
+		bClosePressureActive = false;
+		bCloseEscapeReady = false;
+	}
+
+	if (CurrentTime < NextCloseEscapeAllowedTime)
+	{
+		ClosePressureStartTime = 0.0;
+		bClosePressureActive = false;
+		bCloseEscapeReady = false;
+		return;
+	}
+
+	if (SurfaceDistance <= SafeEnterDistance && !bClosePressureActive)
+	{
+		ClosePressureStartTime = CurrentTime;
+		bClosePressureActive = true;
+	}
+
+	if (bClosePressureActive
+		&& CurrentTime - ClosePressureStartTime >= FMath::Max(0.0f, RequiredDuration))
+	{
+		bCloseEscapeReady = true;
+	}
+}
+
+void UASMonsterCombatComponent::ConsumeCloseEscapePressure(const float Cooldown)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	NextCloseEscapeAllowedTime = FMath::Max(NextCloseEscapeAllowedTime,
+		GetWorldTimeSeconds() + FMath::Max(0.0f, Cooldown));
+	ClosePressureTarget.Reset();
+	ClosePressureStartTime = 0.0;
+	bClosePressureActive = false;
+	bCloseEscapeReady = false;
+}
+
+void UASMonsterCombatComponent::ResetCloseEscapePressure()
+{
+	ClosePressureTarget.Reset();
+	ClosePressureStartTime = 0.0;
+	NextCloseEscapeAllowedTime = 0.0;
+	bClosePressureActive = false;
+	bCloseEscapeReady = false;
 }
 
 void UASMonsterCombatComponent::ConfigureLegacyTelegraphPatterns(const TArray<FASMonsterAttackPattern>& InPatterns)
@@ -250,6 +352,89 @@ bool UASMonsterCombatComponent::CanRequestPatternById(FGameplayTag PatternId, co
     return CanRequestPatternAtIndex(FindPatternIndexById(PatternId), Target, false);
 }
 
+bool UASMonsterCombatComponent::SelectWeightedExecutablePattern(const AActor* Target,
+    const TArray<FGameplayTag>& AllowedPatternIds,
+    const FGameplayTag InLastStartedPatternId,
+    const FGameplayTag PreviousStartedPatternId,
+    const float SamePatternRepeatMultiplier,
+    const float RecentPatternRepeatMultiplier,
+    const bool bRequirePositiveSelectionWeight,
+    FGameplayTag& OutPatternId) const
+{
+    OutPatternId = FGameplayTag();
+    if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target) || AllowedPatternIds.IsEmpty())
+    {
+        return false;
+    }
+
+    struct FWeightedCandidate
+    {
+        FGameplayTag PatternId;
+        float Weight = 0.0f;
+    };
+
+    TArray<FWeightedCandidate, TInlineAllocator<8>> Candidates;
+    TSet<FGameplayTag> SeenPatternIds;
+    float TotalWeight = 0.0f;
+    for (const FGameplayTag PatternId : AllowedPatternIds)
+    {
+        if (!PatternId.IsValid() || SeenPatternIds.Contains(PatternId))
+        {
+            continue;
+        }
+        SeenPatternIds.Add(PatternId);
+
+        const int32 PatternIndex = FindPatternIndexById(PatternId);
+        if (!CanRequestPatternAtIndex(PatternIndex, Target, bRequirePositiveSelectionWeight))
+        {
+            continue;
+        }
+
+        const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
+        float Weight = Pattern.SelectionWeight;
+        if (!bRequirePositiveSelectionWeight && Weight <= 0.0f)
+        {
+            // StateTree가 명시적으로 허용한 특수 패턴은 일반 가중치 0이어도 후보가 될 수 있다.
+            Weight = 1.0f;
+        }
+        if (PatternId.MatchesTagExact(InLastStartedPatternId))
+        {
+            Weight *= FMath::Max(0.0f, SamePatternRepeatMultiplier);
+        }
+        else if (PatternId.MatchesTagExact(PreviousStartedPatternId))
+        {
+            Weight *= FMath::Max(0.0f, RecentPatternRepeatMultiplier);
+        }
+
+        if (Weight <= KINDA_SMALL_NUMBER)
+        {
+            continue;
+        }
+
+        Candidates.Add({PatternId, Weight});
+        TotalWeight += Weight;
+    }
+
+    if (Candidates.IsEmpty() || TotalWeight <= KINDA_SMALL_NUMBER)
+    {
+        return false;
+    }
+
+    float Roll = FMath::FRandRange(0.0f, TotalWeight);
+    for (const FWeightedCandidate& Candidate : Candidates)
+    {
+        Roll -= Candidate.Weight;
+        if (Roll <= 0.0f)
+        {
+            OutPatternId = Candidate.PatternId;
+            return true;
+        }
+    }
+
+    OutPatternId = Candidates.Last().PatternId;
+    return true;
+}
+
 bool UASMonsterCombatComponent::CanPreparePatternById(const FGameplayTag PatternId, const AActor* Target) const
 {
 	if (!PatternId.IsValid())
@@ -297,6 +482,50 @@ bool UASMonsterCombatComponent::TryGetPatternRangeById(const FGameplayTag Patter
 		OutMaxRange = FMath::Min(OutMaxRange, Pattern.MaxGuaranteedTargetSurfaceDistance);
 	}
 	return OutMaxRange >= OutMinRange;
+}
+
+bool UASMonsterCombatComponent::PreparePatternFacingById(const FGameplayTag PatternId, const AActor* Target,
+	const float DegreesPerSecond, const float ToleranceDegrees)
+{
+	return PreparePatternFacingAtIndex(FindPatternIndexById(PatternId), Target,
+		DegreesPerSecond, ToleranceDegrees);
+}
+
+bool UASMonsterCombatComponent::PreparePatternFacingAtIndex(const int32 PatternIndex, const AActor* Target,
+	const float DegreesPerSecond, const float ToleranceDegrees)
+{
+	if (!AttackPatterns.IsValidIndex(PatternIndex) || !IsValid(Target))
+	{
+		return false;
+	}
+
+	const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
+	if (Pattern.FacingPolicy == EASMonsterPatternFacingPolicy::None)
+	{
+		return true;
+	}
+
+	AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	if (!IsValid(Monster) || !Monster->HasAuthority())
+	{
+		return false;
+	}
+
+	const FVector DesiredFacing = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+	if (DesiredFacing.IsNearlyZero())
+	{
+		return true;
+	}
+
+	if (AAIController* Controller = Cast<AAIController>(Monster->GetController()))
+	{
+		Controller->ClearFocus(EAIFocusPriority::Gameplay);
+	}
+
+	Monster->RotateTowardFacing(DesiredFacing, FMath::Max(0.0f, DegreesPerSecond));
+	const float RemainingYaw = FMath::Abs(FMath::FindDeltaAngleDegrees(
+		Monster->GetActorRotation().Yaw, DesiredFacing.Rotation().Yaw));
+	return RemainingYaw <= FMath::Clamp(ToleranceDegrees, 0.0f, 180.0f);
 }
 
 bool UASMonsterCombatComponent::IsPatternAttackActive() const
@@ -412,6 +641,11 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
        return false;
     }
 
+	if (!PreparePatternFacingAtIndex(PatternIndex, Target, 180.0f, 2.0f))
+	{
+		return false;
+	}
+
     const double CurrentTime = GetWorldTimeSeconds();
     FPatternRuntime& Runtime = PatternRuntime[PatternIndex];
 	TGuardValue<TWeakObjectPtr<AActor>> RequestedTargetGuard(RequestedPatternTarget, Target);
@@ -427,6 +661,17 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
 		}
        return false;
     }
+
+	// 패턴 선택이나 방향 정렬은 아직 커밋이 아니다. 움직이는 타깃을 추격하는 중
+	// 여기서 미리 정지하면 Facing 실패와 재선택마다 Walk/Idle이 반복된다.
+	// Ability 활성화 성공으로 패턴이 실제 커밋된 뒤에만 이동을 끝낸다.
+	if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwner()))
+	{
+		if (AAIController* Controller = Cast<AAIController>(Monster->GetController()))
+		{
+			Controller->StopMovement();
+		}
+	}
 
     const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
     Runtime.CooldownEndTime = CurrentTime + FMath::Max(0.0f, Pattern.Cooldown);

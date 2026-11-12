@@ -6,6 +6,9 @@
 #include "ASMonsterAttackIndicatorActor.generated.h"
 
 class USceneComponent;
+class UDecalComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 /** 공격 직전 위험 범위를 표현하는 형태. 실제 피해 판정에는 사용하지 않는다. */
 UENUM(BlueprintType)
@@ -13,13 +16,15 @@ enum class EASMonsterAttackIndicatorShape : uint8
 {
     Circle,
     Rectangle,
-    Sector
+    Sector,
+    Ring
 };
 
 /**
  * 서버 Ability가 생성하는 복제형 선딜 인디케이터.
  * 시작 시각과 크기만 복제하고, 각 클라이언트가 서버 시간을 기준으로 진행률을 계산한다.
- * 시각 표현은 BP_OnIndicatorInitialized/BP_OnIndicatorProgress를 구현한 Blueprint 자식이 맡는다.
+ * 공통 Decal과 Shape별 Material 선택, 크기, 진행률을 이 Actor가 직접 관리한다.
+ * Blueprint 이벤트는 추가 연출이 필요한 프로젝트 호환용 확장 지점으로만 남긴다.
  */
 UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API AASMonsterAttackIndicatorActor : public AActor
@@ -35,7 +40,7 @@ public:
 
     /** FinishSpawning 전에 서버가 한 번 호출한다. */
     void InitializeIndicator(EASMonsterAttackIndicatorShape InShape, float InRadius, float InLength, float InWidth,
-        float InDuration, float InAngleDegrees = 0.0f);
+        float InDuration, float InAngleDegrees = 0.0f, float InInnerRadius = 0.0f);
 
     /** Blueprint 능력이 이미 스폰된 인디케이터를 사각형 레인으로 초기화할 때 쓴다. 서버 전용. */
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Enemy|Indicator")
@@ -67,7 +72,47 @@ public:
     UFUNCTION(BlueprintPure, Category = "Enemy|Indicator")
     float GetAngleDegrees() const { return AngleDegrees; }
 
+    /** Ring 인디케이터의 내곽 반경. 다른 Shape에서는 0이다. */
+    UFUNCTION(BlueprintPure, Category = "Enemy|Indicator")
+    float GetInnerRadius() const { return InnerRadius; }
+
 protected:
+    /** All monster indicators use this border thickness in world centimetres. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "1.0"))
+    float WorldBorderWidth = 18.0f;
+
+    /** Anti-aliasing softness expressed in world centimetres, not UV scale. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "0.1"))
+    float WorldEdgeSoftness = 3.0f;
+
+    /** Ground decal projection depth in world centimetres. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "1.0"))
+    float ProjectionDepth = 8.0f;
+
+    /** Height above the actor used to begin the floor-only projection trace. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Ground Projection", meta = (ClampMin = "0.0", Units = "cm"))
+    float GroundTraceStartHeight = 500.0f;
+
+    /** Distance searched below the actor for a WorldStatic floor. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Ground Projection", meta = (ClampMin = "1.0", Units = "cm"))
+    float GroundTraceDepth = 3000.0f;
+
+    /** Only this much of the decal projection volume is allowed above the floor. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Ground Projection", meta = (ClampMin = "0.0", Units = "cm"))
+    float GroundSurfaceAllowance = 2.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Material")
+    TObjectPtr<UMaterialInterface> CircleMaterial;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Material")
+    TObjectPtr<UMaterialInterface> RectangleMaterial;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Material")
+    TObjectPtr<UMaterialInterface> SectorMaterial;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Material")
+    TObjectPtr<UMaterialInterface> RingMaterial;
+
     /** Blueprint에서 Mesh/Decal/Niagara의 모양과 크기를 초기화한다. */
     UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Indicator")
     void BP_OnIndicatorInitialized();
@@ -81,10 +126,21 @@ private:
     void OnRep_IndicatorConfig();
 
     void NotifyIndicatorInitialized();
+    void ConfigureCommonIndicatorVisual();
+    bool PositionIndicatorOnGround();
+    void UpdateCommonIndicatorProgress(float Progress);
+    void ApplyCommonIndicatorMaterialParameters();
+    float GetMaterialReferenceExtent() const;
     float GetSynchronizedWorldTime() const;
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<USceneComponent> SceneRoot;
+
+    UPROPERTY(VisibleAnywhere, Category = "Components")
+    TObjectPtr<UDecalComponent> IndicatorDecal;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> IndicatorMID;
 
     UPROPERTY(ReplicatedUsing = OnRep_IndicatorConfig)
     EASMonsterAttackIndicatorShape Shape = EASMonsterAttackIndicatorShape::Circle;
@@ -103,6 +159,9 @@ private:
 
     UPROPERTY(ReplicatedUsing = OnRep_IndicatorConfig)
     float AngleDegrees = 0.0f;
+
+    UPROPERTY(ReplicatedUsing = OnRep_IndicatorConfig)
+    float InnerRadius = 0.0f;
 
     UPROPERTY(ReplicatedUsing = OnRep_IndicatorConfig)
     float StartServerTime = 0.0f;

@@ -339,7 +339,8 @@ void UASBossSpiderFanAbility::UpdateFacing()
     Monster->RotateTowardFacing(LockedFacing);
     if (AASMonsterAttackIndicatorActor* Indicator = ActiveIndicator.Get())
     {
-        Indicator->SetActorRotation(Monster->GetActorRotation());
+        // Indicator는 실제 피해 Query가 사용하는 LockedFacing을 표시해야 한다.
+        Indicator->SetActorRotation(LockedFacing.Rotation());
     }
 }
 

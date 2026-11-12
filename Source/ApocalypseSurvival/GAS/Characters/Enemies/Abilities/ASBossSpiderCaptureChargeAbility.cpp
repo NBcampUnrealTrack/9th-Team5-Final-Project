@@ -5,6 +5,7 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "GAS/ASAbilityTags.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 
 AActor* UASBossSpiderCaptureChargeAbility::ResolveChargeTarget() const
 {
@@ -26,5 +27,12 @@ bool UASBossSpiderCaptureChargeAbility::IsChargeTargetValid(const AActor* Target
         : nullptr;
     return AbilitySystemComponent
         && AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound);
+}
+
+void UASBossSpiderCaptureChargeAbility::ExecuteChargeImpactPresentation(
+    const FGameplayCueParameters& CueParameters)
+{
+    ExecutePresentationCue(ASBossSpiderPresentationTags::CaptureCharge_Impact, CueParameters);
+    ExecutePresentationCue(ASBossSpiderPresentationTags::CaptureCharge_WebBreak, CueParameters);
 }
 

@@ -866,15 +866,21 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 	{
 		if (AController* OwnController = GetController())
 		{
+			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
+			{
+				PlayerController->CancelMovementForCommittedAbility();
+			}
 			OwnController->StopMovement();
 		}
 		MoveComp->StopMovementImmediately();
-		MoveComp->DisableMovement();
+		// State.Staggered가 이동 입력을 차단한다. MovementMode까지 MOVE_None으로 만들면
+		// 돌진처럼 경직과 함께 적용되는 Root Motion 넉백도 실행되지 않는다.
 		OnStaggerChanged(true);
 	}
 	else
 	{
-		if (!IsDead() && !IsDowned() && !IsWebBound())
+		if (!IsDead() && !IsDowned() && !IsWebBound()
+			&& MoveComp->MovementMode == MOVE_None)
 		{
 			MoveComp->SetMovementMode(MOVE_Walking);
 		}

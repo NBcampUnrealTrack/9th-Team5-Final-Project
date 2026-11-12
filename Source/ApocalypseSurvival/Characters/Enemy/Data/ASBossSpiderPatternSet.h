@@ -11,6 +11,88 @@ class AASBossSpiderEgg;
 class AASBossSpiderWebTrap;
 class UGameplayEffect;
 
+/** 패턴을 예약하지 않고 수행하는 보스 스파이더 공통 전술 이동 설정이다. */
+USTRUCT(BlueprintType)
+struct FASBossSpiderTacticalMovementConfig
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Distance", meta = (ClampMin = "0.0", Units = "cm"))
+    float CloseEnterDistance = 180.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Distance", meta = (ClampMin = "0.0", Units = "cm"))
+    float CloseExitDistance = 320.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Distance", meta = (ClampMin = "0.0", Units = "cm"))
+    float FarExitDistance = 600.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Distance", meta = (ClampMin = "0.0", Units = "cm"))
+    float FarEnterDistance = 750.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Budget", meta = (ClampMin = "0.05", Units = "s"))
+    float MaxDuration = 0.8f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Budget", meta = (ClampMin = "1.0", Units = "cm"))
+    float MaxTravelDistance = 300.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Budget", meta = (ClampMin = "0.05", Units = "s"))
+    float RepathInterval = 0.25f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Budget", meta = (ClampMin = "0.05", Units = "s"))
+    float NoProgressTimeout = 0.5f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Disengage", meta = (ClampMin = "0.0", Units = "s"))
+    float DisengageCooldown = 1.5f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Disengage", meta = (ClampMin = "1", ClampMax = "4"))
+    int32 MaxConsecutiveSameMove = 1;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Strafe", meta = (ClampMin = "0.0", Units = "cm"))
+    float StrafeDistance = 300.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tactical Movement|Path", meta = (ClampMin = "1.0", Units = "cm"))
+    float AcceptanceRadius = 50.0f;
+};
+
+/** 패턴 외 일반 전투 상태에서 보스 스파이더의 몸체 회전을 제어하는 설정이다. */
+USTRUCT(BlueprintType)
+struct FASBossSpiderCombatFacingConfig
+{
+    GENERATED_BODY()
+
+    /** 패턴 외 타깃 추적에서 이 각도 이상 벗어나면 몸체 회전을 시작한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Target Tracking", meta = (ClampMin = "0.0", ClampMax = "180.0", Units = "deg"))
+    float IdleTurnStartAngle = 25.0f;
+
+    /** 타깃 추적 회전 중 이 각도 안으로 들어오면 정지한다. Start보다 작아야 한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Target Tracking", meta = (ClampMin = "0.0", ClampMax = "180.0", Units = "deg"))
+    float IdleTurnStopAngle = 8.0f;
+
+    /** 패턴 외 타깃 추적의 최대 Yaw 회전 속도다. Turn Additive 재생 범위와 맞춘다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Target Tracking", meta = (ClampMin = "1.0", Units = "deg/s"))
+    float IdleTurnMaxYawRate = 90.0f;
+
+    /** 타깃 추적 회전의 시작과 정지를 부드럽게 만드는 Yaw 각가속도다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Target Tracking", meta = (ClampMin = "1.0"))
+    float IdleTurnYawAcceleration = 360.0f;
+
+    /** 회전 시작 뒤 작은 좌우 흔들림으로 방향이 즉시 뒤집히지 않게 하는 최소 유지시간이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Target Tracking", meta = (ClampMin = "0.0", Units = "s"))
+    float MinTurnCommitTime = 0.20f;
+
+    /** Commit 중에도 반대편 오차가 이 값 이상이면 즉시 방향 전환을 허용한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Target Tracking", meta = (ClampMin = "0.0", ClampMax = "180.0", Units = "deg"))
+    float ReverseTurnThreshold = 60.0f;
+
+    /** 이 속도 이상이면 이동 중으로 판정한다. 유효한 타깃이 없을 때만 이동 방향 회전을 사용한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Movement", meta = (ClampMin = "0.0", Units = "cm/s"))
+    float MoveStartSpeed = 10.0f;
+
+    /** 유효한 타깃 없이 이동할 때 이동 방향을 향하는 최대 속도다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat Facing|Movement", meta = (ClampMin = "1.0", Units = "deg/s"))
+    float MovingTurnRate = 180.0f;
+};
+
 /** 보스 스파이더 StateTree가 사용하는 패턴 선택·페이즈 정책이다. SelectionPolicyConfig에만 저장한다. */
 USTRUCT(BlueprintType)
 struct FASBossSpiderStateTreeConfig : public FASMonsterPatternSelectionConfig
@@ -39,6 +121,34 @@ struct FASBossSpiderStateTreeConfig : public FASMonsterPatternSelectionConfig
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Patterns", meta = (Categories = "Ability.Monster.Attack"))
 	FGameplayTag ChargePatternId;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Patterns", meta = (Categories = "Ability.Monster.Attack"))
+	FGameplayTag BasicMelee1PatternId;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Patterns", meta = (Categories = "Ability.Monster.Attack"))
+	FGameplayTag BasicMelee2PatternId;
+
+	/** 초근접 압박 누적 시 일반 풀보다 먼저 실행하는 커밋형 후방 도약이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Patterns", meta = (Categories = "Ability.Monster.Attack"))
+	FGameplayTag CloseEscapePatternId;
+
+    /** 직전에 실제 시작한 패턴이 다시 선택될 때 적용할 가중치 배율이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Selection", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+    float SamePatternRepeatMultiplier = 0.25f;
+
+    /** 최근 두 번째로 실제 시작한 패턴이 다시 선택될 때 적용할 가중치 배율이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Selection", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+    float RecentPatternRepeatMultiplier = 0.60f;
+
+    /** 방향 정렬이 이 시간을 넘으면 선택을 폐기하고 전체 판단으로 복귀한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Selection", meta = (ClampMin = "0.05", Units = "s"))
+    float MaxFacingDuration = 0.40f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Movement")
+    FASBossSpiderTacticalMovementConfig TacticalMovement;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Movement")
+    FASBossSpiderCombatFacingConfig CombatFacing;
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Patterns", meta = (Categories = "Ability.Monster.Attack"))
     FGameplayTag WebTrapPatternId;
 
@@ -65,6 +175,119 @@ struct FASBossSpiderOverlapResolutionConfig
     /** 여러 플레이어와 동시에 겹칠 때 한 Tick 안에서 수행할 최대 분리 반복 횟수다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Overlap Resolution", meta = (ClampMin = "1", ClampMax = "4"))
     int32 MaxResolutionPasses = 1;
+};
+
+/**
+ * 보스 스파이더의 회피 가능한 근접 평타 설정이다.
+ * 타격은 AnimNotify의 Event.Skill.Hit에서만 실행하며, 판정 방향은 그 전에 고정한다.
+ */
+USTRUCT(BlueprintType)
+struct FASBossSpiderMeleeConfig : public FASMonsterPatternRuntimeConfig
+{
+    GENERATED_BODY()
+
+    /** Montage 재생 속도다. Hit Notify 도달시간 계산과 실제 재생이 반드시 이 값을 함께 사용한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Timing", meta = (ClampMin = "0.01"))
+    float MontagePlayRate = 1.0f;
+
+    /** Ability 시작 뒤 타깃을 추적할 시간이다. 이 시간이 끝나면 현재 보스 정면을 공격 방향으로 고정한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float FacingTrackingDuration = 0.35f;
+
+    /** 방향 고정 뒤 타격 Notify까지 반드시 확보해야 하는 최소 회피 반응시간이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float MinimumFacingLockLeadTime = 0.25f;
+
+    /**
+     * AnimNotify를 기다릴 최소 안전 제한이다. 실제 제한은 Montage의 Event.Skill.Hit 예정 시각보다
+     * 충분히 늦도록 런타임에서 보정한다. Notify 누락 시 Ability가 영구 정지하지 않게 한다.
+     */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Timing", meta = (ClampMin = "0.05", Units = "s"))
+    float MaxHitWaitTime = 1.5f;
+
+    /** 타격 Notify 뒤 방향을 고정한 채 유지하는 후딜이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float RecoveryTime = 0.6f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Facing", meta = (ClampMin = "0.005", Units = "s"))
+    float FacingUpdateInterval = 0.02f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Facing", meta = (ClampMin = "0.0", Units = "deg/s"))
+    float FacingTurnRate = 360.0f;
+
+    /** 고정 방향 Cone 판정의 반경이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Hit", meta = (ClampMin = "1.0", Units = "cm"))
+    float HitRadius = 200.0f;
+
+    /** 고정 방향 Cone 판정의 전체 각도다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Hit", meta = (ClampMin = "1.0", ClampMax = "360.0", Units = "deg"))
+    float HitAngleDegrees = 105.0f;
+
+    /** 보스 원점에서 고정 방향으로 판정 중심을 옮기는 거리다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Hit", meta = (Units = "cm"))
+    float AttackOriginForwardOffset = 80.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Damage")
+    TSubclassOf<UGameplayEffect> DamageEffectClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Damage", meta = (ClampMin = "0.0"))
+    float BaseDamage = 0.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Damage", meta = (ClampMin = "0.0"))
+    float AttackPowerScale = 1.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Damage")
+    EASImpactPreset ImpactPreset = EASImpactPreset::Standard;
+};
+
+/**
+ * 빠른 플레이어가 초근접을 유지할 때 보스가 확정적으로 거리를 만드는 커밋형 후방 도약 설정이다.
+ * 일반 가중 풀에는 들어가지 않으며, 누적 압박 조건과 전용 쿨다운을 만족할 때만 우선 선택한다.
+ */
+USTRUCT(BlueprintType)
+struct FASBossSpiderCloseEscapeConfig : public FASMonsterPatternRuntimeConfig
+{
+    GENERATED_BODY()
+
+    /** 이 표면 거리 안에 들어오면 초근접 압박 시간을 누적하기 시작한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Pressure", meta = (ClampMin = "0.0", Units = "cm"))
+    float PressureEnterDistance = 120.0f;
+
+    /** 압박 누적 중 이 표면 거리 밖으로 나가면 누적을 초기화한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Pressure", meta = (ClampMin = "0.0", Units = "cm"))
+    float PressureExitDistance = 220.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Pressure", meta = (ClampMin = "0.0", Units = "s"))
+    float RequiredPressureDuration = 1.25f;
+
+    /** 실제 CloseEscape 시작 시점부터 다시 사용할 수 있을 때까지의 전용 쿨다운이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Pressure", meta = (ClampMin = "0.0", Units = "s"))
+    float EscapeCooldown = 6.0f;
+
+    /** 타깃 반대 방향으로 이동할 수 있는 목표 거리다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Movement", meta = (ClampMin = "1.0", Units = "cm"))
+    float TravelDistance = 500.0f;
+
+    /** 장애물 때문에 이 거리도 확보할 수 없으면 도약을 시작하지 않는다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Movement", meta = (ClampMin = "0.0", Units = "cm"))
+    float MinimumTravelDistance = 180.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Movement", meta = (ClampMin = "0.05", Units = "s"))
+    float TravelDuration = 0.60f;
+
+    /** 0이면 지면을 따라 뒤로 이동하고, 양수면 JumpForce 포물선 높이로 사용한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Movement", meta = (ClampMin = "0.0", Units = "cm"))
+    float ArcHeight = 140.0f;
+
+    /** 사전 캡슐 Sweep의 충돌 지점에서 추가로 남기는 안전 거리다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Safety", meta = (ClampMin = "0.0", Units = "cm"))
+    float BlockerSafetyPadding = 20.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Safety")
+    TEnumAsByte<ECollisionChannel> BlockerTraceChannel = ECC_Visibility;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float RecoveryTime = 0.35f;
 };
 
 /** 보스 스파이더의 일반/포획 돌진에 공통으로 쓰는 서버 권한 설정이다. */
@@ -157,6 +380,18 @@ struct FASBossSpiderChargeConfig : public FASMonsterPatternRuntimeConfig
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge|Damage")
     EASImpactPreset ImpactPreset = EASImpactPreset::Heavy;
 
+    /** 돌진 피해가 정상 적용된 플레이어를 진행 방향으로 밀어내는 수평 거리다. 0이면 넉백하지 않는다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge|Knockback", meta = (ClampMin = "0.0", Units = "cm"))
+    float PlayerKnockbackDistance = 600.0f;
+
+    /** 플레이어 돌진 넉백 Root Motion의 재생 시간이다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge|Knockback", meta = (ClampMin = "0.05", Units = "s"))
+    float PlayerKnockbackDuration = 0.35f;
+
+    /** 플레이어가 돌진에 맞았을 때 포물선으로 떠오르는 높이다. 0이면 지면을 따라 밀려난다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge|Knockback", meta = (ClampMin = "0.0", Units = "cm"))
+    float PlayerKnockbackHeight = 120.0f;
+
     /** CaptureCharge에서는 이 Effect로 추가 디버프를 적용한다. 일반 Charge는 비워 둔다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge|Status")
     TSubclassOf<UGameplayEffect> OnHitStatusEffectClass;
@@ -165,7 +400,7 @@ struct FASBossSpiderChargeConfig : public FASMonsterPatternRuntimeConfig
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Telegraph", meta = (ClampMin = "0.0", Units = "cm"))
     float IndicatorWidth = 0.0f;
 
-    /** BP_Indicator_Charge 같은 연출 전용 복제 Indicator Class. */
+    /** 공통 복제형 공격 인디케이터 Class. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Telegraph")
     TSubclassOf<AASMonsterAttackIndicatorActor> IndicatorClass;
 };

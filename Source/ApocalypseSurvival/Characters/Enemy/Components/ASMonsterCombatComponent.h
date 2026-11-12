@@ -83,6 +83,19 @@ public:
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     bool CanRequestPatternById(FGameplayTag PatternId, const AActor* Target) const;
 
+    /**
+     * 현재 즉시 실행 가능한 AllowedPatternIds 중 하나를 서버 가중 선택한다.
+     * 이동이나 패턴 예약은 수행하지 않으며, 선택 결과는 Ability 활성화 전까지 임시 후보일 뿐이다.
+     */
+    bool SelectWeightedExecutablePattern(const AActor* Target,
+        const TArray<FGameplayTag>& AllowedPatternIds,
+        FGameplayTag LastStartedPatternId,
+        FGameplayTag PreviousStartedPatternId,
+        float SamePatternRepeatMultiplier,
+        float RecentPatternRepeatMultiplier,
+        bool bRequirePositiveSelectionWeight,
+        FGameplayTag& OutPatternId) const;
+
 	/**
 	 * 거리 조건만 제외하면 해당 패턴을 시작할 수 있는지 검사한다.
 	 * StateTree가 공용 후딜이나 개별 쿨다운 중인 패턴을 미리 위해 이동하는 것을 막는다.
@@ -113,6 +126,44 @@ public:
 	/** StateTree 이동이 접근과 후퇴를 모두 판단할 수 있게 패턴의 유효 표면 거리 범위를 반환한다. */
 	bool TryGetPatternRangeById(FGameplayTag PatternId, float& OutMinRange, float& OutMaxRange) const;
 
+	/**
+	 * StateTree Task 재진입과 무관하게 유지되어야 하는 전술 이동 이력을 반환한다.
+	 * MoveMode는 StateTree 쪽 EASMonsterTacticalMoveMode의 uint8 값이다.
+	 */
+	void GetTacticalMovementHistory(uint8& OutLastMoveMode, int32& OutConsecutiveMoveCount,
+		double& OutNextDisengageAllowedTime) const;
+
+	/** 새 전술 이동 결정을 기록한다. 같은 이동의 무한 반복과 연속 후퇴를 제한하는 데 사용한다. */
+	void RecordTacticalMovement(uint8 MoveMode, double InNextDisengageAllowedTime);
+
+	/** PatternSet을 다시 설정할 때 이전 전투의 전술 이동 이력을 제거한다. */
+	void ResetTacticalMovementHistory();
+
+	/**
+	 * 초근접 압박을 히스테리시스 거리로 누적한다. GlobalTask가 지속 호출하며,
+	 * StateTree leaf 재진입과 무관하게 Actor 소유 컴포넌트에 상태를 유지한다.
+	 */
+	void UpdateCloseEscapePressure(AActor* Target, float EnterDistance, float ExitDistance,
+		float RequiredDuration);
+
+	bool IsCloseEscapeReady() const { return bCloseEscapeReady; }
+
+	/** 실제 CloseEscape 패턴 시작을 관찰했을 때 압박을 소비하고 전용 쿨다운을 시작한다. */
+	void ConsumeCloseEscapePressure(float Cooldown);
+
+	void ResetCloseEscapePressure();
+
+	/**
+	 * Pattern의 FacingPolicy에 따라 타깃 정면으로 회전시키고 정렬 완료 여부를 반환한다.
+	 * 정렬이 끝나기 전에는 Pattern Ability를 활성화하지 않는 공통 준비 단계다.
+	 */
+	bool PreparePatternFacingById(FGameplayTag PatternId, const AActor* Target,
+		float DegreesPerSecond = 180.0f, float ToleranceDegrees = 2.0f);
+
+	/** StateTree의 패턴 방향 준비가 일반 전투 주시보다 회전 우선권을 갖는 동안 설정한다. */
+	void SetPatternFacingPreparationActive(bool bActive) { bPatternFacingPreparationActive = bActive; }
+	bool IsPatternFacingPreparationActive() const { return bPatternFacingPreparationActive; }
+
     /** 패턴 Ability가 아직 실행 중인지. 즉발 패턴은 활성화 직후 false가 될 수 있다. */
     bool IsPatternAttackActive() const;
 
@@ -129,6 +180,8 @@ private:
     bool IsPatternInRange(const FASMonsterPatternEntry& Pattern, const AActor* Target) const;
     bool IsPatternReady(int32 PatternIndex, double CurrentTime, bool bRequireSelectionWeight = true) const;
     int32 FindPatternIndexById(FGameplayTag PatternId) const;
+	bool PreparePatternFacingAtIndex(int32 PatternIndex, const AActor* Target,
+		float DegreesPerSecond, float ToleranceDegrees);
 	bool CanPreparePatternAtIndex(int32 PatternIndex, const AActor* Target, bool bRequireSelectionWeight) const;
     bool CanRequestPatternAtIndex(int32 PatternIndex, const AActor* Target, bool bRequireSelectionWeight) const;
     bool TryRequestPatternAttackAtIndex(int32 PatternIndex, AActor* Target, bool bRequireSelectionWeight);
@@ -170,6 +223,19 @@ private:
 
 	/** TryActivateAbility 호출 범위 안에서만 유효하다. */
 	TWeakObjectPtr<AActor> RequestedPatternTarget;
+
+	/** StateTree leaf instance는 재진입 때 재생성되므로 전술 이동 이력은 Actor 소유 컴포넌트가 보관한다. */
+	uint8 LastTacticalMoveMode = 0;
+	int32 ConsecutiveTacticalMoveCount = 0;
+	double NextTacticalDisengageAllowedTime = 0.0;
+
+	/** CloseEscape 준비 상태는 GlobalTask가 갱신하고 선택기가 읽는다. */
+	TWeakObjectPtr<AActor> ClosePressureTarget;
+	double ClosePressureStartTime = 0.0;
+	double NextCloseEscapeAllowedTime = 0.0;
+	bool bClosePressureActive = false;
+	bool bCloseEscapeReady = false;
+	bool bPatternFacingPreparationActive = false;
 
     // --- 장판 인디케이터 관리용 변수 ---
     UPROPERTY(Transient)
