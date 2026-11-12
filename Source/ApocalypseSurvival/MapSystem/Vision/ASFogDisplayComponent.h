@@ -103,7 +103,8 @@ private:
 	void UploadLogicalChanges();
 	void UploadTexture(const TArray<FIntRect>& DirtyRegions);
 	FIntRect TileRegion(int32 TileIndex) const;
-	void MarkVisibleTiles(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
+	/** Min 포함, Max 제외인 Region과 겹치는 시야 타일을 표시한다. */
+	void MarkVisibleTiles(const FIntRect& Region);
 	void MarkPendingTiles(const FIntRect& Region);
 
 	UPROPERTY(Transient)
