@@ -739,9 +739,12 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 			WaitTask->EventReceived.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnHitEvent);
 			WaitTask->ReadyForActivation();
 		}
+		// 섹션이 여러 개인 몽타주(근접 평타)는 공격마다 섹션 하나를 골라 그 섹션만 재생한다.
+		const FName StartSection = PickAttackSection(ActiveMontage);
 		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-			this, NAME_None, ActiveMontage, GetMontagePlayRate(ActiveMontage, Context.Definition, bScaleToInterval),
-			NAME_None, true);
+			this, NAME_None, ActiveMontage,
+			GetMontagePlayRate(ActiveMontage, Context.Definition, bScaleToInterval, StartSection),
+			StartSection, true);
 		MontageTask->OnCompleted.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnMontageFinished);
 		MontageTask->OnBlendOut.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnMontageFinished);
 		MontageTask->OnInterrupted.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnMontageCancelled);
@@ -792,10 +795,34 @@ void UASGameplayAbility_CharacterPrimaryAttack::PerformHit()
 }
 
 float UASGameplayAbility_CharacterPrimaryAttack::GetMontagePlayRate(
-	const UAnimMontage* Montage, const UASItemDefinition* Definition, const bool bScaleToInterval) const
+	const UAnimMontage* Montage, const UASItemDefinition* Definition, const bool bScaleToInterval,
+	const FName SectionName) const
 {
 	if (!bScaleToInterval || !Montage || !Definition || Definition->AttackInterval <= 0.0f) return 1.0f;
-	return FMath::Max(1.0f, Montage->GetPlayLength() / Definition->AttackInterval);
+
+	// 섹션 하나만 재생하면 그 섹션 길이로 맞춘다. 전체 길이로 나누면 섹션이 여러 개인 몽타주가 지나치게 빨라진다.
+	float PlayLength = Montage->GetPlayLength();
+	const int32 SectionIndex = SectionName.IsNone() ? INDEX_NONE : Montage->GetSectionIndex(SectionName);
+	if (SectionIndex != INDEX_NONE)
+	{
+		PlayLength = Montage->GetSectionLength(SectionIndex);
+	}
+	return FMath::Max(1.0f, PlayLength / Definition->AttackInterval);
+}
+
+FName UASGameplayAbility_CharacterPrimaryAttack::PickAttackSection(const UAnimMontage* Montage) const
+{
+	// 섹션이 2개 이상일 때만 고른다 (사격 몽타주처럼 1개면 처음부터 재생)
+	const int32 NumSections = Montage ? Montage->GetNumSections() : 0;
+	if (NumSections <= 1) return NAME_None;
+
+	// 클라이언트가 예측해서 쓴 공격은 예측 키가 서버와 같다. 이걸 시드로 쓰면 양쪽이 같은 섹션을 고른다.
+	// 리슨 서버 호스트처럼 예측 키가 없으면 그냥 랜덤 (다른 화면에는 서버가 고른 몽타주가 복제된다)
+	const int32 Key = GetCurrentActivationInfo().GetActivationPredictionKey().Current;
+	const int32 Index = Key != 0
+		? FRandomStream(Key).RandRange(0, NumSections - 1)
+		: FMath::RandRange(0, NumSections - 1);
+	return Montage->GetSectionName(Index);
 }
 
 void UASGameplayAbility_CharacterPrimaryAttack::OnHitEvent(FGameplayEventData Payload)

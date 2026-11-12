@@ -64,7 +64,10 @@ private:
 		uint32 RequestedMassTargetNetworkId, const FVector& TargetLocation, FVector& OutAimDirection) const;
 	void PerformHit();
 	float GetMontagePlayRate(const UAnimMontage* Montage, const UASItemDefinition* Definition,
-		bool bScaleToInterval) const;
+		bool bScaleToInterval, FName SectionName = NAME_None) const;
+
+	/** 섹션이 여러 개인 몽타주에서 이번 공격에 재생할 섹션을 고른다. 섹션이 1개 이하면 NAME_None */
+	FName PickAttackSection(const UAnimMontage* Montage) const;
 
 	UFUNCTION()
 	void OnHitEvent(FGameplayEventData Payload);
