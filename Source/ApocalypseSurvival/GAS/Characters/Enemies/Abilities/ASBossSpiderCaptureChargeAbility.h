@@ -13,4 +13,6 @@ class APOCALYPSESURVIVAL_API UASBossSpiderCaptureChargeAbility : public UASBossS
 protected:
     virtual AActor* ResolveChargeTarget() const override;
     virtual bool IsChargeTargetValid(const AActor* Target) const override;
+    virtual void ExecuteChargeImpactPresentation(
+        const FGameplayCueParameters& CueParameters) override;
 };
