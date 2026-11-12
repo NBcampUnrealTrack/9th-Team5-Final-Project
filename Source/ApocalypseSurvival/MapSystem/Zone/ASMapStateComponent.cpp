@@ -1,7 +1,7 @@
-﻿#include "MapSystem/Zone/Core/ASMapStateComponent.h"
+﻿#include "MapSystem/Zone/ASMapStateComponent.h"
 
 #include "GameFramework/Actor.h"
-#include "MapSystem/Zone/Core/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
 #include "Net/UnrealNetwork.h"
 
 UASMapStateComponent::UASMapStateComponent()

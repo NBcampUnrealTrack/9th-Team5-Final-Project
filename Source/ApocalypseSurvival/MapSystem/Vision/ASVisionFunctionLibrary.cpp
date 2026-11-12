@@ -6,7 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 
 double UASVisionFunctionLibrary::GetServerTimeSeconds(const UObject* WorldContextObject)
 {

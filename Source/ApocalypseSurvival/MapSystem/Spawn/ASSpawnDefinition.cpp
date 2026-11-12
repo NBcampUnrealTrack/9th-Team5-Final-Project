@@ -7,7 +7,7 @@
 #include "Misc/DataValidation.h"
 #endif
 
-bool UASSpawnDefinition::Validate(TArray<FString>& OutErrors) const
+bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 {
 	const int32 InitialErrorCount = OutErrors.Num();
 	const FString AssetName = GetName();
@@ -60,7 +60,7 @@ EDataValidationResult UASSpawnDefinition::IsDataValid(FDataValidationContext& Co
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
 	TArray<FString> Errors;
-	if (!Validate(Errors))
+	if (!ValidateDefinition(Errors))
 	{
 		for (const FString& Error : Errors)
 		{

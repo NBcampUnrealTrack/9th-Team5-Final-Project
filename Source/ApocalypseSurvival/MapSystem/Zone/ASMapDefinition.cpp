@@ -1,4 +1,4 @@
-﻿#include "MapSystem/Zone/Core/ASMapDefinition.h"
+﻿#include "MapSystem/Zone/ASMapDefinition.h"
 
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Shared/ASMapDayRows.h"

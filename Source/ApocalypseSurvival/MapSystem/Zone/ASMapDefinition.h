@@ -2,8 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
-#include "MapSystem/Zone/Core/ASZoneDangerSchedule.h"
+#include "MapSystem/Zone/ASMapTypes.h"
+#include "MapSystem/Zone/ASZoneDangerSchedule.h"
 #include "ASMapDefinition.generated.h"
 
 class UTexture2D;

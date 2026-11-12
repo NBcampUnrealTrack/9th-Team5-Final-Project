@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
+#include "MapSystem/Zone/ASMapTypes.h"
 #include "ASMapFunctionLibrary.generated.h"
 
 class APawn;

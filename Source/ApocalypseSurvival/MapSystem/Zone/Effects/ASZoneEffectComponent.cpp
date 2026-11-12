@@ -10,12 +10,12 @@
 #include "GameplayEffect.h"
 #include "GenericTeamAgentInterface.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
-#include "MapSystem/Zone/Core/ASMapDefinition.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
-#include "MapSystem/Zone/Core/ASMapStateComponent.h"
-#include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
-#include "MapSystem/Zone/Manager/ASMapGameFlowComponent.h"
+#include "MapSystem/Zone/ASMapGameFlowComponent.h"
 #include "TimerManager.h"
 
 namespace ASZoneEffectComponentPrivate

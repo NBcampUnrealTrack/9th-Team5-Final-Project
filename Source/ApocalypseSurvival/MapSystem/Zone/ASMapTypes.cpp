@@ -1,4 +1,4 @@
-﻿#include "MapSystem/Zone/Core/ASMapTypes.h"
+﻿#include "MapSystem/Zone/ASMapTypes.h"
 
 FName FASMapPhaseContext::GetPhaseKey() const
 {

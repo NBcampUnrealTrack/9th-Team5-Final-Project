@@ -30,6 +30,7 @@ struct APOCALYPSESURVIVAL_API FASVisionSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "0.0", Units = "s"))
 	float DayNightBlendSeconds = 1.0f;
 
+	/** 서버의 팀 가시성 판정과 팀 안개 마스크를 갱신하는 빈도. 로컬 플레이어 주변 표시는 LocalDisplayRate로 따로 갱신한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "1.0", ClampMax = "60.0"))
 	float UpdateHz = 10.0f;
 
@@ -66,11 +67,11 @@ struct APOCALYPSESURVIVAL_API FASVisionSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog", meta = (ClampMin = "0.0", Units = "cm"))
 	float LocalVisionMargin = 200.0f;
 
-	/** 로컬 시야 원과 텍스처 안개를 전환하는 화면 공간 경계 폭. 월드 안개와 몬스터 마스크가 같은 값을 사용한다. */
+	/** 로컬 시야 원 경계에서 텍스처 안개로 넘어가는 폭. 월드 안개와 몬스터 머티리얼의 LocalVisionSoftness 파라미터로 같은 값을 넘긴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog", meta = (ClampMin = "1.0", Units = "cm"))
 	float LocalVisionSoftness = 90.0f;
 
-	/** 새 마스크로 넘어가는 보간 시간. 갱신 간격(1/UpdateHz)과 같으면 경계가 일정한 속도로 움직인다. 0이면 즉시 적용한다. */
+	/** 팀 안개(A 채널)가 새 마스크로 넘어가는 보간 시간. 로컬 플레이어 주변 표시(G/R 채널)는 보간 없이 바로 바뀐다. 갱신 간격(1/UpdateHz)과 같으면 경계가 일정한 속도로 움직인다. 0이면 즉시 적용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog", meta = (ClampMin = "0", ClampMax = "2", Units = "s"))
 	float FogFadeSeconds = 0.1f;
 

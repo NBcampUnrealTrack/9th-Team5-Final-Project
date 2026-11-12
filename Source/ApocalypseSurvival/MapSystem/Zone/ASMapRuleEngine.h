@@ -1,8 +1,8 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
-#include "MapSystem/Zone/Core/ASZoneDangerSchedule.h"
+#include "MapSystem/Zone/ASMapTypes.h"
+#include "MapSystem/Zone/ASZoneDangerSchedule.h"
 
 /** 등록된 구역 액터의 초기 위험도. */
 struct APOCALYPSESURVIVAL_API FASZoneConfig

@@ -80,15 +80,31 @@ private:
 		bool bDataWarningLogged = false;
 	};
 
+	struct FCandidate
+	{
+		AASMapZone* Zone;
+		int32 PointIndex;
+		FTransform Transform;
+	};
+
 	void Activate();
 	void GatherCamps();
 	void SettleCampDeathsInternal(bool bNight);
 	void SpawnDueCamps();
+	/** 기존 몬스터를 밤 웨이브로 이월하고 Mass 행동을 전환한다. */
+	void CarryOverExistingMonsters();
+	/** 밤 웨이브 행에서 생성 가능한 유닛 목록을 구성한다. */
+	void BuildWaveUnits(const FASZoneNightWaveRow& Wave);
 	void SpawnWaveTick();
+	/** 지점별 누적 몫을 갱신하고 후보와 생성할 정수 수량을 반환한다. */
+	TArray<int32> ComputeWaveQuotas(const TArray<FCandidate>& Candidates, TArray<FCandidate>& QuotaCandidates);
 	void StopWave();
 	FSpawnPack SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
 		const FTransform& Anchor, const FASZoneSpawnSettings& Settings,
 		EPackRole Role, TArray<FVector>* BatchLocations = nullptr);
+	/** 유닛의 고정 오프셋 위치를 예약해 다른 유닛의 산개가 피하게 한다. */
+	void ReserveFixedLocations(const FASMonsterSpawnGroupUnitEntry& Unit, const FTransform& Anchor,
+		const UNavigationSystemV1* NavSys, TArray<FVector>& FixedLocations, TArray<FVector>& UsedLocations);
 	/** 기준점 주변 NavMesh 위에서 이미 쓴 위치와 가장 멀리 떨어진 자리를 찾는다. 웨이브는 보이는 자리와 간격 미달을 버린다. */
 	bool FindScatterLocation(const FTransform& Anchor, const FASZoneSpawnSettings& Settings, EPackRole Role,
 		const TArray<FVector>& UsedLocations, const UNavigationSystemV1* NavSys, FVector& OutLocation);

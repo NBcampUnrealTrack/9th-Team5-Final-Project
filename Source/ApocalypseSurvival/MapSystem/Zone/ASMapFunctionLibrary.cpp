@@ -1,13 +1,13 @@
-﻿#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
+﻿#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "MapSystem/Zone/Core/ASMapDefinition.h"
-#include "MapSystem/Zone/Core/ASMapStateComponent.h"
-#include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
 
 bool UASMapFunctionLibrary::LevelHasMapZones(const UObject* WorldContextObject)

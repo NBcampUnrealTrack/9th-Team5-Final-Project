@@ -13,11 +13,11 @@
 #include "Materials/MaterialInterface.h"
 #include "MapSystem/Shared/ASMapPolygonAreaComponent.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
-#include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
+#include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITORONLY_DATA
-#include "MapSystem/Zone/ASZoneSpawnPointDebugComponent.h"
+#include "MapSystem/Debug/ASZoneSpawnPointDebugComponent.h"
 #endif
 
 namespace

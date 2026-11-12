@@ -6,7 +6,7 @@
 
 class APostProcessVolume;
 class UASVisionDefinition;
-class UASVisionEvaluatorComponent;
+class AASFogOfWarManager;
 class UASVisionSourceComponent;
 class UASVisionWorldSubsystem;
 class UMaterialInstanceDynamic;
@@ -77,10 +77,10 @@ private:
 	void AdvancePendingFade();
 	void ClearPreviousVisibleCells();
 	bool NeedsImmediateLocalMaskRefresh() const;
-	void TraceSource(const UASVisionEvaluatorComponent& Evaluator, const UASVisionSourceComponent* Source,
+	void TraceSource(const AASFogOfWarManager& Manager, const UASVisionSourceComponent* Source,
 		const FVector& Origin, float Radius, float DisplayRadius, const UASVisionSourceComponent* LocalSource);
 	FIntRect RasterizeTeamSources(const UASVisionWorldSubsystem& Subsystem,
-		const UASVisionEvaluatorComponent& Evaluator, const FLocalMaskContext& Context, bool bDisplayOnly);
+		const AASFogOfWarManager& Manager, const FLocalMaskContext& Context, bool bDisplayOnly);
 	bool RebuildRawAlpha(const FIntRect& PreviousLocalRegion, bool bLocalRegionChanged, bool bDisplayOnly);
 	void CopyLocalAlphaOutsideRegion(TArray<uint8>& Display, TArray<uint8>& Others,
 		const TArray<uint8>& Alpha, const FIntRect& Region, const FIntRect& Excluded);

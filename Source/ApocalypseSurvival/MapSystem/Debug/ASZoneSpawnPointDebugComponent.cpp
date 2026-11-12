@@ -1,4 +1,4 @@
-﻿#include "MapSystem/Zone/ASZoneSpawnPointDebugComponent.h"
+﻿#include "MapSystem/Debug/ASZoneSpawnPointDebugComponent.h"
 
 #include "MapSystem/Zone/ASMapZone.h"
 

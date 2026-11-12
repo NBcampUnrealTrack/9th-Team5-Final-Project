@@ -1,6 +1,6 @@
 ﻿#include "Core/Framework/ASGameState.h"
 #include "Net/UnrealNetwork.h"
-#include "MapSystem/Zone/Core/ASMapStateComponent.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "AIController.h"
