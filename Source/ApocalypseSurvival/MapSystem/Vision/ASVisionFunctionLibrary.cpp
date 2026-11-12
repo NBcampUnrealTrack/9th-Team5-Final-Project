@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 
 double UASVisionFunctionLibrary::GetServerTimeSeconds(const UObject* WorldContextObject)
 {
@@ -16,27 +17,9 @@ double UASVisionFunctionLibrary::GetServerTimeSeconds(const UObject* WorldContex
 
 int32 UASVisionFunctionLibrary::GetLocalTeamId(const UObject* WorldContextObject)
 {
-	const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
-	const APlayerController* LocalController = nullptr;
-	if (World)
-	{
-		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-		{
-			if (const APlayerController* Controller = It->Get(); Controller && Controller->IsLocalController())
-			{
-				LocalController = Controller;
-				break;
-			}
-		}
-	}
-	if (const APawn* Pawn = LocalController ? LocalController->GetPawn() : nullptr)
-	{
-		if (const UASVisionSourceComponent* Source = Pawn->FindComponentByClass<UASVisionSourceComponent>())
-		{
-			return Source->GetTeamId();
-		}
-	}
-	return 0;
+	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(WorldContextObject);
+	const UASVisionSourceComponent* Source = Pawn ? Pawn->FindComponentByClass<UASVisionSourceComponent>() : nullptr;
+	return Source ? Source->GetTeamId() : 0;
 }
 
 void UASVisionFunctionLibrary::NotifyAttackStarted(AActor* Attacker)

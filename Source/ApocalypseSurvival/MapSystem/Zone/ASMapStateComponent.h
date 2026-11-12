@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
+#include "MapSystem/Zone/ASMapTypes.h"
 #include "ASMapStateComponent.generated.h"
 
 class UASMapDefinition;

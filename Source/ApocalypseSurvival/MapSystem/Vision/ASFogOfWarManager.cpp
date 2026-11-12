@@ -10,12 +10,11 @@
 #include "MapSystem/Vision/ASFogDisplayComponent.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
-#include "MapSystem/Vision/ASVisionEvaluatorComponent.h"
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
-#include "MapSystem/Zone/Core/ASMapDefinition.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -27,7 +26,6 @@ AASFogOfWarManager::AASFogOfWarManager()
 	SetCanBeDamaged(false);
 
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-	VisionEvaluatorComponent = CreateDefaultSubobject<UASVisionEvaluatorComponent>(TEXT("VisionEvaluator"));
 	FogDisplayComponent = CreateDefaultSubobject<UASFogDisplayComponent>(TEXT("FogDisplay"));
 }
 
@@ -73,7 +71,7 @@ void AASFogOfWarManager::SetDebugMapRevealed(bool bEnabled)
 	if (!HasAuthority() || bDebugMapRevealed == bEnabled) return;
 	bDebugMapRevealed = bEnabled;
 	OnRep_DebugMapRevealed();
-	if (HasActorBegunPlay()) TickVision();
+	if (HasActorBegunPlay()) UpdateVision();
 	ForceNetUpdate();
 #endif
 }
@@ -139,7 +137,7 @@ void AASFogOfWarManager::BeginPlay()
 
 	// 시야 정의가 복제될 때까지 낮은 빈도로 확인한 뒤 UpdateHz로 전환한다.
 	ActiveInterval = 0.25f;
-	GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::TickVision, ActiveInterval, true);
+	GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::UpdateVision, ActiveInterval, true);
 	EnsureConfigured();
 }
 
@@ -165,7 +163,7 @@ void AASFogOfWarManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AASFogOfWarManager::TickVision()
+void AASFogOfWarManager::UpdateVision()
 {
 	if (!EnsureConfigured(true))
 	{
@@ -174,7 +172,7 @@ void AASFogOfWarManager::TickVision()
 
 	if (HasAuthority())
 	{
-		VisionEvaluatorComponent->ServerEvaluateVisibility();
+		ServerEvaluateVisibility();
 	}
 
 	if (GetNetMode() != NM_DedicatedServer)
@@ -232,7 +230,6 @@ bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 		bWallOcclusionInitialized = true;
 		SetWallOcclusionEnabled(VisionDefinition->Settings.bWallOcclusionByDefault);
 	}
-	VisionEvaluatorComponent->Configure(VisionDefinition);
 	if (const UASMapDefinition* MapDefinition = UASMapFunctionLibrary::GetMapDefinition(this))
 	{
 		FogDisplayComponent->Configure(VisionDefinition, MapDefinition->MapWorldMin, MapDefinition->MapWorldMax);
@@ -242,7 +239,7 @@ bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 	if (!FMath::IsNearlyEqual(WantedInterval, ActiveInterval))
 	{
 		ActiveInterval = WantedInterval;
-		GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::TickVision, ActiveInterval, true);
+		GetWorldTimerManager().SetTimer(VisionTimerHandle, this, &AASFogOfWarManager::UpdateVision, ActiveInterval, true);
 	}
 
 	if (HasAuthority() && !bAutoAttachInitialized)
@@ -397,4 +394,134 @@ bool AASFogOfWarManager::HasLocalVisionMask() const
 void AASFogOfWarManager::ResetExplored()
 {
 	FogDisplayComponent->ResetExplored();
+}
+
+bool AASFogOfWarManager::CanSourceSeeTarget(
+	const UASVisionSourceComponent* Source,
+	const UASVisibilityComponent* Target,
+	FName SourceBush,
+	TOptional<FName>& TargetBush,
+	double ServerTime,
+	bool bWallOcclusion,
+	float NightAlpha) const
+{
+	const AActor* SourceActor = Source ? Source->GetOwner() : nullptr;
+	const AActor* TargetActor = Target ? Target->GetOwner() : nullptr;
+	if (!SourceActor || !TargetActor || !VisionDefinition)
+	{
+		return false;
+	}
+
+	const FVector SourceLocation = SourceActor->GetActorLocation();
+	const FVector TargetLocation = TargetActor->GetActorLocation();
+	const float Radius = Source->GetVisionRadius(VisionDefinition->Settings, NightAlpha);
+
+	if (FVector::DistSquared2D(SourceLocation, TargetLocation) > FMath::Square(Radius))
+	{
+		return false;
+	}
+
+	// 수풀 은폐는 벽 옵션과 독립적이며 공격 노출로만 해제된다. 대상 수풀은 범위 안에 들어온 첫 소스에서만 찾는다.
+	if (!TargetBush.IsSet())
+	{
+		const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
+		TargetBush = Subsystem ? Subsystem->FindBushIdAtLocation(TargetLocation) : NAME_None;
+	}
+	const bool bRevealed = Target->GetRevealEndServerTime() > ServerTime;
+	if (!TargetBush->IsNone() && !bRevealed && SourceBush != *TargetBush)
+	{
+		return false;
+	}
+
+	// 노출은 벽이나 거리 조건을 우회하지 않는다.
+	if (bWallOcclusion && IsBlockedByWall(GetTraceLocation(SourceActor), GetTraceLocation(TargetActor), SourceActor, TargetActor))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+void AASFogOfWarManager::ServerEvaluateVisibility()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASFogOfWar_ServerEvaluate);
+
+	const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
+	const UWorld* World = GetWorld();
+	if (!Subsystem || !HasAuthority() || !VisionDefinition || !World)
+	{
+		return;
+	}
+
+	const bool bWallOcclusion = IsWallOcclusionEnabled();
+	const double Now = UASVisionFunctionLibrary::GetServerTimeSeconds(this);
+	const float NightAlpha = GetNightAlpha();
+
+	TMap<int32, TArray<UASVisionSourceComponent*>> SourcesByTeam;
+	TMap<const UASVisionSourceComponent*, FName> SourceBushIds;
+	for (UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+	{
+		if (Source->IsProvidingVision(VisionDefinition->DeadStateTag))
+		{
+			SourcesByTeam.FindOrAdd(Source->GetTeamId()).Add(Source);
+			const AActor* SourceActor = Source->GetOwner();
+			SourceBushIds.Add(Source, SourceActor ? Subsystem->FindBushIdAtLocation(SourceActor->GetActorLocation()) : NAME_None);
+		}
+	}
+
+	for (UASVisibilityComponent* Target : Subsystem->GetVisibilityTargets())
+	{
+		if (IsDebugMapRevealed() || Target->IsAlwaysVisible())
+		{
+			Target->ServerSetVisibleTeamMask(0xFF);
+			continue;
+		}
+
+		TOptional<FName> TargetBush;
+		uint8 Mask = 0;
+		for (const TPair<int32, TArray<UASVisionSourceComponent*>>& Team : SourcesByTeam)
+		{
+			if (Team.Key < 0 || Team.Key > 7)
+			{
+				continue;
+			}
+
+			for (const UASVisionSourceComponent* Source : Team.Value)
+			{
+				if (Source->GetOwner() == Target->GetOwner()
+					|| CanSourceSeeTarget(Source, Target, SourceBushIds.FindChecked(Source), TargetBush, Now, bWallOcclusion, NightAlpha))
+				{
+					Mask |= static_cast<uint8>(1 << Team.Key);
+					break;
+				}
+			}
+		}
+
+		Target->ServerSetVisibleTeamMask(Mask);
+	}
+}
+
+ECollisionChannel AASFogOfWarManager::GetVisionWallChannel() const
+{
+	return VisionDefinition ? VisionDefinition->Settings.VisionWallChannel : FASVisionSettings().VisionWallChannel;
+}
+
+bool AASFogOfWarManager::IsBlockedByWall(const FVector& From, const FVector& To, const AActor* IgnoreA, const AActor* IgnoreB) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ASFogOfWarVisibility), false);
+	Params.AddIgnoredActor(IgnoreA);
+	Params.AddIgnoredActor(IgnoreB);
+	return GetWorld()->LineTraceTestByChannel(From, To, GetVisionWallChannel(), Params);
+}
+
+FVector AASFogOfWarManager::GetTraceLocation(const AActor* Actor) const
+{
+	const float Offset = VisionDefinition ? VisionDefinition->Settings.TraceHeightOffset : FASVisionSettings().TraceHeightOffset;
+	return Actor ? Actor->GetActorLocation() + FVector(0.0, 0.0, Offset) : FVector::ZeroVector;
+}
+
+bool AASFogOfWarManager::TraceVisionWall(FHitResult& Hit, const FVector& From, const FVector& To, const AActor* IgnoreActor) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ASFogOfWarLocalMask), false, IgnoreActor);
+	return GetWorld()->LineTraceSingleByChannel(Hit, From, To, GetVisionWallChannel(), Params);
 }

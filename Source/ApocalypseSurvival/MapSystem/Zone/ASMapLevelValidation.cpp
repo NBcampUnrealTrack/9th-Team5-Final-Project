@@ -1,4 +1,4 @@
-﻿#include "MapSystem/Zone/Core/ASMapLevelValidation.h"
+﻿#include "MapSystem/Zone/ASMapLevelValidation.h"
 
 #include "MapSystem/Shared/ASMapShapeUtils.h"
 #include "MapSystem/Zone/ASMapZone.h"
@@ -13,8 +13,6 @@ namespace ASMapLevelValidation
 			OutErrors.Add(TEXT("ValidateLevel: no zone actors in the level."));
 		}
 		TMap<FName, int32> ZoneIdCounts;
-		// 어느 한쪽에만 적혀 있어도 양쪽 모두 연결된 것으로 본다.
-		TSet<const AASMapZone*> LinkedZones;
 		for (const AASMapZone* Zone : Zones)
 		{
 			if (!Zone->GetZoneId().IsNone())
@@ -22,41 +20,12 @@ namespace ASMapLevelValidation
 				ZoneIdCounts.FindOrAdd(Zone->GetZoneId())++;
 			}
 			Zone->ValidateZone(OutErrors, OutWarnings);
-			for (const AASMapZone* AdjacentZone : Zone->GetAdjacentZones())
-			{
-				if (!IsValid(AdjacentZone))
-				{
-					OutErrors.Add(FString::Printf(TEXT("Zone actor %s lists a null adjacent zone."), *Zone->GetName()));
-				}
-				else if (AdjacentZone == Zone)
-				{
-					OutErrors.Add(FString::Printf(TEXT("Zone actor %s lists itself as adjacent."), *Zone->GetName()));
-				}
-				else if (!Zones.Contains(AdjacentZone))
-				{
-					OutErrors.Add(FString::Printf(TEXT("Zone actor %s lists an unregistered adjacent zone %s."), *Zone->GetName(), *AdjacentZone->GetName()));
-				}
-				else
-				{
-					LinkedZones.Add(Zone);
-					LinkedZones.Add(AdjacentZone);
-				}
-			}
 		}
 		for (const TPair<FName, int32>& Pair : ZoneIdCounts)
 		{
 			if (Pair.Value > 1)
 			{
 				OutErrors.Add(FString::Printf(TEXT("ZoneId '%s' is used by %d zone actors."), *Pair.Key.ToString(), Pair.Value));
-			}
-		}
-
-		// 인접 정보는 디버그 표시에만 사용하므로 경고만 남긴다.
-		for (const AASMapZone* Zone : Zones)
-		{
-			if (!LinkedZones.Contains(Zone))
-			{
-				OutWarnings.Add(FString::Printf(TEXT("Zone '%s' has no adjacent zone in the level; adjacency is only used for debug display."), *Zone->GetZoneId().ToString()));
 			}
 		}
 		return OutErrors.Num() == InitialErrorCount;

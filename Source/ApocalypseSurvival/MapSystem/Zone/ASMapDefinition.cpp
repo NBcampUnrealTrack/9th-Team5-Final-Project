@@ -1,6 +1,7 @@
-﻿#include "MapSystem/Zone/Core/ASMapDefinition.h"
+﻿#include "MapSystem/Zone/ASMapDefinition.h"
 
 #include "MapSystem/Shared/ASMapCoords.h"
+#include "MapSystem/Shared/ASMapDayRows.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -25,21 +26,7 @@ UASMapDefinition::UASMapDefinition()
 
 const FASZoneDangerScheduleRow* UASMapDefinition::FindDangerScheduleRow(int32 Day) const
 {
-	if (!IsValid(DangerScheduleTable) || DangerScheduleTable->GetRowStruct() != FASZoneDangerScheduleRow::StaticStruct())
-	{
-		return nullptr;
-	}
-
-	const FASZoneDangerScheduleRow* Found = nullptr;
-	for (const auto& Pair : DangerScheduleTable->GetRowMap())
-	{
-		const FASZoneDangerScheduleRow* Row = reinterpret_cast<const FASZoneDangerScheduleRow*>(Pair.Value);
-		if (Row && Row->Day <= Day && (!Found || Row->Day > Found->Day))
-		{
-			Found = Row;
-		}
-	}
-	return Found;
+	return ASMapDayRows::FindForDay<FASZoneDangerScheduleRow>(DangerScheduleTable, Day);
 }
 
 bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
@@ -71,15 +58,7 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 				OutErrors.Add(RowPath + TEXT(" has no row data."));
 				continue;
 			}
-			if (Row->Day < 1)
-			{
-				OutErrors.Add(RowPath + TEXT(" Day must be >= 1."));
-			}
-			if (Days.Contains(Row->Day))
-			{
-				OutErrors.Add(RowPath + TEXT(" has duplicate Day."));
-			}
-			Days.Add(Row->Day);
+			ASMapDayRows::CheckDay(Row->Day, RowPath, Days, OutErrors);
 			if (Row->MaxRaisedZonesDay < 0)
 			{
 				OutErrors.Add(RowPath + TEXT(" MaxRaisedZonesDay must be >= 0."));

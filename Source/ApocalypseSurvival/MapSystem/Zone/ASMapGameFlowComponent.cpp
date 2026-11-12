@@ -1,40 +1,140 @@
-﻿#include "MapSystem/Zone/Manager/ASMapSystemManager.h"
+﻿#include "MapSystem/Zone/ASMapGameFlowComponent.h"
 
 #include "ApocalypseSurvival.h"
-#include "Components/SceneComponent.h"
+#include "Core/Framework/ASGameState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
-#include "MapSystem/Zone/Core/ASMapDefinition.h"
-#include "MapSystem/Zone/Core/ASMapLevelValidation.h"
-#include "MapSystem/Zone/Core/ASMapStateComponent.h"
-#include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapLevelValidation.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
+#include "UObject/ConstructorHelpers.h"
 
-AASMapSystemManager::AASMapSystemManager()
+UASMapGameFlowComponent::UASMapGameFlowComponent()
 {
-	PrimaryActorTick.bCanEverTick = false;
-	SetReplicates(false);
-	bNetLoadOnClient = false;
-	SetCanBeDamaged(false);
-
-	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	PrimaryComponentTick.bCanEverTick = false;
+	SetIsReplicatedByDefault(false);
+	static ConstructorHelpers::FObjectFinder<UASMapDefinition> MapDefinitionFinder(
+		TEXT("/Game/ApocalypseSurvival/MapSystem/Data/DA_MapDefinition.DA_MapDefinition"));
+	MapDefinition = MapDefinitionFinder.Object;
 }
 
-bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMapStateComponent* InMapState)
+void UASMapGameFlowComponent::BeginPlay()
 {
-	if (!HasAuthority())
+	Super::BeginPlay();
+
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!Owner || !Owner->HasAuthority() || !World)
+	{
+		return;
+	}
+
+	if (!UASMapFunctionLibrary::LevelHasMapZones(this))
+	{
+		UE_LOG(LogApocalypseSurvival, Verbose, TEXT("Map system inactive: no zone actors in this level."));
+		return;
+	}
+
+	GameState = World->GetGameState<AASGameState>();
+	AASGameState* GS = GameState.Get();
+	UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
+	if (!GS || !State)
+	{
+		UE_LOG(LogApocalypseSurvival, Error, TEXT("Map flow requires AASGameState with a map state component."));
+		return;
+	}
+
+	// 맵 초기화 전에 단계 변경을 구독한다.
+	GS->OnPhaseChanged.AddDynamic(this, &UASMapGameFlowComponent::HandleGamePhaseChanged);
+
+	if (!InitializeMap(MapDefinition, State))
+	{
+		UE_LOG(LogApocalypseSurvival, Error, TEXT("Map flow could not initialize the map. Fix the errors above."));
+	}
+}
+
+void UASMapGameFlowComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (AASGameState* GS = GameState.Get())
+	{
+		GS->OnPhaseChanged.RemoveDynamic(this, &UASMapGameFlowComponent::HandleGamePhaseChanged);
+	}
+	StopMap();
+	GameState.Reset();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void UASMapGameFlowComponent::RestartMap(int32 NewSeed)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsMapReady())
+	{
+		return;
+	}
+
+	StopMap();
+	const int32 Seed = NewSeed != 0 ? NewSeed : FMath::RandRange(1, MAX_int32 - 1);
+	if (StartMap(Seed))
+	{
+		ApplyCurrentPhase();
+	}
+}
+
+void UASMapGameFlowComponent::HandleGamePhaseChanged(EGamePhase NewPhase)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	switch (NewPhase)
+	{
+	case EGamePhase::Day:
+	case EGamePhase::Night:
+		if (const AASGameState* GS = GameState.Get())
+		{
+			FASMapPhaseContext Context;
+			Context.Day = GS->GetCurrentDay();
+			Context.DayPhase = NewPhase == EGamePhase::Day ? EASDayPhase::Day : EASDayPhase::Night;
+
+			if (IsMapRunning())
+			{
+				HandlePhaseChanged(Context);
+			}
+		}
+		break;
+	case EGamePhase::Victory:
+	case EGamePhase::Defeat:
+		StopMap();
+		break;
+	case EGamePhase::Ready:
+		break;
+	}
+}
+
+void UASMapGameFlowComponent::ApplyCurrentPhase()
+{
+	// 시작과 재시작에 최신 단계를 사용하도록 게임 시계에서 갱신한다.
+	if (const AASGameState* GS = GameState.Get())
+	{
+		HandleGamePhaseChanged(GS->GetCurrentPhase());
+	}
+}
+
+bool UASMapGameFlowComponent::InitializeMap(UASMapDefinition* InMapDefinition, UASMapStateComponent* InMapState)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return false;
 	}
 
-	if (bMapRunning)
-	{
-		StopMap();
-	}
-
-	bMapReady = false;
+	StopMap();
 	ValidationErrors.Reset();
 
 	MapDefinition = InMapDefinition;
@@ -62,15 +162,6 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 		BuildZoneConfigs(ZoneConfigs);
 		ValidateLevel(ValidationErrors);
 		LogZoneOverlaps();
-	}
-
-	if (UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this))
-	{
-		if (!ZoneRegisteredHandle.IsValid())
-		{
-			ZoneRegisteredHandle = Subsystem->OnZoneRegistered.AddUObject(this, &AASMapSystemManager::HandleZoneRegistered);
-			ZoneUnregisteredHandle = Subsystem->OnZoneUnregistered.AddUObject(this, &AASMapSystemManager::HandleZoneUnregistered);
-		}
 	}
 
 	if (ValidationErrors.Num() > 0)
@@ -102,38 +193,44 @@ bool AASMapSystemManager::InitializeMap(UASMapDefinition* InMapDefinition, UASMa
 	Snapshot.bMapRunning = false;
 	WriteSnapshot(Snapshot);
 
-	bMapReady = true;
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map ready: %d zones from %s."), ZoneConfigs.Num(), *MapDefinition->GetName());
-	OnMapReady.Broadcast(this);
+
+	// 준비 알림에 연결했던 시작 처리를 같은 순서로 직접 실행한다.
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		const int32 Seed = MatchSeed != 0 ? MatchSeed : FMath::RandRange(1, MAX_int32 - 1);
+		if (StartMap(Seed))
+		{
+			ApplyCurrentPhase();
+		}
+	}
 	return true;
 }
 
-bool AASMapSystemManager::StartMap(int32 InMatchSeed)
+bool UASMapGameFlowComponent::StartMap(int32 InMatchSeed)
 {
-	if (!HasAuthority() || !bMapReady || !MapState.IsValid())
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsMapReady())
 	{
 		UE_LOG(LogApocalypseSurvival, Error, TEXT("StartMap called before the map was ready."));
 		return false;
 	}
 
-	MatchSeed = InMatchSeed;
+	ActiveMatchSeed = InMatchSeed;
 
 	const UASMapStateComponent* State = MapState.Get();
 	FASMapStateSnapshot Snapshot = State->GetSnapshot();
 	Snapshot.MatchId += 1;
-	RuleEngine.ResetMatch(MatchSeed, Snapshot);
+	RuleEngine.ResetMatch(ActiveMatchSeed, Snapshot);
 	Snapshot.bMapRunning = true;
 	WriteSnapshot(Snapshot);
 
-	bMapRunning = true;
-
-	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map started. MatchSeed=%d MatchId=%d"), MatchSeed, Snapshot.MatchId);
+	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map started. MatchSeed=%d MatchId=%d"), ActiveMatchSeed, Snapshot.MatchId);
 	return true;
 }
 
-void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseContext)
+void UASMapGameFlowComponent::HandlePhaseChanged(const FASMapPhaseContext& PhaseContext)
 {
-	if (!HasAuthority() || !bMapRunning || !MapState.IsValid())
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsMapRunning())
 	{
 		UE_LOG(LogApocalypseSurvival, Warning, TEXT("HandlePhaseChanged ignored: map is not running."));
 		return;
@@ -153,30 +250,25 @@ void AASMapSystemManager::HandlePhaseChanged(const FASMapPhaseContext& PhaseCont
 	}
 }
 
-void AASMapSystemManager::StopMap()
+void UASMapGameFlowComponent::StopMap()
 {
-	if (!bMapRunning)
+	if (!IsMapRunning())
 	{
 		return;
 	}
 
-	bMapRunning = false;
-
-	if (UASMapStateComponent* State = MapState.Get())
-	{
-		FASMapStateSnapshot Working = State->GetSnapshot();
-		Working.bMapRunning = false;
-		WriteSnapshot(Working);
-	}
+	FASMapStateSnapshot Working = MapState->GetSnapshot();
+	Working.bMapRunning = false;
+	WriteSnapshot(Working);
 
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map stopped. Final zone state kept for results."));
 }
 
-TSet<FName> AASMapSystemManager::BuildZonesWithPlayers() const
+TSet<FName> UASMapGameFlowComponent::BuildZonesWithPlayers() const
 {
 	TSet<FName> ZonesWithPlayers;
 	UWorld* World = GetWorld();
-	if (!HasAuthority() || !World)
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !World)
 	{
 		return ZonesWithPlayers;
 	}
@@ -195,34 +287,26 @@ TSet<FName> AASMapSystemManager::BuildZonesWithPlayers() const
 	return ZonesWithPlayers;
 }
 
-bool AASMapSystemManager::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
-{
-	const UASMapStateComponent* State = MapState.Get();
-	return State ? State->GetZoneState(ZoneId, OutState) : false;
-}
-
-FName AASMapSystemManager::FindZoneAtLocation(const FVector& Location) const
+FName UASMapGameFlowComponent::FindZoneAtLocation(const FVector& Location) const
 {
 	const UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
 	return Subsystem ? Subsystem->FindZoneIdAtLocation(Location) : NAME_None;
 }
 
-void AASMapSystemManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
+bool UASMapGameFlowComponent::IsMapReady() const
 {
-	StopMap();
-
-	if (UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this))
-	{
-		Subsystem->OnZoneRegistered.Remove(ZoneRegisteredHandle);
-		Subsystem->OnZoneUnregistered.Remove(ZoneUnregisteredHandle);
-	}
-	ZoneRegisteredHandle.Reset();
-	ZoneUnregisteredHandle.Reset();
-
-	Super::EndPlay(EndPlayReason);
+	// 준비/실행 여부는 복제되는 스냅샷에만 보관한다.
+	const UASMapStateComponent* State = MapState.Get();
+	return State && State->GetSnapshot().bMapReady;
 }
 
-void AASMapSystemManager::WriteSnapshot(const FASMapStateSnapshot& WorkingState)
+bool UASMapGameFlowComponent::IsMapRunning() const
+{
+	const UASMapStateComponent* State = MapState.Get();
+	return State && State->GetSnapshot().bMapRunning;
+}
+
+void UASMapGameFlowComponent::WriteSnapshot(const FASMapStateSnapshot& WorkingState)
 {
 	// MapState 스냅샷만 저장된 사본이다. 변경 여부는 MapState가 판단한다.
 	if (UASMapStateComponent* State = MapState.Get())
@@ -231,7 +315,7 @@ void AASMapSystemManager::WriteSnapshot(const FASMapStateSnapshot& WorkingState)
 	}
 }
 
-void AASMapSystemManager::CollectLevelZones() const
+void UASMapGameFlowComponent::CollectLevelZones() const
 {
 	UWorld* World = GetWorld();
 	UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
@@ -247,7 +331,7 @@ void AASMapSystemManager::CollectLevelZones() const
 	}
 }
 
-void AASMapSystemManager::BuildZoneConfigs(TArray<FASZoneConfig>& OutConfigs) const
+void UASMapGameFlowComponent::BuildZoneConfigs(TArray<FASZoneConfig>& OutConfigs) const
 {
 	OutConfigs.Reset();
 	const UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
@@ -265,7 +349,7 @@ void AASMapSystemManager::BuildZoneConfigs(TArray<FASZoneConfig>& OutConfigs) co
 	}
 }
 
-bool AASMapSystemManager::ValidateLevel(TArray<FString>& OutErrors) const
+bool UASMapGameFlowComponent::ValidateLevel(TArray<FString>& OutErrors) const
 {
 	const UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
 	if (!Subsystem)
@@ -282,7 +366,7 @@ bool AASMapSystemManager::ValidateLevel(TArray<FString>& OutErrors) const
 	return bValid;
 }
 
-void AASMapSystemManager::LogZoneOverlaps() const
+void UASMapGameFlowComponent::LogZoneOverlaps() const
 {
 	const UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
 	if (!Subsystem)
@@ -300,25 +384,7 @@ void AASMapSystemManager::LogZoneOverlaps() const
 	}
 }
 
-void AASMapSystemManager::HandleZoneRegistered(AASMapZone* Zone)
-{
-	if (bMapReady && Zone && !RuleEngine.IsZoneKnown(Zone->GetZoneId()))
-	{
-		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zone actor %s registered after init with unknown id '%s'; it is ignored by the rules."),
-			*Zone->GetName(), *Zone->GetZoneId().ToString());
-	}
-}
-
-void AASMapSystemManager::HandleZoneUnregistered(AASMapZone* Zone)
-{
-	if (bMapRunning && Zone)
-	{
-		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Zone actor %s (%s) unregistered while the map is running; location lookups will miss it."),
-			*Zone->GetName(), *Zone->GetZoneId().ToString());
-	}
-}
-
-void AASMapSystemManager::DumpState() const
+void UASMapGameFlowComponent::DumpState() const
 {
 	const UASMapStateComponent* State = MapState.Get();
 	if (!State)
@@ -329,7 +395,7 @@ void AASMapSystemManager::DumpState() const
 
 	const FASMapStateSnapshot& Snapshot = State->GetSnapshot();
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("=== Map state: ready=%d running=%d seed=%d match=%d phase=%s ==="),
-		Snapshot.bMapReady ? 1 : 0, Snapshot.bMapRunning ? 1 : 0, MatchSeed, Snapshot.MatchId,
+		Snapshot.bMapReady ? 1 : 0, Snapshot.bMapRunning ? 1 : 0, ActiveMatchSeed, Snapshot.MatchId,
 		*Snapshot.CurrentPhase.GetPhaseKey().ToString());
 
 	const TSet<FName> ZonesWithPlayers = BuildZonesWithPlayers();

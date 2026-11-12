@@ -6,9 +6,9 @@
 #include "EngineUtils.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
-#include "MapSystem/Zone/Core/ASMapDefinition.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
-#include "MapSystem/Zone/Manager/ASMapGameFlowComponent.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapGameFlowComponent.h"
 
 UASVisionSetupComponent::UASVisionSetupComponent()
 {

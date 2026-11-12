@@ -1,0 +1,428 @@
+﻿#include "MapSystem/Vision/ASFogDisplayComponent.h"
+
+// UASFogDisplayComponent 구현: 표시 확정과 페이드, 텍스처 업로드, 월드 안개 머티리얼과 포스트 프로세스.
+
+#include "Engine/LocalPlayer.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "MapSystem/Shared/ASMapCoords.h"
+#include "MapSystem/Vision/ASVisionDefinition.h"
+#include "MapSystem/Vision/ASFogMask.h"
+#include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
+#include "MapSystem/Vision/ASVisionSourceComponent.h"
+#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RHI.h"
+#include "TextureResource.h"
+
+void UASFogDisplayComponent::CommitLocalMaterialChannels(const FIntRect& Region)
+{
+	const FIntRect Clamped(
+		FMath::Clamp(Region.Min.X, 0, ResolutionX), FMath::Clamp(Region.Min.Y, 0, ResolutionY),
+		FMath::Clamp(Region.Max.X, 0, ResolutionX), FMath::Clamp(Region.Max.Y, 0, ResolutionY));
+	if (Clamped.Width() <= 0 || Clamped.Height() <= 0)
+	{
+		return;
+	}
+
+	for (int32 Y = Clamped.Min.Y; Y < Clamped.Max.Y; ++Y)
+	{
+		const int32 Start = Y * ResolutionX + Clamped.Min.X;
+		const int32 Width = Clamped.Width();
+		FMemory::Memcpy(DisplayShownAlpha.GetData() + Start, DisplayTargetAlpha.GetData() + Start, Width);
+		FMemory::Memcpy(DisplayFadeFromAlpha.GetData() + Start, DisplayTargetAlpha.GetData() + Start, Width);
+		FMemory::Memcpy(OthersShownAlpha.GetData() + Start, OthersTargetAlpha.GetData() + Start, Width);
+		FMemory::Memcpy(OthersFadeFromAlpha.GetData() + Start, OthersTargetAlpha.GetData() + Start, Width);
+	}
+}
+
+void UASFogDisplayComponent::ResolveExitedLocalRegion(const FIntRect& PreviousLocalRegion,
+	TArray<FIntRect>& OutUploadRegions)
+{
+	const FIntRect Previous(
+		FMath::Clamp(PreviousLocalRegion.Min.X, 0, ResolutionX), FMath::Clamp(PreviousLocalRegion.Min.Y, 0, ResolutionY),
+		FMath::Clamp(PreviousLocalRegion.Max.X, 0, ResolutionX), FMath::Clamp(PreviousLocalRegion.Max.Y, 0, ResolutionY));
+	if (Previous.Width() <= 0 || Previous.Height() <= 0)
+	{
+		return;
+	}
+
+	const FIntRect Overlap(
+		FMath::Max(Previous.Min.X, LocalRegion.Min.X), FMath::Max(Previous.Min.Y, LocalRegion.Min.Y),
+		FMath::Min(Previous.Max.X, LocalRegion.Max.X), FMath::Min(Previous.Max.Y, LocalRegion.Max.Y));
+	TArray<FIntRect, TInlineAllocator<4>> ExitedRegions;
+	auto AddIfValid = [&ExitedRegions](const FIntRect& Region)
+	{
+		if (Region.Width() > 0 && Region.Height() > 0)
+		{
+			ExitedRegions.Add(Region);
+		}
+	};
+
+	if (Overlap.Width() <= 0 || Overlap.Height() <= 0)
+	{
+		AddIfValid(Previous);
+	}
+	else
+	{
+		AddIfValid(FIntRect(Previous.Min.X, Previous.Min.Y, Previous.Max.X, Overlap.Min.Y));
+		AddIfValid(FIntRect(Previous.Min.X, Overlap.Max.Y, Previous.Max.X, Previous.Max.Y));
+		AddIfValid(FIntRect(Previous.Min.X, Overlap.Min.Y, Overlap.Min.X, Overlap.Max.Y));
+		AddIfValid(FIntRect(Overlap.Max.X, Overlap.Min.Y, Previous.Max.X, Overlap.Max.Y));
+	}
+
+	for (const FIntRect& Region : ExitedRegions)
+	{
+		for (int32 Y = Region.Min.Y; Y < Region.Max.Y; ++Y)
+		{
+			const int32 Start = Y * ResolutionX + Region.Min.X;
+			const int32 Width = Region.Width();
+			FMemory::Memcpy(ShownAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(FadeFromAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+
+			// 이탈한 셀은 더 이상 G/R 전용 영역이 아니다. 다음 프레임에 재진입해도
+			// 이전 로컬 시야의 밝은 값이 재사용되지 않도록 전부 현재 A 목표값으로 정리한다.
+			FMemory::Memcpy(DisplayRawAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(DisplayTargetAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(DisplayShownAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(DisplayFadeFromAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(OthersRawAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(OthersTargetAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(OthersShownAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+			FMemory::Memcpy(OthersFadeFromAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
+		}
+		OutUploadRegions.Add(Region);
+	}
+}
+
+void UASFogDisplayComponent::StartTeamFogFade(float FadeSeconds)
+{
+	if (bInitializeShownAlpha)
+	{
+		FMemory::Memcpy(ShownAlpha.GetData(), TargetAlpha.GetData(), TargetAlpha.Num());
+		for (int32 Y = LocalRegion.Min.Y; Y < LocalRegion.Max.Y; ++Y)
+		{
+			const int32 Start = Y * ResolutionX + LocalRegion.Min.X;
+			FMemory::Memcpy(DisplayShownAlpha.GetData() + Start, DisplayTargetAlpha.GetData() + Start, LocalRegion.Width());
+			FMemory::Memcpy(OthersShownAlpha.GetData() + Start, OthersTargetAlpha.GetData() + Start, LocalRegion.Width());
+		}
+		bInitializeShownAlpha = false;
+		FMemory::Memzero(PendingFadeTiles.GetData(), PendingFadeTiles.Num());
+		bHasPendingFade = false;
+		UploadTexture({ FIntRect(0, 0, ResolutionX, ResolutionY) });
+	}
+	else if (FadeSeconds <= 0.0f)
+	{
+		UpdateShownAlpha(1.0f);
+	}
+	else
+	{
+		// 진행 중인 타일도 현재 표시값에서 다시 보간한다.
+		for (int32 TileIndex = 0; TileIndex < PendingFadeTiles.Num(); ++TileIndex)
+		{
+			if (!PendingFadeTiles[TileIndex])
+			{
+				continue;
+			}
+			const FIntRect Region = TileRegion(TileIndex);
+			FIntRect LocalTileRegion = Region;
+			LocalTileRegion.Clip(LocalRegion);
+			bool bSettled = true;
+			for (int32 Y = Region.Min.Y; Y < Region.Max.Y; ++Y)
+			{
+				const int32 Start = Y * ResolutionX + Region.Min.X;
+				if (FMemory::Memcmp(ShownAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Region.Width()) != 0)
+				{
+					bSettled = false;
+					break;
+				}
+			}
+			if (bSettled && LocalTileRegion.Width() > 0 && LocalTileRegion.Height() > 0)
+			{
+				for (int32 Y = LocalTileRegion.Min.Y; Y < LocalTileRegion.Max.Y; ++Y)
+				{
+					const int32 Start = Y * ResolutionX + LocalTileRegion.Min.X;
+					if (FMemory::Memcmp(DisplayShownAlpha.GetData() + Start, DisplayTargetAlpha.GetData() + Start, LocalTileRegion.Width()) != 0
+						|| FMemory::Memcmp(OthersShownAlpha.GetData() + Start, OthersTargetAlpha.GetData() + Start, LocalTileRegion.Width()) != 0)
+					{
+						bSettled = false;
+						break;
+					}
+				}
+			}
+			// 이미 목표에 도달한 타일은 대기에서 뺀다.
+			if (bSettled)
+			{
+				PendingFadeTiles[TileIndex] = 0;
+				continue;
+			}
+			for (int32 Y = Region.Min.Y; Y < Region.Max.Y; ++Y)
+			{
+				const int32 Start = Y * ResolutionX + Region.Min.X;
+				FMemory::Memcpy(FadeFromAlpha.GetData() + Start, ShownAlpha.GetData() + Start, Region.Width());
+			}
+			if (LocalTileRegion.Width() > 0 && LocalTileRegion.Height() > 0)
+			{
+				for (int32 Y = LocalTileRegion.Min.Y; Y < LocalTileRegion.Max.Y; ++Y)
+				{
+					const int32 Start = Y * ResolutionX + LocalTileRegion.Min.X;
+					FMemory::Memcpy(DisplayFadeFromAlpha.GetData() + Start, DisplayShownAlpha.GetData() + Start, LocalTileRegion.Width());
+					FMemory::Memcpy(OthersFadeFromAlpha.GetData() + Start, OthersShownAlpha.GetData() + Start, LocalTileRegion.Width());
+				}
+			}
+		}
+		bHasPendingFade = PendingFadeTiles.Contains(1);
+		if (bHasPendingFade)
+		{
+			FadeStartTime = GetWorld()->GetTimeSeconds();
+		}
+	}
+}
+
+void UASFogDisplayComponent::AdvancePendingFade()
+{
+	// 타이머가 tick보다 먼저 온다.
+	if (bHasPendingFade)
+	{
+		const float FadeSeconds = VisionDefinition->Settings.FogFadeSeconds;
+		const float Fraction = FadeSeconds <= 0.0f ? 1.0f
+			: FMath::Clamp((GetWorld()->GetTimeSeconds() - FadeStartTime) / FadeSeconds, 0.0f, 1.0f);
+		UpdateShownAlpha(Fraction);
+	}
+}
+
+void UASFogDisplayComponent::UpdateShownAlpha(float Fraction)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASFogOfWar_FadeStep);
+
+	ShownChangedRegions.Reset();
+	for (int32 TileIndex = 0; TileIndex < PendingFadeTiles.Num(); ++TileIndex)
+	{
+		if (!PendingFadeTiles[TileIndex])
+		{
+			continue;
+		}
+		const FIntRect Region = TileRegion(TileIndex);
+		FIntRect Dirty;
+		bool bChanged = ASFogMask::LerpToward(ShownAlpha, FadeFromAlpha, TargetAlpha, ResolutionX, ResolutionY,
+			Fraction, Region, Dirty);
+		FIntRect LocalTileRegion = Region;
+		LocalTileRegion.Clip(LocalRegion);
+		if (LocalTileRegion.Width() > 0 && LocalTileRegion.Height() > 0)
+		{
+			auto LerpLocalAlpha = [&](TArray<uint8>& Shown, const TArray<uint8>& From, const TArray<uint8>& Target)
+			{
+				FIntRect LocalDirty;
+				if (ASFogMask::LerpToward(Shown, From, Target, ResolutionX, ResolutionY, Fraction, LocalTileRegion, LocalDirty))
+				{
+					if (bChanged)
+					{
+						Dirty.Union(LocalDirty);
+					}
+					else
+					{
+						Dirty = LocalDirty;
+					}
+					bChanged = true;
+				}
+			};
+			LerpLocalAlpha(DisplayShownAlpha, DisplayFadeFromAlpha, DisplayTargetAlpha);
+			LerpLocalAlpha(OthersShownAlpha, OthersFadeFromAlpha, OthersTargetAlpha);
+		}
+		if (bChanged)
+		{
+			ShownChangedRegions.Add(Dirty);
+		}
+		if (Fraction >= 1.0f)
+		{
+			PendingFadeTiles[TileIndex] = 0;
+		}
+	}
+	UploadTexture(ShownChangedRegions);
+	if (Fraction >= 1.0f)
+	{
+		bHasPendingFade = false;
+	}
+}
+
+void UASFogDisplayComponent::UploadLogicalChanges()
+{
+	if (bDebugMapRevealed)
+	{
+		return;
+	}
+
+	// 앞선 업로드로 동기화된 타일은 제외한다.
+	LogicalChangedRegions.RemoveAll([this](const FIntRect& Region)
+	{
+		for (int32 Y = Region.Min.Y; Y < Region.Max.Y; ++Y)
+		{
+			const int32 Start = Y * ResolutionX + Region.Min.X;
+			if (!UploadedVisibleCells.IsValidIndex(Start + Region.Width() - 1)
+				|| FMemory::Memcmp(UploadedVisibleCells.GetData() + Start, VisibleCells.GetData() + Start, Region.Width()) != 0)
+			{
+				return false;
+			}
+		}
+		return true;
+	});
+	if (!LogicalChangedRegions.IsEmpty())
+	{
+		UploadTexture(LogicalChangedRegions);
+	}
+}
+
+void UASFogDisplayComponent::UploadTexture(const TArray<FIntRect>& DirtyRegions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASFogOfWar_Upload);
+	if (!FogTexture || ResolutionX <= 0 || ResolutionY <= 0 || DirtyRegions.IsEmpty())
+	{
+		return;
+	}
+
+	// 모든 영역에 같은 행 간격을 쓰고 세로로 쌓아 한 번에 업로드한다.
+	int32 PitchWidth = 0;
+	int32 TotalRows = 0;
+	for (const FIntRect& Dirty : DirtyRegions)
+	{
+		PitchWidth = FMath::Max(PitchWidth, Dirty.Width());
+		TotalRows += Dirty.Height();
+	}
+	uint8* Pixels = new uint8[PitchWidth * TotalRows * 4];
+	FUpdateTextureRegion2D* Regions = new FUpdateTextureRegion2D[DirtyRegions.Num()];
+	int32 SourceY = 0;
+	for (int32 RegionIndex = 0; RegionIndex < DirtyRegions.Num(); ++RegionIndex)
+	{
+		const FIntRect& Dirty = DirtyRegions[RegionIndex];
+		Regions[RegionIndex] = FUpdateTextureRegion2D(Dirty.Min.X, Dirty.Min.Y, 0, SourceY, Dirty.Width(), Dirty.Height());
+		for (int32 Y = 0; Y < Dirty.Height(); ++Y)
+		{
+			for (int32 X = 0; X < Dirty.Width(); ++X)
+			{
+				uint8* Pixel = Pixels + ((SourceY + Y) * PitchWidth + X) * 4;
+				if (bDebugMapRevealed)
+				{
+					Pixel[0] = 255;
+					Pixel[1] = Pixel[2] = Pixel[3] = 0;
+					continue;
+				}
+				const int32 GridX = Dirty.Min.X + X;
+				const int32 GridY = Dirty.Min.Y + Y;
+				const int32 Index = GridY * ResolutionX + GridX;
+				// FogTexture는 PF_B8G8R8A8이다.
+				// B: 현재 로컬 팀 논리 시야 (0 = 시야 밖, 255 = 현재 시야).
+				// G/R/A: 기존 월드 안개와 미니맵의 페이드된 알파 표현.
+				Pixel[0] = VisibleCells.IsValidIndex(Index) && VisibleCells[Index] ? 255 : 0;
+				if (UploadedVisibleCells.IsValidIndex(Index))
+				{
+					UploadedVisibleCells[Index] = Pixel[0] ? 1 : 0;
+				}
+				const bool bLocal = GridX >= LocalRegion.Min.X && GridX < LocalRegion.Max.X
+					&& GridY >= LocalRegion.Min.Y && GridY < LocalRegion.Max.Y;
+				Pixel[1] = bLocal ? DisplayShownAlpha[Index] : ShownAlpha[Index]; // G
+				Pixel[2] = bLocal ? OthersShownAlpha[Index] : ShownAlpha[Index]; // R
+				Pixel[3] = ShownAlpha[Index];
+				if (bBossIntroActive)
+				{
+					const FVector2D WorldLocation = ASMapCoords::UVToWorld(
+						FVector2D((GridX + 0.5) / ResolutionX, (GridY + 0.5) / ResolutionY), FogWorldMin, GetFogWorldSize());
+					const float OpacityScale = GetBossIntroFogOpacityScale(WorldLocation);
+					for (int32 Channel = 1; Channel < 4; ++Channel)
+					{
+						Pixel[Channel] = static_cast<uint8>(FMath::RoundToInt(Pixel[Channel] * OpacityScale));
+					}
+				}
+			}
+		}
+		SourceY += Dirty.Height();
+	}
+
+	FogTexture->UpdateTextureRegions(
+		0,
+		static_cast<uint32>(DirtyRegions.Num()),
+		Regions,
+		static_cast<uint32>(PitchWidth * 4),
+		4,
+		Pixels,
+		[](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
+		{
+			delete[] SrcData;
+			delete[] Regions;
+		});
+}
+
+void UASFogDisplayComponent::UpdateWorldFog()
+{
+	UMaterialInterface* FogMaterial = VisionDefinition ? VisionDefinition->WorldFogMaterial.Get() : nullptr;
+	if (!FogMaterial || !FogTexture)
+	{
+		RemoveWorldFog();
+		return;
+	}
+
+	if (!WorldFogMaterial || WorldFogMaterial->Parent != FogMaterial)
+	{
+		WorldFogMaterial = UMaterialInstanceDynamic::Create(FogMaterial, GetOwner());
+		if (WorldFogVolume)
+		{
+			WorldFogVolume->Settings.WeightedBlendables.Array.Reset();
+			WorldFogVolume->Settings.AddBlendable(WorldFogMaterial, 1.0f);
+		}
+	}
+
+	UpdateLocalVisionParameters();
+
+	// 시야 정의나 해상도가 바뀌면 텍스처를 다시 생성한다.
+	WorldFogMaterial->SetTextureParameterValue(TEXT("FogTexture"), FogTexture);
+	const FVector2D WorldSize = GetFogWorldSize();
+	WorldFogMaterial->SetVectorParameterValue(TEXT("MapWorldMin"), FLinearColor(FogWorldMin.X, FogWorldMin.Y, 0.0f, 0.0f));
+	WorldFogMaterial->SetVectorParameterValue(TEXT("MapWorldSize"), FLinearColor(WorldSize.X, WorldSize.Y, 0.0f, 0.0f));
+
+	if (!WorldFogVolume)
+	{
+		// 로컬 표시 전용: 각 머신은 자기 팀의 안개를 그린다.
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = GetOwner();
+		SpawnParams.ObjectFlags |= RF_Transient;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+		WorldFogVolume = GetWorld()->SpawnActor<APostProcessVolume>(SpawnParams);
+		if (WorldFogVolume)
+		{
+			WorldFogVolume->SetReplicates(false);
+			WorldFogVolume->bUnbound = true;
+			WorldFogVolume->Priority = 1000.0f;
+			WorldFogVolume->Settings.AddBlendable(WorldFogMaterial, 1.0f);
+		}
+	}
+}
+
+void UASFogDisplayComponent::RemoveWorldFog()
+{
+	if (WorldFogVolume)
+	{
+		WorldFogVolume->Destroy();
+		WorldFogVolume = nullptr;
+	}
+	WorldFogMaterial = nullptr;
+}
+
+void UASFogDisplayComponent::UpdateLocalVisionParameters()
+{
+	// FogTexture와 같은 UpdateLocalMask Snapshot만 렌더링에 공개한다.
+	// 여기서 현재 Pawn 위치나 낮/밤 반경을 다시 계산하면, 텍스처와 서로 다른 시점의
+	// 시야가 섞여 대시·반경 축소 때 밝은 잔상이 생긴다.
+	if (WorldFogMaterial)
+	{
+		WorldFogMaterial->SetVectorParameterValue(TEXT("LocalVisionCenter"),
+			FLinearColor(LocalVisionCenter.X, LocalVisionCenter.Y, 0.0f, 0.0f));
+		WorldFogMaterial->SetScalarParameterValue(TEXT("LocalVisionRadius"), LocalVisionRadius);
+		WorldFogMaterial->SetScalarParameterValue(TEXT("LocalVisionSoftness"), LocalVisionSoftness);
+	}
+}

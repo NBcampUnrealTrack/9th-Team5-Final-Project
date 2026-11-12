@@ -1,35 +1,34 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
-#include "MapSystem/Zone/Core/ASMapRuleEngine.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
-#include "ASMapSystemManager.generated.h"
+#include "Components/ActorComponent.h"
+#include "Core/Framework/ASGameTypes.h"
+#include "MapSystem/Zone/ASMapRuleEngine.h"
+#include "MapSystem/Zone/ASMapTypes.h"
+#include "ASMapGameFlowComponent.generated.h"
 
-class AASMapSystemManager;
-class AASMapZone;
+class AASGameState;
 class UASMapDefinition;
 class UASMapStateComponent;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASManagerMapReadySignature, AASMapSystemManager*, Manager);
-
 /**
- * 서버 전용 맵 규칙 실행기.
- * InitializeMap -> (OnMapReady) -> StartMap -> HandlePhaseChanged ... -> StopMap.
- * 등록된 구역 액터를 검증하고 낮/밤 시작에 위험도 규칙을 적용한다.
+ * 구역 시스템의 흐름과 맵 규칙을 처리하는 서버 전용 통합 지점.
+ * GameMode의 기본 서브오브젝트로 추가한 뒤 맵 설정을 구성한다.
+ * 등록된 구역 액터와 공유 맵 상태를 초기화·검증하고, 준비되면 맵을 시작한다.
+ * AASGameState의 낮/밤 단계에 위험도 규칙을 적용하고 결과 시 맵을 중지한다.
  * 현재 상태는 GameState의 UASMapStateComponent에만 보관한다.
  */
-UCLASS(Blueprintable, NotPlaceable)
-class APOCALYPSESURVIVAL_API AASMapSystemManager : public AActor
+UCLASS(ClassGroup = (AS), meta = (BlueprintSpawnableComponent))
+class APOCALYPSESURVIVAL_API UASMapGameFlowComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	AASMapSystemManager();
+	UASMapGameFlowComponent();
 
 	/**
 	 * 설정과 공유 상태를 연결하고 구역을 등록·검증한다.
-	 * 성공하면 OnMapReady를 브로드캐스트한다. 실패하면 오류를 로그와 GetValidationErrors에 남긴다.
+	 * 성공하면 맵을 시작하고 현재 단계를 적용한다. 실패하면 오류를 로그와 GetValidationErrors에 남긴다.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Map")
 	bool InitializeMap(UASMapDefinition* InMapDefinition, UASMapStateComponent* InMapState);
@@ -47,23 +46,21 @@ public:
 	void StopMap();
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	bool GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const;
-
-	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	FName FindZoneAtLocation(const FVector& Location) const;
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	bool IsMapReady() const { return bMapReady; }
+	bool IsMapReady() const;
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	bool IsMapRunning() const { return bMapRunning; }
+	bool IsMapRunning() const;
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	int32 GetMatchSeed() const { return MatchSeed; }
+	int32 GetMatchSeed() const { return ActiveMatchSeed; }
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	TArray<FString> GetValidationErrors() const { return ValidationErrors; }
 
+	/** 시야와 구역 효과 컴포넌트도 이 정의에서 자기 설정을 가져온다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	UASMapDefinition* GetMapDefinition() const { return MapDefinition; }
 
@@ -74,13 +71,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
 	void DumpState() const;
 
-	UPROPERTY(BlueprintAssignable, Category = "AS|Map")
-	FASManagerMapReadySignature OnMapReady;
+	/** 맵 규칙을 재시작하고 현재 낮/밤 단계를 다시 적용한다. 시드 0은 무작위 시드를 고른다. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Map")
+	void RestartMap(int32 NewSeed);
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<UASMapDefinition> MapDefinition;
+
+	/** 0이면 시작 시 무작위 시드를 고른다. 같은 선택을 재현하려면 값을 지정한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map")
+	int32 MatchSeed = 0;
+
 private:
+	UFUNCTION()
+	void HandleGamePhaseChanged(EGamePhase NewPhase);
+
+	void ApplyCurrentPhase();
+
 	/** 수정한 스냅샷을 MapState에 다시 기록한다. 구역 변경 알림은 MapState가 보낸다. */
 	void WriteSnapshot(const FASMapStateSnapshot& WorkingState);
 	bool ValidateLevel(TArray<FString>& OutErrors) const;
@@ -92,20 +103,15 @@ private:
 	/** 서버에서 생존 플레이어가 있는 구역을 조사한다. */
 	TSet<FName> BuildZonesWithPlayers() const;
 
-	void HandleZoneRegistered(AASMapZone* Zone);
-	void HandleZoneUnregistered(AASMapZone* Zone);
-
 	UPROPERTY(Transient)
-	TObjectPtr<UASMapDefinition> MapDefinition;
+	TWeakObjectPtr<AASGameState> GameState;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UASMapStateComponent> MapState;
 
 	FASMapRuleEngine RuleEngine;
 	TArray<FString> ValidationErrors;
-	FDelegateHandle ZoneRegisteredHandle;
-	FDelegateHandle ZoneUnregisteredHandle;
-	int32 MatchSeed = 0;
-	bool bMapReady = false;
-	bool bMapRunning = false;
+
+	/** 설정 시드와 구분하여 현재 매치에서 실제로 사용한 시드를 보관한다. */
+	int32 ActiveMatchSeed = 0;
 };

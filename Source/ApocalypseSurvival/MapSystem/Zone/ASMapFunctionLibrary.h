@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
+#include "MapSystem/Zone/ASMapTypes.h"
 #include "ASMapFunctionLibrary.generated.h"
 
 class APawn;
@@ -29,20 +29,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map", meta = (WorldContext = "WorldContextObject"))
 	static FName FindZoneIdAtLocation(const UObject* WorldContextObject, const FVector& Location);
-
-	/** 월드 공간 스폰 지점과 구역 정보. None이면 모든 등록 구역, 알 수 없는 ID면 빈 목록을 반환한다. */
-	UFUNCTION(BlueprintPure, Category = "AS|Map", meta = (WorldContext = "WorldContextObject"))
-	static TArray<FASZoneSpawnPoint> GetZoneSpawnPoints(const UObject* WorldContextObject, FName ZoneId);
-
-	/** 월드 공간 리스폰 지점과 구역 정보. None이면 모든 등록 구역, 알 수 없는 ID면 빈 목록을 반환한다. */
-	UFUNCTION(BlueprintPure, Category = "AS|Map", meta = (WorldContext = "WorldContextObject"))
-	static TArray<FASZoneSpawnPoint> GetZoneRespawnPoints(const UObject* WorldContextObject, FName ZoneId);
-
-	UFUNCTION(BlueprintPure, Category = "AS|Map", meta = (WorldContext = "WorldContextObject"))
-	static FText GetZoneDisplayName(const UObject* WorldContextObject, FName ZoneId);
-
-	UFUNCTION(BlueprintPure, Category = "AS|Map", meta = (WorldContext = "WorldContextObject"))
-	static FLinearColor GetDangerColor(const UObject* WorldContextObject, int32 DangerLevel);
 
 	/** 공유 스냅샷에서 가져온 구역 이름과 위험도. */
 	static FASZoneHudInfo GetZoneHudInfo(const UObject* WorldContextObject, FName ZoneId);

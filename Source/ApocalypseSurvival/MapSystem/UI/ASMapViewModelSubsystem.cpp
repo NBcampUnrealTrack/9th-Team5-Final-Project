@@ -1,16 +1,87 @@
 ﻿#include "MapSystem/UI/ASMapViewModelSubsystem.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "EngineUtils.h"
+#include "Items/Loot/ASLootChest.h"
+#include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "MassCommonFragments.h"
+#include "MassEntityQuery.h"
+#include "MassEntitySubsystem.h"
+#include "MassExecutionContext.h"
+#include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MVVMGameSubsystem.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASZoneHudViewModel.h"
 
 namespace ASMapViewModelSubsystemPrivate
 {
 	constexpr double ZoneHudHoldSeconds = 1.0;
+	constexpr double MarkerRefreshInterval = 0.1;
+
+	void RefreshMassEnemyMarkerLocations(UWorld* World, TArray<FVector>& Locations)
+	{
+		UMassEntitySubsystem* Subsystem = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+		if (!Subsystem)
+		{
+			Locations.Reset();
+			return;
+		}
+
+		FMassEntityManager& EntityManager = Subsystem->GetMutableEntityManager();
+		if (EntityManager.IsProcessing())
+		{
+			return;
+		}
+
+		Locations.Reset();
+		FMassEntityQuery Query(EntityManager.AsShared());
+		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement<FASMassMonsterFogVisibilityFragment>(EMassFragmentAccess::ReadOnly);
+		FMassExecutionContext Context(EntityManager, 0.0f, false);
+		Query.ForEachEntityChunk(Context, [&Locations](FMassExecutionContext& ChunkContext)
+		{
+			const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
+			const TConstArrayView<FASMassMonsterHealthFragment> Healths = ChunkContext.GetFragmentView<FASMassMonsterHealthFragment>();
+			const TConstArrayView<FASMassMonsterFogVisibilityFragment> FogStates = ChunkContext.GetFragmentView<FASMassMonsterFogVisibilityFragment>();
+			for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+			{
+				if (Healths[EntityIt].CurrentHealth > 0.0f && FogStates[EntityIt].bInitialized && FogStates[EntityIt].bVisibleToLocalTeam)
+				{
+					Locations.Add(Transforms[EntityIt].GetTransform().GetLocation());
+				}
+			}
+		});
+	}
+
+	void RefreshLootChestMarkerLocations(UWorld* World, const AASFogOfWarManager* FogManager, TArray<FVector>& Locations)
+	{
+		Locations.Reset();
+		if (!World || !FogManager || !FogManager->HasLocalVisionMask())
+		{
+			return;
+		}
+
+		for (TActorIterator<AASLootChest> It(World); It; ++It)
+		{
+			const AASLootChest* Chest = *It;
+			if (!IsValid(Chest) || Chest->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+
+			const FVector Location = Chest->GetActorLocation();
+			if (FogManager->IsLocationVisibleLocally(Location))
+			{
+				Locations.Add(Location);
+			}
+		}
+	}
 
 	UMVVMViewModelCollectionObject* GetCollection(const UWorld* World)
 	{
@@ -32,6 +103,29 @@ UASMapViewModelSubsystem* UASMapViewModelSubsystem::Get(const UObject* WorldCont
 {
 	const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
 	return World ? World->GetSubsystem<UASMapViewModelSubsystem>() : nullptr;
+}
+
+const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarkerData()
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return MarkerData;
+	}
+
+	// 위젯의 요청이 없으면 월드를 조회하지 않는다. 일시 정지 중에도 갱신 간격을 유지한다.
+	const double Now = World->GetRealTimeSeconds();
+	if (LastMarkerRefreshTime < 0.0 || Now < LastMarkerRefreshTime
+		|| Now - LastMarkerRefreshTime >= ASMapViewModelSubsystemPrivate::MarkerRefreshInterval)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ASMapWidget_CollectMarkers);
+		LastMarkerRefreshTime = Now;
+		const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
+		const AASFogOfWarManager* FogManager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
+		ASMapViewModelSubsystemPrivate::RefreshMassEnemyMarkerLocations(World, MarkerData.MassEnemyMarkerLocations);
+		ASMapViewModelSubsystemPrivate::RefreshLootChestMarkerLocations(World, FogManager, MarkerData.LootChestMarkerLocations);
+	}
+	return MarkerData;
 }
 
 bool UASMapViewModelSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -66,6 +160,8 @@ void UASMapViewModelSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void UASMapViewModelSubsystem::Deinitialize()
 {
 	UnregisterViewModels();
+	MarkerData = FMarkerData();
+	LastMarkerRefreshTime = -1.0;
 	Super::Deinitialize();
 }
 
