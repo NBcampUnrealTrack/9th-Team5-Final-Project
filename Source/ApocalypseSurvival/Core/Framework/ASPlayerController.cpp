@@ -17,6 +17,7 @@
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/UI/ASInGameMenuWidget.h"
+#include "Core/UI/ASUIManagerSubsystem.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "GAS/ASAbilitySystemComponent.h"
@@ -25,21 +26,32 @@
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/Crafting/ASCraftingComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputActionValue.h"
+#include "InputMappingContext.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "NiagaraFunctionLibrary.h"
+#include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
+	{
+		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
+		{
+			UI->CloseAllScreens(false);
+			UI->CloseAllHUDs();
+		}
+	}
 	if (IsLocalController())
 	{
 		TArray<UUserWidget*> Widgets;
@@ -52,11 +64,25 @@ void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
+{
+	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
+	{
+		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
+		{
+			UI->CloseAllScreens(false);
+			UI->CloseAllHUDs();
+		}
+	}
+	Super::PreClientTravel(PendingURL, TravelType, bIsSeamlessTravel);
+}
+
 AASPlayerController::AASPlayerController()
 {
 	PathFollowingComponent = CreateDefaultSubobject<UPathFollowingComponent>(TEXT("PathFollowingComponent"));
 	ItemInteractionComponent = CreateDefaultSubobject<UASItemInteractionComponent>(TEXT("ItemInteractionComponent"));
 	InventoryComponent = CreateDefaultSubobject<UASInventoryComponent>(TEXT("InventoryComponent"));
+	CraftingComponent = CreateDefaultSubobject<UASCraftingComponent>(TEXT("CraftingComponent"));
 	AttackMoveComponent = CreateDefaultSubobject<UASPlayerAttackMoveComponent>(TEXT("AttackMoveComponent"));
 	PlayerCameraManagerClass = AASPlayerCameraManager::StaticClass();
 	InGameMenuWidgetClass = UASInGameMenuWidget::StaticClass();
@@ -65,6 +91,48 @@ AASPlayerController::AASPlayerController()
 
 	bShowMouseCursor = true;
 	DefaultMouseCursor = EMouseCursor::Default;
+	QuickSlotActions.SetNum(UASInventoryComponent::QuickSlotCount);
+}
+
+void AASPlayerController::ToggleCrafting()
+{
+	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
+	if (!CraftingComponent->IsCraftingOpen())
+	{
+		OnStop();
+		OnMoveCompleted();
+		ItemInteractionComponent->CloseLoot();
+	}
+	ItemInteractionComponent->CloseInventory();
+	CraftingComponent->ToggleCrafting();
+}
+
+bool AASPlayerController::PrepareForModuleMenu()
+{
+	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return false;
+	ItemInteractionComponent->CloseInventory();
+	CraftingComponent->CloseCrafting();
+	ItemInteractionComponent->CloseLoot();
+	OnMoveCompleted();
+	OnStop();
+	OnCameraCenterCompleted();
+	bHasPendingAttackMoveRequest = false;
+	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent())
+	{
+		if (Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
+		if (AbilityInputConfig)
+			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
+				Abilities->AbilityInputTagReleased(Entry.InputTag);
+	}
+	FlushPressedKeys();
+	return true;
+}
+
+void AASPlayerController::ToggleInventory()
+{
+	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
+	OnMoveCompleted();
+	ItemInteractionComponent->ToggleInventory();
 }
 
 void AASPlayerController::PostInitializeComponents()
@@ -79,6 +147,8 @@ void AASPlayerController::PostInitializeComponents()
 
 void AASPlayerController::HandlePossessedPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
 {
+	ItemInteractionComponent->CloseInventory();
+	CraftingComponent->CloseCrafting();
 	AttackMoveComponent->CancelAttackMove();
 	ItemInteractionComponent->CancelPendingInteraction();
 	ItemInteractionComponent->CloseLoot();
@@ -138,6 +208,16 @@ void AASPlayerController::SetupInputComponent()
 		EnhancedInputComponent->BindAction(ToggleMapAction, ETriggerEvent::Started, this, &AASPlayerController::OnToggleMap);
 	}
 
+	if (ToggleInventoryAction)
+		EnhancedInputComponent->BindAction(ToggleInventoryAction, ETriggerEvent::Started, this, &ThisClass::ToggleInventory);
+	if (ToggleItemNamesAction)
+		EnhancedInputComponent->BindAction(ToggleItemNamesAction, ETriggerEvent::Started, this, &ThisClass::OnToggleItemNames);
+	for (int32 Index = 0; Index < FMath::Min(QuickSlotActions.Num(), UASInventoryComponent::QuickSlotCount); ++Index)
+	{
+		if (QuickSlotActions[Index])
+			EnhancedInputComponent->BindAction(QuickSlotActions[Index], ETriggerEvent::Started, this, &ThisClass::OnQuickSlotPressed, Index);
+	}
+
 	// 어빌리티 입력은 목록을 돌며 건다. 키마다 함수를 만들지 않고, 태그를 인자로 같이 넘긴다.
 	// Started 는 누른 순간 한 번이라 "한 번 누름 = 한 번 발동"이 된다.
 	if (IsValid(AbilityInputConfig))
@@ -161,16 +241,68 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	if (bBossIntroInputBlocked) return true;
 	if (IsLocalController() && Params.Key == EKeys::Escape && Params.Event == IE_Pressed && !IsResultPhase())
 	{
+		if (ItemInteractionComponent->IsInventoryOpen())
+		{
+			ItemInteractionComponent->CloseInventory();
+			return true;
+		}
+		if (CraftingComponent->IsCraftingOpen())
+		{
+			CraftingComponent->CloseCrafting();
+			return true;
+		}
 		ToggleInGameMenu();
 		return true;
 	}
 	return Super::InputKey(Params);
 }
 
+TArray<FKey> AASPlayerController::GetMappedActionKeys(const UInputAction* Action) const
+{
+	TArray<FKey> Keys;
+	if (!Action || !DefaultMappingContext) return Keys;
+	const UASLocalSettingsSubsystem* Settings = GetLocalPlayer() ? GetLocalPlayer()->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+	const TArray<FEnhancedActionKeyMapping>& Mappings = DefaultMappingContext->GetMappings();
+	for (int32 Index = 0; Index < Mappings.Num(); ++Index)
+	{
+		if (Mappings[Index].Action == Action)
+			Keys.AddUnique(Settings ? Settings->GetMappedKey(DefaultMappingContext, Index) : Mappings[Index].Key);
+	}
+	return Keys;
+}
+
+bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
+{
+	return GetMappedActionKeys(ToggleInventoryAction).Contains(Key);
+}
+
+FKey AASPlayerController::GetQuickSlotKey(int32 SlotIndex) const
+{
+	if (!QuickSlotActions.IsValidIndex(SlotIndex)) return FKey();
+	for (const FKey& Key : GetMappedActionKeys(QuickSlotActions[SlotIndex]))
+		if (Key.IsValid() && !Key.IsGamepadKey()) return Key;
+	return FKey();
+}
+
+void AASPlayerController::OnQuickSlotPressed(int32 SlotIndex)
+{
+	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()
+		|| CraftingComponent->IsCraftingOpen() || IsPawnCombatControlBlocked()) return;
+	ItemInteractionComponent->ActivateSlotFromKey(SlotIndex);
+}
+
+void AASPlayerController::OnToggleItemNames()
+{
+	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
+	ItemInteractionComponent->ToggleDroppedItemNames();
+}
+
 void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 {
+	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (bBossIntroInputBlocked || IsResultPhase()) return;
 	if (IsInGameMenuOpen()) return;
+	if (IsPawnCombatControlBlocked()) return;
 	// 현재 Ability Set에 장착된 일반 공격 GA 하나만 A 입력을 받는다.
 	// Attack Move GA만 컴포넌트를 무장하며, Directional Attack은 이동·타깃 탐색을 전혀 시작하지 않는다.
 	if (InputTag.MatchesTagExact(ASGameplayTags::InputTag_Attack_Prepare))
@@ -290,6 +422,17 @@ bool AASPlayerController::IsPawnDead() const
 	return IsValid(PlayerCharacter) && PlayerCharacter->IsDead();
 }
 
+bool AASPlayerController::IsPawnCombatControlBlocked() const
+{
+	const UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
+	return AbilitySystemComponent
+		&& (AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound));
+}
+
 UASAbilitySystemComponent* AASPlayerController::GetPawnAbilitySystemComponent() const
 {
 	return Cast<UASAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetPawn()));
@@ -324,6 +467,11 @@ void AASPlayerController::CancelMovementForCommittedAbility()
 
 void AASPlayerController::HandleAttackMoveRequest(const FASPrimaryAttackRequest& Request)
 {
+	if (IsPawnCombatControlBlocked())
+	{
+		return;
+	}
+
 	PendingAttackMoveTarget = Request.Target;
 	PendingAttackMoveTargetLocation = Request.TargetLocation;
 	PendingAttackMoveMassTargetNetworkId = Request.MassTargetNetworkId;
@@ -351,6 +499,11 @@ bool AASPlayerController::ConsumeAttackMoveRequest(AActor*& OutTarget, FVector& 
 
 void AASPlayerController::TryActivatePrimaryAttack()
 {
+	if (IsPawnCombatControlBlocked())
+	{
+		return;
+	}
+
 	UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
 	if (!AbilitySystemComponent)
 	{
@@ -413,12 +566,21 @@ void AASPlayerController::ServerDebugGiveWeapon_Implementation(FName WeaponName)
 #endif
 }
 
+void AASPlayerController::ServerDebugGiveItem_Implementation(FName ItemName, int32 Quantity)
+{
+#if !UE_BUILD_SHIPPING
+	UASCheatManager::GiveItemToPlayer(this, ItemName, Quantity);
+#endif
+}
+
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
 	if (IsResultPhase())
 	{
+		ItemInteractionComponent->CloseInventory();
+		CraftingComponent->CloseCrafting();
 		if (IsInGameMenuOpen()) CloseInGameMenu();
 		return;
 	}
@@ -427,12 +589,14 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 		return;
 	}
 
-	UpdateCameraEdgeScroll(DeltaTime);
+	if (!CraftingComponent->IsCraftingOpen() && !ItemInteractionComponent->IsInventoryOpen()) UpdateCameraEdgeScroll(DeltaTime);
 }
 
 bool AASPlayerController::IsInGameMenuOpen() const
 {
-	return InGameMenuWidget && InGameMenuWidget->IsInViewport();
+	const ULocalPlayer* Local = GetLocalPlayer();
+	const UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	return UI && UI->GetScreen(TEXT("InGameMenu"));
 }
 
 bool AASPlayerController::IsResultPhase() const
@@ -451,9 +615,11 @@ void AASPlayerController::ToggleInGameMenu()
 		return;
 	}
 	if (IsResultPhase() || !InGameMenuWidgetClass) return;
-	InGameMenuWidget = CreateWidget<UASInGameMenuWidget>(this, InGameMenuWidgetClass);
-	if (!InGameMenuWidget) return;
-	bCursorVisibleBeforeMenu = bShowMouseCursor;
+	ULocalPlayer* Local = GetLocalPlayer();
+	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI) return;
+	ItemInteractionComponent->CloseInventory();
+	CraftingComponent->CloseCrafting();
 	OnMoveCompleted();
 	OnStop();
 	bHasPendingAttackMoveRequest = false;
@@ -470,27 +636,20 @@ void AASPlayerController::ToggleInGameMenu()
 			}
 		}
 	}
-	InGameMenuWidget->AddToViewport(20);
-	FInputModeUIOnly InputMode;
-	InputMode.SetWidgetToFocus(InGameMenuWidget->TakeWidget());
-	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	SetInputMode(InputMode);
-	bShowMouseCursor = true;
+	UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20);
 }
 
 void AASPlayerController::CloseInGameMenu()
 {
-	if (!IsLocalController() || !InGameMenuWidget) return;
-	InGameMenuWidget->RemoveFromParent();
-	InGameMenuWidget = nullptr;
-	// The result screen owns focus once the match has ended.
-	if (IsResultPhase()) return;
-	FInputModeGameAndUI InputMode;
-	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
-	InputMode.SetHideCursorDuringCapture(false);
-	SetInputMode(InputMode);
-	bShowMouseCursor = bCursorVisibleBeforeMenu;
-	UWidgetBlueprintLibrary::SetFocusToGameViewport();
+	if (!IsLocalController()) return;
+	if (ULocalPlayer* Local = GetLocalPlayer())
+	{
+		// The result screen owns focus once the match has ended.
+		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
+		{
+			UI->CloseScreen(TEXT("InGameMenu"), !IsResultPhase());
+		}
+	}
 }
 
 AASPlayerCameraManager* AASPlayerController::GetASPlayerCameraManager() const
@@ -535,7 +694,7 @@ bool AASPlayerController::GetCursorPlaneLocation(FVector& OutLocation) const
 
 void AASPlayerController::RequestMoveTo(const FVector& Destination)
 {
-	if (bBossIntroInputBlocked || IsResultPhase()) return;
+	if (bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked()) return;
 	if (!IsValid(GetPawn()))
 	{
 		return;
@@ -570,6 +729,9 @@ void AASPlayerController::ServerAcknowledgeBossIntro_Implementation(AASBossEncou
 void AASPlayerController::SetBossIntroInputBlocked(bool bBlocked)
 {
 	if (bBossIntroInputBlocked == bBlocked) return;
+	if (bBlocked && GetLocalPlayer())
+		if (UASUIManagerSubsystem* UI = GetLocalPlayer()->GetSubsystem<UASUIManagerSubsystem>()) UI->CloseScreen(TEXT("ModuleMenu"), false);
+	if (bBlocked) { CraftingComponent->CloseCrafting(); ItemInteractionComponent->CloseInventory(); }
 	if (bBlocked)
 	{
 		bFullTickBeforeBossIntro = bShouldPerformFullTickWhenPaused;
@@ -585,9 +747,10 @@ void AASPlayerController::SetBossIntroInputBlocked(bool bBlocked)
 
 void AASPlayerController::OnMoveStarted()
 {
+	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (IsInGameMenuOpen()) return;
 	bInteractionClickHeld = false;
-	if (IsPawnDead() || ItemInteractionComponent->IsLootOpen()) return;
+	if (IsPawnCombatControlBlocked() || ItemInteractionComponent->IsLootOpen()) return;
 
 	// MoveAction은 우클릭 기본 이동 전용이다. 조준 상태와 무관하게 항상 이동한다.
 	if (UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
@@ -646,9 +809,11 @@ void AASPlayerController::DebugSetRightClickAttack(const bool bEnabled)
 
 void AASPlayerController::OnMoveHeld()
 {
+	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (IsInGameMenuOpen()) return;
 	if (AttackMoveComponent->HasActiveCommand()) return;
-	if (IsPawnDead() || bInteractionClickHeld || ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
+	if (IsPawnCombatControlBlocked() || bInteractionClickHeld
+		|| ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
 	// 매 프레임 길을 다시 찾는 것은 낭비라서 누르고 있는 동안에는 간격을 둔다.
 	if (GetWorld()->GetTimeSeconds() - LastMoveRequestTime < HeldMoveInterval)
 	{
@@ -669,6 +834,12 @@ void AASPlayerController::OnMoveCompleted()
 
 void AASPlayerController::OnStop()
 {
+	// 경직/넉다운 중 입력 해제 이벤트가 Root Motion 넉백까지 중단하면 안 된다.
+	if (IsPawnCombatControlBlocked())
+	{
+		return;
+	}
+
 	AttackMoveComponent->CancelAttackMove();
 	ItemInteractionComponent->CancelPendingInteraction();
 	StopMovement();
@@ -714,6 +885,10 @@ void AASPlayerController::DebugUnlockZoom(bool bEnabled)
 
 void AASPlayerController::OnCameraZoom(const FInputActionValue& Value)
 {
+	// GameAndUI can forward unhandled wheel input from the UI to gameplay.
+	if (ItemInteractionComponent->IsInventoryOpen() || ItemInteractionComponent->IsLootOpen()
+		|| CraftingComponent->IsCraftingOpen() || IsInGameMenuOpen()) return;
+
 	if (AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager())
 	{
 		CameraManager->AddZoomInput(Value.Get<float>());

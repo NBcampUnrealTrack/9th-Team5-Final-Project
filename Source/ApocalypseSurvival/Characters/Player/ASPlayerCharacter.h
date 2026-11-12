@@ -5,6 +5,7 @@
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "GameplayTagContainer.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetable.h"
+#include "Engine/StreamableManager.h"
 #include "ASPlayerCharacter.generated.h"
 
 class UASAbilitySet;
@@ -18,9 +19,11 @@ struct FOnAttributeChangeData;
 class UInputAction;
 class UInputMappingContext;
 class UGameplayAbility;
+class USkeletalMesh;
 class UAnimInstance;
 class UAnimMontage;
 class UASItemDefinition;
+class AASBossSpiderWebTrap;
 struct FGameplayEventData;
 
 /**
@@ -89,6 +92,14 @@ public:
 	/** 피격 경직 또는 넉다운으로 조작이 잠시 제한되어 있는가. */
 	UFUNCTION(BlueprintPure, Category = "Combat|Impact")
 	bool IsStaggered() const;
+
+	/** 거미줄 등 특수 기믹에 완전히 속박되어 있는가. */
+	UFUNCTION(BlueprintPure, Category = "Combat|Status")
+	bool IsWebBound() const;
+
+	/** 거미줄 Trap이 서버에서 속박을 적용할 때 현재 탈출 입력의 검증 주체를 연결한다. */
+	void SetActiveWebTrap(AASBossSpiderWebTrap* InTrap);
+	void ClearActiveWebTrap(AASBossSpiderWebTrap* ExpectedTrap);
 
 	/** 서버 전용. 피해가 정상 적용된 뒤, ImpactPreset에 따라 제어 반응을 적용한다. */
 	void ApplyImpactReaction(const FASCombatImpactContext& ImpactContext);
@@ -187,7 +198,15 @@ public:
 	UFUNCTION(Exec)
 	void DebugShowSelectedCharacter();
 
+	/** 이 캐릭터 외형에서 해당 소켓에 붙는 무기의 크기 배율. 지정이 없으면 1.0 */
+	float GetEquippedWeaponScale(const FName SocketName) const
+	{
+		const float* Found = EquippedWeaponScaleBySocket.Find(SocketName);
+		return Found ? *Found : 1.0f;
+	}
+
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** ASC 연결이 끝난 뒤. 체력과 사망 태그 구독을 여기서 건다. */
@@ -207,6 +226,21 @@ protected:
 	/** 피격 경직 시작/종료 시 모든 머신에서 호출된다. 넉다운 여부는 IsStaggered와 State.KnockedDown 태그로 확인한다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Impact")
 	void OnStaggerChanged(bool bStaggered);
+	
+	/**
+	* 체력이 줄었을 때 모든 머신에서 불린다. 히트 플래시, 추가형 움찔 모션 같은 보이는 것만 BP에서 붙인다.
+	* 조작은 막지 않는다. 경직·넉다운은 OnStaggerChanged가 따로 처리한다.
+	*/
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|HitReact")
+	void OnHitReact(float DamageAmount);
+	
+	/** 무적 상태가 바뀔 때 모든 머신에서 불린다. 리스폰 보호 깜빡임 같은 보이는 것만 BP에서 붙인다. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Invulnerable")
+	void OnInvulnerableChanged(bool bInvulnerable);
+
+	/** 거미줄 속박 시작/종료 시 모든 머신에서 호출된다. 탈출 입력 UI와 구속 연출은 BP에서 붙인다. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Status")
+	void OnWebBoundChanged(bool bWebBound);
 
 	/** 쓰러진 뒤 사망까지 걸리는 시간 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "1.0", Units = "s"))
@@ -227,6 +261,24 @@ protected:
 	// 회전 시작 직후 남은 가속도로 회전이 취소되지 않도록 검사를 미루는 시간 (임시)
 	UPROPERTY(EditDefaultsOnly, Category="Movement")
 	float TurnCancelGraceTime = 0.15f;
+
+	/**
+	 * 캐릭터 외형별 장착 무기 크기 배율. 키는 무기 소켓 이름(아이템 정의의 EquippedSocketName).
+	 * 지정이 없으면 1.0. 무기 BP 크기에 곱해진다. 체격이 다른 외형에서 무기가 몸을 뚫을 때 줄이는 용도 (임시값)
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Equipment")
+	TMap<FName, float> EquippedWeaponScaleBySocket;
+	
+	/**
+	 * 외형 메시(EquipmentAttach 태그 메시)에 넣을 메시. Soft 참조라 로스터가 로드돼도 같이 로드되지 않는다.
+	 * 비어 있으면 BP 컴포넌트에 지정된 메시를 그대로 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	TSoftObjectPtr<USkeletalMesh> VisualMeshAsset;
+
+	/** 외형 메시에 넣을 애님 BP (리타겟 ABP). 애님 BP도 리타게터 → IK Rig → 미리보기 메시로 외형을 끌고 오므로 Soft로 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	TSoftClassPtr<UAnimInstance> VisualAnimClass;
 	
 	/** 부활에 걸리는 시간 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "0.1", Units = "s"))
@@ -255,6 +307,22 @@ protected:
 	/* 관전 중 다음 파티원 화면으로 넘기기 (좌클릭) */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> SpectateNextAction;
+
+	/** WebBound 상태일 때만 직접 서버 RPC로 전달하는 탈출 입력이다. 일반 GAS 입력에는 넣지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> BreakFreeAction;
+
+	/** IA_BreakFree를 포함한 별도 Mapping Context다. 일반 전투 입력과 분리한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputMappingContext> BreakFreeMappingContext;
+	
+	/** 이 값보다 작은 피해는 피격 연출을 생략한다 (도트 피해 등으로 매 틱 깜빡이지 않게, 임시) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitReact", meta = (ClampMin = "0.0"))
+	float HitReactMinDamage = 1.0f;
+
+	/** 피격 연출 최소 간격(초). 여러 마리에게 동시에 맞아도 과하게 반복되지 않게 (임시) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitReact", meta = (ClampMin = "0.0", Units = "s"))
+	float HitReactCooldown = 0.15f;
 	
 	// 레벨업 순간 호출 (서버, 클라 모두). 화면 문구 같은 보이는 것은 BP에서 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Progression")
@@ -270,6 +338,15 @@ private:
 
 	void InitAbilitySystemFromPlayerState();
 	void UnbindDeathDelegates();
+	
+	/** 외형 메시와 애님 BP를 비동기로 불러온다. 모든 머신에서 각자 부른다. */
+	void LoadVisualMeshAsync();
+
+	/** 비동기 로드가 끝나면 외형 메시에 적용한다. 서버는 먼저 붙은 무기를 외형 손으로 옮긴다. */
+	void OnVisualMeshLoaded();
+
+	/** 로드 중인 외형 에셋 핸들. 캐릭터가 사라질 때 취소한다. */
+	TSharedPtr<FStreamableHandle> VisualMeshLoadHandle;
 
 	/**
 	 * 서버 전용. 체력이 0 이 되면 ASC 에 GameplayEvent.Death 를 보낸다. Lyra 와 같다.
@@ -277,6 +354,12 @@ private:
 	 * 어빌리티가 부여돼 있지 않으면 연출 없이 두 단계를 바로 실행한다.
 	 */
 	void HandleHealthChanged(const FOnAttributeChangeData& Data);
+	
+	/** 모든 머신에서 체력 감소를 보고 피격 연출을 트리거한다. */
+	void HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data);
+
+	FDelegateHandle HitReactHealthHandle;
+	double LastHitReactTime = -1.0;
 
 	/** 사망 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. */
 	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
@@ -296,6 +379,16 @@ private:
 	/** 피격 경직 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleStaggeredTagChanged(const FGameplayTag Tag, int32 NewCount);
 
+	/** 무적 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. 치트 무적은 제외한다. */
+	void HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 거미줄 속박 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
+	void HandleWebBoundTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void OnBreakFreePressed();
+
+	UFUNCTION(Server, Reliable)
+	void ServerSubmitBreakFreeInput();
+
 	/** 서버 전용. 경직/넉다운 태그를 제거한다. */
 	void ClearImpactReaction();
 
@@ -310,10 +403,13 @@ private:
 
 	FDelegateHandle DownedTagChangedHandle;
 	FDelegateHandle StaggeredTagChangedHandle;
+	FDelegateHandle InvulnerableTagChangedHandle;
+	FDelegateHandle WebBoundTagChangedHandle;
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;
 	FTimerHandle StaggerProtectionTimerHandle;
 	FTimerHandle MeleeHitStopTimerHandle;
+	TWeakObjectPtr<AASBossSpiderWebTrap> ActiveWebTrap;
 	TWeakObjectPtr<UAnimInstance> HitStopAnimInstance;
 	TWeakObjectPtr<UAnimMontage> HitStopMontage;
 

@@ -7,6 +7,7 @@
 class UButton;
 class UTextBlock;
 class UASLeaveRoomConfirmationWidget;
+class UASLobbyViewModel;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASLobbyWidget : public UUserWidget
@@ -27,22 +28,25 @@ public:
 	bool IsLocalHost() const;
 
 protected:
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Lobby|MVVM")
+	TObjectPtr<UASLobbyViewModel> LobbyViewModel;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Lobby")
 	void OnLobbyUpdated();
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ReadyButton;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> StartGameButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> LeaveRoomButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby|Steam", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> InviteFriendsButton;
 	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PlayerListText;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> LobbyStatusText;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RoomCodeText;

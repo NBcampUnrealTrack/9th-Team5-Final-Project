@@ -12,6 +12,7 @@ class UTextBlock;
 class UInputMappingContext;
 class UASKeyBindingsWidget;
 class UASVideoModeConfirmationWidget;
+class UASSettingsViewModel;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASSettingsWidget : public UUserWidget
@@ -29,47 +30,67 @@ public:
 	FSimpleDelegate OnBackRequested;
 
 protected:
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Settings|MVVM")
+	TObjectPtr<UASSettingsViewModel> SettingsViewModel;
+	// Enable after configuring the widget's View Bindings.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Settings|MVVM")
+	bool bUseViewModelBindings = false;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Input")
 	TObjectPtr<UInputMappingContext> KeyMappingContext;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> WindowModeComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> ResolutionComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> MaxFPSComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> QualityComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> ShadowQualityComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> TextureQualityComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> EffectsQualityComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> AntiAliasingQualityComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> SmartCastComboBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UCheckBox> VSyncCheckBox;
 	/** 몬스터 우클릭 공격 켜기/끄기. WBP에 같은 이름의 체크박스가 있을 때만 사용한다. */
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UCheckBox> RightClickAttackCheckBox;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<USlider> MasterVolumeSlider;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> MasterVolumePercentage;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<USlider> BGMVolumeSlider;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> BGMPercentage;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<USlider> SFXVolumeSlider;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SFXVolumePercentage;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ApplyButton;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> KeyBindingsButton;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> BackButton;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SettingsStatusText;
 
 private:
+	void CaptureSettingsValues();
+	void RefreshLegacyDisplay();
+	void SetStatusText(const FText& Text);
+	UFUNCTION()
+	void HandleSettingsSelectionChanged(FString Item, ESelectInfo::Type SelectionType);
+	UFUNCTION()
+	void HandleCheckStateChanged(bool bChecked);
 	UFUNCTION()
 	void HandleBackRequested();
 	UFUNCTION()
@@ -78,6 +99,10 @@ private:
 	void HandleIndividualQualityChanged(FString Item, ESelectInfo::Type SelectionType);
 	UFUNCTION()
 	void HandleVolumeChanged(float Value);
+	UFUNCTION()
+	void HandleBGMVolumeChanged(float Value);
+	UFUNCTION()
+	void HandleSFXVolumeChanged(float Value);
 	void PopulateOptions();
 	TArray<FIntPoint> Resolutions;
 	TArray<float> FrameRates;

@@ -35,4 +35,7 @@ struct APOCALYPSESURVIVAL_API FASQuestSaveData
 
 	/** Validate before disk writes and before importing a cooperative client's local profile. */
 	bool Validate(FString& OutError) const;
+	bool IsEquivalentTo(const FASQuestSaveData& Other) const;
+	/** Accept/completion/reward transitions require an immediate checkpoint. */
+	bool HasSameQuestStates(const FASQuestSaveData& Other) const;
 };

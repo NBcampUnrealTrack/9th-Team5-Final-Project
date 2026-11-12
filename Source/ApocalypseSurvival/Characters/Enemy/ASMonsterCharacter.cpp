@@ -1,9 +1,11 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
+#include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Core/Framework/ASGameState.h"
@@ -13,6 +15,7 @@
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Team/ASTeamTypes.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
@@ -30,6 +33,8 @@
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Items/Loot/ASMonsterDropSubsystem.h"
+#include "Quests/ASQuestEventLibrary.h"
+#include "Core/Combat/ASCombatEvents.h"
 #include "Kismet/GameplayStatics.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -54,6 +59,7 @@ AASMonsterCharacter::AASMonsterCharacter()
 
     TargetingComponent = CreateDefaultSubobject<UASMonsterTargetingComponent>(TEXT("TargetingComponent"));
     CombatComponent = CreateDefaultSubobject<UASMonsterCombatComponent>(TEXT("CombatComponent"));
+    HitPresentationComponent = CreateDefaultSubobject<UASMonsterHitPresentationComponent>(TEXT("HitPresentationComponent"));
 
     bUseControllerRotationYaw = false;
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
@@ -67,6 +73,22 @@ UAbilitySystemComponent* AASMonsterCharacter::GetAbilitySystemComponent() const
     return OwnedAbilitySystemComponent;
 }
 
+void AASMonsterCharacter::SetMonsterMeshShadowEnabled(const bool bEnabled)
+{
+    if (HasAuthority())
+    {
+        MulticastSetMonsterMeshShadowEnabled(bEnabled);
+    }
+}
+
+void AASMonsterCharacter::MulticastSetMonsterMeshShadowEnabled_Implementation(const bool bEnabled)
+{
+    if (USkeletalMeshComponent* MeshComponent = GetMesh())
+    {
+        MeshComponent->SetCastShadow(bEnabled);
+    }
+}
+
 void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -77,6 +99,13 @@ void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 void AASMonsterCharacter::BeginPlay()
 {
     Super::BeginPlay();
+
+    if (HitPresentationComponent)
+    {
+       HitPresentationComponent->Initialize(
+          GetMesh(),
+          MonsterDefinition ? MonsterDefinition->HitPresentation : FASMonsterHitPresentationDefinition());
+    }
 
     InitAbilitySystem(OwnedAbilitySystemComponent, this);
 
@@ -96,6 +125,11 @@ void AASMonsterCharacter::BeginPlay()
 
 void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (HitPresentationComponent)
+    {
+       HitPresentationComponent->ShutdownPresentation();
+    }
+
     ReleaseHealthBar();
     UnbindTargetedAttackTagDelegate();
     SetTargetedAttackMaterialTint(false);
@@ -431,8 +465,105 @@ void AASMonsterCharacter::SetFaceControllerFocus(bool bFaceControllerFocus)
     }
 
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (bManagedCombatFacingEnabled)
+	{
+		MovementComponent->bUseControllerDesiredRotation = false;
+		return;
+	}
     MovementComponent->bOrientRotationToMovement = !bFaceControllerFocus;
     MovementComponent->bUseControllerDesiredRotation = bFaceControllerFocus;
+}
+
+void AASMonsterCharacter::SetManagedCombatFacingEnabled(const bool bEnabled)
+{
+	if (!HasAuthority() || bManagedCombatFacingEnabled == bEnabled)
+	{
+		return;
+	}
+
+	UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (!MovementComponent)
+	{
+		return;
+	}
+
+	bManagedCombatFacingEnabled = bEnabled;
+	if (bEnabled)
+	{
+		SavedManagedFacingRotationRate = MovementComponent->RotationRate;
+		MovementComponent->bOrientRotationToMovement = false;
+		MovementComponent->bUseControllerDesiredRotation = false;
+	}
+	else
+	{
+		MovementComponent->RotationRate = SavedManagedFacingRotationRate;
+		MovementComponent->bOrientRotationToMovement = true;
+		MovementComponent->bUseControllerDesiredRotation = false;
+	}
+}
+
+void AASMonsterCharacter::SetManagedCombatFacingMovementMode(const bool bOrientToMovement,
+	const float MovingTurnRate)
+{
+	if (!HasAuthority() || !bManagedCombatFacingEnabled)
+	{
+		return;
+	}
+
+	if (UCharacterMovementComponent* MovementComponent = GetCharacterMovement())
+	{
+		MovementComponent->bUseControllerDesiredRotation = false;
+		MovementComponent->bOrientRotationToMovement = bOrientToMovement;
+		MovementComponent->RotationRate.Yaw = bOrientToMovement
+			? FMath::Max(1.0f, MovingTurnRate)
+			: SavedManagedFacingRotationRate.Yaw;
+	}
+}
+
+void AASMonsterCharacter::ApplyManagedCombatFacingYaw(const float DesiredYaw,
+	const float SignedYawSpeed, const float DeltaSeconds)
+{
+	if (!HasAuthority() || !bManagedCombatFacingEnabled
+		|| FMath::IsNearlyZero(SignedYawSpeed) || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+
+	FRotator NewRotation = GetActorRotation();
+	const float RemainingYaw = FMath::FindDeltaAngleDegrees(NewRotation.Yaw, DesiredYaw);
+	float YawStep = SignedYawSpeed * DeltaSeconds;
+	if (FMath::Sign(YawStep) == FMath::Sign(RemainingYaw)
+		&& FMath::Abs(YawStep) > FMath::Abs(RemainingYaw))
+	{
+		YawStep = RemainingYaw;
+	}
+
+	NewRotation.Yaw = FRotator::NormalizeAxis(NewRotation.Yaw + YawStep);
+	NewRotation.Pitch = 0.0f;
+	NewRotation.Roll = 0.0f;
+	SetActorRotation(NewRotation);
+}
+
+void AASMonsterCharacter::RotateTowardFacing(const FVector& DesiredFacing, const float DegreesPerSecond)
+{
+    if (!HasAuthority() || DesiredFacing.IsNearlyZero())
+    {
+        return;
+    }
+
+    const UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    FRotator DesiredRotation = DesiredFacing.GetSafeNormal2D().Rotation();
+    DesiredRotation.Pitch = 0.0f;
+    DesiredRotation.Roll = 0.0f;
+
+    const FRotator NewRotation = FMath::RInterpConstantTo(
+        GetActorRotation(), DesiredRotation, World->GetDeltaSeconds(), FMath::Max(0.0f, DegreesPerSecond));
+    SetActorRotation(NewRotation);
 }
 
 void AASMonsterCharacter::NotifyDamagedBy(AActor* InstigatorActor)
@@ -530,22 +661,75 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        }
     }
 
-    TArray<FGameplayAbilitySpecHandle> PatternAbilityHandles;
-    PatternAbilityHandles.Reserve(MonsterDefinition->AttackPatterns.Num());
-    for (const FASMonsterAttackPattern& Pattern : MonsterDefinition->AttackPatterns)
+    FASResolvedMonsterPatternSet ResolvedPatternSet;
+    TArray<FASMonsterPatternEntry> ResolvedPatterns;
+    EASMonsterPatternSelectionPolicy SelectionPolicy = EASMonsterPatternSelectionPolicy::WeightedRandom;
+    float InterPatternDelay = 0.4f;
+    const bool bHasResolvedPatternSet = MonsterDefinition->PatternSet
+        && MonsterDefinition->PatternSet->ResolvePatternSet(ResolvedPatternSet);
+    if (bHasResolvedPatternSet)
     {
-       if (!Pattern.PatternId.IsValid() || !Pattern.AbilityClass)
+       ResolvedPatterns = ResolvedPatternSet.PatternEntries;
+       SelectionPolicy = ResolvedPatternSet.SelectionPolicy;
+       InterPatternDelay = ResolvedPatternSet.InterPatternDelay;
+    }
+    else
+    {
+       if (MonsterDefinition->PatternSet)
        {
-          UE_LOG(LogTemp, Warning, TEXT("[Monster] %s has an invalid attack pattern. PatternId and AbilityClass are required."),
+          UE_LOG(LogTemp, Error, TEXT("[Monster] %s failed to resolve PatternSet %s. Legacy AttackPatterns is used for compatibility."),
+             *GetNameSafe(MonsterDefinition), *GetNameSafe(MonsterDefinition->PatternSet));
+       }
+
+       ResolvedPatterns.Reserve(MonsterDefinition->AttackPatterns.Num());
+       for (const FASMonsterAttackPattern& LegacyPattern : MonsterDefinition->AttackPatterns)
+       {
+          FASMonsterPatternEntry& Pattern = ResolvedPatterns.AddDefaulted_GetRef();
+          Pattern.PatternId = LegacyPattern.PatternId;
+          Pattern.AbilityClass = LegacyPattern.AbilityClass;
+          Pattern.MinRange = LegacyPattern.MinRange;
+          Pattern.MaxRange = LegacyPattern.MaxRange;
+          Pattern.MaxGuaranteedTargetSurfaceDistance = LegacyPattern.MaxGuaranteedTargetSurfaceDistance;
+          Pattern.SelectionWeight = LegacyPattern.SelectionWeight;
+          Pattern.Cooldown = LegacyPattern.Cooldown;
+          Pattern.bCanStartDuringInterPatternDelay = LegacyPattern.bCanStartDuringInterPatternDelay;
+          Pattern.MinOwnerHealthPercent = LegacyPattern.MinOwnerHealthPercent;
+          Pattern.MaxOwnerHealthPercent = LegacyPattern.MaxOwnerHealthPercent;
+       }
+    }
+
+    TArray<FGameplayAbilitySpecHandle> PatternAbilityHandles;
+    PatternAbilityHandles.Reserve(ResolvedPatterns.Num());
+    for (const FASMonsterPatternEntry& Pattern : ResolvedPatterns)
+    {
+       if (!Pattern.bEnabled || !Pattern.PatternId.IsValid() || !Pattern.AbilityClass)
+       {
+          if (Pattern.bEnabled)
+          {
+             UE_LOG(LogTemp, Warning, TEXT("[Monster] %s has an invalid resolved attack pattern. PatternId and AbilityClass are required."),
              *GetNameSafe(MonsterDefinition));
+          }
           PatternAbilityHandles.Add(FGameplayAbilitySpecHandle());
           continue;
        }
 
-       PatternAbilityHandles.Add(OwnedAbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Pattern.AbilityClass, 1)));
+       FGameplayAbilitySpec PatternSpec(Pattern.AbilityClass, 1);
+       PatternSpec.DynamicAbilityTags.AddTag(Pattern.PatternId);
+       PatternAbilityHandles.Add(OwnedAbilitySystemComponent->GiveAbility(PatternSpec));
     }
 
-    CombatComponent->ConfigurePatterns(MonsterDefinition->AttackPatterns, PatternAbilityHandles);
+    if (bHasResolvedPatternSet)
+    {
+       // PatternSet으로 이관된 몬스터는 Deprecated AttackPatterns의 Telegraph 설정을 런타임에 남기지 않는다.
+       const TArray<FASMonsterAttackPattern> NoLegacyTelegraphPatterns;
+       CombatComponent->ConfigureLegacyTelegraphPatterns(NoLegacyTelegraphPatterns);
+    }
+    else
+    {
+       CombatComponent->ConfigureLegacyTelegraphPatterns(MonsterDefinition->AttackPatterns);
+    }
+    CombatComponent->ConfigurePatterns(ResolvedPatterns, PatternAbilityHandles, SelectionPolicy);
+    CombatComponent->SetInterPatternDelay(InterPatternDelay);
 }
 
 void AASMonsterCharacter::OnRep_MonsterDisplayName()
@@ -555,6 +739,11 @@ void AASMonsterCharacter::OnRep_MonsterDisplayName()
 
 void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 {
+    if (Data.NewValue < Data.OldValue && HitPresentationComponent)
+    {
+       HitPresentationComponent->PlayDamageFlash();
+    }
+
 #if !UE_BUILD_SHIPPING
     const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
     if (GameMode && GameMode->IsActiveBoss(this) && !FMath::IsNearlyEqual(Data.OldValue, Data.NewValue))
@@ -587,6 +776,10 @@ void AASMonsterCharacter::HandleDeath()
     }
 
     OwnedAbilitySystemComponent->AddMinimalReplicationGameplayTag(ASGameplayTags::State_Monster_Dead);
+    // Record quest progress before the final boss can end the run and save the profile.
+    FASQuestEventLibrary::ReportMonsterDefeated(GetWorld(), MonsterDefinition, LastDamageKillerController.Get());
+	ASCombatEvents::ReportEnemyKilled(LastDamageKillerController.Get());
+    OnMonsterDied.Broadcast();
 #if !UE_BUILD_SHIPPING
     const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
     if (GameMode && GameMode->IsActiveBoss(this))
@@ -604,7 +797,13 @@ void AASMonsterCharacter::HandleDeath()
        DropSubsystem->SpawnDrops(MonsterDefinition ? MonsterDefinition->DropGroup : FDataTableRowHandle(),
           GetActorLocation(), LastDamageKillerController.Get());
     }
-    ReportDeathToGameMode();
+   // 웨이브 처치 집계는 BP 오버라이드와 관계없이 항상 보고한다.
+   if (AASGameMode* KillGameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
+   {
+      KillGameMode->OnEnemyKilled(LastDamageKillerController.Get());
+   }
+   // 보스 처치 등 추가 보고 (BP에서 오버라이드 가능)
+   ReportDeathToGameMode();
 
     FGameplayTagContainer AttackAbilityTags;
     AttackAbilityTags.AddTag(ASGameplayTags::Ability_Monster_Attack);
@@ -652,7 +851,6 @@ void AASMonsterCharacter::ReportDeathToGameMode_Implementation()
 {
     if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
     {
-       GameMode->OnEnemyKilled(LastDamageKillerController.Get());
        if (GameMode->IsActiveBoss(this)) GameMode->OnBossDefeated();
     }
 }

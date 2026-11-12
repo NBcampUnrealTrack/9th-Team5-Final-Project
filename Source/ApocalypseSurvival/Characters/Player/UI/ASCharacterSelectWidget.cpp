@@ -16,10 +16,14 @@
 #include "GameFramework/PlayerState.h"
 #include "TimerManager.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
+#include "Core/UI/ASUIManagerSubsystem.h"
+#include "Engine/LocalPlayer.h"
 #include "Core/Framework/ASSessionSubsystem.h"
+#include "Core/UI/ViewModels/ASCharacterSelectViewModel.h"
 
 void UASCharacterSelectWidget::NativeConstruct()
 {
+	if (!CharacterSelectViewModel) CharacterSelectViewModel = NewObject<UASCharacterSelectViewModel>(this);
 	const AASLobbyGameState* LobbyState = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
 	if (LobbyState && LobbyState->CharacterRoster) Roster = LobbyState->CharacterRoster;
 	Super::NativeConstruct();
@@ -44,7 +48,7 @@ void UASCharacterSelectWidget::NativeConstruct()
 	if (GetOwningPlayer<AASLobbyPlayerController>())
 	{
 		bReadyRequestPending = false;
-		CreatePlayerListDisplay();
+		if (!bUseViewModelBindings) CreatePlayerListDisplay();
 		if (CharacterReadyButton) CharacterReadyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestConfirm);
 		GetWorld()->GetTimerManager().SetTimer(SelectionDisplayTimer, this, &ThisClass::UpdateNetworkSelectionDisplay, 0.2f, true);
 		UpdateNetworkSelectionDisplay();
@@ -108,6 +112,7 @@ void UASCharacterSelectWidget::SelectCharacter(int32 Index)
 	}
 	
 	SelectedIndex = Index;
+	if (CharacterSelectViewModel) CharacterSelectViewModel->RefreshSelection(Index, Info);
 	OnSelectionChanged(SelectedIndex, Info);
 	if (LobbyController)
 	{
@@ -209,42 +214,20 @@ bool UASCharacterSelectWidget::IsCharacterConfirmed() const
 
 void UASCharacterSelectWidget::UpdateNetworkSelectionDisplay()
 {
-	if (CharacterSelectionTimeText)
-	{
-		CharacterSelectionTimeText->SetText(FText::AsNumber(FMath::CeilToInt(GetSelectionTimeRemaining())));
-	}
 	const bool bConfirmed = IsCharacterConfirmed();
 	if (bReadyRequestPending && bConfirmed == bRequestedReady) bReadyRequestPending = false;
-	const bool bCanToggleReady = !bReadyRequestPending && GetSelectionTimeRemaining() > 0.0f;
-	if (CharacterReadyButton) CharacterReadyButton->SetIsEnabled(bCanToggleReady);
-	if (ConfirmButton) ConfirmButton->SetIsEnabled(bCanToggleReady);
-	if (ConfirmText) ConfirmText->SetText(FText::FromString(bReadyRequestPending ? TEXT("처리 중...")
-		: bConfirmed ? TEXT("확정 취소") : TEXT("캐릭터 확정")));
-	if (CharacterSelectionStatusText)
-	{
-		CharacterSelectionStatusText->SetText(FText::FromString(bConfirmed
-			? TEXT("확정 완료. 게임 이동 전까지 확정을 취소할 수 있습니다.")
-			: TEXT("캐릭터를 선택하고 준비를 눌러 주세요.")));
-	}
-	if (CharacterPlayerListText)
-	{
-		FString List = TEXT("플레이어 선택 현황\n");
-		const APlayerController* Controller = GetOwningPlayer();
-		const AASLobbyGameState* State = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
-		if (State)
-		{
-			for (const FASLobbyPlayerInfo& Player : State->LobbyPlayers)
-			{
-				const UASCharacterDefinition* Definition = State->CharacterRoster
-					? State->CharacterRoster->GetCharacterAt(Player.CharacterIndex) : nullptr;
-				const bool bLocal = Controller && Controller->PlayerState && Controller->PlayerState->GetPlayerId() == Player.PlayerId;
-				List += FString::Printf(TEXT("%s%s : %s · %s\n"), *Player.PlayerName, bLocal ? TEXT(" (나)") : TEXT(""),
-					Definition ? *Definition->DisplayName.ToString() : TEXT("선택 안 함"),
-					Player.bCharacterReady ? TEXT("확정 완료") : TEXT("선택 중"));
-			}
-		}
-		CharacterPlayerListText->SetText(FText::FromString(List));
-	}
+	if (!CharacterSelectViewModel) return;
+	const APlayerController* Controller = GetOwningPlayer();
+	const int32 LocalId = Controller && Controller->PlayerState ? Controller->PlayerState->GetPlayerId() : INDEX_NONE;
+	const AASLobbyGameState* State = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
+	CharacterSelectViewModel->RefreshNetwork(State, LocalId, GetSelectionTimeRemaining(), bReadyRequestPending);
+	if (bUseViewModelBindings) return;
+	if (CharacterSelectionTimeText) CharacterSelectionTimeText->SetText(CharacterSelectViewModel->GetSelectionTimeText());
+	if (CharacterReadyButton) CharacterReadyButton->SetIsEnabled(CharacterSelectViewModel->IsReadyEnabled());
+	if (ConfirmButton) ConfirmButton->SetIsEnabled(CharacterSelectViewModel->IsReadyEnabled());
+	if (ConfirmText) ConfirmText->SetText(CharacterSelectViewModel->GetConfirmText());
+	if (CharacterSelectionStatusText) CharacterSelectionStatusText->SetText(CharacterSelectViewModel->GetSelectionStatusText());
+	if (CharacterPlayerListText) CharacterPlayerListText->SetText(CharacterSelectViewModel->GetPlayerListText());
 }
 
 void UASCharacterSelectWidget::CreatePlayerListDisplay()
@@ -294,11 +277,14 @@ void UASCharacterSelectWidget::LeaveRoom()
 	const AASLobbyGameState* State = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
 	if (State && State->LobbyPhase == EASLobbyPhase::Travelling) return;
 	if (LeaveConfirmation && LeaveConfirmation->IsInViewport()) return;
+	ULocalPlayer* Local = GetOwningLocalPlayer();
+	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI) return;
 	LeaveConfirmation = CreateWidget<UASLeaveRoomConfirmationWidget>(GetOwningPlayer());
 	if (!LeaveConfirmation) return;
 	LeaveConfirmation->SetReturnFocusWidget(this);
 	LeaveConfirmation->OnConfirmed.BindUObject(this, &ThisClass::ConfirmLeaveRoom);
-	LeaveConfirmation->AddToViewport(200);
+	UI->ShowScreen(TEXT("LeaveRoomConfirmation"), LeaveConfirmation, 200);
 	SetIsEnabled(false);
 	LeaveConfirmation->SetKeyboardFocus();
 }

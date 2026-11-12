@@ -5,6 +5,7 @@
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameplayAbilitySpec.h"
 #include "TimerManager.h"
 
 UASMonsterComboAbility::UASMonsterComboAbility()
@@ -13,7 +14,6 @@ UASMonsterComboAbility::UASMonsterComboAbility()
 	AssetTagsToSet.AddTag(ASGameplayTags::Ability_Monster_Attack);
 	AssetTagsToSet.AddTag(ASGameplayTags::Ability_Monster_Attack_Combo);
 	SetAssetTags(AssetTagsToSet);
-	// 같은 보스에서 두 Combo GA가 동시에 이벤트를 기다리지 않게 한다.
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Monster_Attacking);
 }
 
@@ -23,7 +23,8 @@ void UASMonsterComboAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 {
 	UGameplayAbility::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
-	if (!HasSkillAuthority() || ComboSteps.IsEmpty() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	if (!HasSkillAuthority() || (ComboStages.IsEmpty() && ComboSteps.IsEmpty())
+		|| !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		FinishCombo(true);
 		return;
@@ -31,6 +32,9 @@ void UASMonsterComboAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 
 	ActiveStepIndex = INDEX_NONE;
 	ActiveStepAbilityTag = FGameplayTag();
+	ActiveStep = FASMonsterComboStep();
+	bHasPendingStepPayload = TriggerEventData != nullptr;
+	PendingStepPayload = bHasPendingStepPayload ? *TriggerEventData : FGameplayEventData();
 	StartNextStep();
 }
 
@@ -41,6 +45,9 @@ void UASMonsterComboAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
 	StopWaitingForStep();
 	CancelActiveStep();
 	ActiveStepIndex = INDEX_NONE;
+	ActiveStep = FASMonsterComboStep();
+	PendingStepPayload = FGameplayEventData();
+	bHasPendingStepPayload = false;
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicatedEndAbility, bWasCancelled);
 }
@@ -53,26 +60,22 @@ void UASMonsterComboAbility::StartNextStep()
 	}
 
 	++ActiveStepIndex;
-	if (!ComboSteps.IsValidIndex(ActiveStepIndex))
+	const int32 StepCount = ComboStages.IsEmpty() ? ComboSteps.Num() : ComboStages.Num();
+	if (ActiveStepIndex >= StepCount)
 	{
 		FinishCombo(false);
 		return;
 	}
 
-	const FASMonsterComboStep& Step = ComboSteps[ActiveStepIndex];
-	if (!Step.AbilityTag.IsValid() || !Step.CompletionEventTag.IsValid())
+	FASMonsterComboStep Step;
+	if (!ResolveStepForIndex(ActiveStepIndex, Step)
+		|| !Step.AbilityTag.IsValid() || !Step.CompletionEventTag.IsValid())
 	{
 		FinishCombo(true);
 		return;
 	}
 
-	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
-	if (!ASC)
-	{
-		FinishCombo(true);
-		return;
-	}
-
+	ActiveStep = Step;
 	ActiveStepAbilityTag = Step.AbilityTag;
 	BeginWaitingForStep(Step);
 	if (!CompletionEventTask)
@@ -91,12 +94,138 @@ void UASMonsterComboAbility::StartNextStep()
 	Avatar->GetWorldTimerManager().SetTimer(
 		StepTimeoutTimerHandle, this, &ThisClass::OnStepTimedOut, FMath::Max(0.01f, Step.Timeout), false);
 
-	FGameplayTagContainer ActiveAbilityTags;
-	ActiveAbilityTags.AddTag(ActiveStepAbilityTag);
-	if (!ASC->TryActivateAbilitiesByTag(ActiveAbilityTags, false))
+	if (!ActivateStepWithPayload(Step))
 	{
 		FinishCombo(true);
 	}
+}
+
+bool UASMonsterComboAbility::ResolveStepForIndex(const int32 StepIndex, FASMonsterComboStep& OutStep)
+{
+	if (ComboStages.IsEmpty())
+	{
+		if (!ComboSteps.IsValidIndex(StepIndex))
+		{
+			return false;
+		}
+
+		OutStep = ComboSteps[StepIndex];
+		return true;
+	}
+
+	if (!ComboStages.IsValidIndex(StepIndex))
+	{
+		return false;
+	}
+
+	const FASMonsterComboStage& Stage = ComboStages[StepIndex];
+	if (Stage.Variants.IsEmpty())
+	{
+		return false;
+	}
+
+	int32 SelectedVariantIndex = INDEX_NONE;
+	if (Stage.SelectionMode == EASMonsterComboStageSelectionMode::Single)
+	{
+		if (Stage.Variants.Num() != 1)
+		{
+			return false;
+		}
+		SelectedVariantIndex = 0;
+	}
+	else
+	{
+		float TotalWeight = 0.0f;
+		for (const FASMonsterComboVariant& Variant : Stage.Variants)
+		{
+			if (Variant.AbilityTag.IsValid() && Variant.CompletionEventTag.IsValid())
+			{
+				TotalWeight += FMath::Max(0.0f, Variant.Weight);
+			}
+		}
+
+		if (TotalWeight <= 0.0f)
+		{
+			return false;
+		}
+
+		float Selection = FMath::FRandRange(0.0f, TotalWeight);
+		for (int32 VariantIndex = 0; VariantIndex < Stage.Variants.Num(); ++VariantIndex)
+		{
+			const FASMonsterComboVariant& Variant = Stage.Variants[VariantIndex];
+			if (!Variant.AbilityTag.IsValid() || !Variant.CompletionEventTag.IsValid())
+			{
+				continue;
+			}
+
+			Selection -= FMath::Max(0.0f, Variant.Weight);
+			if (Selection <= 0.0f)
+			{
+				SelectedVariantIndex = VariantIndex;
+				break;
+			}
+		}
+	}
+
+	if (!Stage.Variants.IsValidIndex(SelectedVariantIndex))
+	{
+		return false;
+	}
+
+	const FASMonsterComboVariant& SelectedVariant = Stage.Variants[SelectedVariantIndex];
+	OutStep.AbilityTag = SelectedVariant.AbilityTag;
+	OutStep.CompletionEventTag = SelectedVariant.CompletionEventTag;
+	OutStep.TransitionDelay = Stage.TransitionDelay;
+	OutStep.Timeout = SelectedVariant.Timeout;
+	return true;
+}
+
+bool UASMonsterComboAbility::ActivateStepWithPayload(const FASMonsterComboStep& Step)
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!ASC || !CurrentActorInfo)
+	{
+		return false;
+	}
+
+	FGameplayTagContainer MatchingAbilityTags;
+	MatchingAbilityTags.AddTag(Step.AbilityTag);
+	TArray<FGameplayAbilitySpec*> MatchingSpecs;
+	ASC->GetActivatableGameplayAbilitySpecsByAllMatchingTags(MatchingAbilityTags, MatchingSpecs, true);
+
+	FGameplayAbilitySpec* ExactSpec = nullptr;
+	for (FGameplayAbilitySpec* Spec : MatchingSpecs)
+	{
+		const UGameplayAbility* Ability = Spec ? (Spec->GetPrimaryInstance()
+			? Spec->GetPrimaryInstance() : Spec->Ability.Get()) : nullptr;
+		if (!Ability || !Ability->GetAssetTags().HasTagExact(Step.AbilityTag))
+		{
+			continue;
+		}
+
+		if (ExactSpec)
+		{
+			return false;
+		}
+		ExactSpec = Spec;
+	}
+
+	if (!ExactSpec)
+	{
+		return false;
+	}
+
+	FGameplayEventData ActivationPayload = bHasPendingStepPayload ? PendingStepPayload : FGameplayEventData();
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	ActivationPayload.Instigator = Avatar;
+	if (!IsValid(ActivationPayload.Target.Get()))
+	{
+		ActivationPayload.Target = Avatar;
+	}
+
+	return ASC->TriggerAbilityFromGameplayEvent(ExactSpec->Handle,
+		const_cast<FGameplayAbilityActorInfo*>(CurrentActorInfo),
+		Step.AbilityTag, &ActivationPayload, *ASC);
 }
 
 void UASMonsterComboAbility::BeginWaitingForStep(const FASMonsterComboStep& Step)
@@ -146,27 +275,19 @@ void UASMonsterComboAbility::CancelActiveStep()
 
 void UASMonsterComboAbility::OnStepCompleted(FGameplayEventData EventData)
 {
-	if (!IsActive() || !ComboSteps.IsValidIndex(ActiveStepIndex))
-	{
-		return;
-	}
-
-	const FASMonsterComboStep& FinishedStep = ComboSteps[ActiveStepIndex];
-	if (EventData.EventTag != FinishedStep.CompletionEventTag)
-	{
-		return;
-	}
-
-	if (EventData.Instigator != GetAvatarActorFromActorInfo())
+	if (!IsActive() || !ActiveStep.CompletionEventTag.IsValid()
+		|| EventData.EventTag != ActiveStep.CompletionEventTag
+		|| EventData.Instigator != GetAvatarActorFromActorInfo())
 	{
 		return;
 	}
 
 	StopWaitingForStep();
-	// 완료 이벤트는 하위 Ability가 EndAbility를 호출하기 직전에 발생한다.
-	// 다음 틱 이후에 시작해 이전 단계의 태그·타이머 정리가 끝난 것을 보장한다.
 	ActiveStepAbilityTag = FGameplayTag();
-	const float Delay = FMath::Max(KINDA_SMALL_NUMBER, FinishedStep.TransitionDelay);
+	PendingStepPayload = EventData;
+	bHasPendingStepPayload = true;
+
+	const float Delay = FMath::Max(KINDA_SMALL_NUMBER, ActiveStep.TransitionDelay);
 	if (AActor* Avatar = GetAvatarActorFromActorInfo())
 	{
 		Avatar->GetWorldTimerManager().SetTimer(

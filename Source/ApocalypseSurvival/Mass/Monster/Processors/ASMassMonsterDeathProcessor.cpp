@@ -4,12 +4,16 @@
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Core/Framework/ASGameMode.h"
+#include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "Items/Loot/ASMonsterDropSubsystem.h"
+#include "Quests/ASQuestEventLibrary.h"
+#include "Core/Combat/ASCombatEvents.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "MassCommonFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonTypes.h"
@@ -28,6 +32,11 @@ namespace
 		FDataTableRowHandle DropGroup;
 		FVector Location = FVector::ZeroVector;
 		TWeakObjectPtr<AController> KillerController;
+	};
+	struct FASPendingQuestKill
+	{
+		TWeakObjectPtr<UASMonsterDefinition> Definition;
+		TWeakObjectPtr<AController> Killer;
 	};
 }
 
@@ -67,10 +76,11 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 	int32 NewlyDeadCount = 0;
 	TMap<TWeakObjectPtr<AController>, int32> ExperienceByController;
 	TArray<FASPendingMonsterDrop> PendingDrops;
+	TArray<FASPendingQuestKill> PendingQuestKills;
 	const UASMonsterTargetSubsystem* MonsterTargets = GetWorld()
 		? GetWorld()->GetSubsystem<UASMonsterTargetSubsystem>()
 		: nullptr;
-	NewlyDeadQuery.ForEachEntityChunk(Context, [&NewlyDeadCount, &ExperienceByController, &PendingDrops, MonsterTargets](FMassExecutionContext& Context)
+	NewlyDeadQuery.ForEachEntityChunk(Context, [&NewlyDeadCount, &ExperienceByController, &PendingDrops, &PendingQuestKills, MonsterTargets](FMassExecutionContext& Context)
 	{
 		const TArrayView<FASMassMonsterHealthFragment> Healths = Context.GetMutableFragmentView<FASMassMonsterHealthFragment>();
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
@@ -81,7 +91,7 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FASMassMonsterHealthFragment& Health = Healths[EntityIt];
-			if (Health.CurrentHealth > 0.0f)
+			if (Health.CurrentHealth > 0.0f || Health.bDeathTimerStarted)
 			{
 				continue;
 			}
@@ -89,6 +99,8 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 			Health.CurrentHealth = 0.0f;
 			Health.DeathTimeRemaining = Config.DeathDespawnDelay;
 			Health.bDeathTimerStarted = true;
+			FASPendingQuestKill& QuestKill = PendingQuestKills.AddDefaulted_GetRef();
+			QuestKill.Definition = Config.SourceMonsterDefinition.Get();
 			if (MonsterTargets)
 			{
 				FASTargetSnapshot KillerSnapshot;
@@ -97,6 +109,7 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 					APawn* KillerPawn = Cast<APawn>(KillerSnapshot.Actor.Get());
 					if (AController* KillerController = KillerPawn ? KillerPawn->GetController() : nullptr)
 					{
+						QuestKill.Killer = KillerController;
 						if (Config.ExperienceReward > 0)
 						{
 							ExperienceByController.FindOrAdd(TWeakObjectPtr<AController>(KillerController)) += Config.ExperienceReward;
@@ -118,18 +131,27 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 		}
 	});
 
+	// Broadcast outside Mass processing: quest callbacks may change gameplay or entity state.
 	if (NewlyDeadCount > 0)
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (AASGameMode* GameMode = World->GetAuthGameMode<AASGameMode>())
-			{
-				// Mass 실행 중에는 밤 종료가 Entity Fragment를 즉시 변경할 수 없으므로 다음 틱에 집계한다.
-				World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(
-					GameMode, [GameMode, NewlyDeadCount, ExperienceByController = MoveTemp(ExperienceByController),
-						PendingDrops = MoveTemp(PendingDrops)]()
+			const AASGameState* GameState = World->GetGameState<AASGameState>();
+			const bool bDiedAtNight = GameState && GameState->GetCurrentPhase() == EGamePhase::Night;
+			const TWeakObjectPtr<AASGameMode> WeakMode = World->GetAuthGameMode<AASGameMode>();
+			// One callback guarantees quest receipts exist before kill accounting can end the run.
+			World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(
+				World, [World, WeakMode, NewlyDeadCount, bDiedAtNight, ExperienceByController = MoveTemp(ExperienceByController),
+					PendingDrops = MoveTemp(PendingDrops), PendingQuestKills = MoveTemp(PendingQuestKills)]()
+				{
+					for (const FASPendingQuestKill& Kill : PendingQuestKills)
 					{
-						GameMode->OnEnemiesKilled(NewlyDeadCount);
+						FASQuestEventLibrary::ReportMonsterDefeated(World, Kill.Definition.Get(), Kill.Killer.Get());
+						ASCombatEvents::ReportEnemyKilled(Kill.Killer.Get());
+					}
+					if (AASGameMode* GameMode = WeakMode.Get())
+					{
+						GameMode->OnEnemiesKilled(NewlyDeadCount, nullptr, bDiedAtNight);
 						for (const TPair<TWeakObjectPtr<AController>, int32>& Entry : ExperienceByController)
 						{
 							AController* KillerController = Entry.Key.Get();
@@ -148,8 +170,8 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 									PendingDrop.KillerController.Get());
 							}
 						}
-					}));
-			}
+					}
+				}));
 		}
 	}
 

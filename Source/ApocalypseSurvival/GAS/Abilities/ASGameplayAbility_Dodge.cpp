@@ -3,6 +3,8 @@
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
+#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Animation/AnimMontage.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "GameFramework/Character.h"
 #include "GAS/ASAbilityTags.h"
@@ -148,6 +150,20 @@ void UASGameplayAbility_Dodge::PerformDodge(const FVector& Direction)
 	if (ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
 	{
 		Character->SetActorRotation(Direction.Rotation());
+	}
+	
+	// 대시 연출. 예측(본인 클라)과 다른 클라 복제는 PlayMontageAndWait 태스크가 처리한다.
+	// 어빌리티가 끝나도 몽타주는 자연스럽게 블렌드 아웃되도록 바로 끊지 않는다.
+	if (DodgeMontage)
+	{
+		const float MontageLength = DodgeMontage->GetPlayLength();
+		const float PlayRate = (bScaleMontageToDuration && DodgeDuration > 0.0f && MontageLength > 0.0f)
+			? MontageLength / DodgeDuration
+			: 1.0f;
+
+		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+			this, NAME_None, DodgeMontage, PlayRate, NAME_None, /*bStopWhenAbilityEnds*/ false);
+		MontageTask->ReadyForActivation();
 	}
 
 	// 루트 모션 태스크는 클라이언트 예측과 복제를 이동 컴포넌트가 처리한다.

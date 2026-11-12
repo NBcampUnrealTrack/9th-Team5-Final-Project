@@ -11,6 +11,7 @@ class UASHealthAttributeSet;
 class UASMonsterCombatComponent;
 class UASMonsterDefinition;
 class UASMonsterHealthBarWidget;
+class UASMonsterHitPresentationComponent;
 class UASMonsterTargetingComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -60,6 +61,9 @@ public:
     /** 서버에서 Definition 적용과 GAS 초기화가 끝난 직후 한 번 불린다. AI 컨트롤러가 이걸 기다린다. */
     FSimpleMulticastDelegate OnMonsterInitialized;
 
+    /** Server death notification, emitted once before game-mode victory reporting. */
+    FSimpleMulticastDelegate OnMonsterDied;
+
     /** 서버 전용. 클라이언트에서는 항상 false 다. */
     bool IsMonsterInitialized() const { return bMonsterInitialized; }
 
@@ -102,6 +106,24 @@ public:
      */
     void SetFaceControllerFocus(bool bFaceControllerFocus);
 
+    /**
+     * 서버 전용. 보스 전용 StateTree가 일반 Controller Focus 회전 대신 제한된 회전을 소유할 때 사용한다.
+     * 비활성화하면 일반 몬스터 기본값인 이동 방향 회전으로 복구한다.
+     */
+    void SetManagedCombatFacingEnabled(bool bEnabled);
+
+    /** Managed Combat Facing 중 이동/정지 모드와 이동 회전 속도를 적용한다. */
+    void SetManagedCombatFacingMovementMode(bool bOrientToMovement, float MovingTurnRate);
+
+    /** Managed Combat Facing의 서버 권한 Signed Yaw 속도를 한 프레임 적용한다. */
+    void ApplyManagedCombatFacingYaw(float DesiredYaw, float SignedYawSpeed, float DeltaSeconds);
+
+    /**
+     * 서버 권한에서 DesiredFacing까지 일정한 Yaw 속도로 회전한다.
+     * 패턴 중 제자리 회전 애니메이션과 실제 Actor 회전을 동기화할 때 사용한다.
+     */
+    void RotateTowardFacing(const FVector& DesiredFacing, float DegreesPerSecond = 180.0f);
+
     /** 서버 전용. 피해를 준 플레이어에게 즉시 어그로를 건다. */
     void NotifyDamagedBy(AActor* InstigatorActor);
 
@@ -128,6 +150,9 @@ public:
     UFUNCTION(BlueprintPure, Category = "Enemy|Components")
     UASMonsterCombatComponent* GetCombatComponent() const { return CombatComponent; }
 
+    /** 서버가 호출하면 모든 클라이언트에서 본체 Mesh의 그림자 표시를 같은 값으로 맞춘다. */
+    void SetMonsterMeshShadowEnabled(bool bEnabled);
+
     /**
      * 월드 체력바 기능 자체를 켜거나 끈다.
      * 끄면 Widget과 WidgetComponent를 제거하므로 숨겨진 UI의 유지 비용도 남기지 않는다.
@@ -151,6 +176,9 @@ public:
 protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastSetMonsterMeshShadowEnabled(bool bEnabled);
 
     /** 자기 체력 변화를 구독한다. 베이스가 ASC 연결을 마친 뒤 모든 머신에서 불린다. */
     virtual void OnAbilitySystemInitialized() override;
@@ -177,7 +205,7 @@ protected:
     /** 서버 전용. Definition의 HitReactEffect에 전역 지속 시간을 주입하고 진행 중인 공격을 취소한다. */
     bool ApplyHitReact(EASResolvedHitReaction Reaction);
 
-    /** 사망을 GameMode에 보고한다. 기본 몬스터는 처치 수를 올리고, 엘리트 BP는 보스 처치로 오버라이드한다. */
+    /** 처치 집계 후 추가로 GameMode에 보고한다. 기본 구현은 보스 처치만 보고한다. (처치 수 집계는 HandleDeath에서 항상 처리) */
     UFUNCTION(BlueprintNativeEvent, Category = "Enemy|Death")
     void ReportDeathToGameMode();
     virtual void ReportDeathToGameMode_Implementation();
@@ -203,6 +231,9 @@ protected:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UASMonsterCombatComponent> CombatComponent;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Visual", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<UASMonsterHitPresentationComponent> HitPresentationComponent;
 
 private:
     UFUNCTION()
@@ -250,6 +281,9 @@ private:
     /** Rapid 프리셋의 다음 실제 경직 허용 시각. 피해와 피격 플래시는 이 제한을 받지 않는다. */
     double NextRapidImpactReactionTime = 0.0;
     TWeakObjectPtr<AController> LastDamageKillerController;
+
+    bool bManagedCombatFacingEnabled = false;
+    FRotator SavedManagedFacingRotationRate = FRotator::ZeroRotator;
 
     /** bHealthBarEnabled && bHealthBarVisibleRequested일 때만 지연 생성한다. */
     UPROPERTY(Transient)

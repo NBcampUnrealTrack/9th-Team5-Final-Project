@@ -4,9 +4,6 @@
 
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
-#include "GameFramework/Character.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/RootMotionSource.h"
 #include "TimerManager.h"
 
 UASSkillForceRepulse::UASSkillForceRepulse()
@@ -14,8 +11,7 @@ UASSkillForceRepulse::UASSkillForceRepulse()
 	//기본값: 전방 부채꼴
 	Angle = 90.0f;
 
-	//밀쳐내는 스킬이라 강한 경직 (일반 몹 강한 경직, 엘리트 약한 경직, 보스 이펙트만)
-	ImpactPreset = EASImpactPreset::Heavy;
+	//경직 없음 (피해만). ImpactPreset은 부모 기본값 None 사용
 	Radius = 500.0f;
 	ForwardOffset = 0.0f;
 
@@ -42,7 +38,7 @@ void UASSkillForceRepulse::OnSkillEffect_Implementation()
 	const AActor* Avatar = GetAvatarActorFromActorInfo();
 	UWorld* World = Avatar ? Avatar->GetWorld() : nullptr;
 
-	//피해·넉백은 서버에서만 (클라이언트는 몽타주만)
+	//피해는 서버에서만 (클라이언트는 몽타주만)
 	if (!World || !HasSkillAuthority())
 	{
 		TryFinish();
@@ -129,13 +125,6 @@ void UASSkillForceRepulse::TickWave()
 	ImpactContext.HitDirection = WaveDirection;
 	const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(Query, EffectSpecs, ImpactContext, &WaveHitTargets);
 	ASSkillDamageDebug::Report(this, EffectSpecs, Result, WaveOrigin);
-	if (bApplyKnockback)
-	{
-		for (AActor* Target : Result.ActorTargets)
-		{
-			ApplyKnockback(Target);
-		}
-	}
 
 	if (ShouldDrawDebug())
 	{
@@ -182,49 +171,6 @@ void UASSkillForceRepulse::ApplyMassDamageOnce() const
 	ASSkillDamageDebug::Report(this, EffectSpecs, Result, WaveOrigin);
 }
 
-void UASSkillForceRepulse::ApplyKnockback(AActor* Target) const
-{
-	ACharacter* TargetCharacter = Cast<ACharacter>(Target);
-	UCharacterMovementComponent* Movement = TargetCharacter ? TargetCharacter->GetCharacterMovement() : nullptr;
-	const AActor* Avatar = GetAvatarActorFromActorInfo();
-	if (!Movement || !Avatar || TargetCharacter == Avatar)
-	{
-		return;
-	}
-
-	//재이 기준 바깥쪽 (너무 가까우면 조준 방향)
-	FVector Direction = (TargetCharacter->GetActorLocation() - Avatar->GetActorLocation()).GetSafeNormal2D();
-	if (Direction.IsNearlyZero())
-	{
-		Direction = WaveDirection;
-	}
-
-	//범위 끝 + 여유 거리까지 밀어냄 (가까울수록 멀리)
-	const float CurrentDistance = FVector::Dist2D(TargetCharacter->GetActorLocation(), Avatar->GetActorLocation());
-	const float PushToDistance = ForwardOffset + Radius + PushExtraDistance;
-	const float PushDistance = FMath::Max(MinPushDistance, PushToDistance - CurrentDistance);
-
-	//포물선 이동 (루트 모션 점프 힘) - 서버에서 걸면 다른 화면에도 복제
-	TSharedPtr<FRootMotionSource_JumpForce> Knockback = MakeShared<FRootMotionSource_JumpForce>();
-	Knockback->InstanceName = TEXT("ForceRepulseKnockback");
-	Knockback->AccumulateMode = ERootMotionAccumulateMode::Override;
-	Knockback->Priority = 500;
-	Knockback->Duration = KnockbackDuration;
-	Knockback->Rotation = Direction.Rotation();
-	Knockback->Distance = PushDistance;
-	Knockback->Height = KnockbackHeight;
-	Knockback->bDisableTimeout = false;
-	//끝나면 그 자리에 멈춤
-	Knockback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
-	Knockback->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
-
-	//띄우는 경우 땅에 붙어 있지 않게
-	if (KnockbackHeight > 0.0f && Movement->IsMovingOnGround())
-	{
-		Movement->SetMovementMode(MOVE_Falling);
-	}
-	Movement->ApplyRootMotionSource(Knockback);
-}
 
 void UASSkillForceRepulse::OnMontageCompleted()
 {

@@ -7,7 +7,8 @@
 
 class UASVisionDefinition;
 class UASFogDisplayComponent;
-class UASVisionEvaluatorComponent;
+class UASVisibilityComponent;
+class UASVisionSourceComponent;
 class UTexture2D;
 struct FASFogMaterialState;
 
@@ -25,7 +26,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASOnWallOcclusionChangedSignature, 
  * 마스크를 누적하고 둘을 하나의 텍스처에 업로드한다. 탐색 데이터는 지형만
  * 유지한다. 적 위치는 저장하지 않는다.
  *
- * 게임 흐름 컴포넌트가 스폰하거나 (복제, 항상 관련 있음) 레벨에 배치한다.
+ * 시야 설정 컴포넌트(UASVisionSetupComponent)가 스폰하거나 (복제, 항상 관련 있음) 레벨에 배치한다.
  * 이 액터는 공유 구역 상태를 변경하지 않는다.
  */
 UCLASS(Blueprintable)
@@ -75,9 +76,9 @@ public:
 	void ResetExploredForAllPlayers();
 
 	/**
-	 * B는 현재 로컬 팀 논리 시야(0: 시야 밖, 255: 현재 시야)다.
-	 * G/R/A는 로컬 팀이 현재 보는 곳은 투명, 탐색한 곳은 시야 정의의 ExploredAlpha,
-	 * 그 외는 시야 정의의 UnexploredAlpha인 기존 안개 표현이다. 맵 정의의 MapWorldMin..Max를 덮는다.
+	 * B는 현재 로컬 팀 논리 시야(0/255), A는 페이드된 팀 시야 안개 알파다.
+	 * G는 A에 로컬 플레이어 주변의 확장 표시 시야를 더하고,
+	 * R은 A에서 로컬 플레이어 주변의 자기 시야를 제외해 팀원 시야만 반영한다.
 	 */
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	UTexture2D* GetFogTexture() const;
@@ -104,17 +105,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AS|Vision")
 	void ResetExplored();
 
-	/** 로컬 안개의 벽 트레이스에 사용하는 공유 평가기. */
-	UASVisionEvaluatorComponent* GetVisionEvaluator() const { return VisionEvaluatorComponent; }
+	/** 서버 전용. 등록된 모든 대상의 팀별 가시성을 평가해 복제한다. 시야 갱신 타이머가 호출한다. */
+	void ServerEvaluateVisibility();
+
+	/** 시야 트레이스 시작 위치(액터 위치 + TraceHeightOffset). 서버 판정과 로컬 안개가 같은 값을 쓴다. */
+	FVector GetTraceLocation(const AActor* Actor) const;
+
+	/** 시야 벽 채널로 트레이스한다. 로컬 안개의 부채꼴 광선에 쓴다. */
+	bool TraceVisionWall(FHitResult& Hit, const FVector& From, const FVector& To, const AActor* IgnoreActor) const;
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	void TickVision();
+	void UpdateVision();
 	bool EnsureConfigured(bool bLogMissingDefinition = false);
 	int32 AutoAttachVisionComponents(AActor* Actor);
+	bool CanSourceSeeTarget(const UASVisionSourceComponent* Source, const UASVisibilityComponent* Target,
+		FName SourceBush, TOptional<FName>& TargetBush, double ServerTime, bool bWallOcclusion, float NightAlpha) const;
+	bool IsBlockedByWall(const FVector& From, const FVector& To, const AActor* IgnoreA, const AActor* IgnoreB) const;
+	ECollisionChannel GetVisionWallChannel() const;
 
 	UFUNCTION()
 	void OnRep_WallOcclusionEnabled();
@@ -124,9 +135,6 @@ private:
 
 	UFUNCTION()
 	void OnRep_ExploredResetCount();
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UASVisionEvaluatorComponent> VisionEvaluatorComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASFogDisplayComponent> FogDisplayComponent;

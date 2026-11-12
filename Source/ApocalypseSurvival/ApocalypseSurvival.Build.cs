@@ -32,6 +32,7 @@ public class ApocalypseSurvival : ModuleRules
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks",
+			"StructUtils",
 
 			// Mass Framework
 			"MassCore",
@@ -62,6 +63,7 @@ public class ApocalypseSurvival : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"MoviePlayer",
+			"RenderCore",
 			"CoreOnline",
 			"EngineSettings",
 			"SlateCore",

@@ -6,7 +6,7 @@
 
 class APostProcessVolume;
 class UASVisionDefinition;
-class UASVisionEvaluatorComponent;
+class AASFogOfWarManager;
 class UASVisionSourceComponent;
 class UASVisionWorldSubsystem;
 class UMaterialInstanceDynamic;
@@ -46,7 +46,8 @@ public:
 	/** 현재 로컬 팀 시야 주변의 Mass ISM 유지 Buffer에 위치하는지 반환한다. */
 	bool IsLocationInLocalVisionBuffer(const FVector& Location) const;
 	void ResetExplored();
-	void UpdateLocalMask();
+	/** bDisplayOnly는 마지막 팀 마스크를 유지하고 로컬 표시 Snapshot만 갱신한다. */
+	void UpdateLocalMask(bool bDisplayOnly = false);
 
 	/** 제한 영역이 없는 로컬 전용 포스트 프로세스 볼륨으로 안개 텍스처를 적용한다. */
 	void UpdateWorldFog();
@@ -76,29 +77,30 @@ private:
 	void AdvancePendingFade();
 	void ClearPreviousVisibleCells();
 	bool NeedsImmediateLocalMaskRefresh() const;
-	void TraceSource(const UASVisionEvaluatorComponent& Evaluator, const UASVisionSourceComponent* Source,
+	void TraceSource(const AASFogOfWarManager& Manager, const UASVisionSourceComponent* Source,
 		const FVector& Origin, float Radius, float DisplayRadius, const UASVisionSourceComponent* LocalSource);
 	FIntRect RasterizeTeamSources(const UASVisionWorldSubsystem& Subsystem,
-		const UASVisionEvaluatorComponent& Evaluator, const FLocalMaskContext& Context);
-	bool RebuildRawAlpha(const FIntRect& PreviousLocalRegion, bool bLocalRegionChanged);
+		const AASFogOfWarManager& Manager, const FLocalMaskContext& Context, bool bDisplayOnly);
+	bool RebuildRawAlpha(const FIntRect& PreviousLocalRegion, bool bLocalRegionChanged, bool bDisplayOnly);
 	void CopyLocalAlphaOutsideRegion(TArray<uint8>& Display, TArray<uint8>& Others,
 		const TArray<uint8>& Alpha, const FIntRect& Region, const FIntRect& Excluded);
 	void BlurLocalAlpha(const FIntRect& Region, int32 BlurRadius);
-	void BlurChangedRegions(bool bFullRecompute, bool bLocalRegionChanged, int32 BlurRadius);
+	void BlurChangedRegions(bool bFullRecompute, bool bLocalRegionChanged, int32 BlurRadius, bool bDisplayOnly);
 	void CommitLocalMaterialChannels(const FIntRect& Region);
 	void ResolveExitedLocalRegion(const FIntRect& PreviousLocalRegion, TArray<FIntRect>& OutUploadRegions);
-	void StartLocalFade(float FadeSeconds);
+	void StartTeamFogFade(float FadeSeconds);
 
 	FVector2D GetFogWorldSize() const { return (FogWorldMax - FogWorldMin).ComponentMax(FVector2D(1.0, 1.0)); }
 	FVector2D WorldToGrid(const FVector& Location) const;
 	int32 GridIndexAt(const FVector& Location) const;
-	void RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii);
-	void RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C);
+	void RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii, bool bMarkTiles = true);
+	void RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C, bool bMarkTiles = true);
 	bool HasLocalPlayer() const;
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
+	void UploadLogicalChanges();
 	void UploadTexture(const TArray<FIntRect>& DirtyRegions);
 	FIntRect TileRegion(int32 TileIndex) const;
 	void MarkVisibleTiles(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
@@ -117,12 +119,17 @@ private:
 	TObjectPtr<APostProcessVolume> WorldFogVolume;
 
 	TArray<uint8> VisibleCells;
+	/** 알파가 그대로여도 논리 시야 변경을 업로드한다. */
+	TArray<uint8> UploadedVisibleCells;
 	/** VisibleCells를 MassVisibilityBufferDistance만큼 확장한 로컬 표현 유지 영역. */
 	TArray<uint8> MassVisibilityBufferCells;
 	/** Mass Visibility Buffer를 선형 시간에 확장하기 위한 3-4 chamfer 거리 필드. */
 	TArray<int32> MassVisibilityDistanceScratch;
 	TArray<uint8> DisplayCells;
+	/** 기존 안개 알파와 탐색 기록에는 벽 표면 패딩을 유지한다. */
+	TArray<uint8> TeamDisplayCells;
 	TArray<uint8> OthersCells;
+	TArray<uint8> OthersVisibleCells;
 	TArray<uint8> ExploredCells;
 	TArray<uint8> RawAlpha;
 	TArray<uint8> TargetAlpha;
@@ -138,6 +145,7 @@ private:
 	TArray<uint8> OthersFadeFromAlpha;
 	TArray<uint8> BlurScratch;
 	TArray<FVector2D> OcclusionPoints;
+	TArray<FVector2D> DisplayOcclusionPoints;
 	TArray<FVector2D> ExtendedOcclusionPoints;
 	/** 래스터 경계를 기록하고 변경과 페이드를 16셀 단위로 추적한다. */
 	static constexpr int32 TileSize = 16;
@@ -148,10 +156,15 @@ private:
 	TArray<uint8> PendingFadeTiles;
 	/** G/R이 A와 달라지는 로컬 영역이다. */
 	FIntRect LocalRegion = FIntRect(0, 0, 0, 0);
+	/** 마지막 전체 갱신의 자기 시야도 G/R로 덮어 A에 남은 밝은 잔상을 가린다. */
+	FIntRect TeamLocalRegion = FIntRect(0, 0, 0, 0);
+	/** 타이머와 로컬 표시 Tick이 같은 갱신 간격을 공유한다. */
+	double LastLocalRebuildTime = 0.0;
 	float FadeStartTime = 0.0f;
 	bool bHasPendingFade = false;
 	/** 타일 안에서 원본 알파가 실제로 바뀐 셀의 최소 사각형을 패스마다 재사용한다. */
 	TArray<FIntRect> RawChangedRegions;
+	TArray<FIntRect> LogicalChangedRegions;
 	TArray<FIntRect> ShownChangedRegions;
 	/** U는 월드 Y를, V는 월드 X를 따른다. */
 	int32 ResolutionX = 0;

@@ -1,7 +1,9 @@
 #include "Characters/Player/Components/ASEquipmentComponent.h"
 
 #include "Core/Framework/ASPlayerState.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "GameFramework/Character.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Net/UnrealNetwork.h"
@@ -120,7 +122,7 @@ AActor* UASEquipmentComponent::SpawnEquippedActor(const UASItemDefinition& Defin
 		return nullptr;
 	}
 
-	UClass* ActorClass = Definition.EquippedActorClass.LoadSynchronous();
+	UClass* ActorClass = Definition.EquippedActorClass.Get();
 	AActor* Owner = GetOwner();
 	if (!ActorClass)
 	{
@@ -147,6 +149,16 @@ AActor* UASEquipmentComponent::SpawnEquippedActor(const UASItemDefinition& Defin
 	if (const ACharacter* Character = Cast<ACharacter>(Owner))
 	{
 		AttachComponent = Character->GetMesh();
+    
+		// 외형 메시(리타겟된 메시)가 따로 있으면 무기를 그 손에 붙인다.
+		// 숨긴 기본 메시 손에 붙이면 체형 차이만큼 무기가 손에서 떨어져 보인다.
+		// 외형 메시가 비어 있거나 소켓이 없으면 기본 메시에 붙인다.
+		if (USkeletalMeshComponent* VisualMesh = Character->FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
+			VisualMesh && VisualMesh->GetSkeletalMeshAsset()
+			&& VisualMesh->DoesSocketExist(Definition.EquippedSocketName))
+		{
+			AttachComponent = VisualMesh;
+		}
 	}
 
 	if (!AttachComponent || !NewActor->AttachToComponent(AttachComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Definition.EquippedSocketName))
@@ -154,6 +166,16 @@ AActor* UASEquipmentComponent::SpawnEquippedActor(const UASItemDefinition& Defin
 		NewActor->Destroy();
 		bOutFailed = true;
 		return nullptr;
+	}
+
+	// 캐릭터 외형별 무기 크기 배율. 서버에서 바꾸면 부착 정보(상대 크기 포함)가 클라이언트로 복제된다.
+	if (const AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(Owner))
+	{
+		const float WeaponScale = PlayerCharacter->GetEquippedWeaponScale(Definition.EquippedSocketName);
+		if (!FMath::IsNearlyEqual(WeaponScale, 1.0f))
+		{
+			NewActor->SetActorScale3D(NewActor->GetActorScale3D() * WeaponScale);
+		}
 	}
 
 	return NewActor;

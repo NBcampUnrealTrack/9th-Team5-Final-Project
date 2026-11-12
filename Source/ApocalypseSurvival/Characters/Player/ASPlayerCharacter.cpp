@@ -2,6 +2,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Characters/Enemy/BossSpider/ASBossSpiderWebTrap.h"
 #include "Characters/Player/Components/ASEquipmentComponent.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Characters/Player/Data/ASCharacterDefinition.h"
@@ -41,6 +42,9 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "EngineUtils.h"
+#include "Engine/AssetManager.h"
+#include "Engine/SkeletalMesh.h"
+#include "Components/SkeletalMeshComponent.h"
 
 namespace ASPlayerCharacterTargeting
 {
@@ -256,16 +260,14 @@ void AASPlayerCharacter::PossessedBy(AController* NewController)
 
 	AASPlayerState* ASPlayerState = GetPlayerState<AASPlayerState>();
 
-	// 첫 빙의면 캐릭터 정의의 기본 스탯을 넣고(한 번만), 리스폰이면 이전 캐릭터의 사망 상태를 걷어 낸다.
-	// ASC 연결보다 먼저 해야 한다. 연결할 때 이동 속도를 읽어 가고, 연결 직후 "이미 죽어 있나" 검사가 돈다.
+	// 캐릭터 기본 스탯과 리스폰 상태를 먼저 정리한다.
 	if (IsValid(ASPlayerState))
 	{
-		// 다른 곳(나중의 캐릭터 선택)에서 이미 정해 줬으면 그 값을 쓴다.
 		if (!ASPlayerState->GetCharacterDefinition())
 		{
 			ASPlayerState->SetCharacterDefinition(CharacterDefinition);
 		}
-		
+
 		ASPlayerState->ApplyCharacterDefinitionOnce();
 		ASPlayerState->ResetForRespawn();
 	}
@@ -276,13 +278,10 @@ void AASPlayerCharacter::PossessedBy(AController* NewController)
 	{
 		ASPlayerState->GrantDefaultAbilitySetOnce(DefaultAbilitySet);
 		ASPlayerState->GrantCharacterAbilitySetOnce();
-		ASPlayerState->GetModuleComponent()->InitializeForAvatar();
-	}
 
-	// 리스폰이면 PlayerState 에 장착 기록이 남아 있다. 옛 몸과 함께 사라진 무기를 새 몸에 다시 단다.
-	// ASC 연결 뒤여야 공격 어빌리티를 부여할 수 있어서 맨 마지막에 한다.
-	if (IsValid(ASPlayerState))
-	{
+		ASPlayerState->GetModuleComponent()->InitializeForAvatar();
+
+		// 리스폰이면 PlayerState에 기록된 무기를 새 캐릭터에 다시 장착한다.
 		if (UASItemInstance* EquippedItem = ASPlayerState->GetEquippedItemRecord())
 		{
 			EquipmentComponent->EquipItem(EquippedItem);
@@ -335,6 +334,13 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
+	
+	// 외형이 아직 로드 중이면 취소한다. 이미 적용됐으면 메시는 컴포넌트가 붙잡고 있어서 핸들만 놓아도 된다.
+	if (VisualMeshLoadHandle.IsValid())
+	{
+		VisualMeshLoadHandle->CancelHandle();
+	}
+	VisualMeshLoadHandle.Reset();
 
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
 	{
@@ -359,6 +365,84 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AASPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 외형은 Soft 참조라 여기서 불러온다. 서버는 무기를 외형 손 소켓에 붙여야 하고
+	// 클라이언트는 화면에 보여야 하므로 모든 머신에서 각자 로드한다.
+	LoadVisualMeshAsync();
+}
+
+void AASPlayerCharacter::LoadVisualMeshAsync()
+{
+	// 지정이 없으면 BP 컴포넌트에 들어 있는 메시를 그대로 쓴다 (기존 방식)
+	if (VisualMeshAsset.IsNull())
+	{
+		return;
+	}
+
+	TArray<FSoftObjectPath> AssetsToLoad;
+	AssetsToLoad.Add(VisualMeshAsset.ToSoftObjectPath());
+	if (!VisualAnimClass.IsNull())
+	{
+		AssetsToLoad.Add(VisualAnimClass.ToSoftObjectPath());
+	}
+
+	// 이미 메모리에 있으면 콜백이 바로 불린다.
+	VisualMeshLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		AssetsToLoad, FStreamableDelegate::CreateUObject(this, &AASPlayerCharacter::OnVisualMeshLoaded));
+}
+
+void AASPlayerCharacter::OnVisualMeshLoaded()
+{
+	USkeletalMeshComponent* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
+	USkeletalMesh* LoadedMesh = VisualMeshAsset.Get();
+	if (!VisualMesh || !LoadedMesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[VisualMesh] %s 외형 적용 실패 (컴포넌트 %s, 메시 %s)"),
+			*GetName(), *GetNameSafe(VisualMesh), *GetNameSafe(LoadedMesh));
+		return;
+	}
+
+	// 메시를 먼저 넣고 애님 BP를 정해야 그 메시 기준으로 애님 인스턴스가 만들어진다.
+	VisualMesh->SetSkeletalMeshAsset(LoadedMesh);
+	UClass* LoadedAnimClass = VisualAnimClass.Get();
+	if (LoadedAnimClass)
+	{
+		VisualMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		VisualMesh->SetAnimInstanceClass(LoadedAnimClass);
+	}
+
+	// 처음부터 메시가 있던 때와 같은 상태로 맞춘다.
+	// 1) 외형은 기본 메시(Manny)의 포즈를 리타겟하므로 Manny 다음에 틱해야 한다.
+	// 2) 컴포넌트가 메시 없이 등록됐으므로 틱과 애님 초기화를 다시 확실히 건다.
+	VisualMesh->AddTickPrerequisiteComponent(GetMesh());
+	VisualMesh->SetComponentTickEnabled(true);
+	VisualMesh->InitAnim(true);
+
+	UE_LOG(LogTemp, Log, TEXT("[VisualMesh] %s 외형 적용: %s / 애님 %s / 인스턴스 %s / 틱 %d / 부모 %s"),
+		*GetName(), *LoadedMesh->GetName(), *GetNameSafe(LoadedAnimClass),
+		*GetNameSafe(VisualMesh->GetAnimInstance()), VisualMesh->IsComponentTickEnabled() ? 1 : 0,
+		*GetNameSafe(VisualMesh->GetAttachParent()));
+
+	// 서버: 로드 전에 장착된 무기는 숨긴 기본 메시(Mesh) 손에 붙어 있다.
+	// 외형 메시에 같은 소켓이 있으면 그쪽으로 옮긴다. 부착 정보는 클라이언트로 복제된다.
+	if (HasAuthority() && EquipmentComponent)
+	{
+		AActor* EquippedActor = EquipmentComponent->GetEquippedActor();
+		USceneComponent* WeaponRoot = EquippedActor ? EquippedActor->GetRootComponent() : nullptr;
+		if (WeaponRoot && WeaponRoot->GetAttachParent() == GetMesh())
+		{
+			const FName SocketName = WeaponRoot->GetAttachSocketName();
+			if (VisualMesh->DoesSocketExist(SocketName))
+			{
+				EquippedActor->AttachToComponent(VisualMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
+			}
+		}
+	}
+}
+
 void AASPlayerCharacter::OnAbilitySystemInitialized()
 {
 	Super::OnAbilitySystemInitialized();
@@ -375,6 +459,19 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 			->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
 			.AddUObject(this, &AASPlayerCharacter::HandleHealthChanged);
 	}
+	
+	// 피격 연출은 모든 머신에서 체력 감소를 보고 직접 재생한다 (체력은 복제된다).
+	if (IsValid(ASC))
+	{
+		if (HitReactHealthHandle.IsValid())
+		{
+			ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+				.Remove(HitReactHealthHandle);
+		}
+		HitReactHealthHandle = ASC
+			->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+			.AddUObject(this, &AASPlayerCharacter::HandleHealthChangedForHitReact);
+	}
 
 	DeadTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
@@ -387,6 +484,14 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	StaggeredTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleStaggeredTagChanged);
+	
+	InvulnerableTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::State_Invulnerable, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleInvulnerableTagChanged);
+
+	WebBoundTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleWebBoundTagChanged);
 
 	// 늦게 접속한 클라이언트는 이미 죽어 있는 플레이어를 받을 수 있다. 태그 알림은 그때 오지 않는다.
 	if (IsDead())
@@ -403,6 +508,19 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	if (IsStaggered())
 	{
 		HandleStaggeredTagChanged(ASGameplayTags::State_Staggered, 1);
+	}
+	
+	// 클라이언트에서는 새 캐릭터보다 무적 태그가 먼저 도착할 수 있다. 그때는 태그 알림이 오지 않는다.
+	const int32 InvulnerableCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable);
+	if (InvulnerableCount > 0)
+	{
+		HandleInvulnerableTagChanged(ASGameplayTags::State_Invulnerable, InvulnerableCount);
+	}
+
+
+	if (IsWebBound())
+	{
+		HandleWebBoundTagChanged(ASGameplayTags::State_WebBound, 1);
 	}
 
 	// 늦은 ASC 초기화나 리스폰 뒤에도 서버 Registry가 현재 상태와 일치해야 한다.
@@ -444,6 +562,13 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
 				.Remove(HealthChangedHandle);
 		}
+		
+		if (HitReactHealthHandle.IsValid())
+		{
+			ASC
+				->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+				.Remove(HitReactHealthHandle);
+		}
 
 		if (DeadTagChangedHandle.IsValid())
 		{
@@ -465,12 +590,28 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 				.Remove(StaggeredTagChangedHandle);
 		}
+		if (InvulnerableTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::State_Invulnerable, EGameplayTagEventType::NewOrRemoved)
+				.Remove(InvulnerableTagChangedHandle);
+		}
+
+		if (WebBoundTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
+				.Remove(WebBoundTagChangedHandle);
+		}
 	}
 
 	HealthChangedHandle.Reset();
+	HitReactHealthHandle.Reset();
 	DeadTagChangedHandle.Reset();
 	DownedTagChangedHandle.Reset();
 	StaggeredTagChangedHandle.Reset();
+	InvulnerableTagChangedHandle.Reset();
+	WebBoundTagChangedHandle.Reset();
 }
 
 void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
@@ -501,6 +642,25 @@ void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 	}
 
 	RequestDeath(Payload);
+}
+
+void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data)
+{
+	const float Damage = Data.OldValue - Data.NewValue;
+	if (Damage < HitReactMinDamage || Data.NewValue <= 0.0f || IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (LastHitReactTime >= 0.0 && Now - LastHitReactTime < HitReactCooldown)
+	{
+		return;
+	}
+	LastHitReactTime = Now;
+
+	OnHitReact(Damage);
 }
 
 void AASPlayerCharacter::RequestDeath(const FGameplayEventData& Payload)
@@ -774,7 +934,7 @@ void AASPlayerCharacter::HandleDownedTagChanged(const FGameplayTag Tag, int32 Ne
 	else
 	{
 		// 부활이면 다시 걷는다. 시간 초과로 사망하는 중이면 사망 처리가 이동을 맡는다.
-		if (!IsDead() && !IsStaggered())
+		if (!IsDead() && !IsStaggered() && !IsWebBound())
 		{
 			MoveComp->SetMovementMode(MOVE_Walking);
 		}
@@ -794,19 +954,105 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 	{
 		if (AController* OwnController = GetController())
 		{
+			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
+			{
+				PlayerController->CancelMovementForCommittedAbility();
+			}
 			OwnController->StopMovement();
 		}
 		MoveComp->StopMovementImmediately();
-		MoveComp->DisableMovement();
+		// State.Staggered가 이동 입력을 차단한다. MovementMode까지 MOVE_None으로 만들면
+		// 돌진처럼 경직과 함께 적용되는 Root Motion 넉백도 실행되지 않는다.
 		OnStaggerChanged(true);
 	}
 	else
 	{
-		if (!IsDead() && !IsDowned())
+		if (!IsDead() && !IsDowned() && !IsWebBound()
+			&& MoveComp->MovementMode == MOVE_None)
 		{
 			MoveComp->SetMovementMode(MOVE_Walking);
 		}
 		OnStaggerChanged(false);
+	}
+}
+
+void AASPlayerCharacter::HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (!IsValid(ASC))
+	{
+		return;
+	}
+
+	// 부모 태그 개수에는 치트 무적(하위 태그)도 포함된다. 그만큼 빼서 실제 무적 효과만 본다.
+	const int32 DebugCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Debug);
+	OnInvulnerableChanged(NewCount - DebugCount > 0);
+}
+
+bool AASPlayerCharacter::IsWebBound() const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	return ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_WebBound);
+}
+
+void AASPlayerCharacter::SetActiveWebTrap(AASBossSpiderWebTrap* InTrap)
+{
+	if (HasAuthority() && IsValid(InTrap))
+	{
+		ActiveWebTrap = InTrap;
+	}
+}
+
+void AASPlayerCharacter::ClearActiveWebTrap(AASBossSpiderWebTrap* ExpectedTrap)
+{
+	if (HasAuthority() && (!ExpectedTrap || ActiveWebTrap.Get() == ExpectedTrap))
+	{
+		ActiveWebTrap.Reset();
+	}
+}
+
+void AASPlayerCharacter::HandleWebBoundTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp)
+	{
+		return;
+	}
+
+
+	if (NewCount > 0)
+	{
+		// 이미 실행 중이던 공격/스킬도 속박 중에는 유지되면 안 된다.
+		// 사망·지속형 시스템 Ability만 기존 Death 처리와 같은 예외 규칙으로 남긴다.
+		if (HasAuthority())
+		{
+			if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+			{
+				FGameplayTagContainer SurvivingTags;
+				SurvivingTags.AddTag(ASGameplayTags::Ability_Behavior_SurvivesDeath);
+				ASC->CancelAbilities(nullptr, &SurvivingTags);
+			}
+		}
+
+		if (AController* OwnController = GetController())
+		{
+			OwnController->StopMovement();
+		}
+		MoveComp->StopMovementImmediately();
+		MoveComp->DisableMovement();
+		OnWebBoundChanged(true);
+	}
+	else
+	{
+		if (HasAuthority())
+		{
+			ActiveWebTrap.Reset();
+		}
+		if (!IsDead() && !IsDowned() && !IsStaggered())
+		{
+			MoveComp->SetMovementMode(MOVE_Walking);
+		}
+		OnWebBoundChanged(false);
 	}
 }
 
@@ -884,6 +1130,10 @@ void AASPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			{
 				Subsystem->AddMappingContext(CharacterMappingContext, 1);
 			}
+			if (BreakFreeMappingContext)
+			{
+				Subsystem->AddMappingContext(BreakFreeMappingContext, 1);
+			}
 		}
 	}
 
@@ -897,12 +1147,37 @@ void AASPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		{
 			EnhancedInput->BindAction(SpectateNextAction, ETriggerEvent::Started, this, &AASPlayerCharacter::OnSpectateNextPressed);
 		}
+		if (BreakFreeAction)
+		{
+			EnhancedInput->BindAction(BreakFreeAction, ETriggerEvent::Started, this, &AASPlayerCharacter::OnBreakFreePressed);
+		}
+	}
+}
+
+void AASPlayerCharacter::OnBreakFreePressed()
+{
+	if (IsWebBound())
+	{
+		ServerSubmitBreakFreeInput();
+	}
+}
+
+void AASPlayerCharacter::ServerSubmitBreakFreeInput_Implementation()
+{
+	if (!IsWebBound())
+	{
+		return;
+	}
+
+	if (AASBossSpiderWebTrap* Trap = ActiveWebTrap.Get())
+	{
+		Trap->ServerRegisterBreakFreeInput(this);
 	}
 }
 
 void AASPlayerCharacter::OnRevivePressed()
 {
-	if (IsDead() || IsDowned())
+	if (IsDead() || IsDowned() || IsWebBound())
 	{
 		return;
 	}
@@ -950,7 +1225,7 @@ AASPlayerCharacter* AASPlayerCharacter::FindReviveTarget() const
 void AASPlayerCharacter::ServerRequestRevive_Implementation(AASPlayerCharacter* Target)
 {
 	// 클라이언트 요청이라 서버에서 다시 확인한다.
-	if (!Target || Target == this || IsDead() || IsDowned())
+	if (!Target || Target == this || IsDead() || IsDowned() || IsWebBound())
 	{
 		return;
 	}
@@ -972,7 +1247,7 @@ void AASPlayerCharacter::ServerRequestRevive_Implementation(AASPlayerCharacter* 
 
 void AASPlayerCharacter::StartRevive(AASPlayerCharacter* Reviver)
 {
-	if (!HasAuthority() || !Reviver || !IsDowned() || IsDead() || bBeingRevived)
+	if (!HasAuthority() || !Reviver || !IsDowned() || IsDead() || bBeingRevived || Reviver->IsWebBound())
 	{
 		return;
 	}
@@ -1010,7 +1285,7 @@ void AASPlayerCharacter::TickRevive()
 	// 부활시키는 사람이 움직이거나, 멀어지거나, 쓰러지거나, 죽으면 취소. 범위와 속도에 약간 여유를 둔다.
 	constexpr float RangeMargin = 50.f;
 	constexpr float MoveSpeedThreshold = 50.f;
-	const bool bStillValid = IsDowned() && Reviver && !Reviver->IsDead() && !Reviver->IsDowned()
+	const bool bStillValid = IsDowned() && Reviver && !Reviver->IsDead() && !Reviver->IsDowned() && !Reviver->IsWebBound()
 		&& Reviver->GetVelocity().SizeSquared2D() <= FMath::Square(MoveSpeedThreshold)
 		&& FVector::DistSquared(Reviver->GetActorLocation(), GetActorLocation()) <= FMath::Square(ReviveRange + RangeMargin);
 
@@ -1175,6 +1450,13 @@ void AASPlayerCharacter::HandleDeadTagChanged(const FGameplayTag Tag, int32 NewC
 
 	if (NewCount > 0)
 	{
+		if (HasAuthority())
+		{
+			if (AASBossSpiderWebTrap* Trap = ActiveWebTrap.Get())
+			{
+				Trap->ReleaseCapturedPlayer(this);
+			}
+		}
 		ApplyLocalDeath();
 	}
 	else

@@ -10,9 +10,13 @@
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
+#include "Core/UI/ASUIManagerSubsystem.h"
+#include "Core/UI/ViewModels/ASLobbyViewModel.h"
+#include "Engine/LocalPlayer.h"
 
 void UASLobbyWidget::NativeConstruct()
 {
+	if (!LobbyViewModel) LobbyViewModel = NewObject<UASLobbyViewModel>(this);
 	Super::NativeConstruct();
 	if (!RoomCodeText)
 	{
@@ -129,11 +133,14 @@ void UASLobbyWidget::RequestStartGame()
 void UASLobbyWidget::LeaveRoom()
 {
 	if (LeaveConfirmation && LeaveConfirmation->IsInViewport()) return;
+	ULocalPlayer* Local = GetOwningLocalPlayer();
+	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI) return;
 	LeaveConfirmation = CreateWidget<UASLeaveRoomConfirmationWidget>(GetOwningPlayer());
 	if (!LeaveConfirmation) return;
 	LeaveConfirmation->SetReturnFocusWidget(this);
 	LeaveConfirmation->OnConfirmed.BindUObject(this, &ThisClass::ConfirmLeaveRoom);
-	LeaveConfirmation->AddToViewport(200);
+	UI->ShowScreen(TEXT("LeaveRoomConfirmation"), LeaveConfirmation, 200);
 	SetIsEnabled(false);
 	LeaveConfirmation->SetKeyboardFocus();
 }
@@ -180,5 +187,6 @@ void UASLobbyWidget::HandleLobbyUpdated()
 			: State && State->bCanStartGame ? TEXT("전원 준비 완료. 방장이 게임을 시작할 수 있습니다.")
 			: TEXT("참가 인원과 전원의 준비 완료를 기다리고 있습니다.")));
 	}
+	if (LobbyViewModel) LobbyViewModel->Refresh(GetLobbyState(), IsLocalHost());
 	OnLobbyUpdated();
 }

@@ -15,11 +15,13 @@ class APOCALYPSESURVIVAL_API AASLobbyPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	AASLobbyPlayerController();
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void SetReady(bool bReady);
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void StartLobbyGame();
 	bool IsReady() const { return bReadyOnServer; }
+	void InvalidateReadyForModuleChange();
 	UFUNCTION(BlueprintCallable, Category = "CharacterSelect")
 	void SelectLobbyCharacter(int32 Index);
 	UFUNCTION(BlueprintCallable, Category = "CharacterSelect")
@@ -53,7 +55,6 @@ private:
 	UFUNCTION()
 	void HandleLobbyPhaseChanged();
 	void HandleGameStateSet(AGameStateBase* State);
-	void ShowWidget(UUserWidget* Widget);
 	void RemoveOwnedWidgets(TSubclassOf<UUserWidget> WidgetClass);
 	void ClearLobbyScreens();
 	int32 CharacterIndexOnServer = INDEX_NONE;

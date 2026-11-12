@@ -11,6 +11,7 @@ class UASAbilitySystemComponent;
 class UASPlayerAttackMoveComponent;
 class UASInputConfig;
 class UASInventoryComponent;
+class UASCraftingComponent;
 class UInputAction;
 class UInputMappingContext;
 class UNiagaraSystem;
@@ -50,12 +51,15 @@ public:
 	void ServerAcknowledgeBossIntro(AASBossEncounter* Encounter);
 	void SetBossIntroInputBlocked(bool bBlocked);
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void ToggleInGameMenu();
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void CloseInGameMenu();
 	UFUNCTION(BlueprintPure, Category = "Menu")
 	bool IsInGameMenuOpen() const;
+	/** Releases held gameplay input before the module modal takes keyboard focus. */
+	bool PrepareForModuleMenu();
 	TSubclassOf<UASSettingsWidget> GetInGameSettingsWidgetClass() const { return InGameSettingsWidgetClass; }
 
 	/** 커서 아래로 트레이스해서 맞은 월드 위치를 돌려준다. 맞은 곳이 없으면 false. */
@@ -76,6 +80,20 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Item")
 	UASInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Crafting")
+	UASCraftingComponent* GetCraftingComponent() const { return CraftingComponent; }
+
+	/** Also callable from the console while testing without an input asset. */
+	UFUNCTION(BlueprintCallable, Exec, Category = "Crafting")
+	void ToggleCrafting();
+
+	UFUNCTION(BlueprintCallable, Exec, Category = "Inventory")
+	void ToggleInventory();
+
+	/** UI closes with the same remapped action key used to open it. */
+	bool IsInventoryToggleKey(FKey Key) const;
+	FKey GetQuickSlotKey(int32 SlotIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	UASPlayerAttackMoveComponent* GetAttackMoveComponent() const { return AttackMoveComponent; }
@@ -115,6 +133,9 @@ public:
 	/** CheatManager가 요청한 무기 1개를 서버에서 검증 후 지급한다. */
 	UFUNCTION(Server, Reliable)
 	void ServerDebugGiveWeapon(FName WeaponName);
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugGiveItem(FName ItemName, int32 Quantity);
 	
 	/** 테스트용: 콘솔에서 우클릭 공격 설정을 바꾼다. 예) DebugSetRightClickAttack 0 */
 	UFUNCTION(Exec)
@@ -140,9 +161,6 @@ private:
 	TSubclassOf<UASInGameMenuWidget> InGameMenuWidgetClass;
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UASSettingsWidget> InGameSettingsWidgetClass;
-	UPROPERTY(Transient)
-	TObjectPtr<UASInGameMenuWidget> InGameMenuWidget;
-	bool bCursorVisibleBeforeMenu = true;
 	/**
 	 * 조종하는 폰이 바뀌었을 때. 서버와 클라이언트 양쪽에서 불린다.
 	 * 다이나믹 델리게이트에 연결하려면 UFUNCTION 이어야 한다.
@@ -159,6 +177,9 @@ private:
 	void OnCameraCenterCompleted();
 	void OnCameraZoom(const FInputActionValue& Value);
 	void OnToggleMap();
+	void OnQuickSlotPressed(int32 SlotIndex);
+	void OnToggleItemNames();
+	TArray<FKey> GetMappedActionKeys(const UInputAction* Action) const;
 
 	/** 어빌리티 입력. 태그는 AbilityInputConfig 의 항목에서 바인딩할 때 같이 넘어온다. */
 	void OnAbilityInputPressed(FGameplayTag InputTag);
@@ -172,6 +193,9 @@ private:
 	/** 조종 중인 폰이 죽어 있는가. 죽은 동안은 클릭 이동과 상호작용을 받지 않는다. 어빌리티 입력은 ASC 가 막는다. */
 	bool IsPawnDead() const;
 
+	/** 경직·넉다운·속박처럼 전투 상태가 플레이어 조작을 막고 있는가. */
+	bool IsPawnCombatControlBlocked() const;
+
 	/** 커서가 뷰포트 가장자리에 있는 동안 카메라를 그 방향으로 민다. */
 	void UpdateCameraEdgeScroll(float DeltaTime);
 
@@ -184,6 +208,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASInventoryComponent> InventoryComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Crafting", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UASCraftingComponent> CraftingComponent;
 
 	/** A + 클릭 명령을 해석한다. 공격 피해·비용은 GAS가 계속 담당한다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
@@ -225,6 +252,16 @@ private:
 	/** 확장 맵을 열고 닫는다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> ToggleMapAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory")
+	TObjectPtr<UInputAction> ToggleInventoryAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory")
+	TObjectPtr<UInputAction> ToggleItemNamesAction;
+
+	/** Ordered by inventory slot index; keys are assigned in the mapping context. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory", meta = (EditFixedSize))
+	TArray<TObjectPtr<UInputAction>> QuickSlotActions;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TEnumAsByte<ECollisionChannel> CursorTraceChannel = ECC_Visibility;

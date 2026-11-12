@@ -201,7 +201,7 @@ bool AASRifleBurstSequence::IsBurstStillValid() const
 		|| !IsValid(CurrentWeapon) || !IsValid(CurrentProfile)
 		|| CurrentInventory->GetEquippedItem() != CurrentWeapon
 		|| CurrentWeapon->GetItemDefinition() == nullptr
-		|| CurrentWeapon->GetItemDefinition()->AttackProfile != CurrentProfile)
+		|| CurrentWeapon->GetItemDefinition()->AttackProfile.Get() != CurrentProfile)
 	{
 		return false;
 	}
@@ -212,7 +212,7 @@ bool AASRifleBurstSequence::IsBurstStillValid() const
 	}
 	if (const AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(CurrentAvatar))
 	{
-		return !Character->IsDead() && !Character->IsDowned();
+		return !Character->IsDead() && !Character->IsDowned() && !Character->IsWebBound();
 	}
 	return true;
 }
@@ -287,19 +287,49 @@ bool AASRifleBurstSequence::FindLockedTarget(FASCombatTargetRef& OutTarget) cons
 			return false;
 		}
 	}
-	else
+	if (RequestedMassTargetNetworkId != 0)
 	{
-		AActor* ActorTarget = RequestedTarget.Get();
-		if (!UASCombatTargetSubsystem::IsValidActorTarget(ActorTarget, CurrentAvatar, false))
+		if (!CombatTargets->GetMassTargetByNetworkId(RequestedMassTargetNetworkId, OutTarget))
 		{
 			return false;
 		}
+	}
+	else if (AActor* ActorTarget = RequestedTarget.Get();
+		UASCombatTargetSubsystem::IsValidActorTarget(ActorTarget, CurrentAvatar, false))
+	{
 		FASCombatTargetQuery Query;
 		Query.SearchOrigin = ActorTarget->GetActorLocation();
 		Query.SearchRadius = 1.0f;
 		Query.Instigator = CurrentAvatar;
 		Query.Domain = EASCombatTargetDomain::ActorOnly;
 		Query.ExplicitActor = ActorTarget;
+		Query.MaxTargets = 1;
+		if (!CombatTargets->FindBestTarget(Query, OutTarget))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		// Mass 타깃은 Actor 포인터가 없고, 싱글·서버에서는 NetworkId가 0으로 올 수 있다.
+		// 권총(UASRangedAttackExecution)과 같은 방식으로 클릭 지점 기준 Mass 한 마리를 다시 고른다.
+		const UASItemDefinition* SearchDefinition = CurrentWeapon->GetItemDefinition();
+		const float SearchRange = SearchDefinition
+			? FMath::Max(0.0f, AASPlayerCharacter::ResolveAttackRange(CurrentAvatar, SearchDefinition)) + 15.0f
+			: 0.0f;
+		const FVector Start = CurrentAvatar->GetActorLocation();
+		const bool bClickIsInAttackRange = FVector::DistSquared2D(Start, TargetLocation)
+			<= FMath::Square(SearchRange);
+
+		FASCombatTargetQuery Query;
+		Query.SearchOrigin = Start;
+		Query.SearchRadius = SearchRange;
+		Query.PriorityLocation = TargetLocation;
+		Query.Instigator = CurrentAvatar;
+		Query.Domain = EASCombatTargetDomain::MassOnly;
+		Query.SortPolicy = bClickIsInAttackRange
+			? EASCombatTargetSortPolicy::NearestToPriorityLocation
+			: EASCombatTargetSortPolicy::NearestToSearchOrigin;
 		Query.MaxTargets = 1;
 		if (!CombatTargets->FindBestTarget(Query, OutTarget))
 		{
@@ -334,8 +364,8 @@ bool AASRifleBurstSequence::SpawnDirectionalShot(const int32 ShotIndex)
 
 	const FVector SpawnLocation = ResolveSpawnLocation(Direction);
 	const FTransform SpawnTransform(Direction.Rotation(), SpawnLocation);
-	UClass* ProjectileClass = CurrentProfile->DirectionalProjectileClass
-		&& CurrentProfile->DirectionalProjectileClass->IsChildOf(AASRifleBurstDirectionalProjectile::StaticClass())
+	UClass* ProjectileClass = CurrentProfile->DirectionalProjectileClass.Get()
+		&& CurrentProfile->DirectionalProjectileClass.Get()->IsChildOf(AASRifleBurstDirectionalProjectile::StaticClass())
 		? CurrentProfile->DirectionalProjectileClass.Get()
 		: AASRifleBurstDirectionalProjectile::StaticClass();
 	AASRifleBurstDirectionalProjectile* Projectile = World->SpawnActorDeferred<AASRifleBurstDirectionalProjectile>(
@@ -375,8 +405,8 @@ bool AASRifleBurstSequence::SpawnHomingShot(const int32 ShotIndex)
 	}
 	const FVector SpawnLocation = ResolveSpawnLocation(Direction);
 	const FTransform SpawnTransform(Direction.Rotation(), SpawnLocation);
-	UClass* ProjectileClass = CurrentProfile->HomingProjectileClass
-		&& CurrentProfile->HomingProjectileClass->IsChildOf(AASRifleBurstHomingProjectile::StaticClass())
+	UClass* ProjectileClass = CurrentProfile->HomingProjectileClass.Get()
+		&& CurrentProfile->HomingProjectileClass.Get()->IsChildOf(AASRifleBurstHomingProjectile::StaticClass())
 		? CurrentProfile->HomingProjectileClass.Get()
 		: AASRifleBurstHomingProjectile::StaticClass();
 	AASRifleBurstHomingProjectile* Projectile = World->SpawnActorDeferred<AASRifleBurstHomingProjectile>(

@@ -20,6 +20,7 @@
 #include "Items/ASItemInstance.h"
 #include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Data/ASItemAssetLoading.h"
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
@@ -322,7 +323,8 @@ bool UASGameplayAbility_CharacterPrimaryAttack::BuildExecutionContext(
 		return false;
 	}
 
-	const UASWeaponAttackProfile* Profile = Definition->AttackProfile;
+	if (!ASItemAssetLoading::AreLoaded(ASItemAssetLoading::Gather(*Definition, false))) return false;
+	const UASWeaponAttackProfile* Profile = Definition->AttackProfile.Get();
 	UClass* ExecutionClass = Profile ? Profile->ExecutionClass.Get() : nullptr;
 	OutExecution = ExecutionClass ? ExecutionClass->GetDefaultObject<UASWeaponAttackExecution>() : nullptr;
 	if (!OutExecution)
@@ -350,7 +352,7 @@ void UASGameplayAbility_CharacterPrimaryAttack::ResolveAnimation(
 	OutHitEventTag = ASGameplayTags::Event_Skill_Hit;
 	bOutScaleToInterval = true;
 	if (!Context.Profile) return;
-	OutMontage = Context.Profile->AttackMontage;
+	OutMontage = Context.Profile->AttackMontage.Get();
 	OutHitEventTag = Context.Profile->HitEventTag;
 	bOutScaleToInterval = Context.Profile->bScaleMontageToAttackInterval;
 }
@@ -689,6 +691,12 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 		}
 		AttackingCharacter->GetCharacterMovement()->StopMovementImmediately();
 	}
+	const float AttackYaw = CachedAimDirection.Rotation().Yaw;
+    
+	// 원거리는 0프레임에 총알·총구 화염·반동이 함께 나온다. 몽타주 시작 전에 즉시 돌려 둬야
+	// 첫 프레임부터 목표 방향을 본다. 근접은 부드럽게 돈다 (판정 방향은 CachedAimDirection 이라 회전 중에도 정확).
+	const bool bSnapTurn = Context.Profile && Context.Profile->IsA<UASRangedAttackProfile>();
+    
 	if (AASPlayerCharacter* TurningCharacter = Cast<AASPlayerCharacter>(Context.Avatar))
 	{
 		// 감속 중 남은 속도 때문에 이동 방향으로 다시 돌아가지 않도록 즉시 정지
@@ -696,20 +704,26 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 		{
 			MoveComp->StopMovementImmediately();
 		}
-		TurningCharacter->TurnToYaw(CachedAimDirection.Rotation().Yaw);
+    
+		if (bSnapTurn)
+		{
+			// 남은 이동 입력·가속도·길찾기 요청 속도를 모두 비운다. 하나라도 남으면 다음 이동 계산에서
+			// 이동 방향으로 몸이 다시 돌아간다 (bOrientRotationToMovement). 길찾기 이동은 요청 속도를 쓰므로
+			// 입력 벡터만 비우는 것으로는 부족하다.
+			TurningCharacter->ConsumeMovementInputVector();
+			if (UCharacterMovementComponent* SnapMoveComp = TurningCharacter->GetCharacterMovement())
+			{
+				SnapMoveComp->StopActiveMovement();
+			}
+			TurningCharacter->SetActorRotation(FRotator(0.0f, AttackYaw, 0.0f));
+		}
+    
+		// 즉시 돈 경우에도 호출한다. 이전 공격의 회전 목표가 남아 있으면 Tick 이 예전 방향으로 되돌리기 때문이다.
+		TurningCharacter->TurnToYaw(AttackYaw);
 	}
 	else
 	{
-		Context.Avatar->SetActorRotation(FRotator(0.0f, CachedAimDirection.Rotation().Yaw, 0.0f));
-	}
-	// 공격 방향으로 부드럽게 돈다. 판정 방향은 CachedAimDirection 이라 회전 중에도 정확하다.
-	if (AASPlayerCharacter* TurningCharacter = Cast<AASPlayerCharacter>(Context.Avatar))
-	{
-		TurningCharacter->TurnToYaw(CachedAimDirection.Rotation().Yaw);
-	}
-	else
-	{
-		Context.Avatar->SetActorRotation(FRotator(0.0f, CachedAimDirection.Rotation().Yaw, 0.0f));
+		Context.Avatar->SetActorRotation(FRotator(0.0f, AttackYaw, 0.0f));
 	}
 
 	bool bScaleToInterval = true;
@@ -725,9 +739,12 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 			WaitTask->EventReceived.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnHitEvent);
 			WaitTask->ReadyForActivation();
 		}
+		// 섹션이 여러 개인 몽타주(근접 평타)는 공격마다 섹션 하나를 골라 그 섹션만 재생한다.
+		const FName StartSection = PickAttackSection(ActiveMontage);
 		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-			this, NAME_None, ActiveMontage, GetMontagePlayRate(ActiveMontage, Context.Definition, bScaleToInterval),
-			NAME_None, true);
+			this, NAME_None, ActiveMontage,
+			GetMontagePlayRate(ActiveMontage, Context.Definition, bScaleToInterval, StartSection),
+			StartSection, true);
 		MontageTask->OnCompleted.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnMontageFinished);
 		MontageTask->OnBlendOut.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnMontageFinished);
 		MontageTask->OnInterrupted.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnMontageCancelled);
@@ -778,10 +795,34 @@ void UASGameplayAbility_CharacterPrimaryAttack::PerformHit()
 }
 
 float UASGameplayAbility_CharacterPrimaryAttack::GetMontagePlayRate(
-	const UAnimMontage* Montage, const UASItemDefinition* Definition, const bool bScaleToInterval) const
+	const UAnimMontage* Montage, const UASItemDefinition* Definition, const bool bScaleToInterval,
+	const FName SectionName) const
 {
 	if (!bScaleToInterval || !Montage || !Definition || Definition->AttackInterval <= 0.0f) return 1.0f;
-	return FMath::Max(1.0f, Montage->GetPlayLength() / Definition->AttackInterval);
+
+	// 섹션 하나만 재생하면 그 섹션 길이로 맞춘다. 전체 길이로 나누면 섹션이 여러 개인 몽타주가 지나치게 빨라진다.
+	float PlayLength = Montage->GetPlayLength();
+	const int32 SectionIndex = SectionName.IsNone() ? INDEX_NONE : Montage->GetSectionIndex(SectionName);
+	if (SectionIndex != INDEX_NONE)
+	{
+		PlayLength = Montage->GetSectionLength(SectionIndex);
+	}
+	return FMath::Max(1.0f, PlayLength / Definition->AttackInterval);
+}
+
+FName UASGameplayAbility_CharacterPrimaryAttack::PickAttackSection(const UAnimMontage* Montage) const
+{
+	// 섹션이 2개 이상일 때만 고른다 (사격 몽타주처럼 1개면 처음부터 재생)
+	const int32 NumSections = Montage ? Montage->GetNumSections() : 0;
+	if (NumSections <= 1) return NAME_None;
+
+	// 클라이언트가 예측해서 쓴 공격은 예측 키가 서버와 같다. 이걸 시드로 쓰면 양쪽이 같은 섹션을 고른다.
+	// 리슨 서버 호스트처럼 예측 키가 없으면 그냥 랜덤 (다른 화면에는 서버가 고른 몽타주가 복제된다)
+	const int32 Key = GetCurrentActivationInfo().GetActivationPredictionKey().Current;
+	const int32 Index = Key != 0
+		? FRandomStream(Key).RandRange(0, NumSections - 1)
+		: FMath::RandRange(0, NumSections - 1);
+	return Montage->GetSectionName(Index);
 }
 
 void UASGameplayAbility_CharacterPrimaryAttack::OnHitEvent(FGameplayEventData Payload)

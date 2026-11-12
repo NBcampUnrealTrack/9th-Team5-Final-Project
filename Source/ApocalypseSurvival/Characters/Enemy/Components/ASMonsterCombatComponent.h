@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayTagContainer.h"
 #include "ASMonsterCombatComponent.generated.h"
 
 class UASAbilitySystemComponent;
+struct FAbilityEndedData;
 
 /**
  * 공격 사거리를 확인하고, 공격 Ability 의 활성화를 태그로 요청한다.
@@ -20,13 +22,32 @@ class APOCALYPSESURVIVAL_API UASMonsterCombatComponent : public UActorComponent
 public:
     UASMonsterCombatComponent();
 
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+public:
+
     void Configure(float InAttackRange, FGameplayTag InAttackAbilityTag);
 
-    /** 패턴 Definition과 그 순서에 대응하는 Ability Spec Handle을 등록한다. */
-    void ConfigurePatterns(const TArray<FASMonsterAttackPattern>& InPatterns, const TArray<FGameplayAbilitySpecHandle>& InAbilityHandles);
+    /** Resolver가 확정한 PatternSet과 그 순서에 대응하는 Ability Spec Handle을 등록한다. */
+    void ConfigurePatterns(const TArray<FASMonsterPatternEntry>& InPatterns,
+        const TArray<FGameplayAbilitySpecHandle>& InAbilityHandles,
+        EASMonsterPatternSelectionPolicy InSelectionPolicy = EASMonsterPatternSelectionPolicy::WeightedRandom);
+
+    /** 기존 Blueprint Telegraph 래퍼의 직렬화 호환용이다. 새 PatternSet Ability는 사용하지 않는다. */
+    void ConfigureLegacyTelegraphPatterns(const TArray<FASMonsterAttackPattern>& InPatterns);
+
+	/** PatternSet이 일반 패턴 사이의 공통 대기 시간을 서버에서 설정한다. */
+    void SetInterPatternDelay(float InInterPatternDelay);
 
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     float GetAttackRange() const { return AttackRange; }
+
+    /**
+     * 가중치 기반 일반 선택에 참여하는 Pattern의 유효 최대 표면 사거리다.
+	 * false면 StateTree 명시 요청 전용 Pattern뿐이므로 기존 Definition 기반 이동 거리를 유지한다.
+     */
+    bool TryGetAutonomousPatternApproachRange(float& OutRange) const;
 
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     FGameplayTag GetAttackAbilityTag() const { return AttackAbilityTag; }
@@ -54,10 +75,99 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Enemy|Combat")
     bool TryRequestAttack(AActor* Target);
 
+    /**
+     * 서버 전용. PatternId에 해당하는 한 가지 패턴이 현재 실행 가능한지 검사한다.
+	 * SelectionWeight가 0인 패턴도 검사한다. StateTree가 랜덤 후보에서 제외한 특수기를
+     * 정해진 전투 상황에만 실행할 때 사용한다.
+     */
+    UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
+    bool CanRequestPatternById(FGameplayTag PatternId, const AActor* Target) const;
+
+    /**
+     * 현재 즉시 실행 가능한 AllowedPatternIds 중 하나를 서버 가중 선택한다.
+     * 이동이나 패턴 예약은 수행하지 않으며, 선택 결과는 Ability 활성화 전까지 임시 후보일 뿐이다.
+     */
+    bool SelectWeightedExecutablePattern(const AActor* Target,
+        const TArray<FGameplayTag>& AllowedPatternIds,
+        FGameplayTag LastStartedPatternId,
+        FGameplayTag PreviousStartedPatternId,
+        float SamePatternRepeatMultiplier,
+        float RecentPatternRepeatMultiplier,
+        bool bRequirePositiveSelectionWeight,
+        FGameplayTag& OutPatternId) const;
+
+	/**
+	 * 거리 조건만 제외하면 해당 패턴을 시작할 수 있는지 검사한다.
+	 * StateTree가 공용 후딜이나 개별 쿨다운 중인 패턴을 미리 위해 이동하는 것을 막는다.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
+	bool CanPreparePatternById(FGameplayTag PatternId, const AActor* Target) const;
+
+    /**
+     * 서버 전용. PatternId에 해당하는 패턴 하나만 활성화한다.
+     * 일반 TryRequestAttack과 달리 가중치 추첨을 하지 않으며, SelectionWeight가 0이어도 실행 가능하다.
+     */
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Enemy|Combat")
+    bool TryRequestPatternAttackById(FGameplayTag PatternId, AActor* Target);
+
+	/**
+	 * TryRequestPatternAttackById/TryRequestAttack이 Ability를 동기 활성화하는 동안의 정확한 요청 대상이다.
+	 * Ability는 활성화가 끝난 뒤 이 값을 보관하지 말고 자신의 Weak Target으로 스냅샷해야 한다.
+	 */
+	AActor* GetRequestedPatternTarget() const { return RequestedPatternTarget.Get(); }
+
+	/** StateTree가 성공한 패턴만 관찰해 그룹 실행 간격과 교대 상태를 갱신하는 데 사용한다. */
+	uint32 GetPatternStartSerial() const { return PatternStartSerial; }
+	FGameplayTag GetLastStartedPatternId() const { return LastStartedPatternId; }
+
+	/** 쿨다운과 무관하게 해당 PatternId의 거리 조건만 검사한다. */
+	bool IsTargetInPatternRangeById(FGameplayTag PatternId, const AActor* Target) const;
+
+	/** StateTree 이동이 접근과 후퇴를 모두 판단할 수 있게 패턴의 유효 표면 거리 범위를 반환한다. */
+	bool TryGetPatternRangeById(FGameplayTag PatternId, float& OutMinRange, float& OutMaxRange) const;
+
+	/**
+	 * StateTree Task 재진입과 무관하게 유지되어야 하는 전술 이동 이력을 반환한다.
+	 * MoveMode는 StateTree 쪽 EASMonsterTacticalMoveMode의 uint8 값이다.
+	 */
+	void GetTacticalMovementHistory(uint8& OutLastMoveMode, int32& OutConsecutiveMoveCount,
+		double& OutNextDisengageAllowedTime) const;
+
+	/** 새 전술 이동 결정을 기록한다. 같은 이동의 무한 반복과 연속 후퇴를 제한하는 데 사용한다. */
+	void RecordTacticalMovement(uint8 MoveMode, double InNextDisengageAllowedTime);
+
+	/** PatternSet을 다시 설정할 때 이전 전투의 전술 이동 이력을 제거한다. */
+	void ResetTacticalMovementHistory();
+
+	/**
+	 * 초근접 압박을 히스테리시스 거리로 누적한다. GlobalTask가 지속 호출하며,
+	 * StateTree leaf 재진입과 무관하게 Actor 소유 컴포넌트에 상태를 유지한다.
+	 */
+	void UpdateCloseEscapePressure(AActor* Target, float EnterDistance, float ExitDistance,
+		float RequiredDuration);
+
+	bool IsCloseEscapeReady() const { return bCloseEscapeReady; }
+
+	/** 실제 CloseEscape 패턴 시작을 관찰했을 때 압박을 소비하고 전용 쿨다운을 시작한다. */
+	void ConsumeCloseEscapePressure(float Cooldown);
+
+	void ResetCloseEscapePressure();
+
+	/**
+	 * Pattern의 FacingPolicy에 따라 타깃 정면으로 회전시키고 정렬 완료 여부를 반환한다.
+	 * 정렬이 끝나기 전에는 Pattern Ability를 활성화하지 않는 공통 준비 단계다.
+	 */
+	bool PreparePatternFacingById(FGameplayTag PatternId, const AActor* Target,
+		float DegreesPerSecond = 180.0f, float ToleranceDegrees = 2.0f);
+
+	/** StateTree의 패턴 방향 준비가 일반 전투 주시보다 회전 우선권을 갖는 동안 설정한다. */
+	void SetPatternFacingPreparationActive(bool bActive) { bPatternFacingPreparationActive = bActive; }
+	bool IsPatternFacingPreparationActive() const { return bPatternFacingPreparationActive; }
+
     /** 패턴 Ability가 아직 실행 중인지. 즉발 패턴은 활성화 직후 false가 될 수 있다. */
     bool IsPatternAttackActive() const;
 
-    /** StateTree가 패턴 Ability 종료를 확인했을 때 호출한다. 공용 후딜은 이 시점부터 시작한다. */
+	/** 기존 StateTree Task 호환용이다. 실제 종료와 공용 후딜은 OnAbilityEnded 경로가 소유한다. */
     void NotifyPatternAttackFinished();
 
     // --- 장판 표시 및 타격 래퍼 함수 선언 ---
@@ -67,9 +177,18 @@ public:
 
 private:
     UASAbilitySystemComponent* GetOwnerAbilitySystemComponent() const;
-    bool IsPatternInRange(const FASMonsterAttackPattern& Pattern, const AActor* Target) const;
-    bool IsPatternReady(int32 PatternIndex, double CurrentTime) const;
+    bool IsPatternInRange(const FASMonsterPatternEntry& Pattern, const AActor* Target) const;
+    bool IsPatternReady(int32 PatternIndex, double CurrentTime, bool bRequireSelectionWeight = true) const;
+    int32 FindPatternIndexById(FGameplayTag PatternId) const;
+	bool PreparePatternFacingAtIndex(int32 PatternIndex, const AActor* Target,
+		float DegreesPerSecond, float ToleranceDegrees);
+	bool CanPreparePatternAtIndex(int32 PatternIndex, const AActor* Target, bool bRequireSelectionWeight) const;
+    bool CanRequestPatternAtIndex(int32 PatternIndex, const AActor* Target, bool bRequireSelectionWeight) const;
+    bool TryRequestPatternAttackAtIndex(int32 PatternIndex, AActor* Target, bool bRequireSelectionWeight);
     bool TryRequestPatternAttack(AActor* Target);
+	void EnsureAbilityEndedBinding();
+	void HandleAbilityEnded(const FAbilityEndedData& EndedData);
+	void FinishPatternAttackLifecycle();
 
     double GetWorldTimeSeconds() const;
 
@@ -79,9 +198,11 @@ private:
     UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (Categories = "Ability.Monster"))
     FGameplayTag AttackAbilityTag;
 
-    /** 하나의 패턴이 끝난 뒤, 다른 패턴을 포함해 다음 공격까지 기다리는 시간. */
+    /** 하나의 패턴 Ability가 끝난 뒤, 다음 일반 패턴까지 기다리는 공통 숨 고르기 시간. */
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Pattern", meta = (ClampMin = "0.0", Units = "s"))
     float PostAttackRecovery = 0.4f;
+
+    EASMonsterPatternSelectionPolicy PatternSelectionPolicy = EASMonsterPatternSelectionPolicy::WeightedRandom;
 
     struct FPatternRuntime
     {
@@ -89,10 +210,32 @@ private:
        double CooldownEndTime = 0.0;
     };
 
-    TArray<FASMonsterAttackPattern> AttackPatterns;
+    TArray<FASMonsterPatternEntry> AttackPatterns;
     TArray<FPatternRuntime> PatternRuntime;
+    TArray<FASMonsterAttackPattern> LegacyTelegraphPatterns;
     double NextAttackAllowedTime = 0.0;
     bool bWaitingForPatternAttackEnd = false;
+	FGameplayAbilitySpecHandle ActivePatternAbilityHandle;
+	FGameplayTag LastStartedPatternId;
+	uint32 PatternStartSerial = 0;
+	FDelegateHandle AbilityEndedHandle;
+	TWeakObjectPtr<UASAbilitySystemComponent> BoundAbilitySystemComponent;
+
+	/** TryActivateAbility 호출 범위 안에서만 유효하다. */
+	TWeakObjectPtr<AActor> RequestedPatternTarget;
+
+	/** StateTree leaf instance는 재진입 때 재생성되므로 전술 이동 이력은 Actor 소유 컴포넌트가 보관한다. */
+	uint8 LastTacticalMoveMode = 0;
+	int32 ConsecutiveTacticalMoveCount = 0;
+	double NextTacticalDisengageAllowedTime = 0.0;
+
+	/** CloseEscape 준비 상태는 GlobalTask가 갱신하고 선택기가 읽는다. */
+	TWeakObjectPtr<AActor> ClosePressureTarget;
+	double ClosePressureStartTime = 0.0;
+	double NextCloseEscapeAllowedTime = 0.0;
+	bool bClosePressureActive = false;
+	bool bCloseEscapeReady = false;
+	bool bPatternFacingPreparationActive = false;
 
     // --- 장판 인디케이터 관리용 변수 ---
     UPROPERTY(Transient)

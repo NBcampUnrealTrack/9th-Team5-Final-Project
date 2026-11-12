@@ -7,9 +7,11 @@
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/UI/ASKeyBindingsWidget.h"
 #include "Core/UI/ASVideoModeConfirmationWidget.h"
+#include "Core/UI/ASUIManagerSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Skills/Settings/ASSkillSettingsSubsystem.h"
+#include "Core/UI/ViewModels/ASSettingsViewModel.h"
 
 namespace
 {
@@ -21,15 +23,15 @@ namespace
 		if (bAllowCustom) Combo->AddOption(TEXT("사용자 지정"));
 	}
 
-	int32 ReadQuality(const UComboBoxString* Combo, const int32 Current)
+	int32 ReadQuality(const int32 Index, const int32 Current)
 	{
-		const int32 Index = Combo ? Combo->GetSelectedIndex() : INDEX_NONE;
 		return Index >= 0 && Index <= 4 ? Index : Current;
 	}
 }
 
 void UASSettingsWidget::NativeConstruct()
 {
+	if (!SettingsViewModel) SettingsViewModel = NewObject<UASSettingsViewModel>(this);
 	Super::NativeConstruct();
 	if (ApplyButton) ApplyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ApplyGameSettings);
 	if (KeyBindingsButton) KeyBindingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenKeyBindings);
@@ -40,6 +42,14 @@ void UASSettingsWidget::NativeConstruct()
 		if (Combo) Combo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleIndividualQualityChanged);
 	}
 	if (MasterVolumeSlider) MasterVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleVolumeChanged);
+	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleBGMVolumeChanged);
+	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleSFXVolumeChanged);
+	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
+	{
+		if (Combo) Combo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
+	}
+	if (VSyncCheckBox) VSyncCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (RightClickAttackCheckBox) RightClickAttackCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
 	RefreshSettings();
 }
 
@@ -55,6 +65,14 @@ void UASSettingsWidget::NativeDestruct()
 		if (Combo) Combo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleIndividualQualityChanged);
 	}
 	if (MasterVolumeSlider) MasterVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleVolumeChanged);
+	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleBGMVolumeChanged);
+	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleSFXVolumeChanged);
+	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
+	{
+		if (Combo) Combo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
+	}
+	if (VSyncCheckBox) VSyncCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (RightClickAttackCheckBox) RightClickAttackCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
 	CloseKeyBindings();
 	Super::NativeDestruct();
 }
@@ -107,101 +125,183 @@ void UASSettingsWidget::PopulateOptions()
 void UASSettingsWidget::RefreshSettings()
 {
 	UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
-	if (!Settings) return;
-	bUpdatingUI = true;
+	if (!Settings || !SettingsViewModel) return;
+	TGuardValue<bool> Updating(bUpdatingUI, true);
 	PopulateOptions();
 	PendingOverallQuality = INDEX_NONE;
-	if (WindowModeComboBox) WindowModeComboBox->SetSelectedIndex(static_cast<int32>(Settings->GetFullscreenMode()));
-	if (ResolutionComboBox) ResolutionComboBox->SetSelectedIndex(Resolutions.IndexOfByKey(Settings->GetScreenResolution()));
-	if (MaxFPSComboBox) MaxFPSComboBox->SetSelectedIndex(FrameRates.IndexOfByKey(Settings->GetFrameRateLimit()));
+	FASSettingsValues Values;
+	Values.WindowModeIndex = static_cast<int32>(Settings->GetFullscreenMode());
+	Values.ResolutionIndex = Resolutions.IndexOfByKey(Settings->GetScreenResolution());
+	Values.MaxFPSIndex = FrameRates.IndexOfByKey(Settings->GetFrameRateLimit());
 	const int32 Overall = Settings->GetOverallScalabilityLevel();
-	if (QualityComboBox) QualityComboBox->SetSelectedIndex(Overall >= 0 && Overall <= 4 ? Overall : 5);
-	if (ShadowQualityComboBox) ShadowQualityComboBox->SetSelectedIndex(Settings->GetShadowQuality());
-	if (TextureQualityComboBox) TextureQualityComboBox->SetSelectedIndex(Settings->GetTextureQuality());
-	if (EffectsQualityComboBox) EffectsQualityComboBox->SetSelectedIndex(Settings->GetVisualEffectQuality());
-	if (AntiAliasingQualityComboBox) AntiAliasingQualityComboBox->SetSelectedIndex(Settings->GetAntiAliasingQuality());
-	if (VSyncCheckBox) VSyncCheckBox->SetIsChecked(Settings->IsVSyncEnabled());
+	Values.OverallQualityIndex = Overall >= 0 && Overall <= 4 ? Overall : 5;
+	Values.ShadowQualityIndex = Settings->GetShadowQuality();
+	Values.TextureQualityIndex = Settings->GetTextureQuality();
+	Values.EffectsQualityIndex = Settings->GetVisualEffectQuality();
+	Values.AntiAliasingQualityIndex = Settings->GetAntiAliasingQuality();
+	Values.VSyncState = Settings->IsVSyncEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	if (const UASSkillSettingsSubsystem* Skills = UASSkillSettingsSubsystem::Get(GetOwningPlayer()))
 	{
-		if (SmartCastComboBox) SmartCastComboBox->SetSelectedIndex(static_cast<int32>(Skills->GetCastMode()));
+		Values.SmartCastIndex = static_cast<int32>(Skills->GetCastMode());
 	}
 	if (const ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (const UASLocalSettingsSubsystem* Local = Player->GetSubsystem<UASLocalSettingsSubsystem>())
 		{
-			if (MasterVolumeSlider)
-			{
-				MasterVolumeSlider->SetMinValue(0.0f);
-				MasterVolumeSlider->SetMaxValue(1.0f);
-				MasterVolumeSlider->SetValue(Local->GetMasterVolume());
-				HandleVolumeChanged(Local->GetMasterVolume());
-			}
-			if (RightClickAttackCheckBox) RightClickAttackCheckBox->SetIsChecked(Local->IsRightClickAttackEnabled());
+			Values.MasterVolume = Local->GetMasterVolume();
+			Values.BGMVolume = Local->GetBGMVolume();
+			Values.SFXVolume = Local->GetSFXVolume();
+			Values.RightClickAttackState = Local->IsRightClickAttackEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
 	}
-	bUpdatingUI = false;
+	for (USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get() })
+	{
+		if (Slider) { Slider->SetMinValue(0.0f); Slider->SetMaxValue(1.0f); }
+	}
+	SettingsViewModel->RefreshValues(Values, true);
+	RefreshLegacyDisplay();
+}
+
+void UASSettingsWidget::CaptureSettingsValues()
+{
+	if (bUpdatingUI || !SettingsViewModel) return;
+	FASSettingsValues Values = SettingsViewModel->GetSettingsValues();
+	if (WindowModeComboBox) Values.WindowModeIndex = WindowModeComboBox->GetSelectedIndex();
+	if (ResolutionComboBox) Values.ResolutionIndex = ResolutionComboBox->GetSelectedIndex();
+	if (MaxFPSComboBox) Values.MaxFPSIndex = MaxFPSComboBox->GetSelectedIndex();
+	if (QualityComboBox) Values.OverallQualityIndex = QualityComboBox->GetSelectedIndex();
+	if (ShadowQualityComboBox) Values.ShadowQualityIndex = ShadowQualityComboBox->GetSelectedIndex();
+	if (TextureQualityComboBox) Values.TextureQualityIndex = TextureQualityComboBox->GetSelectedIndex();
+	if (EffectsQualityComboBox) Values.EffectsQualityIndex = EffectsQualityComboBox->GetSelectedIndex();
+	if (AntiAliasingQualityComboBox) Values.AntiAliasingQualityIndex = AntiAliasingQualityComboBox->GetSelectedIndex();
+	if (SmartCastComboBox) Values.SmartCastIndex = SmartCastComboBox->GetSelectedIndex();
+	if (VSyncCheckBox) Values.VSyncState = VSyncCheckBox->GetCheckedState();
+	if (RightClickAttackCheckBox) Values.RightClickAttackState = RightClickAttackCheckBox->GetCheckedState();
+	if (MasterVolumeSlider) Values.MasterVolume = MasterVolumeSlider->GetValue();
+	if (BGMVolumeSlider) Values.BGMVolume = BGMVolumeSlider->GetValue();
+	if (SFXVolumeSlider) Values.SFXVolume = SFXVolumeSlider->GetValue();
+	TGuardValue<bool> Updating(bUpdatingUI, true);
+	SettingsViewModel->RefreshValues(Values);
+	RefreshLegacyDisplay();
+}
+
+void UASSettingsWidget::RefreshLegacyDisplay()
+{
+	if (bUseViewModelBindings || !SettingsViewModel) return;
+	TGuardValue<bool> Updating(bUpdatingUI, true);
+	const FASSettingsValues& Values = SettingsViewModel->GetSettingsValues();
+	if (WindowModeComboBox) WindowModeComboBox->SetSelectedIndex(Values.WindowModeIndex);
+	if (ResolutionComboBox) ResolutionComboBox->SetSelectedIndex(Values.ResolutionIndex);
+	if (MaxFPSComboBox) MaxFPSComboBox->SetSelectedIndex(Values.MaxFPSIndex);
+	if (QualityComboBox) QualityComboBox->SetSelectedIndex(Values.OverallQualityIndex);
+	if (ShadowQualityComboBox) ShadowQualityComboBox->SetSelectedIndex(Values.ShadowQualityIndex);
+	if (TextureQualityComboBox) TextureQualityComboBox->SetSelectedIndex(Values.TextureQualityIndex);
+	if (EffectsQualityComboBox) EffectsQualityComboBox->SetSelectedIndex(Values.EffectsQualityIndex);
+	if (AntiAliasingQualityComboBox) AntiAliasingQualityComboBox->SetSelectedIndex(Values.AntiAliasingQualityIndex);
+	if (SmartCastComboBox) SmartCastComboBox->SetSelectedIndex(Values.SmartCastIndex);
+	if (VSyncCheckBox) VSyncCheckBox->SetCheckedState(Values.VSyncState);
+	if (RightClickAttackCheckBox) RightClickAttackCheckBox->SetCheckedState(Values.RightClickAttackState);
+	if (MasterVolumeSlider) MasterVolumeSlider->SetValue(Values.MasterVolume);
+	if (MasterVolumePercentage) MasterVolumePercentage->SetText(SettingsViewModel->GetMasterVolumeText());
+	if (BGMVolumeSlider) BGMVolumeSlider->SetValue(Values.BGMVolume);
+	if (BGMPercentage) BGMPercentage->SetText(SettingsViewModel->GetBGMVolumeText());
+	if (SFXVolumeSlider) SFXVolumeSlider->SetValue(Values.SFXVolume);
+	if (SFXVolumePercentage) SFXVolumePercentage->SetText(SettingsViewModel->GetSFXVolumeText());
+	if (SettingsStatusText) SettingsStatusText->SetText(SettingsViewModel->GetStatusText());
+}
+
+void UASSettingsWidget::HandleSettingsSelectionChanged(FString Item, ESelectInfo::Type SelectionType)
+{
+	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::HandleCheckStateChanged(bool bChecked)
+{
+	CaptureSettingsValues();
 }
 
 void UASSettingsWidget::HandleOverallQualityChanged(FString Item, ESelectInfo::Type SelectionType)
 {
-	if (bUpdatingUI || !QualityComboBox) return;
+	if (bUpdatingUI || !QualityComboBox || !SettingsViewModel) return;
 	const int32 Quality = QualityComboBox->GetSelectedIndex();
 	if (Quality < 0 || Quality > 4) return;
+	CaptureSettingsValues();
 	PendingOverallQuality = Quality;
-	bUpdatingUI = true;
-	for (UComboBoxString* Combo : { ShadowQualityComboBox.Get(), TextureQualityComboBox.Get(), EffectsQualityComboBox.Get(), AntiAliasingQualityComboBox.Get() })
-	{
-		if (Combo) Combo->SetSelectedIndex(Quality);
-	}
-	bUpdatingUI = false;
+	FASSettingsValues Values = SettingsViewModel->GetSettingsValues();
+	Values.ShadowQualityIndex = Quality;
+	Values.TextureQualityIndex = Quality;
+	Values.EffectsQualityIndex = Quality;
+	Values.AntiAliasingQualityIndex = Quality;
+	TGuardValue<bool> Updating(bUpdatingUI, true);
+	SettingsViewModel->RefreshValues(Values);
+	RefreshLegacyDisplay();
 }
 
 void UASSettingsWidget::HandleIndividualQualityChanged(FString Item, ESelectInfo::Type SelectionType)
 {
-	if (!bUpdatingUI && QualityComboBox)
-	{
-		bUpdatingUI = true;
-		QualityComboBox->SetSelectedIndex(5);
-		bUpdatingUI = false;
-	}
+	if (bUpdatingUI || !SettingsViewModel) return;
+	CaptureSettingsValues();
+	FASSettingsValues Values = SettingsViewModel->GetSettingsValues();
+	Values.OverallQualityIndex = 5;
+	TGuardValue<bool> Updating(bUpdatingUI, true);
+	SettingsViewModel->RefreshValues(Values);
+	RefreshLegacyDisplay();
 }
 
 void UASSettingsWidget::HandleVolumeChanged(const float Value)
 {
-	if (MasterVolumePercentage)
-	{
-		MasterVolumePercentage->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(FMath::Clamp(Value, 0.0f, 1.0f) * 100.0f))));
-	}
+	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::HandleBGMVolumeChanged(const float Value)
+{
+	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::HandleSFXVolumeChanged(const float Value)
+{
+	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::SetStatusText(const FText& Text)
+{
+	if (!SettingsViewModel) return;
+	SettingsViewModel->SetStatusText(Text);
+	if (!bUseViewModelBindings && SettingsStatusText) SettingsStatusText->SetText(Text);
 }
 
 void UASSettingsWidget::ApplyGameSettings()
 {
 	UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
-	if (!Settings || (VideoConfirmation && VideoConfirmation->IsInViewport())) return;
+	if (!Settings || !SettingsViewModel || (VideoConfirmation && VideoConfirmation->IsInViewport())) return;
+	CaptureSettingsValues();
+	const FASSettingsValues Values = SettingsViewModel->GetSettingsValues();
 	const FIntPoint PreviousResolution = Settings->GetScreenResolution();
 	const EWindowMode::Type PreviousMode = Settings->GetFullscreenMode();
 	Settings->ConfirmVideoMode();
-	if (WindowModeComboBox && WindowModeComboBox->GetSelectedIndex() >= 0)
+	if (WindowModeComboBox && Values.WindowModeIndex >= 0)
 	{
-		Settings->SetFullscreenMode(static_cast<EWindowMode::Type>(WindowModeComboBox->GetSelectedIndex()));
+		Settings->SetFullscreenMode(static_cast<EWindowMode::Type>(Values.WindowModeIndex));
 	}
-	if (ResolutionComboBox && Resolutions.IsValidIndex(ResolutionComboBox->GetSelectedIndex())) Settings->SetScreenResolution(Resolutions[ResolutionComboBox->GetSelectedIndex()]);
-	if (MaxFPSComboBox && FrameRates.IsValidIndex(MaxFPSComboBox->GetSelectedIndex())) Settings->SetFrameRateLimit(FrameRates[MaxFPSComboBox->GetSelectedIndex()]);
+	if (ResolutionComboBox && Resolutions.IsValidIndex(Values.ResolutionIndex)) Settings->SetScreenResolution(Resolutions[Values.ResolutionIndex]);
+	if (MaxFPSComboBox && FrameRates.IsValidIndex(Values.MaxFPSIndex)) Settings->SetFrameRateLimit(FrameRates[Values.MaxFPSIndex]);
 	if (PendingOverallQuality >= 0) Settings->SetOverallScalabilityLevel(PendingOverallQuality);
-	Settings->SetShadowQuality(ReadQuality(ShadowQualityComboBox, Settings->GetShadowQuality()));
-	Settings->SetTextureQuality(ReadQuality(TextureQualityComboBox, Settings->GetTextureQuality()));
-	Settings->SetVisualEffectQuality(ReadQuality(EffectsQualityComboBox, Settings->GetVisualEffectQuality()));
-	Settings->SetAntiAliasingQuality(ReadQuality(AntiAliasingQualityComboBox, Settings->GetAntiAliasingQuality()));
-	if (VSyncCheckBox) Settings->SetVSyncEnabled(VSyncCheckBox->IsChecked());
+	Settings->SetShadowQuality(ReadQuality(Values.ShadowQualityIndex, Settings->GetShadowQuality()));
+	Settings->SetTextureQuality(ReadQuality(Values.TextureQualityIndex, Settings->GetTextureQuality()));
+	Settings->SetVisualEffectQuality(ReadQuality(Values.EffectsQualityIndex, Settings->GetVisualEffectQuality()));
+	Settings->SetAntiAliasingQuality(ReadQuality(Values.AntiAliasingQualityIndex, Settings->GetAntiAliasingQuality()));
+	if (VSyncCheckBox) Settings->SetVSyncEnabled((Values.VSyncState == ECheckBoxState::Checked));
 	Settings->ApplySettings(false);
 	if (PreviousResolution != Settings->GetScreenResolution() || PreviousMode != Settings->GetFullscreenMode())
 	{
-		VideoConfirmation = CreateWidget<UASVideoModeConfirmationWidget>(GetOwningPlayer());
+		ULocalPlayer* Local = GetOwningLocalPlayer();
+		UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+		VideoConfirmation = UI ? CreateWidget<UASVideoModeConfirmationWidget>(GetOwningPlayer()) : nullptr;
 		if (VideoConfirmation)
 		{
 			VideoConfirmation->SetSettingsOwner(this);
 			VideoConfirmation->OnClosed.BindUObject(this, &ThisClass::RefreshSettings);
-			VideoConfirmation->AddToViewport(300);
+			UI->ShowScreen(TEXT("VideoModeConfirmation"), VideoConfirmation, 300);
 		}
 		else
 		{
@@ -212,18 +312,20 @@ void UASSettingsWidget::ApplyGameSettings()
 	Settings->SaveSettings();
 	if (UASSkillSettingsSubsystem* Skills = UASSkillSettingsSubsystem::Get(GetOwningPlayer()))
 	{
-		if (SmartCastComboBox && SmartCastComboBox->GetSelectedIndex() >= 0) Skills->SetCastMode(static_cast<EASSkillCastMode>(SmartCastComboBox->GetSelectedIndex()));
+		if (SmartCastComboBox && Values.SmartCastIndex >= 0) Skills->SetCastMode(static_cast<EASSkillCastMode>(Values.SmartCastIndex));
 	}
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (UASLocalSettingsSubsystem* Local = Player->GetSubsystem<UASLocalSettingsSubsystem>())
 		{
-			if (MasterVolumeSlider) Local->SetMasterVolume(MasterVolumeSlider->GetValue());
-			if (RightClickAttackCheckBox) Local->SetRightClickAttackEnabled(RightClickAttackCheckBox->IsChecked());
+			if (MasterVolumeSlider) Local->SetMasterVolume(Values.MasterVolume);
+			if (BGMVolumeSlider) Local->SetBGMVolume(Values.BGMVolume);
+			if (SFXVolumeSlider) Local->SetSFXVolume(Values.SFXVolume);
+			if (RightClickAttackCheckBox) Local->SetRightClickAttackEnabled((Values.RightClickAttackState == ECheckBoxState::Checked));
 		}
 	}
 	RefreshSettings();
-	if (SettingsStatusText) SettingsStatusText->SetText(FText::FromString(TEXT("설정을 적용하고 저장했습니다.")));
+	SetStatusText(FText::FromString(TEXT("설정을 적용하고 저장했습니다.")));
 }
 
 void UASSettingsWidget::OpenKeyBindings()
@@ -231,11 +333,14 @@ void UASSettingsWidget::OpenKeyBindings()
 	if (!KeyMappingContext)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[Settings] Set KeyMappingContext on the settings widget."));
-		if (SettingsStatusText) SettingsStatusText->SetText(FText::FromString(TEXT("키 바인딩에 사용할 입력 매핑을 지정해 주세요.")));
+		SetStatusText(FText::FromString(TEXT("키 바인딩에 사용할 입력 매핑을 지정해 주세요.")));
 		return;
 	}
+	ULocalPlayer* Local = GetOwningLocalPlayer();
+	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI) return;
 	if (!KeyBindingsWidget) KeyBindingsWidget = CreateWidget<UASKeyBindingsWidget>(GetOwningPlayer());
 	if (!KeyBindingsWidget) return;
 	KeyBindingsWidget->SetMappingContext(KeyMappingContext);
-	if (!KeyBindingsWidget->IsInViewport()) KeyBindingsWidget->AddToViewport(100);
+	UI->ShowScreen(TEXT("KeyBindings"), KeyBindingsWidget, 100);
 }

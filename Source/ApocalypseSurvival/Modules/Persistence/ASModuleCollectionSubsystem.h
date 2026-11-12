@@ -43,6 +43,10 @@ public:
 	/** Saves the next run's selection. An invalid FGuid clears the slot. */
 	UFUNCTION(BlueprintCallable, Category = "Modules")
 	bool EquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError);
+	/** Side-effect-free validation shared by UI preflight and the actual mutation. */
+	bool ValidateEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError) const;
+	/** Reconcile a rejected lobby edit with the server snapshot, even if the lobby just closed. */
+	bool ReconcileEquippedModules(const TArray<FASModuleInstanceData>& Confirmed, FString& OutError);
 
 	UFUNCTION(BlueprintCallable, Category = "Modules")
 	bool LoadProfile(FString& OutError);

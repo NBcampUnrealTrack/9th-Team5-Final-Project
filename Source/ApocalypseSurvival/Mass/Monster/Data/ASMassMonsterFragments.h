@@ -14,6 +14,7 @@ class AASMassMonsterProjectile;
 class AASMonsterAttackIndicatorActor;
 class UMassEntityConfigAsset;
 class UASMonsterStatDefinition;
+class UASMonsterDefinition;
 
 /** Entity마다 독립적으로 보유하는 현재 체력. 최대 체력은 종류별 공유 설정에 둔다. */
 USTRUCT()
@@ -242,6 +243,10 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 {
 	GENERATED_BODY()
 
+	/** Original definition retained from the existing trait for gameplay identity notifications. */
+	UPROPERTY()
+	TObjectPtr<UASMonsterDefinition> SourceMonsterDefinition;
+
 	UPROPERTY(EditAnywhere, Category = "Identity")
 	FName MonsterTypeId = NAME_None;
 
@@ -322,7 +327,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Charge", meta = (ClampMin = "1.0", Units = "cm"))
 	float ChargeHitRadius = 110.0f;
 
-	/** 선딜 동안 돌진 경로를 표시한다. 보통 BP_Indicator_Charge를 지정한다. */
+	/** 선딜 동안 돌진 경로를 표시하는 공통 공격 인디케이터다. */
 	UPROPERTY(EditAnywhere, Category = "Combat|Charge")
 	TSubclassOf<AASMonsterAttackIndicatorActor> ChargeIndicatorClass;
 
@@ -332,7 +337,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Suicide", meta = (ClampMin = "1.0", Units = "cm"))
 	float SuicideRadius = 320.0f;
 
-	/** 선딜 동안 폭발 범위를 표시한다. 보통 BP_Indicator_Radial을 지정한다. */
+	/** 선딜 동안 폭발 범위를 표시하는 공통 공격 인디케이터다. */
 	UPROPERTY(EditAnywhere, Category = "Combat|Suicide")
 	TSubclassOf<AASMonsterAttackIndicatorActor> SuicideIndicatorClass;
 

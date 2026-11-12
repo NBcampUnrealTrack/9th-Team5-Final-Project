@@ -2,13 +2,31 @@
 
 이 폴더의 `UASCheatManager`가 제공하는 테스트용 콘솔 명령이다. 플레이 중 콘솔(`~`)을 열어 입력한다. 명령을 처음 추가하거나 변경한 뒤에는 C++ 빌드 후 에디터를 재시작한다.
 
-명령은 자신이 조종하는 플레이어에게 적용된다. 멀티플레이 클라이언트에서 입력해도 상태 변경과 아이템 지급은 PlayerController의 서버 RPC를 통해 처리한다. Shipping 빌드에서는 동작하지 않는다.
+명령은 자신이 조종하는 플레이어에게 적용된다. 무적과 일반 아이템·무기 지급은 PlayerController의 서버 RPC로 처리한다.
+모듈 치트는 기존 로컬 협동 프로필 방식에 맞춰 본인의 개인 소유 목록에 저장한다. Shipping 빌드에서는 동작하지 않는다.
 
 | 명령 | 동작 |
 |---|---|
 | `DebugGod` | 플레이어 피해 무적 ON/OFF 토글 |
 | `DebugGiveWeapon <무기 이름>` | 지정한 무기를 인벤토리에 1개 지급 |
 | `DebugGiveWeapon` | 사용법과 지원 무기 이름 표시 |
+| `DebugGiveItem <아이템 이름> <수량>` | 지정한 일반 아이템을 인벤토리에 지급. 수량 생략 시 1개 |
+| `DebugGiveItem` | 사용법과 지원 아이템 이름 표시 |
+| `DebugGiveRandomModule [수량]` | 랜덤 모듈을 개인 보유 목록에 지급·저장. 기본 1개, 최대 100개 |
+
+**랜덤 모듈 지급**
+
+```text
+DebugGiveRandomModule
+DebugGiveRandomModule 10
+```
+
+로비와 게임에서 사용할 수 있다. 현재 테이블에서 보상 생성이 가능한 모듈 종류를 균등하게 뽑고,
+부가 옵션 개수·종류·수치는 기존 모듈 보상 생성 규칙을 따른다.
+같은 종류도 서로 다른 인스턴스로 지급된다. 미해금 모듈도 지급되며 함께 해금된다.
+자동 장착하지 않는다. 로비에서 U를 눌러 보유 목록을 확인하고 장착한다.
+게임에서 지급해도 현재 출격의 장착 모듈은 바뀌지 않는다.
+수량은 1~100만 허용하며 실패 시 메시지에 지급 여부 또는 이미 지급된 개수가 표시된다.
 
 **플레이어 무적**
 
@@ -53,6 +71,20 @@ DebugGiveWeapon SniperRifle
 | `[DebugGiveWeapon] Inventory is not ready. Nothing was granted.` | 인벤토리를 사용할 수 없어 지급하지 않음 |
 | `[DebugGiveWeapon] Could not load weapon '...'. Nothing was granted.` | 무기 자산 로드 또는 종류 검증 실패 |
 | `[DebugGiveWeapon] Could not add the weapon. Nothing was granted.` | 인벤토리 추가 실패 |
+
+**일반 아이템 지급**
+
+```text
+DebugGiveItem Medkit 5
+DebugGiveItem Grenade 3
+DebugGiveItem Ammo 100
+```
+
+지원 이름: `Medkit`, `ManaPotion`, `Grenade`, `Ammo`, `Barricade`, `Cloth`, `Gunpowder`, `Herbs`, `Polymer`, `ScrapMetal`, `WeaponParts`.
+
+이름은 대소문자를 구분하지 않는다. 바닥에 생성하지 않고 자신의 인벤토리에 지급한다. 수량은 양의 정수만 허용하며, 무기는 기존 `DebugGiveWeapon`을 사용한다.
+
+기존 묶음부터 채운 뒤 빈 슬롯에 추가한다. 공간이 부족하면 들어가는 수량만 지급하고 실제 지급량과 요청량을 출력한다. 잘못된 이름, 수량, 인벤토리 미준비 또는 에셋 로드 실패 시 지급하지 않는다. Shipping에서는 동작하지 않는다.
 
 **새 치트 추가 시**
 
