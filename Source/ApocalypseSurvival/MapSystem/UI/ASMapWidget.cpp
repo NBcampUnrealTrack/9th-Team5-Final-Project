@@ -1,34 +1,27 @@
 ﻿#include "MapSystem/UI/ASMapWidget.h"
 
-#include "AbilitySystemComponent.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
-#include "GAS/ASAbilityTags.h"
-#include "GeomTools.h"
-#include "Items/Loot/ASLootChest.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
-#include "MapSystem/Zone/Core/ASMapDefinition.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
-#include "MapSystem/Zone/Core/ASMapStateComponent.h"
-#include "MapSystem/Zone/Core/ASMapWorldSubsystem.h"
+#include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
-#include "Mass/Monster/Data/ASMassMonsterFragments.h"
-#include "MassCommonFragments.h"
-#include "MassEntityQuery.h"
-#include "MassEntitySubsystem.h"
-#include "MassExecutionContext.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
@@ -38,7 +31,6 @@
 
 namespace ASMapWidgetPrivate
 {
-	constexpr float MarkerRefreshInterval = 0.1f;
 	// MinimapViewRadius / MinimapZoomRadii의 ClampMin과 일치해야 한다.
 	constexpr float MinMinimapViewRadius = 500.0f;
 
@@ -66,66 +58,6 @@ namespace ASMapWidgetPrivate
 			ViewRadius = NextRadius;
 		}
 		return bFound;
-	}
-
-	void RefreshMassEnemyMarkerLocations(UWorld* World, TArray<FVector>& Locations)
-	{
-		UMassEntitySubsystem* Subsystem = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
-		if (!Subsystem)
-		{
-			Locations.Reset();
-			return;
-		}
-
-		FMassEntityManager& EntityManager = Subsystem->GetMutableEntityManager();
-		if (EntityManager.IsProcessing())
-		{
-			return;
-		}
-
-		Locations.Reset();
-		FMassEntityQuery Query(EntityManager.AsShared());
-		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-		Query.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
-		Query.AddRequirement<FASMassMonsterFogVisibilityFragment>(EMassFragmentAccess::ReadOnly);
-		FMassExecutionContext Context(EntityManager, 0.0f, false);
-		Query.ForEachEntityChunk(Context, [&Locations](FMassExecutionContext& ChunkContext)
-		{
-			const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FASMassMonsterHealthFragment> Healths = ChunkContext.GetFragmentView<FASMassMonsterHealthFragment>();
-			const TConstArrayView<FASMassMonsterFogVisibilityFragment> FogStates = ChunkContext.GetFragmentView<FASMassMonsterFogVisibilityFragment>();
-			for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
-			{
-				if (Healths[EntityIt].CurrentHealth > 0.0f && FogStates[EntityIt].bInitialized && FogStates[EntityIt].bVisibleToLocalTeam)
-				{
-					Locations.Add(Transforms[EntityIt].GetTransform().GetLocation());
-				}
-			}
-		});
-	}
-
-	void RefreshLootChestMarkerLocations(UWorld* World, const AASFogOfWarManager* FogManager, TArray<FVector>& Locations)
-	{
-		Locations.Reset();
-		if (!World || !FogManager || !FogManager->HasLocalVisionMask())
-		{
-			return;
-		}
-
-		for (TActorIterator<AASLootChest> It(World); It; ++It)
-		{
-			const AASLootChest* Chest = *It;
-			if (!IsValid(Chest) || Chest->IsActorBeingDestroyed())
-			{
-				continue;
-			}
-
-			const FVector Location = Chest->GetActorLocation();
-			if (FogManager->IsLocationVisibleLocally(Location))
-			{
-				Locations.Add(Location);
-			}
-		}
 	}
 
 	FPaintGeometry MakeGeometry(const FGeometry& Geometry, const FVector2D& Position, const FVector2D& Size)
@@ -205,6 +137,18 @@ UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 	SetVisibilityInternal(ESlateVisibility::Visible);
 }
 
+TArray<FVector> UASMapWidget::GetMassEnemyMarkerLocations() const
+{
+	UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+	return Subsystem ? Subsystem->GetMarkerData().MassEnemyMarkerLocations : TArray<FVector>();
+}
+
+TArray<FVector> UASMapWidget::GetLootChestMarkerLocations() const
+{
+	UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+	return Subsystem ? Subsystem->GetMarkerData().LootChestMarkerLocations : TArray<FVector>();
+}
+
 bool UASMapWidget::ZoomMinimapIn()
 {
 	return ASMapWidgetPrivate::StepMinimapZoom(MinimapZoomRadii, MinimapViewRadius, true);
@@ -257,7 +201,6 @@ void UASMapWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetClipping(EWidgetClipping::ClipToBounds);
-	MarkerRefreshTimeRemaining = 0.0f;
 }
 
 void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -287,14 +230,6 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 			FogBrush.ImageSize = FVector2D(FogTexture->GetSizeX(), FogTexture->GetSizeY());
 		}
 	}
-
-	MarkerRefreshTimeRemaining -= InDeltaTime;
-	if (MarkerRefreshTimeRemaining <= 0.0f)
-	{
-		MarkerRefreshTimeRemaining = ASMapWidgetPrivate::MarkerRefreshInterval;
-		ASMapWidgetPrivate::RefreshMassEnemyMarkerLocations(GetWorld(), MassEnemyMarkerLocations);
-		ASMapWidgetPrivate::RefreshLootChestMarkerLocations(GetWorld(), FogManager, LootChestMarkerLocations);
-	}
 }
 
 bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, FMapView& OutView) const
@@ -314,8 +249,7 @@ bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinitio
 			CenterUV = Definition->WorldToMapUV(Pawn->GetActorLocation());
 		}
 
-		// U는 월드 Y를, V는 월드 X를 따른다.
-		const FVector2D HalfUV(MinimapViewRadius / WorldSize.Y, MinimapViewRadius / WorldSize.X);
+		const FVector2D HalfUV = ASMapCoords::WorldExtentToUV(MinimapViewRadius, WorldSize);
 		const double WidgetAspect = LocalSize.X / LocalSize.Y;
 		OutView.UVMin = CenterUV - FVector2D(HalfUV.X * WidgetAspect, HalfUV.Y);
 		OutView.UVMax = CenterUV + FVector2D(HalfUV.X * WidgetAspect, HalfUV.Y);
@@ -370,16 +304,9 @@ UASMapWidget::FZoneAreaCache& UASMapWidget::GetCachedZoneArea(const AASMapZone* 
 		{
 			TArray<FVector2D>& Triangles = Cache.WorldTriangles.AddDefaulted_GetRef();
 			FString Error;
-			if (!ASMapShapeUtils::ValidatePolygon(Outline, Error))
+			if (ASMapShapeUtils::ValidatePolygon(Outline, Error))
 			{
-				continue;
-			}
-			// UE 5.8의 귀 자르기는 양의 외적(CCW)을 요구한다. 출력 배열은 비워서 전달한다.
-			TArray<FVector2D> CounterClockwise;
-			FGeomTools2D::CorrectPolygonWinding(CounterClockwise, Outline, false);
-			if (!FGeomTools2D::TriangulatePoly(Triangles, CounterClockwise))
-			{
-				Triangles.Reset();
+				ASMapShapeUtils::TriangulatePolygon(Outline, Triangles);
 			}
 		}
 	}
@@ -413,6 +340,7 @@ int32 UASMapWidget::NativePaint(
 	bool bParentEnabled) const
 {
 	using namespace ASMapWidgetPrivate;
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASMapWidget_Paint);
 
 	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
@@ -463,11 +391,14 @@ int32 UASMapWidget::NativePaint(
 	DrawZones(Context, *MapState, *Subsystem, FillLayer, LabelLayer);
 
 	// 4. 모든 요소 위에 마커를 표시한다. 적은 안개 텍스처가 아닌 팀 시야로 필터링한다.
+	const UASMapViewModelSubsystem::FMarkerData EmptyMarkerData;
+	UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
+	const UASMapViewModelSubsystem::FMarkerData& MarkerData = ViewModelSubsystem ? ViewModelSubsystem->GetMarkerData() : EmptyMarkerData;
 	Layer = LabelLayer + 1;
-	DrawLocationMarkers(Context, LootChestMarkerLocations, InteractableColor, Layer);
+	DrawLocationMarkers(Context, MarkerData.LootChestMarkerLocations, InteractableColor, Layer);
 	++Layer;
 	DrawVisibilityMarkers(Context, *VisionSubsystem, Layer);
-	DrawLocationMarkers(Context, MassEnemyMarkerLocations, EnemyColor, Layer);
+	DrawLocationMarkers(Context, MarkerData.MassEnemyMarkerLocations, EnemyColor, Layer);
 	DrawPlayers(Context, *World, ++Layer);
 	return Layer + 3;
 }
@@ -490,7 +421,7 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 	for (const AASMapZone* Zone : Zones)
 	{
 		const FASZoneRuntimeState* State = Snapshot.FindZone(Zone->GetZoneId());
-		const int32 Danger = State ? State->DangerLevel : 1;
+		const int32 Danger = State ? State->DangerLevel : ASMap::MinDangerLevel;
 
 		FZoneAreaCache& Area = GetCachedZoneArea(Zone);
 		FLinearColor Fill = Context.Definition.GetDangerColor(Danger);
@@ -602,8 +533,7 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 			continue;
 		}
 
-		const UAbilitySystemComponent* AbilitySystem = ASMapAbilityUtils::FindAbilitySystemComponent(Pawn);
-		if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(ASGameplayTags::State_Dead))
+		if (ASMapAbilityUtils::HasDeadTag(Pawn))
 		{
 			if (DeadPlayerColor.A > 0.0f)
 			{

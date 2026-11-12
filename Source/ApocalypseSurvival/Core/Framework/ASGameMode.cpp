@@ -5,6 +5,7 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
+#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "Core/Framework/ASPlayerRecordComponent.h"
 #include "Core/Framework/ASRespawnPoint.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
@@ -29,9 +30,10 @@
 #include "AbilitySystemGlobals.h"
 #include "GameplayEffect.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
-#include "MapSystem/Zone/Manager/ASMapGameFlowComponent.h"
+#include "MapSystem/Zone/ASMapGameFlowComponent.h"
 #include "MapSystem/Vision/ASVisionSetupComponent.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
 
 AASGameMode::AASGameMode()
 {
@@ -136,9 +138,17 @@ void AASGameMode::StartDay(int32 Day)
 	GS->SetPhase(EGamePhase::Day, Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 낮 시작 (%.0f초)"), Day, Duration);
 
-	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn)
 	{
-		SpawnSubsystem->HandleDayStarted(Day, DaySpawnDataTable, MonsterSpawnGroupDataTable);
+		ZoneSpawn->HandleDayStarted(Day);
+	}
+	if (!ZoneSpawn || !ZoneSpawn->IsActive())
+	{
+		if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
+		{
+			SpawnSubsystem->HandleDayStarted(Day, DaySpawnDataTable, MonsterSpawnGroupDataTable);
+		}
 	}
 	if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
 	{
@@ -175,10 +185,18 @@ void AASGameMode::StartNight()
 	// AI/보스 시스템에 밤 시작을 알린다.
 	OnNightStarted.Broadcast(Day, bBossNight);
 
-	// 스폰 위치 선정, 기존 몬스터 집계, 웨이브 생성은 SpawnSubsystem이 전담한다.
+	// 스폰 위치 선정, 기존 몬스터 집계, 웨이브 생성은 스폰 시스템이 전담한다.
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn && ZoneSpawn->IsActive())
+	{
+		ZoneSpawn->HandleNightStarted(Day);
+	}
 	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
 	{
-		SpawnSubsystem->HandleNightStarted(Day, WaveDataTable, MonsterSpawnGroupDataTable);
+		if (!ZoneSpawn || !ZoneSpawn->IsActive())
+		{
+			SpawnSubsystem->HandleNightStarted(Day, WaveDataTable, MonsterSpawnGroupDataTable);
+		}
 		if (bBossNight)
 		{
 			ActiveBoss = SpawnSubsystem->SpawnNightBoss(BossClass.LoadSynchronous());
@@ -203,7 +221,12 @@ void AASGameMode::OnNightTimeUp()
 	AASGameState* GS = GetASGameState();
 	if (!GS) return;
 
-	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn && ZoneSpawn->IsActive())
+	{
+		ZoneSpawn->HandleNightEnded();
+	}
+	else if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
 	{
 		SpawnSubsystem->HandleNightEnded();
 	}
@@ -241,8 +264,17 @@ void AASGameMode::TryEndNightEarly()
 	if (IsBossDay(GS->GetCurrentDay()) && !bBossDefeatedThisNight) return;
 	
 	// 웨이브 물량이 아직 다 나오지 않았으면 대기
-	const UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
-	if (SpawnSubsystem && !SpawnSubsystem->IsWaveSpawnFinished()) return;
+	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+	if (ZoneSpawn && ZoneSpawn->IsActive())
+	{
+		ZoneSpawn->SettleCampDeaths();
+		if (!ZoneSpawn->IsNightSpawnFinished()) return;
+	}
+	else
+	{
+		const UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
+		if (SpawnSubsystem && !SpawnSubsystem->IsWaveSpawnFinished()) return;
+	}
 	
 	// 스폰 0이면 전멸로 보지 않음
 	const int32 Spawned = GS->GetWaveSpawnedCount();
@@ -269,6 +301,10 @@ void AASGameMode::EndGame(bool bVictory)
 	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
 	{
 		SpawnSubsystem->StopAllSpawning();
+	}
+	if (UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>())
+	{
+		ZoneSpawn->StopAll();
 	}
 	
 	if (AASGameState* GS = GetASGameState())
@@ -342,7 +378,7 @@ void AASGameMode::OnEnemyKilled(AController* Killer)
 	OnEnemiesKilled(1, Killer);
 }
 
-void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer)
+void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer, bool bDiedAtNight)
 {
 	if (IsGameEnded() || Count <= 0) return;
 	
@@ -350,7 +386,7 @@ void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer)
 	if (!GS) return;
 	
 	// 웨이브 처치 수는 밤에만 집계
-	if (GS->GetCurrentPhase() == EGamePhase::Night)
+	if (bDiedAtNight && GS->GetCurrentPhase() == EGamePhase::Night)
 	{
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
@@ -994,32 +1030,47 @@ void AASGameMode::RespawnPlayer(AController* Controller)
 {
 	if (!Controller || IsGameEnded()) return;
 	
-	// 기존 Pawn 정리
+	// 기존 Pawn 정리. 제자리 부활에 쓰도록 파괴하기 전에 위치를 기록한다.
+	bool bHasDeathTransform = false;
+	FTransform DeathTransform;
 	if (APawn* OldPawn = Controller->GetPawn())
 	{
+		// 캡슐 중심 위치라 높이 보정이 필요 없다. 쓰러진 기울기는 빼고 바라보던 방향만 남긴다.
+		DeathTransform = FTransform(FRotator(0.f, OldPawn->GetActorRotation().Yaw, 0.f), OldPawn->GetActorLocation());
+		bHasDeathTransform = true;
+
 		Controller->UnPossess();
 		OldPawn->Destroy();
 	}
-	
-	// 리스폰 포인트 중 랜덤 (선택 UI는 미니맵 이후)
-	TArray<AASRespawnPoint*> Points = GetAvailableRespawnPoints();
-	if (Points.Num() > 0)
+
+	if (bRespawnAtDeathLocation && bHasDeathTransform)
 	{
-		AASRespawnPoint* Point = Points[FMath::RandRange(0, Points.Num() - 1)];
-		// 포인트는 바닥 높이라 캡슐 절반만큼 올려서 생성
-		FTransform SpawnTransForm = Point->GetActorTransform();
-		SpawnTransForm.AddToTranslation(FVector(0.f, 0.f, GetSpawnHeightOffset(Controller)));
-		RestartPlayerAtTransform(Controller, SpawnTransForm);
+		// 제자리 부활. 주변 몬스터는 아래 ApplyRespawnKnockback이 밀어낸다.
+		RestartPlayerAtTransform(Controller, DeathTransform);
 	}
 	else
 	{
-		// 포인트가 없으면 PlayerStart에서
-		RestartPlayer(Controller);
+		// 리스폰 포인트 중 랜덤 (선택 UI는 미니맵 이후)
+		TArray<AASRespawnPoint*> Points = GetAvailableRespawnPoints();
+		if (Points.Num() > 0)
+		{
+			AASRespawnPoint* Point = Points[FMath::RandRange(0, Points.Num() - 1)];
+			// 포인트는 바닥 높이라 캡슐 절반만큼 올려서 생성
+			FTransform SpawnTransForm = Point->GetActorTransform();
+			SpawnTransForm.AddToTranslation(FVector(0.f, 0.f, GetSpawnHeightOffset(Controller)));
+			RestartPlayerAtTransform(Controller, SpawnTransForm);
+		}
+		else
+		{
+			// 포인트가 없으면 PlayerStart에서
+			RestartPlayer(Controller);
+		}
 	}
 
 	// RestartPlayer 계열은 PossessedBy까지 동기적으로 완료한다. 따라서 PlayerState ASC의
 	// Avatar가 새 Pawn으로 연결된 뒤에 보호 GE를 적용할 수 있다.
 	ApplyRespawnInvulnerability(Controller);
+	ApplyRespawnKnockback(Controller->GetPawn());
 }
 
 void AASGameMode::ApplyRespawnInvulnerability(AController* Controller) const
@@ -1048,6 +1099,62 @@ void AASGameMode::ApplyRespawnInvulnerability(AController* Controller) const
 
 	Spec.Data->SetDuration(RespawnInvulnerabilityDuration, true);
 	ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+}
+
+void AASGameMode::ApplyRespawnKnockback(APawn* RespawnedPawn)
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsValid(RespawnedPawn) || RespawnKnockbackRadius <= 0.0f || RespawnKnockbackDistance <= 0.0f)
+	{
+		return;
+	}
+
+	UASCombatTargetSubsystem* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>();
+	if (!CombatTargets)
+	{
+		return;
+	}
+
+	// Mass 처리 중에는 Entity 위치를 바꿀 수 없다. 처리가 끝난 다음 틱에 다시 시도한다.
+	const TWeakObjectPtr<APawn> WeakPawn = RespawnedPawn;
+	if (CombatTargets->DeferUntilMassIdle(RespawnKnockbackTimerHandle,
+		FTimerDelegate::CreateWeakLambda(this, [this, WeakPawn]()
+		{
+			RespawnKnockbackTimerHandle.Invalidate();
+			ApplyRespawnKnockback(WeakPawn.Get());
+		})))
+	{
+		return;
+	}
+
+	const FVector Center = RespawnedPawn->GetActorLocation();
+
+	// 시작과 끝이 같은 선분 판정 = 원형 판정. Actor와 Mass 대상을 함께 받는 검색이 선분 판정뿐이다.
+	FASCombatTargetQuery Query;
+	Query.Shape = EASCombatTargetShape::Segment;
+	Query.SearchOrigin = Center;
+	Query.EndLocation = Center;
+	Query.SearchRadius = RespawnKnockbackRadius;
+	Query.Instigator = RespawnedPawn;
+
+	TArray<FASCombatTargetRef> Targets;
+	CombatTargets->FindTargetsAlongSegment(Query, Targets);
+
+	for (const FASCombatTargetRef& Target : Targets)
+	{
+		// 플레이어에서 몬스터 쪽으로 민다. 같은 위치면 플레이어 정면으로 민다.
+		FVector Direction = (Target.GetLocation() - Center).GetSafeNormal2D();
+		if (Direction.IsNearlyZero())
+		{
+			Direction = RespawnedPawn->GetActorForwardVector().GetSafeNormal2D();
+		}
+
+		FASCombatImpactContext ImpactContext;
+		ImpactContext.HitLocation = Center;
+		ImpactContext.HitDirection = Direction;
+		ImpactContext.KnockbackDistance = RespawnKnockbackDistance;
+		CombatTargets->ApplyImpactKnockbackToTarget(Target, ImpactContext);
+	}
 }
 
 TArray<AASRespawnPoint*> AASGameMode::GetAvailableRespawnPoints() const

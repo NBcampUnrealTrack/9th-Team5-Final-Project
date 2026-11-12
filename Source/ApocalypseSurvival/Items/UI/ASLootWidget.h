@@ -73,6 +73,7 @@ private:
 	TSoftClassPtr<UASLootEntryWidget> DefaultEntryWidgetClass;
 	UPROPERTY(EditDefaultsOnly, Category="Loot|Layout", meta=(ClampMin="1", ClampMax="12"))
 	int32 Columns = 4;
+	UPROPERTY(EditDefaultsOnly, Category="Loot|Layout", meta=(ClampMin="1")) float LootTileSize = 72.f;
 
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
 	TObjectPtr<UPanelWidget> ItemList;

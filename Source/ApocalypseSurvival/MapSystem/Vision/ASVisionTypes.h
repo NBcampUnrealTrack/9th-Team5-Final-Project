@@ -4,6 +4,15 @@
 #include "Engine/EngineTypes.h"
 #include "ASVisionTypes.generated.h"
 
+/** 로컬 플레이어 안개 표시 갱신 빈도. */
+UENUM(BlueprintType)
+enum class EASFogDisplayRate : uint8
+{
+	Hz30 UMETA(DisplayName = "30 Hz"),
+	Hz60 UMETA(DisplayName = "60 Hz"),
+	Hz90 UMETA(DisplayName = "90 Hz"),
+};
+
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASVisionSettings
 {
@@ -21,8 +30,23 @@ struct APOCALYPSESURVIVAL_API FASVisionSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "0.0", Units = "s"))
 	float DayNightBlendSeconds = 1.0f;
 
+	/** 서버의 팀 가시성 판정과 팀 안개 마스크를 갱신하는 빈도. 로컬 플레이어 주변 표시는 LocalDisplayRate로 따로 갱신한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "1.0", ClampMax = "60.0"))
 	float UpdateHz = 10.0f;
+
+	/** 로컬 플레이어 안개 표시만 갱신하는 빈도. 높이면 이동이 부드러워지지만 로컬 마스크 비용이 늘며, UpdateHz 이하면 기존 갱신을 유지한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog")
+	EASFogDisplayRate LocalDisplayRate = EASFogDisplayRate::Hz30;
+
+	float GetLocalDisplayUpdateHz() const
+	{
+		switch (LocalDisplayRate)
+		{
+		case EASFogDisplayRate::Hz60: return 60.0f;
+		case EASFogDisplayRate::Hz90: return 90.0f;
+		default: return 30.0f;
+		}
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules")
 	bool bWallOcclusionByDefault = true;
@@ -43,11 +67,11 @@ struct APOCALYPSESURVIVAL_API FASVisionSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog", meta = (ClampMin = "0.0", Units = "cm"))
 	float LocalVisionMargin = 200.0f;
 
-	/** 로컬 시야 원과 텍스처 안개를 전환하는 화면 공간 경계 폭. 월드 안개와 몬스터 마스크가 같은 값을 사용한다. */
+	/** 로컬 시야 원 경계에서 텍스처 안개로 넘어가는 폭. 월드 안개와 몬스터 머티리얼의 LocalVisionSoftness 파라미터로 같은 값을 넘긴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog", meta = (ClampMin = "1.0", Units = "cm"))
 	float LocalVisionSoftness = 90.0f;
 
-	/** 새 마스크로 넘어가는 보간 시간. 갱신 간격(1/UpdateHz)과 같으면 경계가 일정한 속도로 움직인다. 0이면 즉시 적용한다. */
+	/** 팀 안개(A 채널)가 새 마스크로 넘어가는 보간 시간. 로컬 플레이어 주변 표시(G/R 채널)는 보간 없이 바로 바뀐다. 갱신 간격(1/UpdateHz)과 같으면 경계가 일정한 속도로 움직인다. 0이면 즉시 적용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Fog", meta = (ClampMin = "0", ClampMax = "2", Units = "s"))
 	float FogFadeSeconds = 0.1f;
 

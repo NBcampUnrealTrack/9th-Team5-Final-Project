@@ -6,17 +6,15 @@
 #include "EngineUtils.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
-#include "UObject/ConstructorHelpers.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapGameFlowComponent.h"
 
 UASVisionSetupComponent::UASVisionSetupComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(false);
 	FogOfWarManagerClass = AASFogOfWarManager::StaticClass();
-	static ConstructorHelpers::FObjectFinder<UASVisionDefinition> VisionDefinitionFinder(
-		TEXT("/Game/ApocalypseSurvival/MapSystem/Data/DA_VisionDefinition.DA_VisionDefinition"));
-	VisionDefinition = VisionDefinitionFinder.Object;
 }
 
 void UASVisionSetupComponent::BeginPlay()
@@ -36,6 +34,9 @@ void UASVisionSetupComponent::BeginPlay()
 	}
 
 	// 시야 설정은 구역 매니저와 별도로 연결한다. 구역 액터가 없는 레벨에서는 위에서 이미 반환했다.
+	const UASMapGameFlowComponent* MapFlow = Owner->FindComponentByClass<UASMapGameFlowComponent>();
+	const UASMapDefinition* MapDefinition = MapFlow ? MapFlow->GetMapDefinition() : nullptr;
+	UASVisionDefinition* VisionDefinition = MapDefinition ? MapDefinition->VisionDefinition.Get() : nullptr;
 	TActorIterator<AASFogOfWarManager> ExistingFog(World);
 	AASFogOfWarManager* FogManager = ExistingFog ? *ExistingFog : nullptr;
 	if (FogManager)
@@ -46,6 +47,11 @@ void UASVisionSetupComponent::BeginPlay()
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Multiple AASFogOfWarManager actors exist in the world; using '%s'."),
 				*FogManager->GetPathName());
 		}
+	}
+	if (!FogManager && !VisionDefinition)
+	{
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Vision disabled: the map definition has no VisionDefinition."));
+		return;
 	}
 	if (!FogManager && FogOfWarManagerClass)
 	{
@@ -66,7 +72,7 @@ void UASVisionSetupComponent::BeginPlay()
 	else if (FogManager && FogManager->GetVisionDefinition() != VisionDefinition)
 	{
 		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Level fog manager '%s' has VisionDefinition '%s', different from setup VisionDefinition '%s'; using the level's definition."),
-			*FogManager->GetPathName(), *FogManager->GetVisionDefinition()->GetPathName(), *GetPathNameSafe(VisionDefinition.Get()));
+			*FogManager->GetPathName(), *FogManager->GetVisionDefinition()->GetPathName(), *GetPathNameSafe(VisionDefinition));
 	}
 
 	FogOfWarManager = FogManager;

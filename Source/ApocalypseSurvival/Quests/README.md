@@ -47,9 +47,13 @@ Objectives에는 챕터별 추가 행동만 넣는다. 최종보스 목표를 �
 - 일반 가방 용량을 차지하지 않고, 퀵슬롯·장착·제작·버리기·거래의 대상이 아니다.
 - 인벤토리 상단 퀘스트 탭에서 아이템 획득 상태와 목표 진행도를 확인한다. UI 안내는 특정 NPC나 지역에 고정하지 않는다.
 - 퀘스트 화면은 ASQuestInventoryViewModel의 FieldNotify Presentation을 표시한다. 컴포넌트 구독·상태 문구·목표 및 아이템 수량 계산은 ViewModel에 있고, 위젯은 게임 데이터를 직접 조회하지 않는다.
+- `/Game/ApocalypseSurvival/Quests/UI`의 `WBP_QuestInventory`, `WBP_QuestEntry`, `WBP_QuestDialogue`에서 화면을 편집한다. Manual 컨텍스트는 각각 `QuestInventoryVM`, `QuestEntryVM`, `QuestDialogueVM`이다. 자세한 편집 안내는 `Tools/UI/README.md`를 참고한다.
 - 인벤토리·퀘스트·모듈·제작은 같은 상단 탭을 사용하며 제작 화면에서도 다른 탭으로 돌아올 수 있다. 모듈 탭에서는 이번 출격에 장착한 모듈을 확인한다. 모듈 교체는 기존 로비 선택 규칙을 따른다.
 
 ## 저장과 소유권
+
+개인 프로필의 디스크 입출력은 `Core/Persistence/ASPlayerProfileStorage`가 담당한다. 기존 저장 슬롯과 `UASModuleSaveGame`의 버전 2/3 형식은 유지한다. 동일한 프로필 내용은 다시 기록하지 않는다.
+퀘스트의 일반 진행 수치는 최대 0.3초 단위로 모아 최신 스냅샷을 저장한다. 수락·완료·보상 수령 등 상태 전환과 명시적 저장, 게임 단계 전환·맵 이동 시점은 대기 중인 변경을 즉시 반영한다. 출격 중에만 유효한 목표가 내보내는 저장 내용이 같으면 추가 저장 요청을 보내지 않는다.
 
 PlayerState의 ASQuestComponent가 퀘스트 보관함을 소유한다. 아이템 데이터 에셋과 목표 수량이 보관함의 원장이다. 동일한 획득 사실을 두 곳에 중복 저장하지 않으므로 목표와 보관함이 어긋나지 않는다. 기존 개인 프로필 저장·소유자 전용 복제를 재사용한다.
 

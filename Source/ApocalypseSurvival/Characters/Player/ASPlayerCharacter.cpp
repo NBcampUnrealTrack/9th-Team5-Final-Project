@@ -371,6 +371,19 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 			->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
 			.AddUObject(this, &AASPlayerCharacter::HandleHealthChanged);
 	}
+	
+	// 피격 연출은 모든 머신에서 체력 감소를 보고 직접 재생한다 (체력은 복제된다).
+	if (IsValid(ASC))
+	{
+		if (HitReactHealthHandle.IsValid())
+		{
+			ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+				.Remove(HitReactHealthHandle);
+		}
+		HitReactHealthHandle = ASC
+			->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+			.AddUObject(this, &AASPlayerCharacter::HandleHealthChangedForHitReact);
+	}
 
 	DeadTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
@@ -383,6 +396,10 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	StaggeredTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleStaggeredTagChanged);
+	
+	InvulnerableTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::State_Invulnerable, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleInvulnerableTagChanged);
 
 	WebBoundTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
@@ -404,6 +421,14 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	{
 		HandleStaggeredTagChanged(ASGameplayTags::State_Staggered, 1);
 	}
+	
+	// 클라이언트에서는 새 캐릭터보다 무적 태그가 먼저 도착할 수 있다. 그때는 태그 알림이 오지 않는다.
+	const int32 InvulnerableCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable);
+	if (InvulnerableCount > 0)
+	{
+		HandleInvulnerableTagChanged(ASGameplayTags::State_Invulnerable, InvulnerableCount);
+	}
+
 
 	if (IsWebBound())
 	{
@@ -449,6 +474,13 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
 				.Remove(HealthChangedHandle);
 		}
+		
+		if (HitReactHealthHandle.IsValid())
+		{
+			ASC
+				->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute())
+				.Remove(HitReactHealthHandle);
+		}
 
 		if (DeadTagChangedHandle.IsValid())
 		{
@@ -470,6 +502,12 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 				.Remove(StaggeredTagChangedHandle);
 		}
+		if (InvulnerableTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::State_Invulnerable, EGameplayTagEventType::NewOrRemoved)
+				.Remove(InvulnerableTagChangedHandle);
+		}
 
 		if (WebBoundTagChangedHandle.IsValid())
 		{
@@ -480,9 +518,11 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 	}
 
 	HealthChangedHandle.Reset();
+	HitReactHealthHandle.Reset();
 	DeadTagChangedHandle.Reset();
 	DownedTagChangedHandle.Reset();
 	StaggeredTagChangedHandle.Reset();
+	InvulnerableTagChangedHandle.Reset();
 	WebBoundTagChangedHandle.Reset();
 }
 
@@ -514,6 +554,25 @@ void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 	}
 
 	RequestDeath(Payload);
+}
+
+void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data)
+{
+	const float Damage = Data.OldValue - Data.NewValue;
+	if (Damage < HitReactMinDamage || Data.NewValue <= 0.0f || IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (LastHitReactTime >= 0.0 && Now - LastHitReactTime < HitReactCooldown)
+	{
+		return;
+	}
+	LastHitReactTime = Now;
+
+	OnHitReact(Damage);
 }
 
 void AASPlayerCharacter::RequestDeath(const FGameplayEventData& Payload)
@@ -829,6 +888,19 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 	}
 }
 
+void AASPlayerCharacter::HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (!IsValid(ASC))
+	{
+		return;
+	}
+
+	// 부모 태그 개수에는 치트 무적(하위 태그)도 포함된다. 그만큼 빼서 실제 무적 효과만 본다.
+	const int32 DebugCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Debug);
+	OnInvulnerableChanged(NewCount - DebugCount > 0);
+}
+
 bool AASPlayerCharacter::IsWebBound() const
 {
 	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
@@ -858,6 +930,7 @@ void AASPlayerCharacter::HandleWebBoundTagChanged(const FGameplayTag Tag, int32 
 	{
 		return;
 	}
+
 
 	if (NewCount > 0)
 	{

@@ -20,7 +20,8 @@ class APOCALYPSESURVIVAL_API UASZoneEffectComponent : public UActorComponent
 public:
 	UASZoneEffectComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Effects")
+	/** BeginPlay에서 맵 정의의 구역 효과 정의를 가져온다. */
+	UPROPERTY(VisibleInstanceOnly, Transient, BlueprintReadOnly, Category = "Zone Effects")
 	TObjectPtr<UASZoneEffectDefinition> ZoneEffectDefinition;
 
 	/** 이 컴포넌트가 Actor의 ASC에 적용한 위험도. 효과가 없으면 0이다. */
@@ -77,8 +78,6 @@ private:
 
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FEntry> Entries;
 	TWeakObjectPtr<UASMapStateComponent> MapState;
-	/** 런타임 편집으로 잘못된 GE가 들어와도 클래스별 경고는 한 번만 출력한다. */
-	TSet<TWeakObjectPtr<UClass>> WarnedNonInfiniteEffects;
 	FTimerHandle UpdateTimer;
 	bool bRunning = false;
 	bool bUpdating = false;

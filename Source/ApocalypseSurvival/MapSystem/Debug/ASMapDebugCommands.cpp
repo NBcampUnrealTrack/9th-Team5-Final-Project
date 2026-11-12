@@ -1,27 +1,26 @@
-// 맵 시스템 디버그 콘솔 명령. 모두 서버/호스트에서 실행하며 Shipping 빌드에는 포함하지 않는다.
+﻿// 맵 시스템 디버그 콘솔 명령. 모두 서버/호스트에서 실행하며 Shipping 빌드에는 포함하지 않는다.
 
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/GameModeBase.h"
 #include "HAL/IConsoleManager.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
-#include "MapSystem/Zone/Manager/ASMapSystemManager.h"
+#include "MapSystem/Zone/ASMapGameFlowComponent.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ASMapDebugCommandsPrivate
 {
-	AASMapSystemManager* FindMapManager(UWorld* World)
+	UASMapGameFlowComponent* FindMapFlow(UWorld* World)
 	{
-		TActorIterator<AASMapSystemManager> It(World);
-		AASMapSystemManager* Manager = It ? *It : nullptr;
-		if (!Manager)
+		const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
+		UASMapGameFlowComponent* Flow = GameMode ? GameMode->FindComponentByClass<UASMapGameFlowComponent>() : nullptr;
+		if (!Flow)
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Map: no map manager in this world (commands run on the server/host)."));
 		}
-		return Manager;
+		return Flow;
 	}
 
 	AASFogOfWarManager* FindFogManager(UWorld* World)
@@ -41,9 +40,9 @@ namespace ASMapDebugCommandsPrivate
 		TEXT("Log zone dangers and seed."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			if (const AASMapSystemManager* Manager = FindMapManager(World))
+			if (const UASMapGameFlowComponent* Flow = FindMapFlow(World))
 			{
-				Manager->DumpState();
+				Flow->DumpState();
 			}
 		}));
 
@@ -52,8 +51,8 @@ namespace ASMapDebugCommandsPrivate
 		TEXT("DebugSetMapPhase <Day> <Day|Night>: send a step directly (bypasses the GameMode clock)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			AASMapSystemManager* Manager = FindMapManager(World);
-			if (!Manager || Args.Num() != 2)
+			UASMapGameFlowComponent* Flow = FindMapFlow(World);
+			if (!Flow || Args.Num() != 2)
 			{
 				return;
 			}
@@ -67,7 +66,7 @@ namespace ASMapDebugCommandsPrivate
 				return;
 			}
 			Context.DayPhase = Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase) ? EASDayPhase::Night : EASDayPhase::Day;
-			Manager->HandlePhaseChanged(Context);
+			Flow->HandlePhaseChanged(Context);
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs ZoneEffectDumpCommand(

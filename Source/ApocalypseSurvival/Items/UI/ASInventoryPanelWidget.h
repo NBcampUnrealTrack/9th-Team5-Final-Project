@@ -32,8 +32,8 @@ private:
 	void RefreshMenuContent();
 	UFUNCTION() void ShowInventoryTab();
 	UFUNCTION() void ShowQuestTab();
-	UPROPERTY(Transient) TObjectPtr<class UWidgetSwitcher> TabContent;
-	UPROPERTY(Transient) TObjectPtr<UASPlayerMenuTabsWidget> MenuTabs;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<class UWidgetSwitcher> TabContent;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UASPlayerMenuTabsWidget> MenuTabs;
 	UFUNCTION()
 	void Close();
 	UFUNCTION()

@@ -40,12 +40,11 @@ void UASInventorySlotWidget::NativePreConstruct()
 void UASInventorySlotWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	if (SlotBorder) SlotBorder->SetBrushColor(ASMenuStyle::Surface);
-	DefaultSlotColor = ASMenuStyle::Surface; bCapturedSlotColor = true;
-	ASMenuStyle::StyleText(KeyText, 10, ASMenuStyle::Muted);
-	ASMenuStyle::StyleText(ItemNameText, 11, ASMenuStyle::Text);
-	ASMenuStyle::StyleText(QuantityText, 12, ASMenuStyle::Text);
-	ASMenuStyle::StyleText(EquippedText, 10, ASMenuStyle::Accent);
+	if (SlotBorder) { DefaultSlotColor = SlotBorder->GetBrushColor(); bCapturedSlotColor = true; }
+
+
+
+
 	SetIsFocusable(false);
 	RefreshSlot();
 }
@@ -155,7 +154,7 @@ void UASInventorySlotWidget::ApplyPresentation()
 	if (SlotBorder)
 	{
 		if (!bCapturedSlotColor) { DefaultSlotColor = SlotBorder->GetBrushColor(); bCapturedSlotColor = true; }
-		SlotBorder->SetBrushColor(P.bEquipped ? FLinearColor(.15f, .135f, .085f) : DefaultSlotColor);
+		SlotBorder->SetBrushColor(P.bEquipped ? EquippedSlotColor : DefaultSlotColor);
 	}
 	SetToolTipText(P.Tooltip);
 }

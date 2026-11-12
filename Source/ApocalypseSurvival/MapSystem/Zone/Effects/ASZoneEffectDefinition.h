@@ -4,7 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
+#include "MapSystem/Zone/ASMapTypes.h"
 #include "ASZoneEffectDefinition.generated.h"
 
 class UGameplayEffect;

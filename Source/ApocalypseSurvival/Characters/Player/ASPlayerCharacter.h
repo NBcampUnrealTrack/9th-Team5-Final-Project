@@ -196,6 +196,13 @@ public:
 	UFUNCTION(Exec)
 	void DebugShowSelectedCharacter();
 
+	/** 이 캐릭터 외형에서 해당 소켓에 붙는 무기의 크기 배율. 지정이 없으면 1.0 */
+	float GetEquippedWeaponScale(const FName SocketName) const
+	{
+		const float* Found = EquippedWeaponScaleBySocket.Find(SocketName);
+		return Found ? *Found : 1.0f;
+	}
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -216,6 +223,17 @@ protected:
 	/** 피격 경직 시작/종료 시 모든 머신에서 호출된다. 넉다운 여부는 IsStaggered와 State.KnockedDown 태그로 확인한다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Impact")
 	void OnStaggerChanged(bool bStaggered);
+	
+	/**
+	* 체력이 줄었을 때 모든 머신에서 불린다. 히트 플래시, 추가형 움찔 모션 같은 보이는 것만 BP에서 붙인다.
+	* 조작은 막지 않는다. 경직·넉다운은 OnStaggerChanged가 따로 처리한다.
+	*/
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|HitReact")
+	void OnHitReact(float DamageAmount);
+	
+	/** 무적 상태가 바뀔 때 모든 머신에서 불린다. 리스폰 보호 깜빡임 같은 보이는 것만 BP에서 붙인다. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Invulnerable")
+	void OnInvulnerableChanged(bool bInvulnerable);
 
 	/** 거미줄 속박 시작/종료 시 모든 머신에서 호출된다. 탈출 입력 UI와 구속 연출은 BP에서 붙인다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Status")
@@ -240,6 +258,13 @@ protected:
 	// 회전 시작 직후 남은 가속도로 회전이 취소되지 않도록 검사를 미루는 시간 (임시)
 	UPROPERTY(EditDefaultsOnly, Category="Movement")
 	float TurnCancelGraceTime = 0.15f;
+
+	/**
+	 * 캐릭터 외형별 장착 무기 크기 배율. 키는 무기 소켓 이름(아이템 정의의 EquippedSocketName).
+	 * 지정이 없으면 1.0. 무기 BP 크기에 곱해진다. 체격이 다른 외형에서 무기가 몸을 뚫을 때 줄이는 용도 (임시값)
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Equipment")
+	TMap<FName, float> EquippedWeaponScaleBySocket;
 	
 	/** 부활에 걸리는 시간 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "0.1", Units = "s"))
@@ -277,6 +302,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> BreakFreeMappingContext;
 	
+	/** 이 값보다 작은 피해는 피격 연출을 생략한다 (도트 피해 등으로 매 틱 깜빡이지 않게, 임시) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitReact", meta = (ClampMin = "0.0"))
+	float HitReactMinDamage = 1.0f;
+
+	/** 피격 연출 최소 간격(초). 여러 마리에게 동시에 맞아도 과하게 반복되지 않게 (임시) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitReact", meta = (ClampMin = "0.0", Units = "s"))
+	float HitReactCooldown = 0.15f;
+	
 	// 레벨업 순간 호출 (서버, 클라 모두). 화면 문구 같은 보이는 것은 BP에서 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Progression")
 	void OnLevelUp(int32 NewLevel);
@@ -298,6 +331,12 @@ private:
 	 * 어빌리티가 부여돼 있지 않으면 연출 없이 두 단계를 바로 실행한다.
 	 */
 	void HandleHealthChanged(const FOnAttributeChangeData& Data);
+	
+	/** 모든 머신에서 체력 감소를 보고 피격 연출을 트리거한다. */
+	void HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data);
+
+	FDelegateHandle HitReactHealthHandle;
+	double LastHitReactTime = -1.0;
 
 	/** 사망 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. */
 	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
@@ -317,6 +356,9 @@ private:
 	/** 피격 경직 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleStaggeredTagChanged(const FGameplayTag Tag, int32 NewCount);
 
+	/** 무적 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. 치트 무적은 제외한다. */
+	void HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
 	/** 거미줄 속박 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleWebBoundTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void OnBreakFreePressed();
@@ -338,6 +380,7 @@ private:
 
 	FDelegateHandle DownedTagChangedHandle;
 	FDelegateHandle StaggeredTagChangedHandle;
+	FDelegateHandle InvulnerableTagChangedHandle;
 	FDelegateHandle WebBoundTagChangedHandle;
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;

@@ -8,7 +8,7 @@
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
-#include "MapSystem/Zone/Core/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 
 TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 {

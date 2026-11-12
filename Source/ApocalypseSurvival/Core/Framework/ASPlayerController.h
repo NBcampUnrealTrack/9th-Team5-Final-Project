@@ -58,6 +58,8 @@ public:
 	void CloseInGameMenu();
 	UFUNCTION(BlueprintPure, Category = "Menu")
 	bool IsInGameMenuOpen() const;
+	/** Releases held gameplay input before the module modal takes keyboard focus. */
+	bool PrepareForModuleMenu();
 	TSubclassOf<UASSettingsWidget> GetInGameSettingsWidgetClass() const { return InGameSettingsWidgetClass; }
 
 	/** 커서 아래로 트레이스해서 맞은 월드 위치를 돌려준다. 맞은 곳이 없으면 false. */

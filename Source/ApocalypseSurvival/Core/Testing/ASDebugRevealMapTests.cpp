@@ -6,7 +6,6 @@
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
-#include "MapSystem/Vision/ASVisionEvaluatorComponent.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASDebugRevealMapTest,
@@ -32,12 +31,12 @@ bool FASDebugRevealMapTest::RunTest(const FString& Parameters)
 	AActor* TargetActor = World->SpawnActor<AActor>();
 	UASVisibilityComponent* Target = NewObject<UASVisibilityComponent>(TargetActor);
 	Subsystem->RegisterVisibilityTarget(Target);
-	Manager->GetVisionEvaluator()->Configure(NewObject<UASVisionDefinition>(Manager));
-	Manager->GetVisionEvaluator()->ServerEvaluateVisibility();
+	Manager->VisionDefinition = NewObject<UASVisionDefinition>(Manager);
+	Manager->ServerEvaluateVisibility();
 	TestFalse(TEXT("A target without a vision source starts hidden"), Target->IsVisibleToTeam(0));
 
 	Manager->SetDebugMapRevealed(true);
-	Manager->GetVisionEvaluator()->ServerEvaluateVisibility();
+	Manager->ServerEvaluateVisibility();
 	TestTrue(TEXT("Reveal is enabled"), Manager->IsDebugMapRevealed());
 	TestTrue(TEXT("Targets are revealed to the first team"), Target->IsVisibleToTeam(0));
 	TestTrue(TEXT("Targets are revealed to the last team"), Target->IsVisibleToTeam(7));
@@ -49,7 +48,7 @@ bool FASDebugRevealMapTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Fog alpha is preserved"), Fog->ShownAlpha == OriginalAlpha);
 
 	Manager->SetDebugMapRevealed(false);
-	Manager->GetVisionEvaluator()->ServerEvaluateVisibility();
+	Manager->ServerEvaluateVisibility();
 	TestFalse(TEXT("Targets return to normal team visibility"), Target->IsVisibleToTeam(0));
 	TestFalse(TEXT("Terrain returns to normal visibility"), Manager->IsLocationVisibleLocally(FVector::ZeroVector));
 	TestFalse(TEXT("Unexplored terrain remains unexplored"), Manager->IsLocationExplored(FVector::ZeroVector));

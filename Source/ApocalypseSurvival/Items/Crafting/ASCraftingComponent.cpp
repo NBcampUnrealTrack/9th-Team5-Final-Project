@@ -9,6 +9,7 @@
 #include "Items/Crafting/ASCraftingCatalog.h"
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/Inventory/ASInventoryMutationPlan.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/UI/ASCraftingWidget.h"
@@ -17,64 +18,6 @@
 
 namespace
 {
-	struct FMaterialStack
-	{
-		int64 EndQuantity;
-		int32 Slot;
-		int32 Quantity;
-	};
-	struct FMaterialContents
-	{
-		int64 Quantity = 0;
-		TArray<FMaterialStack> Stacks;
-	};
-	struct FInventoryPreview
-	{
-		TMap<const UASItemDefinition*, FMaterialContents> Materials;
-		TMap<int32, int32> OccupantsPerSlot;
-		TMap<const UASItemDefinition*, int64> StackSpace;
-		int32 SlotLimit = 0;
-		int32 FreeSlotCount = 0;
-
-		EASCraftingResult Evaluate(const UASCraftingRecipeDefinition& Recipe) const
-		{
-			TMap<const UASItemDefinition*, int64> Required;
-			for (const FASItemGrant& Cost : Recipe.Ingredients) Required.FindOrAdd(Cost.ItemDefinition) += Cost.Quantity;
-			for (const auto& Cost : Required)
-			{
-				const FMaterialContents* Contents = Materials.Find(Cost.Key);
-				if (!Contents || Contents->Quantity < Cost.Value) return EASCraftingResult::MissingMaterials;
-			}
-			if (SlotLimit <= 0) return EASCraftingResult::Success;
-
-			const UASItemDefinition* ResultItem = Recipe.Result.ItemDefinition;
-			int64 ResultSpace = StackSpace.FindRef(ResultItem);
-			int32 FreedSlots = 0;
-			// Match the exchange planner's input order. Consuming inputs can free slots and
-			// change merge capacity when the result is also one of the ingredients.
-			TMap<int32, int32> RemovedPerSlot;
-			for (const auto& Cost : Required)
-			{
-				for (const FMaterialStack& Stack : Materials.FindChecked(Cost.Key).Stacks)
-				{
-					const int64 Consumed = FMath::Clamp<int64>(Cost.Value - (Stack.EndQuantity - Stack.Quantity), 0, Stack.Quantity);
-					if (Consumed == 0) break;
-					const int32 Remaining = Stack.Quantity - static_cast<int32>(Consumed);
-					if (Cost.Key == ResultItem)
-					{
-						ResultSpace -= FMath::Max(0, ResultItem->MaxStackSize - Stack.Quantity);
-						if (Remaining > 0) ResultSpace += FMath::Max(0, ResultItem->MaxStackSize - Remaining);
-					}
-					if (Remaining == 0 && Stack.Slot < SlotLimit
-						&& ++RemovedPerSlot.FindOrAdd(Stack.Slot) == OccupantsPerSlot.FindChecked(Stack.Slot)) ++FreedSlots;
-				}
-			}
-			const int64 Unstacked = FMath::Max<int64>(0, static_cast<int64>(Recipe.Result.Quantity) - ResultSpace);
-			const int64 RequiredSlots = (Unstacked + ResultItem->MaxStackSize - 1) / ResultItem->MaxStackSize;
-			return RequiredSlots <= FreeSlotCount + FreedSlots ? EASCraftingResult::Success : EASCraftingResult::InventoryFull;
-		}
-	};
-
 	EASCraftingResult ToCraftingResult(EASInventoryExchangeResult Result)
 	{
 		switch (Result)
@@ -133,40 +76,22 @@ EASCraftingResult UASCraftingComponent::CanCraft(FName RecipeId) const
 FASCraftingPreview UASCraftingComponent::BuildPreview() const
 {
 	FASCraftingPreview Preview;
-	FInventoryPreview Contents;
-	if (const UASInventoryComponent* Inventory = GetInventory())
-	{
-		Contents.SlotLimit = Inventory->GetMaxSlots();
-		for (const UASItemInstance* Item : Inventory->GetItemInstances())
-		{
-			if (!IsValid(Item) || !Item->IsValidItemInstance()) continue;
-			const UASItemDefinition* Definition = Item->GetItemDefinition();
-			Preview.OwnedCounts.FindOrAdd(Definition) += Item->GetQuantity();
-			if (Item->GetInventorySlot() < 0) continue;
-			++Contents.OccupantsPerSlot.FindOrAdd(Item->GetInventorySlot());
-			Contents.StackSpace.FindOrAdd(Definition) += FMath::Max(0, Definition->MaxStackSize - Item->GetQuantity());
-			if (Definition->ItemType == EASItemType::CraftingMaterial)
-			{
-				FMaterialContents& Material = Contents.Materials.FindOrAdd(Definition);
-				Material.Quantity += Item->GetQuantity();
-				Material.Stacks.Add({Material.Quantity, Item->GetInventorySlot(), Item->GetQuantity()});
-			}
-		}
-		int32 OccupiedSlots = 0;
-		for (const auto& Slot : Contents.OccupantsPerSlot) if (Slot.Key < Contents.SlotLimit) ++OccupiedSlots;
-		Contents.FreeSlotCount = FMath::Max(0, Contents.SlotLimit - OccupiedSlots);
-	}
+	const UASInventoryComponent* Inventory = GetInventory();
+	const FASInventorySnapshot Snapshot = Inventory
+		? FASInventorySnapshot::Capture(Inventory->GetItemInstances(), Inventory->GetMaxSlots(), Inventory->GetQuickSlotCount()) : FASInventorySnapshot();
+	Preview.OwnedCounts = Snapshot.OwnedCounts;
 	const bool bPlayerCanCraft = CanPlayerCraft();
 	for (const UASCraftingRecipeDefinition* Recipe : GetAvailableRecipes())
 	{
 		FString Error;
+		FASInventoryMutationPlan Plan;
 		const EASCraftingResult Result = !Recipe->ValidateRecipe(Error) ? EASCraftingResult::InvalidRecipe
-			: !bPlayerCanCraft ? EASCraftingResult::InvalidPlayer : Contents.Evaluate(*Recipe);
+			: !bPlayerCanCraft ? EASCraftingResult::InvalidPlayer
+			: ToCraftingResult(Snapshot.BuildPlan(Recipe->Ingredients, {Recipe->Result}, Plan));
 		Preview.Results.Add(Recipe->RecipeId, Result);
 	}
 	return Preview;
 }
-
 void UASCraftingComponent::RequestCraft(FName RecipeId)
 {
 	const APlayerController* Controller = Cast<APlayerController>(GetOwner());

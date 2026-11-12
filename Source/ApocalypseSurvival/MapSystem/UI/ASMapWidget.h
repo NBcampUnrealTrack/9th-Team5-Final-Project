@@ -37,11 +37,12 @@ class APOCALYPSESURVIVAL_API UASMapWidget : public UUserWidget
 public:
 	UASMapWidget(const FObjectInitializer& ObjectInitializer);
 
+	/** 월드가 공유하는 마커 위치. 로컬 PIE 테스트가 리플렉션으로 확인한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
-	TArray<FVector> GetMassEnemyMarkerLocations() const { return MassEnemyMarkerLocations; }
+	TArray<FVector> GetMassEnemyMarkerLocations() const;
 
 	UFUNCTION(BlueprintPure, Category = "Map")
-	TArray<FVector> GetLootChestMarkerLocations() const { return LootChestMarkerLocations; }
+	TArray<FVector> GetLootChestMarkerLocations() const;
 
 	/** MinimapViewRadius를 MinimapZoomRadii의 다음 작은 값으로 옮기며, 한계에서는 false를 반환한다. */
 	bool ZoomMinimapIn();
@@ -156,10 +157,6 @@ private:
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, const FLinearColor& Color, int32 Layer) const;
 	/** 사망 Layer, 아군 Layer + 1, 로컬 Layer + 2를 사용한다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
-
-	TArray<FVector> MassEnemyMarkerLocations;
-	TArray<FVector> LootChestMarkerLocations;
-	float MarkerRefreshTimeRemaining = 0.0f;
 
 	/** 기본 브러시: 사각형과 다각형에 전달한 색상으로 틴트한다. */
 	FSlateBrush SolidBrush;

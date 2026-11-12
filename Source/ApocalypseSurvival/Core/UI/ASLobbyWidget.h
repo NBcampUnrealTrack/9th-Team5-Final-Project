@@ -7,6 +7,7 @@
 class UButton;
 class UTextBlock;
 class UASLeaveRoomConfirmationWidget;
+class UASLobbyViewModel;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASLobbyWidget : public UUserWidget
@@ -25,19 +26,21 @@ public:
 	bool IsLocalHost() const;
 
 protected:
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Lobby|MVVM")
+	TObjectPtr<UASLobbyViewModel> LobbyViewModel;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Lobby")
 	void OnLobbyUpdated();
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ReadyButton;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> StartGameButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> LeaveRoomButton;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PlayerListText;
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> LobbyStatusText;
 
 private:

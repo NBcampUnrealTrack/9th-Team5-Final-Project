@@ -3,6 +3,7 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Modules/Persistence/ASPlayerProfileComponent.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Loading/ASLoadingDefinition.h"
@@ -108,6 +109,8 @@ void AASLobbyGameMode::RefreshLobby(AController* ExcludedPlayer)
 		Info.CharacterIndex = Controller->GetCharacterIndex();
 		Info.bCharacterReady = Controller->IsCharacterReady();
 		bAllReady &= Info.bIsReady;
+		const UASPlayerProfileComponent* Profile = Controller->PlayerState->FindComponentByClass<UASPlayerProfileComponent>();
+		bAllReady &= Profile && Profile->HasConfirmedLobbyLoadout();
 		Players.Add(Info);
 	}
 	State->UpdateLobby(Players, !bStartingGame && Players.Num() >= MinimumPlayers && bAllReady, bStartingGame);

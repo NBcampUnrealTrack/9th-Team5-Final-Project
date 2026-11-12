@@ -39,6 +39,8 @@ public:
 	const FASModuleOptionBalanceRow* FindOption(FName OptionId, FString& OutError) const;
 	bool ResolveOptionPool(FName ModuleId, TArray<FASResolvedModuleOption>& OutPool, FString& OutError) const;
 	bool ValidateConfiguration(FString& OutError) const;
+	/** Shared preflight for editor/configuration validation and weighted reward generation. */
+	bool ValidateOptionCountWeights(int32 AvailableOptionCount, double& OutTotal, FString& OutError) const;
 	bool ResolveInstanceLoadout(const TArray<FASModuleInstanceData>& Instances, FString& OutError) const;
 	bool GenerateInstance(FName ModuleId, int32 OptionCount, FRandomStream& Random, FASModuleInstanceData& OutInstance, FString& OutError) const;
 	bool GenerateInstanceFromConfiguredWeights(FName ModuleId, FRandomStream& Random, FASModuleInstanceData& OutInstance, FString& OutError) const;

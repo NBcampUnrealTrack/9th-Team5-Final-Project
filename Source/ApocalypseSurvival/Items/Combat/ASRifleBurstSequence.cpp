@@ -287,19 +287,49 @@ bool AASRifleBurstSequence::FindLockedTarget(FASCombatTargetRef& OutTarget) cons
 			return false;
 		}
 	}
-	else
+	if (RequestedMassTargetNetworkId != 0)
 	{
-		AActor* ActorTarget = RequestedTarget.Get();
-		if (!UASCombatTargetSubsystem::IsValidActorTarget(ActorTarget, CurrentAvatar, false))
+		if (!CombatTargets->GetMassTargetByNetworkId(RequestedMassTargetNetworkId, OutTarget))
 		{
 			return false;
 		}
+	}
+	else if (AActor* ActorTarget = RequestedTarget.Get();
+		UASCombatTargetSubsystem::IsValidActorTarget(ActorTarget, CurrentAvatar, false))
+	{
 		FASCombatTargetQuery Query;
 		Query.SearchOrigin = ActorTarget->GetActorLocation();
 		Query.SearchRadius = 1.0f;
 		Query.Instigator = CurrentAvatar;
 		Query.Domain = EASCombatTargetDomain::ActorOnly;
 		Query.ExplicitActor = ActorTarget;
+		Query.MaxTargets = 1;
+		if (!CombatTargets->FindBestTarget(Query, OutTarget))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		// Mass 타깃은 Actor 포인터가 없고, 싱글·서버에서는 NetworkId가 0으로 올 수 있다.
+		// 권총(UASRangedAttackExecution)과 같은 방식으로 클릭 지점 기준 Mass 한 마리를 다시 고른다.
+		const UASItemDefinition* SearchDefinition = CurrentWeapon->GetItemDefinition();
+		const float SearchRange = SearchDefinition
+			? FMath::Max(0.0f, AASPlayerCharacter::ResolveAttackRange(CurrentAvatar, SearchDefinition)) + 15.0f
+			: 0.0f;
+		const FVector Start = CurrentAvatar->GetActorLocation();
+		const bool bClickIsInAttackRange = FVector::DistSquared2D(Start, TargetLocation)
+			<= FMath::Square(SearchRange);
+
+		FASCombatTargetQuery Query;
+		Query.SearchOrigin = Start;
+		Query.SearchRadius = SearchRange;
+		Query.PriorityLocation = TargetLocation;
+		Query.Instigator = CurrentAvatar;
+		Query.Domain = EASCombatTargetDomain::MassOnly;
+		Query.SortPolicy = bClickIsInAttackRange
+			? EASCombatTargetSortPolicy::NearestToPriorityLocation
+			: EASCombatTargetSortPolicy::NearestToSearchOrigin;
 		Query.MaxTargets = 1;
 		if (!CombatTargets->FindBestTarget(Query, OutTarget))
 		{
