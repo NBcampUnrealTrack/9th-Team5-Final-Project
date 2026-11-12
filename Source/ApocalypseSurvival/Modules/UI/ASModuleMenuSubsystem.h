@@ -13,6 +13,7 @@ class APOCALYPSESURVIVAL_API UASModuleMenuSubsystem : public ULocalPlayerSubsyst
 {
 	GENERATED_BODY()
 public:
+	UASModuleMenuSubsystem();
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	UFUNCTION(BlueprintCallable, Category = "Modules|UI")
@@ -21,5 +22,7 @@ public:
 	void CloseModuleMenu();
 	static bool CanEditLoadout(const APlayerController* Player);
 private:
+	UPROPERTY() TSoftClassPtr<class UASModuleMenuWidget> MenuWidgetClass;
+
 	TSharedPtr<IInputProcessor> Shortcut;
 };

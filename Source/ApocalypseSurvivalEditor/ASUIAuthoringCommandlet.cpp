@@ -1,0 +1,545 @@
+#include "ASUIAuthoringCommandlet.h"
+#include "WidgetBlueprint.h"
+#include "Editor.h"
+#include "Subsystems/EditorAssetSubsystem.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/StackBox.h"
+#include "Engine/Font.h"
+#include "WidgetBlueprintFactory.h"
+#include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "UObject/SavePackage.h"
+#include "Animation/WidgetAnimation.h"
+#include "UObject/MetaData.h"
+#include "Misc/PackageName.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/ButtonSlot.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/SizeBox.h"
+#include "Components/ScaleBox.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/ScrollBox.h"
+#include "Components/ScrollBoxSlot.h"
+#include "Components/WrapBox.h"
+#include "Components/ScaleBoxSlot.h"
+#include "Items/UI/ASInventorySlotWidget.h"
+#include "Items/UI/ASCraftingEntryWidget.h"
+#include "Items/UI/ASLootWidget.h"
+#include "Items/UI/ASLootEntryWidget.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/WidgetSwitcher.h"
+#include "Components/TextBlock.h"
+#include "Components/Image.h"
+#include "Components/Spacer.h"
+#include "Styling/CoreStyle.h"
+#include "MVVMWidgetBlueprintExtension_View.h"
+#include "MVVMBlueprintView.h"
+#include "MVVMBlueprintViewModelContext.h"
+#include "MVVMBlueprintViewBinding.h"
+#include "Modules/UI/ASModuleEntryWidget.h"
+#include "Modules/UI/ASModuleLoadoutWidget.h"
+#include "Modules/UI/ASModuleMenuWidget.h"
+#include "Modules/UI/ViewModels/ASModuleEntryViewModel.h"
+#include "Modules/UI/ViewModels/ASModuleMenuViewModel.h"
+#include "Modules/UI/ViewModels/ASModuleLoadoutViewModel.h"
+#include "Quests/UI/ASQuestEntryWidget.h"
+#include "Quests/UI/ASQuestInventoryWidget.h"
+#include "Quests/UI/ViewModels/ASQuestEntryViewModel.h"
+#include "Quests/UI/ViewModels/ASQuestInventoryViewModel.h"
+#include "Quests/Dialogue/ASQuestDialogueWidget.h"
+#include "Quests/Dialogue/ASQuestDialogueViewModel.h"
+#include "Items/UI/ASPlayerMenuTabsWidget.h"
+#include "Items/UI/ASInventoryPanelWidget.h"
+#include "Items/UI/ASCraftingWidget.h"
+#include "Items/UI/ASMenuStyle.h"
+
+namespace
+{
+bool bFailed=false;
+const TCHAR* Version=TEXT("DesignerMVVM1");
+const FString Modules=TEXT("/Game/ApocalypseSurvival/Modules/UI/");
+const FString Quests=TEXT("/Game/ApocalypseSurvival/Quests/UI/");
+const FString Items=TEXT("/Game/ApocalypseSurvival/Items/UI/");
+
+struct FAuthor
+{
+ UWidgetBlueprint* BP;
+ TMap<FName,UWidget*> Existing;
+ FAuthor(UWidgetBlueprint* InBP):BP(InBP)
+ {
+  TArray<UWidget*> Widgets; BP->WidgetTree->GetAllWidgets(Widgets);
+  for(auto* Widget:Widgets) Existing.Add(Widget->GetFName(),Widget);
+ }
+ template<class T> T* Node(FName Name=NAME_None)
+ {
+  T* Result=Cast<T>(Existing.FindRef(Name));
+  if(Result) Result->RemoveFromParent();
+  else Result=BP->WidgetTree->ConstructWidget<T>(T::StaticClass(),Name);
+  Result->bIsVariable=!Name.IsNone();
+  return Result;
+ }
+ UTextBlock* Text(FName Name,const TCHAR* Value,int32 Size=14,FLinearColor Color=ASMenuStyle::Text)
+ {
+  auto* Result=Node<UTextBlock>(Name); Result->SetText(FText::FromString(Value));
+  Result->SetFont(FSlateFontInfo(LoadObject<UFont>(nullptr,TEXT("/Engine/EngineFonts/Roboto.Roboto")),Size,Size>=20?FName(TEXT("Bold")):FName(TEXT("Regular"))));
+  Result->SetColorAndOpacity(Color); Result->SetAutoWrapText(true);
+  Result->SetVisibility(ESlateVisibility::HitTestInvisible); return Result;
+ }
+ UBorder* Border(FName Name,FLinearColor Color=ASMenuStyle::Surface,FMargin Padding=FMargin(16))
+ {
+  auto* Result=Node<UBorder>(Name); Result->SetContent(nullptr); Result->SetBrushColor(Color);Result->SetPadding(Padding);return Result;
+ }
+ UButton* Button(FName Name,const TCHAR* Label)
+ {
+  auto* Result=Node<UButton>(Name); Result->SetContent(Label && *Label ? Text(NAME_None,Label) : nullptr);
+  ASMenuStyle::StyleButton(Result); return Result;
+ }
+ UUserWidget* Child(FName Name,const FString& Path)
+ {
+  auto* Class=LoadClass<UUserWidget>(nullptr,*(Path+TEXT(".")+FPackageName::GetShortName(Path)+TEXT("_C")));
+  check(Class); auto* Result=BP->WidgetTree->ConstructWidget<UUserWidget>(Class,Name);Result->bIsVariable=true;return Result;
+ }
+ UVerticalBox* Window(float Width=1480,float Height=900)
+ {
+  auto* Canvas=Node<UCanvasPanel>(TEXT("DesignerRoot"));Canvas->ClearChildren();BP->WidgetTree->RootWidget=Canvas;
+  auto* Backdrop=Border(TEXT("Backdrop"),FLinearColor(0,0,0,.78f),FMargin(24));
+  auto* Slot=Canvas->AddChildToCanvas(Backdrop);Slot->SetAnchors(FAnchors(0,0,1,1));Slot->SetOffsets(FMargin(0));
+  auto* Scale=Node<UScaleBox>();Scale->SetStretch(EStretch::ScaleToFit);Scale->SetStretchDirection(EStretchDirection::DownOnly);Backdrop->SetContent(Scale);
+  auto* Size=Node<USizeBox>();Size->SetWidthOverride(Width);Size->SetHeightOverride(Height);Scale->SetContent(Size);CastChecked<UScaleBoxSlot>(Size->Slot)->SetHorizontalAlignment(HAlign_Center);CastChecked<UScaleBoxSlot>(Size->Slot)->SetVerticalAlignment(VAlign_Center);
+  auto* Frame=Border(TEXT("WindowFrame"),ASMenuStyle::Background,FMargin(28));Size->SetContent(Frame);
+  auto* Body=Node<UVerticalBox>();Frame->SetContent(Body);return Body;
+ }
+};
+UWidgetBlueprint* Asset(const FString& Path,UClass* Parent)
+{
+ if(auto* Existing=LoadObject<UWidgetBlueprint>(nullptr,*Path))
+ {
+  if(Existing->GetOutermost()->GetMetaData().GetValue(Existing,TEXT("ASDesignerMigration"))==FString(Version)) return nullptr;
+  return Existing;
+ }
+ auto* Package=CreatePackage(*Path);
+ return Cast<UWidgetBlueprint>(FKismetEditorUtilities::CreateBlueprint(Parent,Package,*FPackageName::GetShortName(Path),BPTYPE_Normal,UWidgetBlueprint::StaticClass(),UWidgetBlueprintGeneratedClass::StaticClass()));
+}
+void PrepareWidgetGuids(UWidgetBlueprint* BP)
+{
+ TSet<UWidget*> LiveWidgets;
+ BP->WidgetTree->ForEachWidget([&](UWidget* Widget){LiveWidgets.Add(Widget);});
+ TArray<UObject*> TreeObjects;GetObjectsWithOuter(BP->WidgetTree,TreeObjects,EGetObjectsFlags::None);
+ for(auto* Object:TreeObjects)
+  if(auto* Widget=Cast<UWidget>(Object);Widget && !LiveWidgets.Contains(Widget))
+   Widget->Rename(nullptr,GetTransientPackage(),REN_DontCreateRedirectors|REN_NonTransactional);
+ TMap<FName,FGuid> CurrentGuids;
+ BP->ForEachSourceWidget([&](UWidget* Widget)
+ {
+  const auto* ExistingGuid=BP->WidgetVariableNameToGuidMap.Find(Widget->GetFName());
+  CurrentGuids.Add(Widget->GetFName(),ExistingGuid?*ExistingGuid:FGuid::NewDeterministicGuid(Widget->GetPathName()));
+ });
+ for(const auto& Animation:BP->Animations) if(Animation) CurrentGuids.Add(Animation->GetFName(),FGuid::NewDeterministicGuid(Animation->GetPathName()));
+ BP->WidgetVariableNameToGuidMap=MoveTemp(CurrentGuids);
+}
+void Save(UWidgetBlueprint* BP)
+{
+ PrepareWidgetGuids(BP);
+ FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+ FKismetEditorUtilities::CompileBlueprint(BP);
+ if(BP->Status==BS_Error) { bFailed=true;UE_LOG(LogTemp,Error,TEXT("Designer migration compile failed: %s"),*BP->GetPathName());return; }
+ BP->GetOutermost()->GetMetaData().SetValue(BP,TEXT("ASDesignerMigration"),Version);
+ FSavePackageArgs Args;Args.TopLevelFlags=RF_Public|RF_Standalone;Args.SaveFlags=SAVE_NoError;
+ const FString Filename=FPackageName::LongPackageNameToFilename(BP->GetOutermost()->GetName(),FPackageName::GetAssetPackageExtension());
+ if(!UPackage::SavePackage(BP->GetOutermost(),BP,*Filename,Args)) bFailed=true;
+ UE_LOG(LogTemp,Display,TEXT("Authored UI saved: %s"),*BP->GetPathName());
+}
+struct FBindings
+{
+ UWidgetBlueprint* BP;UMVVMBlueprintView* View;FGuid ModelId;UClass* Model;
+ FBindings(UWidgetBlueprint* InBP,UClass* InModel,FName Context):BP(InBP),Model(InModel)
+ {
+  UMVVMWidgetBlueprintExtension_View* Ext=nullptr;
+  for(const auto& Item:BP->GetExtensions()) if(auto* Casted=Cast<UMVVMWidgetBlueprintExtension_View>(Item)) Ext=Casted;
+  if(!Ext) { Ext=NewObject<UMVVMWidgetBlueprintExtension_View>(BP);BP->AddExtension(Ext);Ext->CreateBlueprintViewInstance(); }
+  View=Ext->GetBlueprintView();
+  for(const auto& ExistingContext:View->GetViewModels()) if(ExistingContext.GetViewModelName()==Context){ModelId=ExistingContext.GetViewModelId();return;}
+  FMVVMBlueprintViewModelContext ModelContext(Model,Context);ModelContext.CreationType=EMVVMBlueprintViewModelContextCreationType::Manual;
+  // Adding a context can compile immediately, before Save has a chance to assign widget GUIDs.
+  PrepareWidgetGuids(BP);
+  ModelContext.bOptional=true;ModelContext.bCreateSetterFunction=true;ModelId=ModelContext.GetViewModelId();View->AddViewModel(ModelContext);
+ }
+ void Bind(const TCHAR* Source,UWidget* Target,const TCHAR* Destination=TEXT("Text"))
+ {
+  Target->bIsVariable=true;
+  auto& Binding=View->AddDefaultBinding();Binding.BindingId=FGuid::NewGuid();Binding.SourcePath.SetViewModelId(ModelId);
+  TArray<FString> Names;FString(Source).ParseIntoArray(Names,TEXT("."));UStruct* Owner=Model;
+  for(const auto& Name:Names)
+  {
+   auto* Property=FindFProperty<FProperty>(Owner,*Name);checkf(Property,TEXT("No source property %s.%s"),*Owner->GetName(),*Name);
+   Binding.SourcePath.AppendPropertyPath(BP,UE::MVVM::FMVVMConstFieldVariant(Property));
+   if(auto* Struct=CastField<FStructProperty>(Property)) Owner=Struct->Struct;
+  }
+  Binding.DestinationPath.SetWidgetName(Target->GetFName());
+  auto* Property=FindFProperty<FProperty>(Target->GetClass(),Destination);checkf(Property,TEXT("No destination %s"),Destination);
+  Binding.DestinationPath.SetPropertyPath(BP,UE::MVVM::FMVVMConstFieldVariant(Property));
+ }
+};
+void ModuleEntry(const TCHAR* Name,int32 Mode)
+{
+ auto* BP=Asset(Modules+Name,UASModuleEntryWidget::StaticClass());if(!BP)return;
+ FAuthor A(BP);FBindings B(BP,UASModuleEntryViewModel::StaticClass(),TEXT("ModuleEntryVM"));
+ auto* Outer=A.Node<USizeBox>(TEXT("EntrySize"));BP->WidgetTree->RootWidget=Outer;
+ if(Mode==0){Outer->SetWidthOverride(88);Outer->SetHeightOverride(106);}
+ B.Bind(TEXT("Presentation.Tooltip"),Outer,TEXT("ToolTipText"));
+ auto* Layers=A.Node<UOverlay>();Outer->SetContent(Layers);
+ auto* Background=A.Border(TEXT("EntryBackground"),ASMenuStyle::Surface,Mode==0?FMargin(6):FMargin(16,12));Layers->AddChild(Background);
+ auto* Content=A.Node<UVerticalBox>();
+ if(Mode!=2)
+ {
+  auto* Button=A.Button(TEXT("SelectButton"),TEXT(""));Background->SetContent(Button);Button->SetContent(Content);
+  auto Style=Button->GetStyle();Style.SetNormalPadding(FMargin(0));Style.SetPressedPadding(FMargin(0));Button->SetStyle(Style);
+  B.Bind(TEXT("Presentation.bCanSelect"),Button,TEXT("bIsEnabled"));
+ }
+ else Background->SetContent(Content);
+ auto* Selection=A.Border(TEXT("SelectionOutline"),ASMenuStyle::Accent,FMargin(2));
+ // Four thin bars form a non-obscuring selection frame.
+ Selection->SetBrushColor(FLinearColor::Transparent);Selection->SetPadding(FMargin(0));
+ auto* Edges=A.Node<UCanvasPanel>();Selection->SetContent(Edges);
+ for(int32 Index=0;Index<4;++Index)
+ {
+  auto* Edge=A.Border(NAME_None,ASMenuStyle::Accent,FMargin(0));auto* Slot=Edges->AddChildToCanvas(Edge);
+  if(Index<2){Slot->SetAnchors(FAnchors(0,Index,1,Index));Slot->SetOffsets(FMargin(0,Index?-2:0,0,2));}
+  else{Slot->SetAnchors(FAnchors(Index-2,0,Index-2,1));Slot->SetOffsets(FMargin(Index==3?-2:0,0,2,0));}
+ }
+ Layers->AddChild(Selection);B.Bind(TEXT("Presentation.SelectionVisibility"),Selection,TEXT("Visibility"));
+ if(Mode==1){auto* Slot=A.Text(TEXT("SlotLabel"),TEXT("슬롯 1"),12,ASMenuStyle::Accent);Content->AddChildToVerticalBox(Slot);B.Bind(TEXT("Presentation.SlotLabel"),Slot);}
+ if(Mode==0)
+ {
+  auto* Badge=A.Text(TEXT("EquippedBadge"),TEXT("장착"),10,ASMenuStyle::Accent);Content->AddChildToVerticalBox(Badge);
+  B.Bind(TEXT("Presentation.EquippedVisibility"),Badge,TEXT("Visibility"));
+  auto* IconLayers=A.Node<UOverlay>();Content->AddChildToVerticalBox(IconLayers)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  auto* Icon=A.Node<UImage>(TEXT("ModuleIcon"));IconLayers->AddChild(Icon);B.Bind(TEXT("Presentation.IconBrush"),Icon,TEXT("Brush"));B.Bind(TEXT("Presentation.IconVisibility"),Icon,TEXT("Visibility"));
+  auto* Category=A.Text(TEXT("CategoryLabel"),TEXT("공격"),14,ASMenuStyle::Accent);IconLayers->AddChild(Category);
+  B.Bind(TEXT("Presentation.Category"),Category);B.Bind(TEXT("Presentation.FallbackVisibility"),Category,TEXT("Visibility"));
+ }
+ auto* Title=A.Text(TEXT("NameText"),TEXT("모듈 이름"),Mode==0?11:20);Content->AddChildToVerticalBox(Title);B.Bind(TEXT("Presentation.Name"),Title);
+ if(Mode!=0)
+ {
+  auto* Desc=A.Text(TEXT("DescriptionText"),TEXT("기본 효과 설명"),14,ASMenuStyle::Muted);Content->AddChildToVerticalBox(Desc)->SetPadding(FMargin(0,8));B.Bind(TEXT("Presentation.Description"),Desc);
+  auto* Effects=A.Text(TEXT("EffectsText"),TEXT("추가 옵션 +5"),13,ASMenuStyle::Accent);Content->AddChildToVerticalBox(Effects);B.Bind(TEXT("Presentation.Effects"),Effects);
+ }
+ Save(BP);
+}
+void Loadout(const TCHAR* Name,bool bSidebar)
+{
+ auto* BP=Asset(Modules+Name,UASModuleLoadoutWidget::StaticClass());if(!BP)return;FAuthor A(BP);
+ FBindings B(BP,UASModuleLoadoutViewModel::StaticClass(),TEXT("ModuleLoadoutVM"));
+ auto* Root=A.Node<UVerticalBox>();BP->WidgetTree->RootWidget=Root;
+ Root->AddChildToVerticalBox(A.Text(TEXT("Title"),TEXT("장착 모듈"),24))->SetPadding(FMargin(0,0,0,14));
+ auto* Scroll=A.Node<UScrollBox>();Root->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ auto* Stack=A.Node<UStackBox>(TEXT("SlotsPanel"));Stack->SetOrientation(Orient_Horizontal);Scroll->AddChild(Stack);
+ Save(BP);
+}
+void QuestEntry()
+{
+ auto* BP=Asset(Quests+TEXT("WBP_QuestEntry"),UASQuestEntryWidget::StaticClass());if(!BP)return;FAuthor A(BP);FBindings B(BP,UASQuestEntryViewModel::StaticClass(),TEXT("QuestEntryVM"));
+ auto* Frame=A.Border(TEXT("EntryFrame"));BP->WidgetTree->RootWidget=Frame;auto* Body=A.Node<UVerticalBox>();Frame->SetContent(Body);
+ auto* Header=A.Node<UHorizontalBox>();Body->AddChildToVerticalBox(Header);
+ auto* Title=A.Text(TEXT("Title"),TEXT("퀘스트 제목"),20);Header->AddChildToHorizontalBox(Title)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));B.Bind(TEXT("Presentation.Title"),Title);
+ auto* Status=A.Text(TEXT("QuestStatus"),TEXT("진행 중"),13,ASMenuStyle::Accent);Header->AddChild(Status);B.Bind(TEXT("Presentation.Status"),Status);
+ auto* Desc=A.Text(TEXT("Description"),TEXT("퀘스트 설명"),14,ASMenuStyle::Muted);Body->AddChildToVerticalBox(Desc)->SetPadding(FMargin(0,12));B.Bind(TEXT("Presentation.Description"),Desc);
+ auto* Columns=A.Node<UHorizontalBox>();Body->AddChild(Columns);
+ auto* Goals=A.Text(TEXT("Goals"),TEXT("목표 0 / 1"));Columns->AddChildToHorizontalBox(Goals)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));B.Bind(TEXT("GoalsText"),Goals);
+ auto* ItemsFrame=A.Border(TEXT("QuestItemsFrame"),ASMenuStyle::Background);Columns->AddChildToHorizontalBox(ItemsFrame)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ auto* ItemsText=A.Text(TEXT("QuestItems"),TEXT("퀘스트 물품"));ItemsFrame->SetContent(ItemsText);B.Bind(TEXT("ItemsText"),ItemsText);Save(BP);
+}
+void QuestPage()
+{
+ auto* BP=Asset(Quests+TEXT("WBP_QuestInventory"),UASQuestInventoryWidget::StaticClass());if(!BP)return;FAuthor A(BP);FBindings B(BP,UASQuestInventoryViewModel::StaticClass(),TEXT("QuestInventoryVM"));
+ auto* Root=A.Node<UVerticalBox>();BP->WidgetTree->RootWidget=Root;Root->AddChild(A.Text(TEXT("Title"),TEXT("임무 기록"),24));
+ auto* Empty=A.Text(TEXT("EmptyMessage"),TEXT("진행 중인 의뢰가 없습니다."),14,ASMenuStyle::Muted);Root->AddChild(Empty);B.Bind(TEXT("Presentation.EmptyMessage"),Empty);
+ auto* Scroll=A.Node<UScrollBox>();Root->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Scroll->AddChild(A.Node<UVerticalBox>(TEXT("EntriesPanel")));Save(BP);
+}
+void Dialogue()
+{
+ auto* BP=Asset(Quests+TEXT("WBP_QuestDialogue"),UASQuestDialogueWidget::StaticClass());if(!BP)return;FAuthor A(BP);FBindings B(BP,UASQuestDialogueViewModel::StaticClass(),TEXT("QuestDialogueVM"));
+ auto* Canvas=A.Node<UCanvasPanel>();BP->WidgetTree->RootWidget=Canvas;auto* Frame=A.Border(TEXT("DialogueFrame"),ASMenuStyle::Background,FMargin(28));
+ auto* Slot=Canvas->AddChildToCanvas(Frame);Slot->SetAnchors(FAnchors(.16f,.64f,.84f,.95f));Slot->SetOffsets(FMargin(0));
+ auto* Body=A.Node<UVerticalBox>();Frame->SetContent(Body);auto* Speaker=A.Text(TEXT("SpeakerText"),TEXT("의뢰인"),17,ASMenuStyle::Accent);Body->AddChild(Speaker);B.Bind(TEXT("Speaker"),Speaker);
+ auto* Line=A.Text(TEXT("LineText"),TEXT("대화 내용"),18);Body->AddChildToVerticalBox(Line)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));B.Bind(TEXT("Line"),Line);
+ auto* Actions=A.Node<UHorizontalBox>();Body->AddChild(Actions);Actions->AddChild(A.Button(TEXT("CloseButton"),TEXT("대화 종료")));
+ auto* Next=A.Button(TEXT("ContinueButton"),TEXT("계속"));Actions->AddChild(Next);B.Bind(TEXT("ContinueLabel"),Next->GetContent());Save(BP);
+}
+void Tabs()
+{
+ auto* BP=Asset(Items+TEXT("WBP_PlayerMenuTabs"),UASPlayerMenuTabsWidget::StaticClass());if(!BP)return;FAuthor A(BP);
+ auto* Frame=A.Border(TEXT("TabsFrame"),ASMenuStyle::Background,FMargin(10));BP->WidgetTree->RootWidget=Frame;auto* Row=A.Node<UHorizontalBox>();Frame->SetContent(Row);
+ const TCHAR* Names[]={TEXT("인벤토리"),TEXT("퀘스트"),TEXT("모듈"),TEXT("제작")};
+ for(int32 Index=0;Index<4;++Index)
+ {
+  auto* Button=A.Button(*FString::Printf(TEXT("MenuTab%d"),Index),TEXT(""));Row->AddChild(Button);auto* Content=A.Node<UVerticalBox>();Button->SetContent(Content);
+  Content->AddChild(A.Text(*FString::Printf(TEXT("MenuLabel%d"),Index),Names[Index],16));
+  auto* Mark=A.Border(*FString::Printf(TEXT("MenuIndicator%d"),Index),ASMenuStyle::Accent,FMargin(0,1));Content->AddChild(Mark);
+ }
+ Row->AddChildToHorizontalBox(A.Node<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Row->AddChild(A.Button(TEXT("MenuClose"),TEXT("닫기")));Save(BP);
+}
+void ModuleMenu()
+{
+ auto* BP=Asset(Modules+TEXT("WBP_ModuleMenu"),UASModuleMenuWidget::StaticClass());if(!BP)return;FAuthor A(BP);FBindings B(BP,UASModuleMenuViewModel::StaticClass(),TEXT("ModuleMenuVM"));
+ auto* Body=A.Window();auto* Header=A.Node<UHorizontalBox>();Body->AddChildToVerticalBox(Header)->SetPadding(FMargin(0,0,0,18));
+ auto* Titles=A.Node<UVerticalBox>();Header->AddChildToHorizontalBox(Titles)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Titles->AddChild(A.Text(TEXT("Title"),TEXT("모듈 장착"),28));
+ auto* Subtitle=A.Text(TEXT("Subtitle"),TEXT("출격 준비"),14,ASMenuStyle::Muted);Titles->AddChild(Subtitle);B.Bind(TEXT("Presentation.Subtitle"),Subtitle);
+ Header->AddChild(A.Button(TEXT("CloseButton"),TEXT("닫기 · Esc")));
+ auto* Columns=A.Node<UHorizontalBox>();Body->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ auto* Left=A.Node<UVerticalBox>();auto* LeftSlot=Columns->AddChildToHorizontalBox(Left);FSlateChildSize LeftSize(ESlateSizeRule::Fill);LeftSize.Value=.34f;LeftSlot->SetSize(LeftSize);LeftSlot->SetPadding(FMargin(0,0,20,0));
+ auto* SlotHint=A.Text(TEXT("SlotHint"),TEXT("교체할 모듈칸을 클릭하세요."),13,ASMenuStyle::Accent);Left->AddChild(SlotHint);B.Bind(TEXT("Presentation.EditVisibility"),SlotHint,TEXT("Visibility"));
+ auto* Loadout=CastChecked<UASModuleLoadoutWidget>(A.Child(TEXT("LoadoutWidget"),Modules+TEXT("WBP_ModuleLoadout")));Loadout->SetLayoutOrientation(Orient_Vertical);Left->AddChildToVerticalBox(Loadout)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ auto* Unequip=A.Button(TEXT("UnequipButton"),TEXT("선택한 슬롯 해제"));Left->AddChild(Unequip);B.Bind(TEXT("Presentation.bCanUnequip"),Unequip,TEXT("bIsEnabled"));B.Bind(TEXT("Presentation.EditVisibility"),Unequip,TEXT("Visibility"));
+ auto* Right=A.Node<UVerticalBox>();auto* RightSlot=Columns->AddChildToHorizontalBox(Right);FSlateChildSize RightSize(ESlateSizeRule::Fill);RightSize.Value=.66f;RightSlot->SetSize(RightSize);
+ auto* InventoryHeader=A.Node<UHorizontalBox>();Right->AddChild(InventoryHeader);auto* InventoryTitle=A.Text(TEXT("InventoryTitle"),TEXT("보유 모듈"),18);InventoryHeader->AddChildToHorizontalBox(InventoryTitle)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));B.Bind(TEXT("Presentation.InventoryTitle"),InventoryTitle);
+ auto* Count=A.Text(TEXT("OwnedCount"),TEXT("0개"),13);InventoryHeader->AddChild(Count);B.Bind(TEXT("Presentation.Count"),Count);
+ auto* Scroll=A.Node<UScrollBox>(TEXT("InventoryScroll"));Right->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));auto* Grid=A.Node<UUniformGridPanel>(TEXT("InventoryGrid"));Grid->SetSlotPadding(FMargin(5));Scroll->AddChild(Grid);
+ auto* DetailsSize=A.Node<USizeBox>();DetailsSize->SetHeightOverride(270);Right->AddChild(DetailsSize);auto* DetailsBody=A.Node<UVerticalBox>();DetailsSize->SetContent(DetailsBody);
+ auto* DetailFrame=A.Border(TEXT("SelectedDetailsContent"));DetailsBody->AddChildToVerticalBox(DetailFrame)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ FBindings DetailsBindings(BP,UASModuleEntryViewModel::StaticClass(),TEXT("SelectedModuleVM"));
+ auto* DetailRows=A.Node<UVerticalBox>();DetailFrame->SetContent(DetailRows);
+ for(const auto& Pair:TArray<TPair<FName,FString>>{{TEXT("Detail_NameText"),TEXT("Name")},{TEXT("Detail_DescriptionText"),TEXT("Description")},{TEXT("Detail_EffectsText"),TEXT("Effects")}})
+ {auto* Text=A.Text(Pair.Key,TEXT(""),Pair.Value==TEXT("Name")?20:14);DetailRows->AddChild(Text);DetailsBindings.Bind(*(TEXT("Presentation.")+Pair.Value),Text);}
+ auto* Equip=A.Button(TEXT("EquipButton"),TEXT("F 장착"));DetailsBody->AddChild(Equip);B.Bind(TEXT("Presentation.bCanEquip"),Equip,TEXT("bIsEnabled"));B.Bind(TEXT("Presentation.EditVisibility"),Equip,TEXT("Visibility"));B.Bind(TEXT("Presentation.EquipLabel"),Equip->GetContent());
+ auto* Status=A.Text(TEXT("StatusText"),TEXT(""),12,ASMenuStyle::Muted);Body->AddChild(Status);B.Bind(TEXT("Presentation.Status"),Status);
+ auto* Controls=A.Text(TEXT("ControlsText"),TEXT("U / Esc · 닫기"),12,ASMenuStyle::Muted);Body->AddChild(Controls);B.Bind(TEXT("Presentation.Controls"),Controls);Save(BP);
+}
+void Inventory()
+{
+ auto* BP=Asset(Items+TEXT("WBP_InventoryPanel"),UASInventoryPanelWidget::StaticClass());if(!BP)return;FAuthor A(BP);auto* Body=A.Window(1040,760);
+ Body->AddChild(A.Child(TEXT("MenuTabs"),Items+TEXT("WBP_PlayerMenuTabs")));auto* Switch=A.Node<UWidgetSwitcher>(TEXT("TabContent"));Switch->ClearChildren();Body->AddChildToVerticalBox(Switch)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ auto* Page=A.Node<UVerticalBox>();Switch->AddChild(Page);Page->AddChild(A.Text(TEXT("InventoryTitle"),TEXT("인벤토리"),24));
+ auto* Columns=A.Node<UHorizontalBox>();Page->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ auto* Equipment=A.Node<UVerticalBox>();Columns->AddChild(Equipment);Equipment->AddChild(A.Text(NAME_None,TEXT("장비"),12,ASMenuStyle::Accent));Equipment->AddChild(A.Node<UUniformGridPanel>(TEXT("EquipmentPanel")));
+ auto* Storage=A.Node<UVerticalBox>();Columns->AddChildToHorizontalBox(Storage)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Storage->AddChild(A.Text(NAME_None,TEXT("보관함"),12,ASMenuStyle::Accent));Storage->AddChild(A.Text(TEXT("CapacityText"),TEXT("보관함"),12,ASMenuStyle::Muted));
+ auto* Scroll=A.Node<UScrollBox>();Storage->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Scroll->AddChild(A.Node<UUniformGridPanel>(TEXT("SlotsPanel")));
+ Page->AddChild(A.Text(NAME_None,TEXT("퀵슬롯"),12,ASMenuStyle::Accent));Page->AddChild(A.Node<UUniformGridPanel>(TEXT("QuickSlotsPanel")));Page->AddChild(A.Text(TEXT("FeedbackText"),TEXT(""),12,ASMenuStyle::Danger));
+ for(const auto& Path:{Quests+TEXT("WBP_QuestInventory"),Modules+TEXT("WBP_ModuleLoadout")}) Switch->AddChild(A.Child(NAME_None,Path));
+ for(const auto Name:{TEXT("CloseButton"),TEXT("CraftingButton")}) {auto* Button=A.Button(Name,TEXT(""));Button->SetVisibility(ESlateVisibility::Collapsed);Page->AddChild(Button);}
+ auto* Outside=A.Border(TEXT("OutsideDropArea"),FLinearColor::Transparent,FMargin(0));Outside->SetVisibility(ESlateVisibility::Collapsed);auto* Canvas=CastChecked<UCanvasPanel>(BP->WidgetTree->RootWidget);auto* Slot=Canvas->AddChildToCanvas(Outside);Slot->SetAnchors(FAnchors(0,0,1,1));Slot->SetOffsets(FMargin(0));Slot->SetZOrder(-1);Save(BP);
+}
+void Crafting()
+{
+ auto* BP=Asset(Items+TEXT("WBP_Crafting"),UASCraftingWidget::StaticClass());if(!BP)return;FAuthor A(BP);auto* Body=A.Window(1040,760);Body->AddChild(A.Child(TEXT("MenuTabs"),Items+TEXT("WBP_PlayerMenuTabs")));Body->AddChild(A.Text(TEXT("Title"),TEXT("아이템 제작"),24));
+ auto* Columns=A.Node<UHorizontalBox>();Body->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ auto* Recipes=A.Node<UVerticalBox>();Columns->AddChildToHorizontalBox(Recipes)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Recipes->AddChild(A.Text(NAME_None,TEXT("제작 목록"),12,ASMenuStyle::Accent));
+ auto* Scroll=A.Node<UScrollBox>();Recipes->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Scroll->AddChild(A.Node<UVerticalBox>(TEXT("RecipeList")));Recipes->AddChild(A.Text(TEXT("EmptyRecipesText"),TEXT("제작법 없음")));
+ auto* Details=A.Node<UVerticalBox>();Columns->AddChildToHorizontalBox(Details)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ for(const auto Name:{TEXT("SelectedNameText"),TEXT("SelectedCategoryText"),TEXT("WeaponStatsText"),TEXT("Details"),TEXT("OwnedResultText")}) Details->AddChild(A.Text(Name,TEXT(""),Name==FString(TEXT("SelectedNameText"))?22:14));
+ auto* Preview=A.Node<USizeBox>();Preview->SetHeightOverride(200);Details->AddChild(Preview);auto* Layers=A.Node<UOverlay>();Preview->SetContent(Layers);Layers->AddChild(A.Node<UImage>(TEXT("ResultIcon")));Layers->AddChild(A.Text(TEXT("ResultFallback"),TEXT("미리보기 없음"),12));
+ auto* Materials=A.Node<UVerticalBox>();Columns->AddChildToHorizontalBox(Materials)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Materials->AddChild(A.Text(NAME_None,TEXT("필요 재료"),12,ASMenuStyle::Accent));auto* MaterialScroll=A.Node<UScrollBox>();Materials->AddChildToVerticalBox(MaterialScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));MaterialScroll->AddChild(A.Node<UVerticalBox>(TEXT("MaterialList")));Materials->AddChild(A.Text(TEXT("AvailabilityText"),TEXT("")));
+ Body->AddChild(A.Text(TEXT("Status"),TEXT(""),12));Body->AddChild(A.Button(TEXT("CraftButton"),TEXT("제작")));auto* Close=A.Button(TEXT("CloseButton"),TEXT("닫기"));Close->SetVisibility(ESlateVisibility::Collapsed);Body->AddChild(Close);Save(BP);
+}
+void ExistingEntryTemplates()
+{
+ if(auto* BP=Asset(Items+TEXT("WBP_InventorySlot"),UASInventorySlotWidget::StaticClass()))
+ {
+  FAuthor A(BP);
+  if(auto* Frame=Cast<UBorder>(A.Existing.FindRef(TEXT("SlotBorder")))) Frame->SetBrushColor(ASMenuStyle::Surface);
+  for(const auto Name:{TEXT("KeyText"),TEXT("ItemNameText"),TEXT("QuantityText"),TEXT("EquippedText")})
+   if(auto* Text=Cast<UTextBlock>(A.Existing.FindRef(Name)))
+    ASMenuStyle::StyleText(Text,FString(Name)==TEXT("KeyText")?10:FString(Name)==TEXT("ItemNameText")?11:12,ASMenuStyle::Text);
+  Save(BP);
+ }
+ for(const auto Name:{TEXT("WBP_CraftingRecipeEntry"),TEXT("WBP_CraftingMaterialEntry")})
+ {
+  if(auto* BP=Asset(Items+Name,UASCraftingEntryWidget::StaticClass()))
+  {
+   FAuthor A(BP);
+   auto* NameText=A.Text(TEXT("NameText"),TEXT("아이템 이름"),15);
+   auto* Secondary=A.Text(TEXT("SecondaryText"),TEXT("보유 수량"),13,ASMenuStyle::Muted);
+   auto* Category=A.Text(TEXT("CategoryText"),TEXT(""),11,ASMenuStyle::Muted);
+   auto* Icon=Cast<UImage>(A.Existing.FindRef(TEXT("ItemIcon")));if(Icon)Icon->RemoveFromParent();
+   auto* Select=Cast<UButton>(A.Existing.FindRef(TEXT("SelectButton")));if(Select)Select->RemoveFromParent();
+   auto* Root=A.Node<UVerticalBox>(TEXT("DesignerEntryRoot"));Root->ClearChildren();BP->WidgetTree->RootWidget=Root;
+   Root->AddChild(Category);auto* Frame=A.Border(TEXT("SelectionFrame"),ASMenuStyle::Surface,FMargin(12));
+   if(Select){Root->AddChild(Select);Select->SetContent(Frame);ASMenuStyle::StyleButton(Select);auto Style=Select->GetStyle();Style.SetNormalPadding(FMargin(0));Style.SetPressedPadding(FMargin(0));Select->SetStyle(Style);}
+   else Root->AddChild(Frame);
+   auto* Row=A.Node<UHorizontalBox>();Frame->SetContent(Row);
+   if(Icon){auto* Size=A.Node<USizeBox>();Size->SetWidthOverride(28);Size->SetHeightOverride(28);Size->SetContent(Icon);Row->AddChild(Size);}
+   auto* Texts=A.Node<UVerticalBox>();Row->AddChildToHorizontalBox(Texts)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Texts->AddChild(NameText);Texts->AddChild(Secondary);
+   if(auto* Fallback=Cast<UTextBlock>(A.Existing.FindRef(TEXT("IconFallback")))){Fallback->RemoveFromParent();Root->AddChild(Fallback);}
+   Save(BP);
+  }
+ }
+ if(auto* BP=Asset(Items+TEXT("WBP_Loot"),UASLootWidget::StaticClass()))
+ {
+  FAuthor A(BP);
+  if(auto* Dim=A.Existing.FindRef(TEXT("DimBackground")))Dim->SetVisibility(ESlateVisibility::Collapsed);
+  if(auto* Grid=Cast<UUniformGridPanel>(A.Existing.FindRef(TEXT("ItemList"))))
+   if(auto* Scroll=Cast<UScrollBox>(Grid->GetParent()))
+   {
+    const auto Padding=CastChecked<UScrollBoxSlot>(Grid->Slot)->GetPadding();Grid->RemoveFromParent();Grid->Rename(nullptr,GetTransientPackage(),REN_DontCreateRedirectors|REN_NonTransactional);
+    auto* Wrap=BP->WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass(),TEXT("ItemList"));Wrap->bIsVariable=true;Wrap->SetInnerSlotPadding(FVector2D(6));Wrap->SetWrapSize(306);
+    auto* Width=A.Node<USizeBox>();Width->SetWidthOverride(306);Width->SetContent(Wrap);
+    auto* Slot=CastChecked<UScrollBoxSlot>(Scroll->AddChild(Width));Slot->SetPadding(Padding);Slot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));Slot->SetVerticalAlignment(VAlign_Top);
+   }
+  Save(BP);
+ }
+ if(auto* BP=Asset(Items+TEXT("WBP_LootEntry"),UASLootEntryWidget::StaticClass()))
+ {
+  FAuthor A(BP);
+  if(auto* Size=Cast<USizeBox>(A.Existing.FindRef(TEXT("EntrySize")))){Size->SetMinAspectRatio(1);Size->SetMaxAspectRatio(1);}
+  if(auto* Icon=Cast<UImage>(A.Existing.FindRef(TEXT("ItemIcon"))))
+   if(auto* Overlay=Cast<UOverlay>(Icon->GetParent()))
+   {
+    const int32 Index=Overlay->GetChildIndex(Icon);Icon->RemoveFromParent();auto* Scale=A.Node<UScaleBox>();Scale->SetStretch(EStretch::ScaleToFit);Scale->SetContent(Icon);Overlay->InsertChildAt(Index,Scale);
+   }
+  Save(BP);
+ }
+}
+
+void RepairInitialAuthoringFonts()
+{
+ TArray<FString> Paths{
+ Modules+TEXT("WBP_ModuleInventoryEntry"),Modules+TEXT("WBP_ModuleLoadoutEntry"),
+ Modules+TEXT("WBP_ModuleLoadout"),Modules+TEXT("WBP_ModuleMenu"),
+ Quests+TEXT("WBP_QuestEntry"),Quests+TEXT("WBP_QuestInventory"),Quests+TEXT("WBP_QuestDialogue"),
+ Items+TEXT("WBP_PlayerMenuTabs"),Items+TEXT("WBP_InventoryPanel"),Items+TEXT("WBP_Crafting")};
+ auto* Font=LoadObject<UFont>(nullptr,TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+ for(const auto& Path:Paths)
+ {
+  auto* BP=LoadObject<UWidgetBlueprint>(nullptr,*Path);if(!BP)continue;
+  if(BP->GetOutermost()->GetMetaData().GetValue(BP,TEXT("ASDesignerFontMigration"))==FString(TEXT("1")))continue;
+  BP->WidgetTree->ForEachWidget([&](UWidget* Widget)
+  {
+   if(auto* Text=Cast<UTextBlock>(Widget)){auto Info=Text->GetFont();Info.FontObject=Font;Info.CompositeFont.Reset();Text->SetFont(Info);}
+   if(auto* Scale=Cast<UScaleBox>(Widget);Scale && Scale->GetParent() && Scale->GetParent()->GetFName()==TEXT("Backdrop"))
+    if(auto* Slot=Scale->GetContent()?Cast<UScaleBoxSlot>(Scale->GetContent()->Slot):nullptr){Slot->SetHorizontalAlignment(HAlign_Center);Slot->SetVerticalAlignment(VAlign_Center);}
+  });
+  BP->GetOutermost()->GetMetaData().SetValue(BP,TEXT("ASDesignerFontMigration"),TEXT("1"));Save(BP);
+ }
+}
+
+void RepairInitialAuthoringLayout()
+{
+ for(const auto Name:{TEXT("WBP_ModuleInventoryEntry"),TEXT("WBP_ModuleLoadoutEntry")})
+ {
+  auto* BP=LoadObject<UWidgetBlueprint>(nullptr,*(Modules+Name));if(!BP)continue;
+  if(BP->GetOutermost()->GetMetaData().GetValue(BP,TEXT("ASDesignerFillMigration"))==FString(TEXT("1")))continue;
+  BP->WidgetTree->ForEachWidget([](UWidget* Widget)
+  {
+   if(auto* Slot=Cast<UOverlaySlot>(Widget->Slot))
+   {
+    Slot->SetHorizontalAlignment(HAlign_Fill);Slot->SetVerticalAlignment(VAlign_Fill);
+    if(Widget->GetFName()==TEXT("CategoryLabel")){Slot->SetHorizontalAlignment(HAlign_Center);Slot->SetVerticalAlignment(VAlign_Center);}
+   }
+  });
+  if(FString(Name)==TEXT("WBP_ModuleLoadoutEntry"))
+  {
+   auto* OldRoot=BP->WidgetTree->RootWidget.Get();auto* Spacing=BP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(),TEXT("EntrySpacing"));
+   Spacing->SetBrushColor(FLinearColor::Transparent);Spacing->SetPadding(FMargin(0,0,0,10));Spacing->SetContent(OldRoot);BP->WidgetTree->RootWidget=Spacing;
+  }
+  BP->GetOutermost()->GetMetaData().SetValue(BP,TEXT("ASDesignerFillMigration"),TEXT("1"));Save(BP);
+ }
+ if(auto* BP=LoadObject<UWidgetBlueprint>(nullptr,*(Items+TEXT("WBP_InventoryPanel"))))
+ {
+  if(BP->GetOutermost()->GetMetaData().GetValue(BP,TEXT("ASDesignerGridAlignment"))==FString(TEXT("1")))return;
+  for(const auto Name:{TEXT("SlotsPanel"),TEXT("QuickSlotsPanel")})
+   if(auto* Widget=BP->WidgetTree->FindWidget(Name))
+   {
+    if(auto* ScrollSlot=Cast<UScrollBoxSlot>(Widget->Slot))ScrollSlot->SetHorizontalAlignment(HAlign_Left);
+    if(auto* BoxSlot=Cast<UVerticalBoxSlot>(Widget->Slot))BoxSlot->SetHorizontalAlignment(HAlign_Left);
+   }
+  BP->GetOutermost()->GetMetaData().SetValue(BP,TEXT("ASDesignerGridAlignment"),TEXT("1"));Save(BP);
+ }
+}
+
+void ConsolidateModuleWidgets()
+{
+ auto* Common=LoadObject<UWidgetBlueprint>(nullptr,*(Modules+TEXT("WBP_ModuleLoadout")));
+ auto* Menu=LoadObject<UWidgetBlueprint>(nullptr,*(Modules+TEXT("WBP_ModuleMenu")));
+ if(!Common || !Menu){bFailed=true;return;}
+ if(Common->GetOutermost()->GetMetaData().GetValue(Common,TEXT("ASModuleWBPReduction"))!=FString(TEXT("1")))
+ {
+  auto* OldPanel=Common->WidgetTree->FindWidget(TEXT("SlotsPanel"));
+  if(!Cast<UStackBox>(OldPanel))
+  {
+   check(OldPanel && OldPanel->GetParent());auto* Parent=OldPanel->GetParent();const int32 Index=Parent->GetChildIndex(OldPanel);
+   const FName OldName=OldPanel->GetFName();OldPanel->Rename(nullptr,GetTransientPackage(),REN_DontCreateRedirectors|REN_NonTransactional);
+   auto* Stack=Common->WidgetTree->ConstructWidget<UStackBox>(UStackBox::StaticClass(),OldName);Stack->bIsVariable=true;Stack->SetOrientation(Orient_Horizontal);
+   Parent->ReplaceChildAt(Index,Stack);OldPanel->Slot=nullptr;
+  }
+  Common->GetOutermost()->GetMetaData().SetValue(Common,TEXT("ASModuleWBPReduction"),TEXT("1"));Save(Common);
+ }
+ if(Menu->GetOutermost()->GetMetaData().GetValue(Menu,TEXT("ASModuleWBPReduction"))!=FString(TEXT("1")))
+ {
+  if(auto* Old=Cast<UASModuleLoadoutWidget>(Menu->WidgetTree->FindWidget(TEXT("LoadoutWidget"))))
+  {
+   if(Old->GetClass()!=Common->GeneratedClass)
+   {
+    auto* Parent=Old->GetParent();check(Parent);const int32 Index=Parent->GetChildIndex(Old);
+    Old->Rename(nullptr,GetTransientPackage(),REN_DontCreateRedirectors|REN_NonTransactional);
+    auto* Unified=Menu->WidgetTree->ConstructWidget<UASModuleLoadoutWidget>(Common->GeneratedClass.Get(),TEXT("LoadoutWidget"));Unified->bIsVariable=true;Unified->SetLayoutOrientation(Orient_Vertical);
+    Parent->ReplaceChildAt(Index,Unified);Old->Slot=nullptr;
+   }
+   else Old->SetLayoutOrientation(Orient_Vertical);
+  }
+  if(auto* Old=Cast<UASModuleEntryWidget>(Menu->WidgetTree->FindWidget(TEXT("SelectedDetails"))))
+  {
+   auto* DetailBP=Cast<UWidgetBlueprint>(Old->GetClass()->ClassGeneratedBy);check(DetailBP);
+   auto* CopiedTree=DuplicateObject<UWidgetTree>(DetailBP->WidgetTree,Menu,MakeUniqueObjectName(Menu,UWidgetTree::StaticClass(),TEXT("CopiedDetails")));
+   TArray<UWidget*> Widgets;CopiedTree->GetAllWidgets(Widgets);auto* NewRoot=CopiedTree->RootWidget.Get();CopiedTree->RootWidget=nullptr;
+   TMap<FName,FName> Names;
+   for(auto* Widget:Widgets)
+   {
+    const FName OldName=Widget->GetFName();const FName NewName=MakeUniqueObjectName(Menu->WidgetTree,Widget->GetClass(),*FString::Printf(TEXT("Detail_%s"),*OldName.ToString()));
+    Widget->Rename(*NewName.ToString(),Menu->WidgetTree,REN_DontCreateRedirectors|REN_NonTransactional);Names.Add(OldName,NewName);
+   }
+   auto* Parent=Old->GetParent();check(Parent);Parent->ReplaceChildAt(Parent->GetChildIndex(Old),NewRoot);Old->Slot=nullptr;
+   FBindings Details(Menu,UASModuleEntryViewModel::StaticClass(),TEXT("SelectedModuleVM"));
+   UMVVMBlueprintView* OldView=nullptr;
+   for(const auto& Ext:DetailBP->GetExtensions())if(auto* ViewExt=Cast<UMVVMWidgetBlueprintExtension_View>(Ext))OldView=ViewExt->GetBlueprintView();
+   check(OldView);
+   for(const auto& Binding:OldView->GetBindings())
+   {
+    auto Copy=Binding;Copy.BindingId=FGuid::NewGuid();Copy.SourcePath.SetViewModelId(Details.ModelId);
+    const auto* NewName=Names.Find(Binding.DestinationPath.GetWidgetName());check(NewName);
+    Copy.DestinationPath.SetWidgetName(*NewName);Details.View->AddDefaultBinding()=MoveTemp(Copy);
+   }
+  }
+  Menu->GetOutermost()->GetMetaData().SetValue(Menu,TEXT("ASModuleWBPReduction"),TEXT("1"));Save(Menu);
+ }
+ if(bFailed)return;
+ auto& Registry=FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+ Registry.SearchAllAssets(true);
+ TArray<FString> ModifiedFiles;
+ for(auto* BP:{Common,Menu})ModifiedFiles.Add(FPackageName::LongPackageNameToFilename(BP->GetOutermost()->GetName(),FPackageName::GetAssetPackageExtension()));
+ Registry.ScanModifiedAssetFiles(ModifiedFiles);
+ auto* Assets=GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();check(Assets);
+ for(const auto Name:{TEXT("WBP_ModuleDetails"),TEXT("WBP_ModuleLoadoutSidebar")})
+ {
+  const FString Path=Modules+Name;if(!FPackageName::DoesPackageExist(Path))continue;
+  TArray<FName> Referencers;Registry.GetReferencers(*Path,Referencers);
+  Referencers.Remove(*Path);
+  if(!Referencers.IsEmpty())
+  {
+   for(auto Ref:Referencers)UE_LOG(LogTemp,Error,TEXT("Cannot retire %s; still referenced by %s"),*Path,*Ref.ToString());
+   bFailed=true;continue;
+  }
+  auto* Retired=LoadObject<UWidgetBlueprint>(nullptr,*Path);
+  if(!Retired || !Assets->DeleteLoadedAsset(Retired)){bFailed=true;continue;}
+  UE_LOG(LogTemp,Display,TEXT("Retired module WBP: %s"),*Path);
+ }
+}
+
+}
+UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
+int32 UASUIAuthoringCommandlet::Main(const FString& Params)
+{
+ if(FParse::Param(*Params,TEXT("ConsolidateModules"))){ConsolidateModuleWidgets();return bFailed?1:0;}
+ ModuleEntry(TEXT("WBP_ModuleInventoryEntry"),0);ModuleEntry(TEXT("WBP_ModuleLoadoutEntry"),1);
+ Loadout(TEXT("WBP_ModuleLoadout"),false);
+ QuestEntry();QuestPage();Dialogue();Tabs();ModuleMenu();Inventory();Crafting();ExistingEntryTemplates();RepairInitialAuthoringFonts();RepairInitialAuthoringLayout();ConsolidateModuleWidgets();
+ return bFailed?1:0;
+}

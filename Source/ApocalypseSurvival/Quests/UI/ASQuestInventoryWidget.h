@@ -2,25 +2,25 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "ASQuestInventoryWidget.generated.h"
-
 class UASQuestInventoryViewModel;
-class UVerticalBox;
-
-/** Quest-tab checklist and personal quest bag. No general-inventory slot, use, trade or drop commands. */
-UCLASS()
+class UASQuestEntryViewModel;
+class UASQuestEntryWidget;
+class UPanelWidget;
+UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API UASQuestInventoryWidget : public UUserWidget
 {
-	GENERATED_BODY()
+ GENERATED_BODY()
 public:
-	UFUNCTION(BlueprintPure, Category = "Quest|ViewModel")
-	UASQuestInventoryViewModel* GetViewModel() const { return ViewModel; }
+ UASQuestInventoryWidget(const FObjectInitializer& Initializer);
+ UFUNCTION(BlueprintPure) UASQuestInventoryViewModel* GetViewModel() const { return ViewModel; }
 protected:
-	virtual void NativeOnInitialized() override;
-	virtual void NativeConstruct() override;
-	virtual void NativeDestruct() override;
+ virtual void NativeConstruct() override;
+ virtual void NativeDestruct() override;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UPanelWidget> EntriesPanel;
+ UPROPERTY(EditDefaultsOnly,Category="Quest|UI") TSoftClassPtr<UASQuestEntryWidget> EntryWidgetClass;
 private:
-	UFUNCTION() void Refresh();
-	void AddLine(const FText& Text, FLinearColor Color = FLinearColor::White);
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> Rows;
-	UPROPERTY(Transient) TObjectPtr<UASQuestInventoryViewModel> ViewModel;
+ UFUNCTION() void Refresh();
+ UPROPERTY(Transient) TObjectPtr<UASQuestInventoryViewModel> ViewModel;
+ UPROPERTY(Transient) TArray<TObjectPtr<UASQuestEntryViewModel>> Entries;
+ UPROPERTY(Transient) TArray<TObjectPtr<UASQuestEntryWidget>> Widgets;
 };

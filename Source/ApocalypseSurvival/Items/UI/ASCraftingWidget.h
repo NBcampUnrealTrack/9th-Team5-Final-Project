@@ -30,7 +30,7 @@ protected:
 	virtual void NativeDestruct() override;
 private:
 	UFUNCTION() void SelectMenuTab(EASPlayerMenuTab Tab);
-	UPROPERTY(Transient) TObjectPtr<UASPlayerMenuTabsWidget> MenuTabs;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UASPlayerMenuTabsWidget> MenuTabs;
 	UFUNCTION() void Refresh();
 	UFUNCTION() void Craft();
 	UFUNCTION() void Close();

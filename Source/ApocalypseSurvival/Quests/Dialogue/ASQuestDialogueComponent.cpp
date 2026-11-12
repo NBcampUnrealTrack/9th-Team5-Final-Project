@@ -13,7 +13,7 @@ UASQuestDialogueComponent::UASQuestDialogueComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(true);
-	DialogueWidgetClass = UASQuestDialogueWidget::StaticClass();
+	DefaultDialogueWidgetClass=FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Quests/UI/WBP_QuestDialogue.WBP_QuestDialogue_C"));
 }
 
 UASQuestComponent* UASQuestDialogueComponent::GetQuests() const
@@ -119,7 +119,7 @@ void UASQuestDialogueComponent::ClientShowDialogue_Implementation(const FText& S
 	const APlayerState* State = Cast<APlayerState>(GetOwner());
 	APlayerController* PC = State ? State->GetPlayerController() : nullptr;
 	if (!PC || !PC->IsLocalController() || !PC->GetLocalPlayer()) return;
-	if (!DialogueWidget) DialogueWidget = CreateWidget<UASQuestDialogueWidget>(PC, DialogueWidgetClass);
+	if (!DialogueWidget) DialogueWidget = CreateWidget<UASQuestDialogueWidget>(PC, DialogueWidgetClass && DialogueWidgetClass != UASQuestDialogueWidget::StaticClass() ? DialogueWidgetClass.Get() : DefaultDialogueWidgetClass.LoadSynchronous());
 	if (!DialogueWidget) return;
 	if (!DialogueWidget->IsInViewport()) DialogueWidget->AddToViewport(50);
 	DialogueWidget->ShowLine(this, Speaker, Line, ContinueLabel);

@@ -1,61 +1,41 @@
 #pragma once
-
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Modules/Data/ASModuleTypes.h"
 #include "ASModuleMenuWidget.generated.h"
-
-class SVerticalBox;
-class SScrollBox;
-class UTexture2D;
-struct FSlateBrush;
-class UASModuleCollectionSubsystem;
-class UASModuleComponent;
-class AASLobbyGameState;
 class UASModuleLoadoutWidget;
-class UASPlayerProfileComponent;
-
-/** Editable local collection in the waiting lobby; replicated equipment overview during a run. */
-UCLASS()
+class UASModuleEntryWidget;
+class UASModuleMenuViewModel;
+class UASModuleEntryViewModel;
+class UUniformGridPanel;
+class UButton;
+UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API UASModuleMenuWidget : public UUserWidget
 {
-	GENERATED_BODY()
+ GENERATED_BODY()
 public:
-	UASModuleMenuWidget(const FObjectInitializer& Initializer);
-	UFUNCTION(BlueprintPure, Category = "Modules|UI")
-	UASModuleLoadoutWidget* GetLoadoutWidget() const { return LoadoutWidget; }
-	UFUNCTION(BlueprintCallable, Category = "Modules|UI")
-	void SelectModule(FGuid InstanceId);
-	UFUNCTION(BlueprintPure, Category = "Modules|UI")
-	FGuid GetSelectedModuleId() const { return SelectedModuleId; }
+ UASModuleMenuWidget(const FObjectInitializer& Initializer);
+ UFUNCTION(BlueprintPure) UASModuleLoadoutWidget* GetLoadoutWidget() const { return LoadoutWidget; }
+ UFUNCTION(BlueprintPure) UASModuleMenuViewModel* GetViewModel() const { return ViewModel; }
+ UFUNCTION(BlueprintCallable) void SelectModule(FGuid InstanceId);
+ UFUNCTION(BlueprintPure) FGuid GetSelectedModuleId() const;
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
-	virtual void NativeConstruct() override;
-	virtual void NativeDestruct() override;
-	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
-	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+ virtual void NativeConstruct() override;
+ virtual void NativeDestruct() override;
+ virtual void NativeTick(const FGeometry& Geometry,float DeltaTime) override;
+ virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Event) override;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UASModuleLoadoutWidget> LoadoutWidget;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UUniformGridPanel> InventoryGrid;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> EquipButton;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> UnequipButton;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> CloseButton;
+ UPROPERTY(EditDefaultsOnly,Category="Modules|UI") TSoftClassPtr<UASModuleEntryWidget> EntryWidgetClass;
+ UPROPERTY(EditDefaultsOnly,Category="Modules|UI",meta=(ClampMin="1")) int32 InventoryColumns=8;
+ UPROPERTY(EditDefaultsOnly,Category="Modules|UI",meta=(ClampMin="0")) int32 MinimumInventoryCells=32;
 private:
-	void ObserveSources();
-	UFUNCTION() void Refresh();
-	void SelectSlot(int32 SlotIndex);
-	bool CanEquipSelectedModule() const;
-	void EquipSelectedModule();
-	void Equip(FGuid InstanceId);
-	void Close();
-	FText Describe(const FASModuleInstanceData& Instance) const;
-	TArray<FASModuleInstanceData> GetDisplayedLoadout() const;
-	const FSlateBrush* GetModuleIcon(FName ModuleId);
-	TSharedPtr<SVerticalBox> Content;
-	TSharedPtr<SScrollBox> InventoryScroll;
-	TMap<FName, TSharedPtr<FSlateBrush>> IconBrushes;
-	UPROPERTY(Transient) TMap<FName, TObjectPtr<UTexture2D>> IconTextures;
-	UPROPERTY(Transient) TObjectPtr<UASModuleLoadoutWidget> LoadoutWidget;
-	TWeakObjectPtr<UASModuleCollectionSubsystem> Collection;
-	TWeakObjectPtr<UASModuleComponent> Modules;
-	TWeakObjectPtr<AASLobbyGameState> Lobby;
-	TWeakObjectPtr<UASPlayerProfileComponent> Profile;
-	int32 SelectedSlot = 0;
-	FGuid SelectedModuleId;
-	FText Error;
+ void Refresh();
+ UFUNCTION() void Equip();
+ UFUNCTION() void Unequip();
+ UFUNCTION() void Close();
+ UPROPERTY(Transient) TObjectPtr<UASModuleMenuViewModel> ViewModel;
+ UPROPERTY(Transient) TArray<TObjectPtr<UASModuleEntryViewModel>> RenderedEntries;
 };

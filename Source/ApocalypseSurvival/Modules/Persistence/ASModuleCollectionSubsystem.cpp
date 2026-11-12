@@ -182,7 +182,7 @@ bool UASModuleCollectionSubsystem::GrantModuleInstance(const FASModuleInstanceDa
 	return CommitProfile(NewUnlocked, NewOwned, EquippedModuleInstanceIds, OutError);
 }
 
-bool UASModuleCollectionSubsystem::EquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError)
+bool UASModuleCollectionSubsystem::ValidateEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError) const
 {
 	OutError.Reset();
 	const AASLobbyGameState* Lobby = GetWorld() ? GetWorld()->GetGameState<AASLobbyGameState>() : nullptr;
@@ -199,6 +199,15 @@ bool UASModuleCollectionSubsystem::EquipModule(int32 SlotIndex, FGuid InstanceId
 	NewEquipped.SetNum(Settings->GetSlotCount());
 	NewEquipped[SlotIndex] = InstanceId;
 	if (!Settings->ResolveInstanceLoadout(BuildLoadout(OwnedModules, NewEquipped), OutError)) return false;
+	return true;
+}
+
+bool UASModuleCollectionSubsystem::EquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError)
+{
+	if (!ValidateEquipModule(SlotIndex, InstanceId, OutError)) return false;
+	TArray<FGuid> NewEquipped = EquippedModuleInstanceIds;
+	NewEquipped.SetNum(GetDefault<UASModuleSettings>()->GetSlotCount());
+	NewEquipped[SlotIndex] = InstanceId;
 	return CommitProfile(UnlockedModuleIds, OwnedModules, NewEquipped, OutError);
 }
 
