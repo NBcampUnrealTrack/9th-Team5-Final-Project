@@ -75,6 +75,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|VFX", meta = (ClampMin = "1.0"))
 	float LoopFXBaseRadius = 100.0f;
 
+	//LoopFX가 처음에 0에서 팍 커지는 시간 (0 = 처음부터 원래 크기)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|VFX", meta = (ClampMin = "0.0", Units = "s"))
+	float LoopFXPopInTime = 0.0f;
+
+	//LoopFX가 끝나기 직전에 쏙 줄어드는 시간 (0 = 기존처럼 서서히 꺼짐)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|VFX", meta = (ClampMin = "0.0", Units = "s"))
+	float LoopFXPopOutTime = 0.0f;
+
+	//팝 인 때 살짝 넘치는 크기 (1.15 = 15% 더 커졌다가 원래 크기로). 팝 아웃 때도 이 값의 2/3만큼 부풀었다가 줄어듦
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|VFX", meta = (ClampMin = "1.0", ClampMax = "2.0"))
+	float LoopFXPopOvershoot = 1.15f;
+
 	//이펙트(Pulse·Loop·Burst)를 바닥에 붙여서 재생 (장판 아래로 지형을 찾음)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|VFX")
 	bool bSnapFXToGround = true;
@@ -110,6 +122,12 @@ private:
 	//LoopFX 시작·종료 (서버·클라 각각, 데디서버 제외)
 	void StartLoopFX();
 	void StopLoopFX();
+
+	//LoopFX 팝 인·아웃 크기 갱신 (Tick, 각 화면)
+	void UpdateLoopFXPop(float DeltaSeconds);
+
+	//팝 인·아웃을 쓰는 LoopFX가 재생 중인지 (Tick을 켜 둘지)
+	bool HasLoopFXPop() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -147,4 +165,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UFXSystemComponent> LoopFXComponent;
+
+	//팝 계산용: 원래 크기, LoopFX 시작 시각(월드 시간), 마지막으로 적용한 배율
+	float LoopFXBaseScale = 1.0f;
+	float LoopFXStartTime = 0.0f;
+	float LoopFXLastAlpha = 1.0f;
 };
