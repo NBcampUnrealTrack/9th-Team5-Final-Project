@@ -105,4 +105,53 @@ bool FASQuickSlotStorageTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASInventoryStackSwapTest,
+	"ApocalypseSurvival.Inventory.StackSwapPreservesQuantities",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASInventoryStackSwapTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World)) return false;
+	APlayerState* Owner = World->SpawnActor<APlayerState>();
+	auto* Inventory = NewObject<UASInventoryComponent>(Owner);
+	auto* Definition = NewObject<UASItemDefinition>();
+	Definition->ItemType = EASItemType::Consumable;
+	Definition->MaxStackSize = 10;
+	TestEqual(TEXT("Grant two full stacks"), Inventory->AddItem(Definition, 20), 20);
+	auto* First = Inventory->GetItemAtSlot(0);
+	auto* Second = Inventory->GetItemAtSlot(1);
+	const FGuid FirstId = First->GetInstanceId(), SecondId = Second->GetInstanceId();
+	TestTrue(TEXT("Full stacks can swap"), Inventory->SwapSlots(0, 1, FirstId, SecondId));
+	TestEqual(TEXT("Full-stack swap preserves first identity"), Inventory->GetItemAtSlot(1), First);
+	TestEqual(TEXT("Full-stack swap preserves second identity"), Inventory->GetItemAtSlot(0), Second);
+	TestEqual(TEXT("Full-stack swap preserves total"), Inventory->GetItemCount(Definition), 20);
+	// Continue from the actual positions even if the regression above is present.
+	Inventory->RemoveItemInstance(First, 6);
+	TestTrue(TEXT("Partial stack can swap with a full destination"), Inventory->SwapSlots(First->GetInventorySlot(), Second->GetInventorySlot(), FirstId, SecondId));
+	TestEqual(TEXT("Partial source quantity preserved by swap"), First->GetQuantity(), 4);
+	TestEqual(TEXT("Full destination quantity preserved by swap"), Second->GetQuantity(), 10);
+	TestTrue(TEXT("Full source merges into a partial destination"), Inventory->SwapSlots(Second->GetInventorySlot(), First->GetInventorySlot(), SecondId, FirstId));
+	TestEqual(TEXT("Merge fills destination to limit"), First->GetQuantity(), 10);
+	TestEqual(TEXT("Merge keeps remainder in source"), Second->GetQuantity(), 4);
+	TestEqual(TEXT("Partial merge preserves total"), Inventory->GetItemCount(Definition), 14);
+	Inventory->RemoveItemInstance(First, 7);
+	const int32 VacatedSlot = Second->GetInventorySlot();
+	TestTrue(TEXT("Entire source can merge"), Inventory->SwapSlots(VacatedSlot, First->GetInventorySlot(), SecondId, FirstId));
+	TestNull(TEXT("Consumed stack slot is empty"), Inventory->GetItemAtSlot(VacatedSlot));
+	TestNull(TEXT("Consumed stack identity is removed"), Inventory->FindItemById(SecondId));
+	TestEqual(TEXT("Entire merge preserves total"), Inventory->GetItemCount(Definition), 7);
+	auto* OtherDefinition = NewObject<UASItemDefinition>();
+	OtherDefinition->ItemType = EASItemType::Consumable;
+	OtherDefinition->MaxStackSize = 10;
+	Inventory->AddItem(OtherDefinition, 8);
+	auto* Other = Inventory->FindFirstItem(OtherDefinition);
+	TestTrue(TEXT("Different stackable item types swap"), Inventory->SwapSlots(First->GetInventorySlot(), Other->GetInventorySlot(), FirstId, Other->GetInstanceId()));
+	TestEqual(TEXT("Different-type swap preserves first quantity"), First->GetQuantity(), 7);
+	TestEqual(TEXT("Different-type swap preserves second quantity"), Other->GetQuantity(), 8);
+	TestFalse(TEXT("Stale identities still reject without mutation"), Inventory->SwapSlots(First->GetInventorySlot(), Other->GetInventorySlot(), SecondId, Other->GetInstanceId()));
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif
