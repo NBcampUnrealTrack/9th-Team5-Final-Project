@@ -164,6 +164,7 @@ void UASInventoryViewModel::MoveSlot(int32 From, int32 To, FGuid ExpectedFrom, F
 {
 	if (!IsPlayerSource() || !Interaction.IsValid() || !ExpectedFrom.IsValid() || From == To
 		|| !MatchesSlot(From, ExpectedFrom) || !MatchesSlot(To, ExpectedTo)) return;
+	ClearFeedback();
 	const UASItemInstance* FromItem = Inventory->GetItemAtSlot(From);
 	const UASItemInstance* ToItem = Inventory->GetItemAtSlot(To);
 	if ((To >= 0 && !Inventory->CanPlaceItemAtSlot(FromItem->GetItemDefinition(), To))
