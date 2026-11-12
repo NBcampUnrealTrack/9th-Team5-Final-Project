@@ -6,6 +6,8 @@
 
 class APlayerController;
 class APawn;
+class UASModuleEntryViewModel;
+DECLARE_DELEGATE_OneParam(FASLoadoutSlotSelected,int32);
 
 USTRUCT(BlueprintType)
 struct FASModuleSlotPresentation
@@ -37,11 +39,19 @@ public:
 	void Shutdown();
 	void SetPreviewLoadout(const TArray<FASModuleInstanceData>& Instances);
 	void ClearPreviewLoadout();
+	void SetHighlightedSlot(int32 SlotIndex);
+	void SetSlotSelectionEnabled(bool bEnabled);
+	FASLoadoutSlotSelected OnSlotSelected;
+	UPROPERTY(BlueprintReadOnly,Transient) TArray<TObjectPtr<UASModuleEntryViewModel>> EntryModels;
 	bool IsPreviewingLoadout() const { return PreviewLoadout.IsSet(); }
 	virtual void BeginDestroy() override;
 	UFUNCTION(BlueprintCallable, Category = "Modules|ViewModel") void Refresh();
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Modules|ViewModel") FASModuleLoadoutPresentation Presentation;
 private:
+	void UpdateEntries();
+	TArray<FASModuleInstanceData> DisplayedInstances;
+	int32 HighlightedSlot=INDEX_NONE;
+	bool bCanSelectSlots=false;
 	UFUNCTION() void HandlePawnChanged(APawn* Pawn);
 	TWeakObjectPtr<APlayerController> Player;
 	TWeakObjectPtr<class AASPlayerController> ObservedController;

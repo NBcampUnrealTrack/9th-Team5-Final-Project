@@ -20,31 +20,6 @@
 
 TSharedRef<SWidget> UASLootEntryWidget::RebuildWidget()
 {
-	if (EntrySize)
-	{
-		// Constrain the visible card without changing the grid's desired row height during scrolling.
-		EntrySize->SetMinAspectRatio(1.f);
-		EntrySize->SetMaxAspectRatio(1.f);
-	}
-	// Keep the authored icon binding and layer order, but fit its texture inside the cell.
-	if (ItemIcon && WidgetTree)
-	{
-		if (UOverlay* Overlay = Cast<UOverlay>(ItemIcon->GetParent()))
-		{
-			const int32 IconIndex = Overlay->GetChildIndex(ItemIcon);
-			const UOverlaySlot* OldSlot = CastChecked<UOverlaySlot>(ItemIcon->Slot);
-			const FMargin IconPadding = OldSlot->GetPadding();
-			ItemIcon->RemoveFromParent();
-			UScaleBox* IconScale = WidgetTree->ConstructWidget<UScaleBox>();
-			IconScale->SetStretch(EStretch::ScaleToFit);
-			IconScale->SetStretchDirection(EStretchDirection::Both);
-			IconScale->SetContent(ItemIcon);
-			UOverlaySlot* IconSlot = CastChecked<UOverlaySlot>(Overlay->InsertChildAt(IconIndex, IconScale));
-			IconSlot->SetPadding(IconPadding);
-			IconSlot->SetHorizontalAlignment(HAlign_Fill);
-			IconSlot->SetVerticalAlignment(VAlign_Fill);
-		}
-	}
 	return Super::RebuildWidget();
 }
 
