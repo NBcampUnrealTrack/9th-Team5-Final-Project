@@ -25,4 +25,6 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Taeo_DeadAngle, "State.Taeo.DeadAngle");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Hit_Dealt, "Event.Hit.Dealt");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_Basic, "Attack.Basic");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_Overclock, "GameplayCue.Taeo.Overclock");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_Redline, "GameplayCue.Taeo.Redline");
 }

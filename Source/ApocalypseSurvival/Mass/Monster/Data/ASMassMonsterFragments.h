@@ -327,7 +327,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Charge", meta = (ClampMin = "1.0", Units = "cm"))
 	float ChargeHitRadius = 110.0f;
 
-	/** 선딜 동안 돌진 경로를 표시한다. 보통 BP_Indicator_Charge를 지정한다. */
+	/** 선딜 동안 돌진 경로를 표시하는 공통 공격 인디케이터다. */
 	UPROPERTY(EditAnywhere, Category = "Combat|Charge")
 	TSubclassOf<AASMonsterAttackIndicatorActor> ChargeIndicatorClass;
 
@@ -337,7 +337,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Suicide", meta = (ClampMin = "1.0", Units = "cm"))
 	float SuicideRadius = 320.0f;
 
-	/** 선딜 동안 폭발 범위를 표시한다. 보통 BP_Indicator_Radial을 지정한다. */
+	/** 선딜 동안 폭발 범위를 표시하는 공통 공격 인디케이터다. */
 	UPROPERTY(EditAnywhere, Category = "Combat|Suicide")
 	TSubclassOf<AASMonsterAttackIndicatorActor> SuicideIndicatorClass;
 

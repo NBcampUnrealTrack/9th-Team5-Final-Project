@@ -932,8 +932,10 @@ void UASSkillAbility::OnClientAimCancelled()
 
 ACharacter* UASSkillAbility::GetOwnerCharacter() const
 {
-	//Owner는 PlayerState일 수 있음
-	return Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	// Owner는 PlayerState일 수 있다. Ability 종료 중에는 CurrentActorInfo가 이미 해제될 수 있으므로
+	// GetAvatarActorFromActorInfo() 대신 명시적으로 유효성을 확인한다.
+	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
+	return ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
 }
 
 bool UASSkillAbility::ShouldDrawDebug() const

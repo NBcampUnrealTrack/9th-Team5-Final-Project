@@ -40,6 +40,11 @@ private:
 };
 }
 
+UASModuleMenuSubsystem::UASModuleMenuSubsystem()
+{
+	MenuWidgetClass=FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Modules/UI/WBP_ModuleMenu.WBP_ModuleMenu_C"));
+}
+
 void UASModuleMenuSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Collection.InitializeDependency<UASUIManagerSubsystem>();
@@ -76,7 +81,7 @@ void UASModuleMenuSubsystem::ToggleModuleMenu()
 	if (!Player || !Player->IsLocalController()) return;
 	if (AASPlayerController* GamePlayer = Cast<AASPlayerController>(Player))
 		if (!GamePlayer->PrepareForModuleMenu()) return;
-	UI->OpenScreen(TEXT("ModuleMenu"), UASModuleMenuWidget::StaticClass(), 60);
+	if (const auto Class=MenuWidgetClass.LoadSynchronous()) UI->OpenScreen(TEXT("ModuleMenu"), Class, 60);
 }
 
 void UASModuleMenuSubsystem::CloseModuleMenu()

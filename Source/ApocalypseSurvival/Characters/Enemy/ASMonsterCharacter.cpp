@@ -1,6 +1,7 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
+#include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
@@ -58,6 +59,7 @@ AASMonsterCharacter::AASMonsterCharacter()
 
     TargetingComponent = CreateDefaultSubobject<UASMonsterTargetingComponent>(TEXT("TargetingComponent"));
     CombatComponent = CreateDefaultSubobject<UASMonsterCombatComponent>(TEXT("CombatComponent"));
+    HitPresentationComponent = CreateDefaultSubobject<UASMonsterHitPresentationComponent>(TEXT("HitPresentationComponent"));
 
     bUseControllerRotationYaw = false;
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
@@ -98,6 +100,13 @@ void AASMonsterCharacter::BeginPlay()
 {
     Super::BeginPlay();
 
+    if (HitPresentationComponent)
+    {
+       HitPresentationComponent->Initialize(
+          GetMesh(),
+          MonsterDefinition ? MonsterDefinition->HitPresentation : FASMonsterHitPresentationDefinition());
+    }
+
     InitAbilitySystem(OwnedAbilitySystemComponent, this);
 
     if (HasAuthority())
@@ -116,6 +125,11 @@ void AASMonsterCharacter::BeginPlay()
 
 void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (HitPresentationComponent)
+    {
+       HitPresentationComponent->ShutdownPresentation();
+    }
+
     ReleaseHealthBar();
     UnbindTargetedAttackTagDelegate();
     SetTargetedAttackMaterialTint(false);
@@ -451,8 +465,83 @@ void AASMonsterCharacter::SetFaceControllerFocus(bool bFaceControllerFocus)
     }
 
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (bManagedCombatFacingEnabled)
+	{
+		MovementComponent->bUseControllerDesiredRotation = false;
+		return;
+	}
     MovementComponent->bOrientRotationToMovement = !bFaceControllerFocus;
     MovementComponent->bUseControllerDesiredRotation = bFaceControllerFocus;
+}
+
+void AASMonsterCharacter::SetManagedCombatFacingEnabled(const bool bEnabled)
+{
+	if (!HasAuthority() || bManagedCombatFacingEnabled == bEnabled)
+	{
+		return;
+	}
+
+	UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (!MovementComponent)
+	{
+		return;
+	}
+
+	bManagedCombatFacingEnabled = bEnabled;
+	if (bEnabled)
+	{
+		SavedManagedFacingRotationRate = MovementComponent->RotationRate;
+		MovementComponent->bOrientRotationToMovement = false;
+		MovementComponent->bUseControllerDesiredRotation = false;
+	}
+	else
+	{
+		MovementComponent->RotationRate = SavedManagedFacingRotationRate;
+		MovementComponent->bOrientRotationToMovement = true;
+		MovementComponent->bUseControllerDesiredRotation = false;
+	}
+}
+
+void AASMonsterCharacter::SetManagedCombatFacingMovementMode(const bool bOrientToMovement,
+	const float MovingTurnRate)
+{
+	if (!HasAuthority() || !bManagedCombatFacingEnabled)
+	{
+		return;
+	}
+
+	if (UCharacterMovementComponent* MovementComponent = GetCharacterMovement())
+	{
+		MovementComponent->bUseControllerDesiredRotation = false;
+		MovementComponent->bOrientRotationToMovement = bOrientToMovement;
+		MovementComponent->RotationRate.Yaw = bOrientToMovement
+			? FMath::Max(1.0f, MovingTurnRate)
+			: SavedManagedFacingRotationRate.Yaw;
+	}
+}
+
+void AASMonsterCharacter::ApplyManagedCombatFacingYaw(const float DesiredYaw,
+	const float SignedYawSpeed, const float DeltaSeconds)
+{
+	if (!HasAuthority() || !bManagedCombatFacingEnabled
+		|| FMath::IsNearlyZero(SignedYawSpeed) || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+
+	FRotator NewRotation = GetActorRotation();
+	const float RemainingYaw = FMath::FindDeltaAngleDegrees(NewRotation.Yaw, DesiredYaw);
+	float YawStep = SignedYawSpeed * DeltaSeconds;
+	if (FMath::Sign(YawStep) == FMath::Sign(RemainingYaw)
+		&& FMath::Abs(YawStep) > FMath::Abs(RemainingYaw))
+	{
+		YawStep = RemainingYaw;
+	}
+
+	NewRotation.Yaw = FRotator::NormalizeAxis(NewRotation.Yaw + YawStep);
+	NewRotation.Pitch = 0.0f;
+	NewRotation.Roll = 0.0f;
+	SetActorRotation(NewRotation);
 }
 
 void AASMonsterCharacter::RotateTowardFacing(const FVector& DesiredFacing, const float DegreesPerSecond)
@@ -650,6 +739,11 @@ void AASMonsterCharacter::OnRep_MonsterDisplayName()
 
 void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 {
+    if (Data.NewValue < Data.OldValue && HitPresentationComponent)
+    {
+       HitPresentationComponent->PlayDamageFlash();
+    }
+
 #if !UE_BUILD_SHIPPING
     const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
     if (GameMode && GameMode->IsActiveBoss(this) && !FMath::IsNearlyEqual(Data.OldValue, Data.NewValue))

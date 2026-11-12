@@ -42,9 +42,6 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bush", meta = (AllowPrivateAccess = "true"))
 	FName BushId;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bush", meta = (AllowPrivateAccess = "true"))
-	bool bIgnoreHeight = true;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USceneComponent> SceneRoot;
 

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MVVMViewModelBase.h"
-#include "MapSystem/Zone/Core/ASMapTypes.h"
+#include "MapSystem/Zone/ASMapTypes.h"
 #include "Styling/SlateColor.h"
 #include "ASZoneHudViewModel.generated.h"
 

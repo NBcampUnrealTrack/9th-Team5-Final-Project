@@ -78,8 +78,6 @@ private:
 
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FEntry> Entries;
 	TWeakObjectPtr<UASMapStateComponent> MapState;
-	/** 런타임 편집으로 잘못된 GE가 들어와도 클래스별 경고는 한 번만 출력한다. */
-	TSet<TWeakObjectPtr<UClass>> WarnedNonInfiniteEffects;
 	FTimerHandle UpdateTimer;
 	bool bRunning = false;
 	bool bUpdating = false;

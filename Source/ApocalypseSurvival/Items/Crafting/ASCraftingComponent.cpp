@@ -78,7 +78,7 @@ FASCraftingPreview UASCraftingComponent::BuildPreview() const
 	FASCraftingPreview Preview;
 	const UASInventoryComponent* Inventory = GetInventory();
 	const FASInventorySnapshot Snapshot = Inventory
-		? FASInventorySnapshot::Capture(Inventory->GetItemInstances(), Inventory->GetMaxSlots()) : FASInventorySnapshot();
+		? FASInventorySnapshot::Capture(Inventory->GetItemInstances(), Inventory->GetMaxSlots(), Inventory->GetQuickSlotCount()) : FASInventorySnapshot();
 	Preview.OwnedCounts = Snapshot.OwnedCounts;
 	const bool bPlayerCanCraft = CanPlayerCraft();
 	for (const UASCraftingRecipeDefinition* Recipe : GetAvailableRecipes())

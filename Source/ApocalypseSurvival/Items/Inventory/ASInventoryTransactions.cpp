@@ -63,7 +63,7 @@ bool UASInventoryComponent::GrantInitialItems(FString& OutError)
 	}
 	if (!FASLootValidation::ValidateGrants(Row->Items, OutError)) return false;
 	FASInventoryMutationPlan Plan;
-	if (FASInventoryMutationPlan::Build(Items, GetBackpackSlotLimit(), {}, Row->Items, Plan) != EASInventoryExchangeResult::Success)
+	if (FASInventoryMutationPlan::Build(Items, GetBackpackSlotLimit(), {}, Row->Items, Plan, GetQuickSlotCount()) != EASInventoryExchangeResult::Success)
 	{
 		OutError = FString::Printf(TEXT("Starting items exceed the inventory's %d backpack slots. No items were granted."), GetBackpackSlotLimit());
 		return false;
@@ -79,7 +79,7 @@ EASInventoryExchangeResult UASInventoryComponent::CanExchangeItems(const TArray<
 {
 	if (Costs.IsEmpty() || Rewards.IsEmpty()) return EASInventoryExchangeResult::InvalidRequest;
 	FASInventoryMutationPlan Plan;
-	return FASInventoryMutationPlan::Build(Items, GetBackpackSlotLimit(), Costs, Rewards, Plan);
+	return FASInventoryMutationPlan::Build(Items, GetBackpackSlotLimit(), Costs, Rewards, Plan, GetQuickSlotCount());
 }
 
 EASInventoryExchangeResult UASInventoryComponent::TryExchangeItems(const TArray<FASItemGrant>& Costs,
@@ -88,7 +88,7 @@ EASInventoryExchangeResult UASInventoryComponent::TryExchangeItems(const TArray<
 	if (!HasInventoryAuthority() || GetNetMode() == NM_Client) return EASInventoryExchangeResult::NoAuthority;
 	if (Costs.IsEmpty() || Rewards.IsEmpty()) return EASInventoryExchangeResult::InvalidRequest;
 	FASInventoryMutationPlan Plan;
-	const EASInventoryExchangeResult Result = FASInventoryMutationPlan::Build(Items, GetBackpackSlotLimit(), Costs, Rewards, Plan);
+	const EASInventoryExchangeResult Result = FASInventoryMutationPlan::Build(Items, GetBackpackSlotLimit(), Costs, Rewards, Plan, GetQuickSlotCount());
 	if (Result != EASInventoryExchangeResult::Success) return Result;
 	ApplyMutationPlan(Plan);
 	NotifyInventoryChanged();

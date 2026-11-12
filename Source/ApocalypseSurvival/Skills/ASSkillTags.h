@@ -59,4 +59,8 @@ namespace ASGameplayTags
 
 	//공격 종류: 기본 공격 (적중 이벤트 InstigatorTags에 담아 구분)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Attack_Basic);
+	
+	//GameplayCue
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Overclock);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Redline);
 }

@@ -104,6 +104,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool IsValidItemSlot(int32 SlotIndex) const;
 
+	/** Player quick slots accept weapons and consumables. Containers have no quick slots. */
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool CanPlaceItemAtSlot(const UASItemDefinition* Definition, int32 SlotIndex) const;
+
+	int32 GetQuickSlotCount() const { return IsPlayerInventory() ? QuickSlotCount : 0; }
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetStorageSlotCount() const;
 
@@ -198,7 +204,7 @@ private:
 	void HandleLoadingStarted();
 
 	bool HasFreeSlot() const;
-	int32 FindFreeSlotIndex() const;
+	int32 FindFreeSlotIndex(const UASItemDefinition* Definition) const;
 	void RemoveEmptyAndInvalidInstances();
 
 	/** Container limit; zero is unlimited. Player capacity is always 10 quick + 16 base + equipped bag bonus. */

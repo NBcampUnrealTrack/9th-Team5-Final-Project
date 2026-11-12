@@ -128,6 +128,22 @@ EDataValidationResult UASMonsterPatternSet::IsDataValid(FDataValidationContext& 
             Context.AddError(FText::FromString(FString::Printf(TEXT("Pattern '%s'는 활성화되었지만 AbilityClass가 없습니다."), *Entry.PatternId.ToString())));
             Result = EDataValidationResult::Invalid;
         }
+
+        if (Entry.bEnabled && Entry.MinRange > Entry.MaxRange)
+        {
+            Context.AddError(FText::FromString(FString::Printf(
+                TEXT("Pattern '%s'의 MinRange는 MaxRange보다 클 수 없습니다."), *Entry.PatternId.ToString())));
+            Result = EDataValidationResult::Invalid;
+        }
+
+        if (Entry.bEnabled && Entry.MaxGuaranteedTargetSurfaceDistance > 0.0f
+            && Entry.MaxGuaranteedTargetSurfaceDistance < Entry.MinRange)
+        {
+            Context.AddError(FText::FromString(FString::Printf(
+                TEXT("Pattern '%s'의 MaxGuaranteedTargetSurfaceDistance는 MinRange 이상이어야 합니다."),
+                *Entry.PatternId.ToString())));
+            Result = EDataValidationResult::Invalid;
+        }
     }
 
     FASResolvedMonsterPatternSet ResolvedSet;
