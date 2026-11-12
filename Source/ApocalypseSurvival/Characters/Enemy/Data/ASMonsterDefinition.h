@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
+#include "Characters/Enemy/Data/ASMonsterVisualTypes.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
@@ -128,6 +129,10 @@ class APOCALYPSESURVIVAL_API UASMonsterDefinition : public UDataAsset
     GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+    virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster")
     FText DisplayName;
 
@@ -243,6 +248,10 @@ public:
     /** 실제 경직 때 적용할 Duration GameplayEffect. 지속 시간은 Combat Impact 전역 설정이 덮어쓴다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reaction")
     TSubclassOf<UGameplayEffect> HitReactEffect;
+
+    /** Actor 기반 몬스터의 본체 피격 플래시와 상시 아웃라인 설정. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visual|Hit Presentation")
+    FASMonsterHitPresentationDefinition HitPresentation;
 
     /** 이 몬스터 원형이 머리 위 월드 체력바를 사용할지 결정한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")

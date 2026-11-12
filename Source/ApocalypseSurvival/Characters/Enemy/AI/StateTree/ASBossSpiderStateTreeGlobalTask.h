@@ -43,6 +43,17 @@ struct FASBossSpiderContextInstanceData
 	FGameplayTag CaptureChargePatternId;
 
 	UPROPERTY(VisibleAnywhere, Category = "Output")
+	FGameplayTag CloseEscapePatternId;
+
+	/** 실제 Ability 활성화에 성공한 가장 최근 패턴이다. 선택 실패는 기록하지 않는다. */
+	UPROPERTY(VisibleAnywhere, Category = "Output")
+	FGameplayTag LastStartedPatternId;
+
+	/** LastStartedPatternId 바로 이전에 실제 시작한 패턴이다. */
+	UPROPERTY(VisibleAnywhere, Category = "Output")
+	FGameplayTag PreviousStartedPatternId;
+
+	UPROPERTY(VisibleAnywhere, Category = "Output")
 	bool bPhaseTwo = false;
 
 	UPROPERTY(VisibleAnywhere, Category = "Output")
@@ -80,6 +91,57 @@ struct FASBossSpiderContextInstanceData
 
 	UPROPERTY(Transient)
 	uint32 LastObservedPatternStartSerial = 0;
+
+	UPROPERTY(Transient)
+	float CloseEscapePressureEnterDistance = 120.0f;
+
+	UPROPERTY(Transient)
+	float CloseEscapePressureExitDistance = 220.0f;
+
+	UPROPERTY(Transient)
+	float CloseEscapeRequiredPressureDuration = 1.25f;
+
+	UPROPERTY(Transient)
+	float CloseEscapeCooldown = 6.0f;
+
+	UPROPERTY(Transient)
+	bool bCloseEscapeConfigured = false;
+
+	UPROPERTY(Transient)
+	float IdleTurnStartAngle = 25.0f;
+
+	UPROPERTY(Transient)
+	float IdleTurnStopAngle = 8.0f;
+
+	UPROPERTY(Transient)
+	float IdleTurnMaxYawRate = 90.0f;
+
+	UPROPERTY(Transient)
+	float IdleTurnYawAcceleration = 360.0f;
+
+	UPROPERTY(Transient)
+	float MinTurnCommitTime = 0.20f;
+
+	UPROPERTY(Transient)
+	float ReverseTurnThreshold = 60.0f;
+
+	UPROPERTY(Transient)
+	float MoveStartSpeed = 10.0f;
+
+	UPROPERTY(Transient)
+	float MovingTurnRate = 180.0f;
+
+	UPROPERTY(Transient)
+	float CurrentYawSpeed = 0.0f;
+
+	UPROPERTY(Transient)
+	float TurnCommitRemaining = 0.0f;
+
+	UPROPERTY(Transient)
+	int32 CommittedTurnDirection = 0;
+
+	UPROPERTY(Transient)
+	bool bIdleTurnActive = false;
 };
 
 /**
@@ -102,4 +164,6 @@ struct APOCALYPSESURVIVAL_API FASBossSpiderContextGlobalTask : public FStateTree
 
 private:
 	bool UpdateContext(FInstanceDataType& InstanceData, bool bForceDecisionUpdate) const;
+	bool UpdateCombatFacing(FInstanceDataType& InstanceData, float DeltaTime) const;
+	void ResetCombatFacingRuntime(FInstanceDataType& InstanceData) const;
 };
