@@ -20,6 +20,8 @@ public:
 	void RequestStartGame();
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void LeaveRoom();
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Steam")
+	void InviteFriends();
 	UFUNCTION(BlueprintPure, Category = "Lobby")
 	AASLobbyGameState* GetLobbyState() const;
 	UFUNCTION(BlueprintPure, Category = "Lobby")
@@ -30,6 +32,7 @@ protected:
 	TObjectPtr<UASLobbyViewModel> LobbyViewModel;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Lobby")
 	void OnLobbyUpdated();
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
@@ -38,10 +41,14 @@ protected:
 	TObjectPtr<UButton> StartGameButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> LeaveRoomButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby|Steam", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> InviteFriendsButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PlayerListText;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> LobbyStatusText;
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RoomCodeText;
 
 private:
 	void ConfirmLeaveRoom();

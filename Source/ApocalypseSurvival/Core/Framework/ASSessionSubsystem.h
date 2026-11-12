@@ -3,10 +3,12 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Interfaces/OnlineSessionInterface.h"
+#include "OnlineSessionSettings.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "ASSessionSubsystem.generated.h"
 
 class UASCharacterDefinition;
+class UASSessionInviteWidget;
 
 USTRUCT(BlueprintType)
 struct FASSessionSearchResult
@@ -18,6 +20,8 @@ struct FASSessionSearchResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Session")
 	FString RoomName;
+	UPROPERTY(BlueprintReadOnly, Category = "Session")
+	FString RoomCode;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Session")
 	int32 CurrentPlayers = 0;
@@ -53,14 +57,33 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void CreateSession(int32 PublicConnections, const FString& RoomName, bool bUsePassword = false, const FString& Password = TEXT(""));
+	UFUNCTION(BlueprintPure, Category = "Session")
+	FString GetHostedRoomCode() const { return HostedRoomCode; }
 	static bool IsValidRoomPassword(const FString& Password);
 	bool ValidateRoomPassword(const FString& Password) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void FindSessions(int32 MaxResults = 100);
 
-	UFUNCTION(BlueprintCallable, Category = "Session|LAN")
+	UFUNCTION(BlueprintCallable, Category = "Session")
 	void JoinSessionByIndex(int32 ResultIndex, const FString& Password = TEXT(""));
+	UFUNCTION(BlueprintCallable, Category = "Session")
+	void JoinSessionByRoomCode(const FString& RoomCode, const FString& Password = TEXT(""));
+	static bool IsValidRoomCode(const FString& RoomCode);
+
+	UFUNCTION(BlueprintPure, Category = "Session|Steam")
+	bool IsSteamSession() const;
+	UFUNCTION(BlueprintPure, Category = "Session|Steam")
+	bool IsSessionServiceReady() const;
+	UFUNCTION(BlueprintPure, Category = "Session|Steam")
+	FText GetConnectionStatusText() const;
+	UFUNCTION(BlueprintPure, Category = "Session|Steam")
+	bool CanInviteFriends() const;
+	UFUNCTION(BlueprintCallable, Category = "Session|Steam")
+	bool ShowInviteFriendsUI();
+	// The invite confirmation supplies the room password without advertising it on Steam.
+	bool AcceptSessionInvite(const FString& Password);
+	void DismissSessionInvite();
 
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void DestroySession();
@@ -96,6 +119,16 @@ public:
 private:
 	friend class FASSessionCleanupTest;
 	friend class FASJoinCancellationTest;
+	friend class FASSteamSessionSettingsTest;
+	friend class FASSteamInviteValidationTest;
+	friend class FASRoomCodeTest;
+	void StartSessionSearch(const FUniqueNetIdRepl& UserId, int32 MaxResults);
+	static FOnlineSessionSettings MakeSessionSettings(bool bSteam, int32 PublicConnections, const FString& RoomName, const FString& RoomCode, bool bRequiresPassword);
+	static void ConfigureSearch(FOnlineSessionSearch& Search, bool bSteam, int32 MaxResults);
+	static bool IsCompatibleSession(const FOnlineSessionSearchResult& Result);
+	void JoinSessionResult(const FOnlineSessionSearchResult& SearchResult, const FString& Password);
+	void HandleSessionInviteAccepted(bool bWasSuccessful, int32 ControllerId, FUniqueNetIdPtr UserId, const FOnlineSessionSearchResult& InviteResult);
+	void ProcessPendingInvite(UWorld* World);
 	FUniqueNetIdRepl GetLocalUserId() const;
 
 	void HandleCreateSessionComplete(FName SessionName, bool bWasSuccessful);
@@ -112,6 +145,9 @@ private:
 	void HandleConnectionFailure(UWorld* World, const FString& Error);
 	bool bJoinTravelPending = false;
 	FString HostPassword;
+	FString HostedRoomCode;
+	FString PendingRoomCode;
+	FString PendingRoomCodePassword;
 	FString PendingJoinPassword;
 	bool bLeavingRoom = false;
 	bool bJoiningSession = false;
@@ -128,4 +164,9 @@ private:
 
 	IOnlineSessionPtr SessionInterface;
 	TSharedPtr<FOnlineSessionSearch> SessionSearch;
+	TOptional<FOnlineSessionSearchResult> PendingInvite;
+	FString AcceptedInvitePassword;
+	bool bInviteAccepted = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UASSessionInviteWidget> InviteWidget;
 };
