@@ -139,11 +139,9 @@ private:
 	TArray<uint8> DisplayRawAlpha;
 	TArray<uint8> DisplayTargetAlpha;
 	TArray<uint8> DisplayShownAlpha;
-	TArray<uint8> DisplayFadeFromAlpha;
 	TArray<uint8> OthersRawAlpha;
 	TArray<uint8> OthersTargetAlpha;
 	TArray<uint8> OthersShownAlpha;
-	TArray<uint8> OthersFadeFromAlpha;
 	TArray<uint8> BlurScratch;
 	TArray<FVector2D> OcclusionPoints;
 	TArray<FVector2D> DisplayOcclusionPoints;
