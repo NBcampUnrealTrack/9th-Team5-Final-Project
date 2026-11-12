@@ -340,6 +340,74 @@ void Crafting()
  auto* Materials=A.Node<UVerticalBox>();Columns->AddChildToHorizontalBox(Materials)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));Materials->AddChild(A.Text(NAME_None,TEXT("필요 재료"),12,ASMenuStyle::Accent));auto* MaterialScroll=A.Node<UScrollBox>();Materials->AddChildToVerticalBox(MaterialScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));MaterialScroll->AddChild(A.Node<UVerticalBox>(TEXT("MaterialList")));Materials->AddChild(A.Text(TEXT("AvailabilityText"),TEXT("")));
  Body->AddChild(A.Text(TEXT("Status"),TEXT(""),12));Body->AddChild(A.Button(TEXT("CraftButton"),TEXT("제작")));auto* Close=A.Button(TEXT("CloseButton"),TEXT("닫기"));Close->SetVisibility(ESlateVisibility::Collapsed);Body->AddChild(Close);Save(BP);
 }
+// Restore the spacing and sizing lost when the former native crafting layout was authored in WBP.
+// This is a one-time asset repair; runtime widgets continue to respect Designer edits.
+void RepairCraftingLayout()
+{
+ auto* BP=LoadObject<UWidgetBlueprint>(nullptr,*(Items+TEXT("WBP_Crafting")));if(!BP){bFailed=true;return;}
+ if(BP->GetOutermost()->GetMetaData().GetValue(BP,TEXT("ASCraftingLayoutRepair"))!=FString(TEXT("1")))
+ {
+  FAuthor A(BP);
+  // Detach functional widgets before replacing their surrounding layout. Their MVVM bindings survive.
+  const auto Keep=[&](FName Name)->UWidget*{auto* Widget=A.Existing.FindRef(Name);check(Widget);Widget->RemoveFromParent();return Widget;};
+  auto* Tabs=Keep(TEXT("MenuTabs"));auto* RecipeList=Keep(TEXT("RecipeList"));auto* MaterialList=Keep(TEXT("MaterialList"));
+  auto* Icon=Keep(TEXT("ResultIcon"));auto* Fallback=Keep(TEXT("ResultFallback"));auto* Empty=Keep(TEXT("EmptyRecipesText"));
+  auto* Craft=CastChecked<UButton>(Keep(TEXT("CraftButton")));auto* Close=Keep(TEXT("CloseButton"));
+  TMap<FName,UWidget*> Texts;
+  for(const auto Name:{TEXT("SelectedNameText"),TEXT("SelectedCategoryText"),TEXT("WeaponStatsText"),TEXT("Details"),TEXT("OwnedResultText"),TEXT("AvailabilityText"),TEXT("Status")}) Texts.Add(Name,Keep(Name));
+  auto* Body=A.Window(1040,760);Body->AddChild(Tabs);
+  Body->AddChildToVerticalBox(A.Text(TEXT("Title"),TEXT("아이템 제작"),24))->SetPadding(FMargin(0,20,0,24));
+  auto* Columns=A.Node<UHorizontalBox>(TEXT("CraftingColumns"));Columns->ClearChildren();Body->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  auto* RecipeWidth=A.Node<USizeBox>(TEXT("RecipeColumnWidth"));RecipeWidth->SetWidthOverride(228);
+  Columns->AddChildToHorizontalBox(RecipeWidth)->SetPadding(FMargin(0,0,24,0));
+  auto* Recipes=A.Node<UVerticalBox>(TEXT("RecipeColumn"));Recipes->ClearChildren();RecipeWidth->SetContent(Recipes);
+  Recipes->AddChildToVerticalBox(A.Text(TEXT("RecipeHeading"),TEXT("제작 목록"),12,ASMenuStyle::Accent))->SetPadding(FMargin(0,0,0,12));
+  auto* RecipeScroll=A.Node<UScrollBox>(TEXT("RecipeScroll"));RecipeScroll->ClearChildren();Recipes->AddChildToVerticalBox(RecipeScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  CastChecked<UScrollBoxSlot>(RecipeScroll->AddChild(RecipeList))->SetHorizontalAlignment(HAlign_Fill);Recipes->AddChild(Empty);
+  auto* DetailScroll=A.Node<UScrollBox>(TEXT("DetailScroll"));DetailScroll->ClearChildren();Columns->AddChildToHorizontalBox(DetailScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  auto* Detail=A.Node<UVerticalBox>(TEXT("DetailColumn"));Detail->ClearChildren();DetailScroll->AddChild(Detail);
+  const auto AddText=[&](UVerticalBox* Parent,FName Name,FMargin Padding){Parent->AddChildToVerticalBox(Texts.FindChecked(Name))->SetPadding(Padding);};
+  AddText(Detail,TEXT("SelectedNameText"),FMargin(0,0,0,6));AddText(Detail,TEXT("SelectedCategoryText"),FMargin(0,0,0,18));
+  auto* PreviewSize=A.Node<USizeBox>(TEXT("ResultPreviewSize"));PreviewSize->SetHeightOverride(200);Detail->AddChildToVerticalBox(PreviewSize)->SetPadding(FMargin(0,0,0,22));
+  auto* Preview=A.Border(TEXT("ResultPreviewFrame"),ASMenuStyle::Surface,FMargin(18));PreviewSize->SetContent(Preview);
+  auto* Layers=A.Node<UOverlay>(TEXT("ResultPreviewLayers"));Layers->ClearChildren();Preview->SetContent(Layers);
+  auto* Scale=A.Node<UScaleBox>(TEXT("ResultIconScale"));Scale->SetStretch(EStretch::ScaleToFit);Scale->SetStretchDirection(EStretchDirection::Both);Scale->SetContent(Icon);
+  auto* IconSlot=Layers->AddChildToOverlay(Scale);IconSlot->SetHorizontalAlignment(HAlign_Fill);IconSlot->SetVerticalAlignment(VAlign_Fill);
+  auto* FallbackSlot=Layers->AddChildToOverlay(Fallback);FallbackSlot->SetHorizontalAlignment(HAlign_Center);FallbackSlot->SetVerticalAlignment(VAlign_Center);
+  AddText(Detail,TEXT("WeaponStatsText"),FMargin(0,0,0,18));AddText(Detail,TEXT("Details"),FMargin(0,0,0,18));AddText(Detail,TEXT("OwnedResultText"),FMargin(0));
+  auto* MaterialsWidth=A.Node<USizeBox>(TEXT("MaterialColumnWidth"));MaterialsWidth->SetWidthOverride(240);Columns->AddChildToHorizontalBox(MaterialsWidth)->SetPadding(FMargin(24,0,0,0));
+  auto* MaterialFrame=A.Border(TEXT("MaterialColumnFrame"),ASMenuStyle::Surface,FMargin(16));MaterialsWidth->SetContent(MaterialFrame);
+  auto* Materials=A.Node<UVerticalBox>(TEXT("MaterialColumn"));Materials->ClearChildren();MaterialFrame->SetContent(Materials);
+  Materials->AddChildToVerticalBox(A.Text(TEXT("MaterialHeading"),TEXT("필요 재료"),12,ASMenuStyle::Accent))->SetPadding(FMargin(0,0,0,12));
+  auto* MaterialScroll=A.Node<UScrollBox>(TEXT("MaterialScroll"));MaterialScroll->ClearChildren();Materials->AddChildToVerticalBox(MaterialScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  CastChecked<UScrollBoxSlot>(MaterialScroll->AddChild(MaterialList))->SetHorizontalAlignment(HAlign_Fill);AddText(Materials,TEXT("AvailabilityText"),FMargin(0,16,0,0));
+  auto* Footer=A.Node<UHorizontalBox>(TEXT("CraftingFooter"));Footer->ClearChildren();Body->AddChildToVerticalBox(Footer)->SetPadding(FMargin(0,24,0,0));
+  Footer->AddChildToHorizontalBox(Texts.FindChecked(TEXT("Status")))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  auto* ButtonSize=A.Node<USizeBox>(TEXT("CraftButtonSize"));ButtonSize->SetWidthOverride(200);ButtonSize->SetHeightOverride(44);ButtonSize->SetContent(Craft);Footer->AddChild(ButtonSize);ASMenuStyle::StyleButton(Craft,true);
+  Close->SetVisibility(ESlateVisibility::Collapsed);Body->AddChild(Close);
+  BP->GetOutermost()->GetMetaData().SetValue(BP,TEXT("ASCraftingLayoutRepair"),TEXT("1"));Save(BP);
+ }
+ for(const auto Name:{TEXT("WBP_CraftingRecipeEntry"),TEXT("WBP_CraftingMaterialEntry")})
+ {
+  auto* Entry=LoadObject<UWidgetBlueprint>(nullptr,*(Items+Name));if(!Entry){bFailed=true;continue;}
+  if(Entry->GetOutermost()->GetMetaData().GetValue(Entry,TEXT("ASCraftingLayoutRepair"))==FString(TEXT("1")))continue;
+  FAuthor A(Entry);
+  if(auto* Button=Cast<UButton>(A.Existing.FindRef(TEXT("SelectButton"))))
+   if(auto* Content=Cast<UButtonSlot>(Button->GetContent()?Button->GetContent()->Slot:nullptr))
+   {Content->SetPadding(FMargin(0));Content->SetHorizontalAlignment(HAlign_Fill);Content->SetVerticalAlignment(VAlign_Fill);}
+  if(auto* Category=A.Existing.FindRef(TEXT("CategoryText")))if(auto* Slot=Cast<UVerticalBoxSlot>(Category->Slot))Slot->SetPadding(FMargin(0,14,0,8));
+  if(auto* Frame=A.Existing.FindRef(TEXT("SelectionFrame")))
+  {
+   UWidget* RowWidget=Frame->GetParent();if(!RowWidget || !RowWidget->IsA<UButton>())RowWidget=Frame;
+   if(RowWidget)if(auto* Slot=Cast<UVerticalBoxSlot>(RowWidget->Slot))Slot->SetPadding(FMargin(0,0,0,6));
+  }
+  if(auto* Icon=A.Existing.FindRef(TEXT("ItemIcon")))if(auto* Size=Cast<USizeBox>(Icon->GetParent()))
+   if(auto* Slot=Cast<UHorizontalBoxSlot>(Size->Slot))Slot->SetPadding(FMargin(0,0,10,0));
+  if(auto* Secondary=A.Existing.FindRef(TEXT("SecondaryText")))if(auto* Slot=Cast<UVerticalBoxSlot>(Secondary->Slot))Slot->SetPadding(FMargin(0,4,0,0));
+  Entry->GetOutermost()->GetMetaData().SetValue(Entry,TEXT("ASCraftingLayoutRepair"),TEXT("1"));Save(Entry);
+ }
+}
+
 void ExistingEntryTemplates()
 {
  if(auto* BP=Asset(Items+TEXT("WBP_InventorySlot"),UASInventorySlotWidget::StaticClass()))
@@ -537,9 +605,10 @@ void ConsolidateModuleWidgets()
 UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
+ if(FParse::Param(*Params,TEXT("RepairCrafting"))){RepairCraftingLayout();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("ConsolidateModules"))){ConsolidateModuleWidgets();return bFailed?1:0;}
  ModuleEntry(TEXT("WBP_ModuleInventoryEntry"),0);ModuleEntry(TEXT("WBP_ModuleLoadoutEntry"),1);
  Loadout(TEXT("WBP_ModuleLoadout"),false);
- QuestEntry();QuestPage();Dialogue();Tabs();ModuleMenu();Inventory();Crafting();ExistingEntryTemplates();RepairInitialAuthoringFonts();RepairInitialAuthoringLayout();ConsolidateModuleWidgets();
+ QuestEntry();QuestPage();Dialogue();Tabs();ModuleMenu();Inventory();Crafting();ExistingEntryTemplates();RepairInitialAuthoringFonts();RepairInitialAuthoringLayout();ConsolidateModuleWidgets();RepairCraftingLayout();
  return bFailed?1:0;
 }

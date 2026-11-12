@@ -1,6 +1,7 @@
 #include "Items/Inventory/ASInventoryComponent.h"
 
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Inventory/ASInventorySlotPolicy.h"
 #include "Items/ASItemInstance.h"
 #include "UObject/UObjectGlobals.h"
 #include "Engine/ActorChannel.h"
@@ -70,8 +71,10 @@ int32 UASInventoryComponent::AddItem(UASItemDefinition* ItemDefinition, const in
 
 	const int32 MaxStackSize = FMath::Max(1, ItemDefinition->MaxStackSize);
 
-	while (RemainingQuantity > 0 && HasFreeSlot())
+	while (RemainingQuantity > 0)
 	{
+		const int32 FreeSlot = FindFreeSlotIndex(ItemDefinition);
+		if (FreeSlot == INDEX_NONE) break;
 		const int32 NewInstanceQuantity = FMath::Min(RemainingQuantity, MaxStackSize);
 		UASItemInstance* NewItemInstance = NewObject<UASItemInstance>(this);
 		NewItemInstance->Initialize(ItemDefinition, NewInstanceQuantity);
@@ -81,7 +84,7 @@ int32 UASInventoryComponent::AddItem(UASItemDefinition* ItemDefinition, const in
 			break;
 		}
 
-		NewItemInstance->InventorySlot = FindFreeSlotIndex();
+		NewItemInstance->InventorySlot = FreeSlot;
 		Items.Add(NewItemInstance);
 		RemainingQuantity -= NewItemInstance->GetQuantity();
 	}
@@ -208,7 +211,8 @@ int32 UASInventoryComponent::TransferItemTo(
 	// A duplicated UObject preserves all current and future UPROPERTY state. A
 	// split stack receives a new identity, while a completely moved instance
 	// retains its original identity.
-	if (RemainingQuantity > 0 && TargetInventory->HasFreeSlot())
+	const int32 FreeTargetSlot = TargetInventory->FindFreeSlotIndex(ItemInstance->GetItemDefinition());
+	if (RemainingQuantity > 0 && FreeTargetSlot != INDEX_NONE)
 	{
 		const int32 NewInstanceQuantity = FMath::Min(RemainingQuantity, ItemInstance->GetQuantity());
 		UASItemInstance* TransferredInstance = DuplicateObject<UASItemInstance>(ItemInstance, TargetInventory);
@@ -223,7 +227,7 @@ int32 UASInventoryComponent::TransferItemTo(
 				TransferredInstance->InstanceId = FGuid::NewGuid();
 			}
 
-			TransferredInstance->InventorySlot = TargetInventory->FindFreeSlotIndex();
+			TransferredInstance->InventorySlot = FreeTargetSlot;
 			TargetInventory->Items.Add(TransferredInstance);
 			ItemInstance->RemoveQuantity(NewInstanceQuantity);
 			RemainingQuantity -= NewInstanceQuantity;
@@ -321,14 +325,19 @@ int32 UASInventoryComponent::GetUsedSlotCount() const
 	return Count;
 }
 
-int32 UASInventoryComponent::FindFreeSlotIndex() const
+int32 UASInventoryComponent::FindFreeSlotIndex(const UASItemDefinition* Definition) const
 {
 	const int32 Limit = GetMaxSlots() > 0 ? GetMaxSlots() : Items.Num() + 1;
-	for (int32 Index = 0; Index < Limit; ++Index)
+	for (int32 Index = ASInventorySlotPolicy::FirstSlot(Definition, GetQuickSlotCount()); Index < Limit; ++Index)
 	{
 		if (!GetItemAtSlot(Index)) return Index;
 	}
 	return INDEX_NONE;
+}
+
+bool UASInventoryComponent::CanPlaceItemAtSlot(const UASItemDefinition* Definition, int32 SlotIndex) const
+{
+	return IsValidItemSlot(SlotIndex) && ASInventorySlotPolicy::Allows(Definition, SlotIndex, GetQuickSlotCount());
 }
 
 UASItemInstance* UASInventoryComponent::GetItemAtSlot(const int32 SlotIndex) const
@@ -351,6 +360,8 @@ bool UASInventoryComponent::SwapSlots(const int32 FromSlot, const int32 ToSlot,
 	UASItemInstance* To = GetItemAtSlot(ToSlot);
 	if (!From || From->GetInstanceId() != ExpectedFromItem
 		|| (To ? To->GetInstanceId() : FGuid()) != ExpectedToItem) return false;
+	if (ToSlot >= 0 && !CanPlaceItemAtSlot(From->GetItemDefinition(), ToSlot)) return false;
+	if (To && FromSlot >= 0 && !CanPlaceItemAtSlot(To->GetItemDefinition(), FromSlot)) return false;
 	if (ToSlot == BagSlotIndex) return EquipBag(ExpectedFromItem, GetInventoryAvatar());
 	if (FromSlot == BagSlotIndex)
 	{
