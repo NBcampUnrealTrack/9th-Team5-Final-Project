@@ -59,3 +59,7 @@ WBP에 저장한다. 마이그레이션 버전이 기록된 에셋은 재실행�
 ```
 
 이 도구는 Editor 모듈에만 포함된다. 패키징된 게임의 기능과 서버 장착/퀘스트 검증은 Runtime 모듈에서 유지된다.
+
+제작 UI의 초기 이관 과정에서 누락된 열 간격·버튼 정렬·이미지 확대는 `-RepairCrafting`으로 제작 WBP 3개만 복원할 수 있다.
+복원 여부는 에셋 메타데이터에 기록하므로 재실행해도 이후 Designer 편집을 덮어쓰지 않는다.
+`WBP_Crafting`의 `RecipeColumnWidth`, `MaterialColumnWidth`, `ResultPreviewSize`, `CraftButtonSize`에서 각 영역의 크기를 조정한다.

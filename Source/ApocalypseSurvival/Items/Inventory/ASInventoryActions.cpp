@@ -205,7 +205,7 @@ void UASInventoryComponent::UnequipItem()
 	if (!ASC || ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead)) return;
 	UASItemInstance* Item = GetEquippedItem();
 	if (!Item) return;
-	const int32 ReturnSlot = Item->InventorySlot >= 0 ? Item->InventorySlot : FindFreeSlotIndex();
+	const int32 ReturnSlot = Item->InventorySlot >= 0 ? Item->InventorySlot : FindFreeSlotIndex(Item->GetItemDefinition());
 	if (ReturnSlot == INDEX_NONE) return;
 	if (UActorComponent* Provider = GetEquipmentProvider())
 	{

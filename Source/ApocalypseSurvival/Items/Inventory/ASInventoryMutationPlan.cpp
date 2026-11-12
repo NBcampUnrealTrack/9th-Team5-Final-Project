@@ -2,18 +2,20 @@
 
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Inventory/ASInventorySlotPolicy.h"
 
 EASInventoryExchangeResult FASInventoryMutationPlan::Build(const TArray<TObjectPtr<UASItemInstance>>& Items,
 	int32 SlotLimit, const TArray<FASItemGrant>& Costs, const TArray<FASItemGrant>& Rewards,
-	FASInventoryMutationPlan& OutPlan)
+	FASInventoryMutationPlan& OutPlan, int32 QuickSlots)
 {
-	return FASInventorySnapshot::Capture(Items, SlotLimit).BuildPlan(Costs, Rewards, OutPlan);
+	return FASInventorySnapshot::Capture(Items, SlotLimit, QuickSlots).BuildPlan(Costs, Rewards, OutPlan);
 }
 
-FASInventorySnapshot FASInventorySnapshot::Capture(const TArray<TObjectPtr<UASItemInstance>>& Items, int32 SlotLimit)
+FASInventorySnapshot FASInventorySnapshot::Capture(const TArray<TObjectPtr<UASItemInstance>>& Items, int32 SlotLimit, int32 QuickSlots)
 {
 	FASInventorySnapshot Snapshot;
 	Snapshot.SlotLimit = SlotLimit;
+	Snapshot.QuickSlotCount = QuickSlots;
 	for (UASItemInstance* Item : Items)
 	{
 		if (!IsValid(Item) || !Item->IsValidItemInstance()) continue;
@@ -80,7 +82,7 @@ EASInventoryExchangeResult FASInventorySnapshot::BuildPlan(const TArray<FASItemG
 		}
 		while (Remaining > 0)
 		{
-			int32 Slot = 0;
+			int32 Slot = ASInventorySlotPolicy::FirstSlot(Reward.ItemDefinition, QuickSlotCount);
 			while (Occupied.Contains(Slot)) ++Slot;
 			if (SlotLimit > 0 && Slot >= SlotLimit) return EASInventoryExchangeResult::InventoryFull;
 			FASInventoryPlannedStack& Stack = Plan.NewStacks.AddDefaulted_GetRef();
