@@ -39,6 +39,7 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "NiagaraFunctionLibrary.h"
+#include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -285,7 +286,8 @@ FKey AASPlayerController::GetQuickSlotKey(int32 SlotIndex) const
 
 void AASPlayerController::OnQuickSlotPressed(int32 SlotIndex)
 {
-	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen() || CraftingComponent->IsCraftingOpen()) return;
+	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()
+		|| CraftingComponent->IsCraftingOpen() || IsPawnCombatControlBlocked()) return;
 	ItemInteractionComponent->ActivateSlotFromKey(SlotIndex);
 }
 
@@ -300,6 +302,7 @@ void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (bBossIntroInputBlocked || IsResultPhase()) return;
 	if (IsInGameMenuOpen()) return;
+	if (IsPawnCombatControlBlocked()) return;
 	// 현재 Ability Set에 장착된 일반 공격 GA 하나만 A 입력을 받는다.
 	// Attack Move GA만 컴포넌트를 무장하며, Directional Attack은 이동·타깃 탐색을 전혀 시작하지 않는다.
 	if (InputTag.MatchesTagExact(ASGameplayTags::InputTag_Attack_Prepare))
@@ -419,6 +422,17 @@ bool AASPlayerController::IsPawnDead() const
 	return IsValid(PlayerCharacter) && PlayerCharacter->IsDead();
 }
 
+bool AASPlayerController::IsPawnCombatControlBlocked() const
+{
+	const UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
+	return AbilitySystemComponent
+		&& (AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound));
+}
+
 UASAbilitySystemComponent* AASPlayerController::GetPawnAbilitySystemComponent() const
 {
 	return Cast<UASAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetPawn()));
@@ -453,6 +467,11 @@ void AASPlayerController::CancelMovementForCommittedAbility()
 
 void AASPlayerController::HandleAttackMoveRequest(const FASPrimaryAttackRequest& Request)
 {
+	if (IsPawnCombatControlBlocked())
+	{
+		return;
+	}
+
 	PendingAttackMoveTarget = Request.Target;
 	PendingAttackMoveTargetLocation = Request.TargetLocation;
 	PendingAttackMoveMassTargetNetworkId = Request.MassTargetNetworkId;
@@ -480,6 +499,11 @@ bool AASPlayerController::ConsumeAttackMoveRequest(AActor*& OutTarget, FVector& 
 
 void AASPlayerController::TryActivatePrimaryAttack()
 {
+	if (IsPawnCombatControlBlocked())
+	{
+		return;
+	}
+
 	UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
 	if (!AbilitySystemComponent)
 	{
@@ -670,7 +694,7 @@ bool AASPlayerController::GetCursorPlaneLocation(FVector& OutLocation) const
 
 void AASPlayerController::RequestMoveTo(const FVector& Destination)
 {
-	if (bBossIntroInputBlocked || IsResultPhase()) return;
+	if (bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked()) return;
 	if (!IsValid(GetPawn()))
 	{
 		return;
@@ -726,7 +750,7 @@ void AASPlayerController::OnMoveStarted()
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (IsInGameMenuOpen()) return;
 	bInteractionClickHeld = false;
-	if (IsPawnDead() || ItemInteractionComponent->IsLootOpen()) return;
+	if (IsPawnCombatControlBlocked() || ItemInteractionComponent->IsLootOpen()) return;
 
 	// MoveAction은 우클릭 기본 이동 전용이다. 조준 상태와 무관하게 항상 이동한다.
 	if (UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
@@ -788,7 +812,8 @@ void AASPlayerController::OnMoveHeld()
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (IsInGameMenuOpen()) return;
 	if (AttackMoveComponent->HasActiveCommand()) return;
-	if (IsPawnDead() || bInteractionClickHeld || ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
+	if (IsPawnCombatControlBlocked() || bInteractionClickHeld
+		|| ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
 	// 매 프레임 길을 다시 찾는 것은 낭비라서 누르고 있는 동안에는 간격을 둔다.
 	if (GetWorld()->GetTimeSeconds() - LastMoveRequestTime < HeldMoveInterval)
 	{
@@ -809,6 +834,12 @@ void AASPlayerController::OnMoveCompleted()
 
 void AASPlayerController::OnStop()
 {
+	// 경직/넉다운 중 입력 해제 이벤트가 Root Motion 넉백까지 중단하면 안 된다.
+	if (IsPawnCombatControlBlocked())
+	{
+		return;
+	}
+
 	AttackMoveComponent->CancelAttackMove();
 	ItemInteractionComponent->CancelPendingInteraction();
 	StopMovement();

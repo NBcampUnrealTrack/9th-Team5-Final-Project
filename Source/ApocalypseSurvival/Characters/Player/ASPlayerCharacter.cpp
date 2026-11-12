@@ -42,6 +42,9 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "EngineUtils.h"
+#include "Engine/AssetManager.h"
+#include "Engine/SkeletalMesh.h"
+#include "Components/SkeletalMeshComponent.h"
 
 namespace ASPlayerCharacterTargeting
 {
@@ -331,6 +334,13 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
+	
+	// 외형이 아직 로드 중이면 취소한다. 이미 적용됐으면 메시는 컴포넌트가 붙잡고 있어서 핸들만 놓아도 된다.
+	if (VisualMeshLoadHandle.IsValid())
+	{
+		VisualMeshLoadHandle->CancelHandle();
+	}
+	VisualMeshLoadHandle.Reset();
 
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
 	{
@@ -353,6 +363,84 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	UnbindProgressionDelegates();
 
 	Super::EndPlay(EndPlayReason);
+}
+
+void AASPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 외형은 Soft 참조라 여기서 불러온다. 서버는 무기를 외형 손 소켓에 붙여야 하고
+	// 클라이언트는 화면에 보여야 하므로 모든 머신에서 각자 로드한다.
+	LoadVisualMeshAsync();
+}
+
+void AASPlayerCharacter::LoadVisualMeshAsync()
+{
+	// 지정이 없으면 BP 컴포넌트에 들어 있는 메시를 그대로 쓴다 (기존 방식)
+	if (VisualMeshAsset.IsNull())
+	{
+		return;
+	}
+
+	TArray<FSoftObjectPath> AssetsToLoad;
+	AssetsToLoad.Add(VisualMeshAsset.ToSoftObjectPath());
+	if (!VisualAnimClass.IsNull())
+	{
+		AssetsToLoad.Add(VisualAnimClass.ToSoftObjectPath());
+	}
+
+	// 이미 메모리에 있으면 콜백이 바로 불린다.
+	VisualMeshLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		AssetsToLoad, FStreamableDelegate::CreateUObject(this, &AASPlayerCharacter::OnVisualMeshLoaded));
+}
+
+void AASPlayerCharacter::OnVisualMeshLoaded()
+{
+	USkeletalMeshComponent* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
+	USkeletalMesh* LoadedMesh = VisualMeshAsset.Get();
+	if (!VisualMesh || !LoadedMesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[VisualMesh] %s 외형 적용 실패 (컴포넌트 %s, 메시 %s)"),
+			*GetName(), *GetNameSafe(VisualMesh), *GetNameSafe(LoadedMesh));
+		return;
+	}
+
+	// 메시를 먼저 넣고 애님 BP를 정해야 그 메시 기준으로 애님 인스턴스가 만들어진다.
+	VisualMesh->SetSkeletalMeshAsset(LoadedMesh);
+	UClass* LoadedAnimClass = VisualAnimClass.Get();
+	if (LoadedAnimClass)
+	{
+		VisualMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		VisualMesh->SetAnimInstanceClass(LoadedAnimClass);
+	}
+
+	// 처음부터 메시가 있던 때와 같은 상태로 맞춘다.
+	// 1) 외형은 기본 메시(Manny)의 포즈를 리타겟하므로 Manny 다음에 틱해야 한다.
+	// 2) 컴포넌트가 메시 없이 등록됐으므로 틱과 애님 초기화를 다시 확실히 건다.
+	VisualMesh->AddTickPrerequisiteComponent(GetMesh());
+	VisualMesh->SetComponentTickEnabled(true);
+	VisualMesh->InitAnim(true);
+
+	UE_LOG(LogTemp, Log, TEXT("[VisualMesh] %s 외형 적용: %s / 애님 %s / 인스턴스 %s / 틱 %d / 부모 %s"),
+		*GetName(), *LoadedMesh->GetName(), *GetNameSafe(LoadedAnimClass),
+		*GetNameSafe(VisualMesh->GetAnimInstance()), VisualMesh->IsComponentTickEnabled() ? 1 : 0,
+		*GetNameSafe(VisualMesh->GetAttachParent()));
+
+	// 서버: 로드 전에 장착된 무기는 숨긴 기본 메시(Mesh) 손에 붙어 있다.
+	// 외형 메시에 같은 소켓이 있으면 그쪽으로 옮긴다. 부착 정보는 클라이언트로 복제된다.
+	if (HasAuthority() && EquipmentComponent)
+	{
+		AActor* EquippedActor = EquipmentComponent->GetEquippedActor();
+		USceneComponent* WeaponRoot = EquippedActor ? EquippedActor->GetRootComponent() : nullptr;
+		if (WeaponRoot && WeaponRoot->GetAttachParent() == GetMesh())
+		{
+			const FName SocketName = WeaponRoot->GetAttachSocketName();
+			if (VisualMesh->DoesSocketExist(SocketName))
+			{
+				EquippedActor->AttachToComponent(VisualMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
+			}
+		}
+	}
 }
 
 void AASPlayerCharacter::OnAbilitySystemInitialized()
@@ -866,15 +954,21 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 	{
 		if (AController* OwnController = GetController())
 		{
+			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
+			{
+				PlayerController->CancelMovementForCommittedAbility();
+			}
 			OwnController->StopMovement();
 		}
 		MoveComp->StopMovementImmediately();
-		MoveComp->DisableMovement();
+		// State.Staggered가 이동 입력을 차단한다. MovementMode까지 MOVE_None으로 만들면
+		// 돌진처럼 경직과 함께 적용되는 Root Motion 넉백도 실행되지 않는다.
 		OnStaggerChanged(true);
 	}
 	else
 	{
-		if (!IsDead() && !IsDowned() && !IsWebBound())
+		if (!IsDead() && !IsDowned() && !IsWebBound()
+			&& MoveComp->MovementMode == MOVE_None)
 		{
 			MoveComp->SetMovementMode(MOVE_Walking);
 		}

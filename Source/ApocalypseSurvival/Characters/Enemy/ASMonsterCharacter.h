@@ -11,6 +11,7 @@ class UASHealthAttributeSet;
 class UASMonsterCombatComponent;
 class UASMonsterDefinition;
 class UASMonsterHealthBarWidget;
+class UASMonsterHitPresentationComponent;
 class UASMonsterTargetingComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -104,6 +105,18 @@ public:
      * 원거리 몬스터가 타깃을 보면서 움직일 때 쓴다.
      */
     void SetFaceControllerFocus(bool bFaceControllerFocus);
+
+    /**
+     * 서버 전용. 보스 전용 StateTree가 일반 Controller Focus 회전 대신 제한된 회전을 소유할 때 사용한다.
+     * 비활성화하면 일반 몬스터 기본값인 이동 방향 회전으로 복구한다.
+     */
+    void SetManagedCombatFacingEnabled(bool bEnabled);
+
+    /** Managed Combat Facing 중 이동/정지 모드와 이동 회전 속도를 적용한다. */
+    void SetManagedCombatFacingMovementMode(bool bOrientToMovement, float MovingTurnRate);
+
+    /** Managed Combat Facing의 서버 권한 Signed Yaw 속도를 한 프레임 적용한다. */
+    void ApplyManagedCombatFacingYaw(float DesiredYaw, float SignedYawSpeed, float DeltaSeconds);
 
     /**
      * 서버 권한에서 DesiredFacing까지 일정한 Yaw 속도로 회전한다.
@@ -219,6 +232,9 @@ protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UASMonsterCombatComponent> CombatComponent;
 
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Visual", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<UASMonsterHitPresentationComponent> HitPresentationComponent;
+
 private:
     UFUNCTION()
     void OnRep_MonsterDisplayName();
@@ -265,6 +281,9 @@ private:
     /** Rapid 프리셋의 다음 실제 경직 허용 시각. 피해와 피격 플래시는 이 제한을 받지 않는다. */
     double NextRapidImpactReactionTime = 0.0;
     TWeakObjectPtr<AController> LastDamageKillerController;
+
+    bool bManagedCombatFacingEnabled = false;
+    FRotator SavedManagedFacingRotationRate = FRotator::ZeroRotator;
 
     /** bHealthBarEnabled && bHealthBarVisibleRequested일 때만 지연 생성한다. */
     UPROPERTY(Transient)

@@ -378,7 +378,7 @@ void UASItemInteractionComponent::ServerActivateSlot_Implementation(const int32 
 	UASItemInstance* Item = Inventory->GetItemAtSlot(SlotIndex);
 	if (!Item || Item->GetInstanceId() != ExpectedItem) return;
 	if (!Inventory->UseItem(ExpectedItem, GetASController()->GetPawn()) && Item->GetItemDefinition()->ItemType == EASItemType::Bag)
-		ClientInventoryActionFailed(NSLOCTEXT("ASInventory", "BagChangeFailed", "??? ??? ? ????. ?? ??? ??? ??? ?????."));
+		ClientInventoryActionFailed(NSLOCTEXT("ASInventory", "BagChangeFailed", "가방을 변경할 수 없습니다. 남은 보관 공간과 현재 상태를 확인하세요."));
 }
 
 void UASItemInteractionComponent::RequestSwapSlots(const int32 FromSlot, const int32 ToSlot,
@@ -397,7 +397,7 @@ void UASItemInteractionComponent::ServerSwapSlots_Implementation(const int32 Fro
 	if (IsDeadPawn(GetASController())) return;
 	if (UASInventoryComponent* Inventory = GetPlayerInventory())
 		if (!Inventory->SwapSlots(FromSlot, ToSlot, ExpectedFrom, ExpectedTo))
-			ClientInventoryActionFailed(NSLOCTEXT("ASInventory", "MoveFailed", "???? ??? ? ????. ?? ??? ??? ?????."));
+			ClientInventoryActionFailed(NSLOCTEXT("ASInventory", "MoveFailed", "아이템을 이동할 수 없습니다. 슬롯의 아이템과 남은 공간을 확인하세요."));
 }
 
 void UASItemInteractionComponent::RequestDropSlot(const int32 SlotIndex, const FGuid ExpectedItem)

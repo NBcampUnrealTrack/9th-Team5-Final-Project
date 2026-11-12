@@ -1,0 +1,9 @@
+using UnrealBuildTool;
+public class ApocalypseSurvivalEditor : ModuleRules
+{
+ public ApocalypseSurvivalEditor(ReadOnlyTargetRules Target):base(Target)
+ {
+  PCHUsage=PCHUsageMode.UseExplicitOrSharedPCHs;
+  PrivateDependencyModuleNames.AddRange(new[]{"Core","CoreUObject","Engine","UnrealEd","UMG","UMGEditor","Slate","SlateCore","Kismet","KismetCompiler","AssetRegistry","ApocalypseSurvival","ModelViewViewModel","ModelViewViewModelBlueprint"});
+ }
+}

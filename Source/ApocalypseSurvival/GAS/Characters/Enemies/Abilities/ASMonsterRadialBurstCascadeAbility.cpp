@@ -1,14 +1,35 @@
 #include "GAS/Characters/Enemies/Abilities/ASMonsterRadialBurstCascadeAbility.h"
 
+#include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
-#include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Engine/World.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
+
+namespace
+{
+	FVector ResolveComboOrigin(const FGameplayEventData* TriggerEventData, const FVector& FallbackOrigin)
+	{
+		if (!TriggerEventData || TriggerEventData->TargetData.Num() == 0)
+		{
+			return FallbackOrigin;
+		}
+
+		const FGameplayAbilityTargetData* TargetData = TriggerEventData->TargetData.Get(0);
+		if (!TargetData || TargetData->GetScriptStruct() != FGameplayAbilityTargetData_LocationInfo::StaticStruct()
+			|| !TargetData->HasEndPoint())
+		{
+			return FallbackOrigin;
+		}
+
+		const FVector ContextOrigin = TargetData->GetEndPointTransform().GetLocation();
+		return ContextOrigin.ContainsNaN() ? FallbackOrigin : ContextOrigin;
+	}
+}
 
 UASMonsterRadialBurstCascadeAbility::UASMonsterRadialBurstCascadeAbility()
 {
@@ -49,11 +70,14 @@ void UASMonsterRadialBurstCascadeAbility::ActivateAbility(const FGameplayAbility
 	}
 
 	Character->GetCharacterMovement()->StopMovementImmediately();
-	CascadeOrigin = Character->GetActorLocation();
+	CascadeOrigin = ResolveComboOrigin(TriggerEventData, Character->GetActorLocation());
+	CurrentGroupIndex = 0;
 	CurrentStageIndex = 0;
-	StartAngleDegrees = bRandomStartAngle ? FMath::FRandRange(0.0f, 60.0f) : 0.0f;
-	DestroyCurrentStageIndicators();
-	BeginCurrentStage();
+	const float DirectionSpacing = 360.0f / FMath::Max(1, DirectionCount);
+	StartAngleDegrees = bRandomStartAngle ? FMath::FRandRange(0.0f, DirectionSpacing) : 0.0f;
+	HitTargetsThisGroup.Reset();
+	DestroyCurrentGroupIndicators();
+	BeginCurrentGroup();
 }
 
 void UASMonsterRadialBurstCascadeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
@@ -66,9 +90,36 @@ void UASMonsterRadialBurstCascadeAbility::EndAbility(const FGameplayAbilitySpecH
 		Character->GetWorldTimerManager().ClearTimer(NextStageTimerHandle);
 	}
 
-	DestroyCurrentStageIndicators();
+	DestroyCurrentGroupIndicators();
+	HitTargetsThisGroup.Reset();
+	CurrentGroupIndex = 0;
 	CurrentStageIndex = 0;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicatedEndAbility, bWasCancelled);
+}
+
+void UASMonsterRadialBurstCascadeAbility::BeginCurrentGroup()
+{
+	if (!IsActive())
+	{
+		return;
+	}
+
+	CurrentStageIndex = 0;
+	HitTargetsThisGroup.Reset();
+	SpawnCurrentGroupIndicators();
+
+	if (ACharacter* Character = GetOwnerCharacter())
+	{
+		const float CurrentTelegraphDuration = CurrentGroupIndex == 0
+			? TelegraphDuration
+			: FollowupTelegraphDuration;
+		Character->GetWorldTimerManager().SetTimer(TelegraphTimerHandle, this,
+			&ThisClass::BeginCurrentStage, FMath::Max(0.05f, CurrentTelegraphDuration), false);
+	}
+	else
+	{
+		FinishComboStep(true);
+	}
 }
 
 void UASMonsterRadialBurstCascadeAbility::BeginCurrentStage()
@@ -78,32 +129,38 @@ void UASMonsterRadialBurstCascadeAbility::BeginCurrentStage()
 		return;
 	}
 
-	SpawnCurrentStageIndicators();
-	if (ACharacter* Character = GetOwnerCharacter())
+	if (CurrentStageIndex == 0)
 	{
-		Character->GetWorldTimerManager().SetTimer(TelegraphTimerHandle, this,
-			&ThisClass::ExplodeCurrentStage, FMath::Max(0.05f, TelegraphDuration), false);
-	}
-	else
-	{
-		FinishComboStep(true);
-	}
-}
-
-void UASMonsterRadialBurstCascadeAbility::ExplodeCurrentStage()
-{
-	if (!IsActive())
-	{
-		return;
+		DestroyCurrentGroupIndicators();
 	}
 
-	DestroyCurrentStageIndicators();
 	ApplyCurrentStageDamage();
-
 	++CurrentStageIndex;
+
 	if (CurrentStageIndex >= FMath::Max(1, BurstStageCount))
 	{
-		FinishComboStep(false);
+		++CurrentGroupIndex;
+		if (CurrentGroupIndex >= FMath::Clamp(SweepGroupCount, 1, FMath::Max(1, DirectionCount)))
+		{
+			FinishComboStep(false);
+			return;
+		}
+
+		if (GroupDelay <= 0.0f)
+		{
+			BeginCurrentGroup();
+			return;
+		}
+
+		if (ACharacter* Character = GetOwnerCharacter())
+		{
+			Character->GetWorldTimerManager().SetTimer(NextStageTimerHandle, this,
+				&ThisClass::BeginCurrentGroup, GroupDelay, false);
+		}
+		else
+		{
+			FinishComboStep(true);
+		}
 		return;
 	}
 
@@ -124,7 +181,7 @@ void UASMonsterRadialBurstCascadeAbility::ExplodeCurrentStage()
 	}
 }
 
-void UASMonsterRadialBurstCascadeAbility::SpawnCurrentStageIndicators()
+void UASMonsterRadialBurstCascadeAbility::SpawnCurrentGroupIndicators()
 {
 	ACharacter* Character = GetOwnerCharacter();
 	UWorld* World = Character ? Character->GetWorld() : nullptr;
@@ -133,10 +190,17 @@ void UASMonsterRadialBurstCascadeAbility::SpawnCurrentStageIndicators()
 		return;
 	}
 
+	const float MaxDistance = FMath::Max(0.0f, InitialBurstRadius)
+		+ FMath::Max(1.0f, BurstStepDistance) * FMath::Max(1, BurstStageCount);
 	for (int32 DirectionIndex = 0; DirectionIndex < FMath::Max(1, DirectionCount); ++DirectionIndex)
 	{
+		if (!IsDirectionActiveForCurrentGroup(DirectionIndex))
+		{
+			continue;
+		}
+
 		const FVector Direction = GetStageDirection(DirectionIndex);
-		const FTransform SpawnTransform(Direction.Rotation(), GetStageLocation(DirectionIndex));
+		const FTransform SpawnTransform(Direction.Rotation(), CascadeOrigin);
 		AASMonsterAttackIndicatorActor* Indicator = World->SpawnActorDeferred<AASMonsterAttackIndicatorActor>(
 			IndicatorClass, SpawnTransform, Character, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Indicator)
@@ -144,13 +208,14 @@ void UASMonsterRadialBurstCascadeAbility::SpawnCurrentStageIndicators()
 			continue;
 		}
 
-		Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Circle, BurstRadius, 0.0f, 0.0f, TelegraphDuration);
+		Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Sector, MaxDistance,
+			0.0f, 0.0f, TelegraphDuration, SectorAngleDegrees);
 		Indicator->FinishSpawning(SpawnTransform);
 		ActiveIndicators.Add(Indicator);
 	}
 }
 
-void UASMonsterRadialBurstCascadeAbility::DestroyCurrentStageIndicators()
+void UASMonsterRadialBurstCascadeAbility::DestroyCurrentGroupIndicators()
 {
 	for (TWeakObjectPtr<AASMonsterAttackIndicatorActor>& Indicator : ActiveIndicators)
 	{
@@ -173,24 +238,44 @@ void UASMonsterRadialBurstCascadeAbility::ApplyCurrentStageDamage()
 		return;
 	}
 
-	FASCombatTargetHitSet HitTargets;
+	const float OuterDistance = GetStageOuterDistance();
+	const float FrontDepth = FMath::Max(1.0f, BurstStepDistance);
+	const float HalfAngleRadians = FMath::DegreesToRadians(FMath::Clamp(SectorAngleDegrees, 1.0f, 179.0f) * 0.5f);
+	const float FrontWidth = FMath::Max(1.0f, 2.0f * OuterDistance * FMath::Tan(HalfAngleRadians));
+	const FGameplayEffectSpecHandle DamageSpec = MakeScaledDamageSpec();
+
 	for (int32 DirectionIndex = 0; DirectionIndex < FMath::Max(1, DirectionCount); ++DirectionIndex)
 	{
+		if (!IsDirectionActiveForCurrentGroup(DirectionIndex))
+		{
+			continue;
+		}
+
 		const FVector Direction = GetStageDirection(DirectionIndex);
+		FGameplayCueParameters CueParameters;
+		CueParameters.Location = CascadeOrigin + Direction * OuterDistance;
+		CueParameters.Normal = Direction;
+		CueParameters.RawMagnitude = FrontDepth;
+		CueParameters.NormalizedMagnitude = FrontWidth;
+		CueParameters.GameplayEffectLevel = CurrentStageIndex + 1;
+		ExecutePresentationCue(BurstCueTag, CueParameters);
+
 		FASCombatTargetQuery Query;
-		Query.Shape = EASCombatTargetShape::Radius;
-		Query.SearchOrigin = GetStageLocation(DirectionIndex);
-		Query.SearchRadius = FMath::Max(1.0f, BurstRadius);
+		Query.Shape = EASCombatTargetShape::Cone;
+		Query.SearchOrigin = CascadeOrigin;
+		Query.Direction = Direction;
+		Query.SearchRadius = OuterDistance;
+		Query.AngleDegrees = FMath::Clamp(SectorAngleDegrees, 1.0f, 179.0f);
 		Query.Instigator = Character;
 		Query.Domain = EASCombatTargetDomain::ActorOnly;
 		Query.bCanHitPlayers = bCanHitPlayers;
 
 		FASCombatImpactContext ImpactContext;
 		ImpactContext.Preset = ImpactPreset;
-		ImpactContext.HitLocation = Query.SearchOrigin;
+		ImpactContext.HitLocation = CueParameters.Location;
 		ImpactContext.HitDirection = Direction;
-		const FGameplayEffectSpecHandle DamageSpec = MakeScaledDamageSpec();
-		CombatTargets->ResolveAndApply(Query, MakeArrayView(&DamageSpec, 1), ImpactContext, &HitTargets);
+		CombatTargets->ResolveAndApply(Query, MakeArrayView(&DamageSpec, 1),
+			ImpactContext, &HitTargetsThisGroup);
 	}
 }
 
@@ -207,11 +292,16 @@ FGameplayEffectSpecHandle UASMonsterRadialBurstCascadeAbility::MakeScaledDamageS
 	return DamageSpec;
 }
 
-FVector UASMonsterRadialBurstCascadeAbility::GetStageLocation(const int32 DirectionIndex) const
+bool UASMonsterRadialBurstCascadeAbility::IsDirectionActiveForCurrentGroup(const int32 DirectionIndex) const
 {
-	const float Distance = FMath::Max(0.0f, InitialBurstRadius)
-		+ FMath::Max(0.0f, BurstStepDistance) * CurrentStageIndex;
-	return CascadeOrigin + GetStageDirection(DirectionIndex) * Distance;
+	const int32 SafeGroupCount = FMath::Clamp(SweepGroupCount, 1, FMath::Max(1, DirectionCount));
+	return DirectionIndex % SafeGroupCount == CurrentGroupIndex;
+}
+
+float UASMonsterRadialBurstCascadeAbility::GetStageOuterDistance() const
+{
+	return FMath::Max(0.0f, InitialBurstRadius)
+		+ FMath::Max(1.0f, BurstStepDistance) * (CurrentStageIndex + 1);
 }
 
 FVector UASMonsterRadialBurstCascadeAbility::GetStageDirection(const int32 DirectionIndex) const

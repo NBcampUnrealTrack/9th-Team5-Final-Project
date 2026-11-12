@@ -5,6 +5,7 @@
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "GameplayTagContainer.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetable.h"
+#include "Engine/StreamableManager.h"
 #include "ASPlayerCharacter.generated.h"
 
 class UASAbilitySet;
@@ -18,6 +19,7 @@ struct FOnAttributeChangeData;
 class UInputAction;
 class UInputMappingContext;
 class UGameplayAbility;
+class USkeletalMesh;
 class UAnimInstance;
 class UAnimMontage;
 class UASItemDefinition;
@@ -204,6 +206,7 @@ public:
 	}
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** ASC 연결이 끝난 뒤. 체력과 사망 태그 구독을 여기서 건다. */
@@ -266,6 +269,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Equipment")
 	TMap<FName, float> EquippedWeaponScaleBySocket;
 	
+	/**
+	 * 외형 메시(EquipmentAttach 태그 메시)에 넣을 메시. Soft 참조라 로스터가 로드돼도 같이 로드되지 않는다.
+	 * 비어 있으면 BP 컴포넌트에 지정된 메시를 그대로 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	TSoftObjectPtr<USkeletalMesh> VisualMeshAsset;
+
+	/** 외형 메시에 넣을 애님 BP (리타겟 ABP). 애님 BP도 리타게터 → IK Rig → 미리보기 메시로 외형을 끌고 오므로 Soft로 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	TSoftClassPtr<UAnimInstance> VisualAnimClass;
+	
 	/** 부활에 걸리는 시간 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "0.1", Units = "s"))
 	float ReviveDuration = 5.f;
@@ -324,6 +338,15 @@ private:
 
 	void InitAbilitySystemFromPlayerState();
 	void UnbindDeathDelegates();
+	
+	/** 외형 메시와 애님 BP를 비동기로 불러온다. 모든 머신에서 각자 부른다. */
+	void LoadVisualMeshAsync();
+
+	/** 비동기 로드가 끝나면 외형 메시에 적용한다. 서버는 먼저 붙은 무기를 외형 손으로 옮긴다. */
+	void OnVisualMeshLoaded();
+
+	/** 로드 중인 외형 에셋 핸들. 캐릭터가 사라질 때 취소한다. */
+	TSharedPtr<FStreamableHandle> VisualMeshLoadHandle;
 
 	/**
 	 * 서버 전용. 체력이 0 이 되면 ASC 에 GameplayEvent.Death 를 보낸다. Lyra 와 같다.

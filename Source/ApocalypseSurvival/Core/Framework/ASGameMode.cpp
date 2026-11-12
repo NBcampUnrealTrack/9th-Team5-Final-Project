@@ -30,7 +30,7 @@
 #include "AbilitySystemGlobals.h"
 #include "GameplayEffect.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
-#include "MapSystem/Zone/Manager/ASMapGameFlowComponent.h"
+#include "MapSystem/Zone/ASMapGameFlowComponent.h"
 #include "MapSystem/Vision/ASVisionSetupComponent.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"

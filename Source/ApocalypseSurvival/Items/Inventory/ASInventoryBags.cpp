@@ -7,6 +7,7 @@
 #include "GAS/ASAbilityTags.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Inventory/ASInventorySlotPolicy.h"
 #include "Items/GAS/ASItemAbilityLibrary.h"
 
 bool UASInventoryComponent::IsPlayerInventory() const
@@ -78,7 +79,7 @@ bool UASInventoryComponent::ChangeEquippedBag(UASItemInstance* NewBag, APawn* Av
 		if (Item == Previous)
 			Slot = PreferredReturnSlot != INDEX_NONE ? PreferredReturnSlot : (NewBag ? NewBag->InventorySlot : INDEX_NONE);
 		else if (Slot < 0) continue; // Weapon equipment is independent of bag capacity.
-		if (Slot >= 0 && Slot < NewLimit && !Occupied.Contains(Slot))
+		if (ASInventorySlotPolicy::Allows(Item->GetItemDefinition(), Slot, QuickSlotCount) && Slot < NewLimit && !Occupied.Contains(Slot))
 		{
 			Positions.Add(Item, Slot);
 			Occupied.Add(Slot);
@@ -87,7 +88,7 @@ bool UASInventoryComponent::ChangeEquippedBag(UASItemInstance* NewBag, APawn* Av
 	}
 	for (UASItemInstance* Item : Relocate)
 	{
-		int32 Slot = 0;
+		int32 Slot = ASInventorySlotPolicy::FirstSlot(Item->GetItemDefinition(), QuickSlotCount);
 		while (Occupied.Contains(Slot)) ++Slot;
 		if (Slot >= NewLimit) return false;
 		Positions.Add(Item, Slot);

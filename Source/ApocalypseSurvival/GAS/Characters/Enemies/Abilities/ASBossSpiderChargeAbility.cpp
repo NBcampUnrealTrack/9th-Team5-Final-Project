@@ -12,12 +12,28 @@
 #include "Components/ActorComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
+
+namespace
+{
+    FVector GetCharacterGroundLocation(const ACharacter& Character)
+    {
+        FVector Location = Character.GetActorLocation();
+        if (const UCapsuleComponent* Capsule = Character.GetCapsuleComponent())
+        {
+            Location.Z -= Capsule->GetScaledCapsuleHalfHeight();
+        }
+        return Location;
+    }
+}
 
 UASBossSpiderChargeAbility::UASBossSpiderChargeAbility()
 {
@@ -72,6 +88,8 @@ void UASBossSpiderChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandl
     bCleanupComplete = false;
     HitTargets.Reset();
     bRecoveryStarted = false;
+    NextChargeDustDistance = 0.0f;
+    bNextChargeDustRight = false;
     ApplyLockedFacing();
     Monster->GetWorldTimerManager().SetTimer(FacingTimerHandle, this, &UASBossSpiderChargeAbility::ApplyLockedFacing,
         FMath::Max(0.005f, Config->StepInterval), true);
@@ -170,7 +188,9 @@ void UASBossSpiderChargeAbility::BeginChargeMovement()
 
     AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
     const FASBossSpiderChargeConfig* Config = bHasActiveConfig ? &ActiveConfig : nullptr;
-    if (!IsValid(Monster) || !Config || !IsChargeTargetValid(LockedTarget.Get()))
+    // 타깃별 전제 조건(WebBound 등)은 Ability 활성화 전에만 검사한다.
+    // 한번 커밋되어 방향과 이동 거리가 잠긴 돌진은 이후 타깃 상태가 바뀌어도 취소하지 않는다.
+    if (!IsValid(Monster) || !Config)
     {
         CancelCharge();
         return;
@@ -181,6 +201,13 @@ void UASBossSpiderChargeAbility::BeginChargeMovement()
     DestroyChargeIndicator();
     Monster->ForceNetUpdate();
     StartActionPresentation();
+
+    // 부착형 연속 방출기는 빠른 텔레포트 이동에서 꼬리 먼지처럼 보이고,
+    // GPU 첫 프레임/컬링 시점에 따라 시작 구간이 비는 문제가 있었다.
+    // Launch 자세가 시작되는 즉시 양쪽 발 위치에 독립적인 1회성 버스트를 만든다.
+    EmitChargeFootstepDust(*Config, *Monster, 0.0f, -1.0f);
+    EmitChargeFootstepDust(*Config, *Monster, 0.0f, 1.0f);
+    NextChargeDustDistance = FMath::Max(25.0f, ChargeDustStepSpacing);
 
     if (Config->MovementStartDelay <= 0.0f)
     {
@@ -201,7 +228,7 @@ void UASBossSpiderChargeAbility::StartChargeMovement()
 
     AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
     const FASBossSpiderChargeConfig* Config = bHasActiveConfig ? &ActiveConfig : nullptr;
-    if (!IsValid(Monster) || !Config || !IsChargeTargetValid(LockedTarget.Get()))
+    if (!IsValid(Monster) || !Config)
     {
         CancelCharge();
         return;
@@ -242,6 +269,19 @@ void UASBossSpiderChargeAbility::TickChargeMovement()
     // 일반 충돌 Sweep은 사용하지 않는다. 플레이어, 알, 몬스터, 트랩을 통과해야 한다.
     NextLocation = ProjectChargeLocationToGround(NextLocation, *Config, *Monster);
     Monster->SetActorLocation(NextLocation, false, nullptr, ETeleportType::TeleportPhysics);
+
+    const float UpdatedTravelledDistance = FVector::DotProduct(
+        NextLocation - ChargeStartLocation, LockedChargeDirection);
+    const float SafeDustSpacing = FMath::Max(25.0f, ChargeDustStepSpacing);
+    while (NextChargeDustDistance <= ResolvedTravelDistance
+        && UpdatedTravelledDistance >= NextChargeDustDistance)
+    {
+        EmitChargeFootstepDust(*Config, *Monster, NextChargeDustDistance,
+            bNextChargeDustRight ? 1.0f : -1.0f);
+        bNextChargeDustRight = !bNextChargeDustRight;
+        NextChargeDustDistance += SafeDustSpacing;
+    }
+
     ApplyLockedFacing();
     ApplyChargeDamage(*Config, *Monster);
 }
@@ -264,6 +304,12 @@ void UASBossSpiderChargeAbility::BeginRecovery()
 
     Monster->GetWorldTimerManager().ClearTimer(MovementTimerHandle);
     Monster->GetWorldTimerManager().ClearTimer(MovementTimeoutTimerHandle);
+    FGameplayCueParameters StopCueParameters;
+    StopCueParameters.Location = GetCharacterGroundLocation(*Monster);
+    StopCueParameters.Normal = FVector::UpVector;
+    StopCueParameters.RawMagnitude = 220.0f;
+    ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Stop, StopCueParameters);
+
     ResolveEndOverlap(*Config, *Monster);
     Monster->ForceNetUpdate();
     StartRecoveryPresentation();
@@ -324,6 +370,8 @@ void UASBossSpiderChargeAbility::CleanupCharge(const bool bWasCancelled)
     LockedTarget.Reset();
     HitTargets.Reset();
     ResolvedTravelDistance = 0.0f;
+    NextChargeDustDistance = 0.0f;
+    bNextChargeDustRight = false;
     bHasActiveConfig = false;
     bRecoveryStarted = false;
     OnChargeFinished(bWasCancelled);
@@ -521,6 +569,28 @@ FVector UASBossSpiderChargeAbility::ProjectChargeLocationToGround(const FVector&
         GroundHit.ImpactPoint.Z + CapsuleHalfHeight + FMath::Max(0.0f, Config.GroundClearance));
 }
 
+void UASBossSpiderChargeAbility::EmitChargeFootstepDust(const FASBossSpiderChargeConfig& Config,
+    const AASMonsterCharacter& Monster, const float DistanceAlongPath, const float LateralSign)
+{
+    const FVector RightDirection = FVector::CrossProduct(FVector::UpVector, LockedChargeDirection).GetSafeNormal();
+    FVector CandidateLocation = ChargeStartLocation
+        + LockedChargeDirection * (DistanceAlongPath - FMath::Max(0.0f, ChargeDustRearOffset))
+        + RightDirection * (FMath::Sign(LateralSign) * FMath::Max(0.0f, ChargeDustLateralOffset));
+
+    CandidateLocation = ProjectChargeLocationToGround(CandidateLocation, Config, Monster);
+    if (const UCapsuleComponent* Capsule = Monster.GetCapsuleComponent())
+    {
+        CandidateLocation.Z -= Capsule->GetScaledCapsuleHalfHeight();
+    }
+    CandidateLocation.Z += 3.0f;
+
+    FGameplayCueParameters DustCueParameters;
+    DustCueParameters.Location = CandidateLocation;
+    DustCueParameters.Normal = FVector::UpVector;
+    DustCueParameters.RawMagnitude = 1.0f;
+    ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Move, DustCueParameters);
+}
+
 void UASBossSpiderChargeAbility::SpawnChargeIndicator(const FASBossSpiderChargeConfig& Config,
     AASMonsterCharacter& Monster)
 {
@@ -595,7 +665,87 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
     ImpactContext.Preset = Config.ImpactPreset;
     ImpactContext.HitLocation = Monster.GetActorLocation();
     ImpactContext.HitDirection = LockedChargeDirection;
-    CombatTargets->ResolveAndApply(Query, MakeArrayView(EffectSpecs), ImpactContext, &HitTargets);
+    const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(
+        Query, MakeArrayView(EffectSpecs), ImpactContext, &HitTargets);
+    for (AActor* HitActor : Result.ActorTargets)
+    {
+        if (IsValid(HitActor))
+        {
+            FGameplayCueParameters ImpactCueParameters;
+            if (const ACharacter* HitCharacter = Cast<ACharacter>(HitActor))
+            {
+                ImpactCueParameters.Location = GetCharacterGroundLocation(*HitCharacter);
+            }
+            else
+            {
+                ImpactCueParameters.Location = HitActor->GetActorLocation();
+            }
+            ImpactCueParameters.Normal = FVector::UpVector;
+            ImpactCueParameters.RawMagnitude = 350.0f;
+            ExecuteChargeImpactPresentation(ImpactCueParameters);
+
+            ApplyPlayerKnockback(*HitActor, Config);
+        }
+    }
+}
+
+void UASBossSpiderChargeAbility::ExecuteChargeImpactPresentation(
+    const FGameplayCueParameters& CueParameters)
+{
+    ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Impact, CueParameters);
+}
+
+void UASBossSpiderChargeAbility::ApplyPlayerKnockback(AActor& Target,
+    const FASBossSpiderChargeConfig& Config) const
+{
+    ACharacter* TargetCharacter = Cast<ACharacter>(&Target);
+    UCharacterMovementComponent* Movement = TargetCharacter ? TargetCharacter->GetCharacterMovement() : nullptr;
+    if (!Movement || Config.PlayerKnockbackDistance <= 0.0f)
+    {
+        return;
+    }
+
+    FVector Direction = LockedChargeDirection.GetSafeNormal2D();
+    if (Direction.IsNearlyZero())
+    {
+        const ACharacter* Monster = GetOwnerCharacter();
+        Direction = Monster
+            ? (TargetCharacter->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D()
+            : FVector::ForwardVector;
+    }
+
+    TSharedPtr<FRootMotionSource_JumpForce> Knockback = MakeShared<FRootMotionSource_JumpForce>();
+    Knockback->InstanceName = TEXT("BossSpiderChargeKnockback");
+    Knockback->AccumulateMode = ERootMotionAccumulateMode::Override;
+    Knockback->Priority = 500;
+    Knockback->Duration = FMath::Max(0.05f, Config.PlayerKnockbackDuration);
+    Knockback->Rotation = Direction.Rotation();
+    Knockback->Distance = Config.PlayerKnockbackDistance;
+    Knockback->Height = FMath::Max(0.0f, Config.PlayerKnockbackHeight);
+    Knockback->bDisableTimeout = false;
+    Knockback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+    Knockback->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+
+    if (AController* TargetController = TargetCharacter->GetController())
+    {
+        TargetController->StopMovement();
+    }
+    Movement->StopMovementImmediately();
+
+    // Impact reaction의 State.Staggered가 먼저 적용된 뒤에도 넉백이 이동 모드를
+    // 명시적으로 소유한다. 지상 여부 조건을 두면 MOVE_None에서 영원히 실패한다.
+    Movement->SetMovementMode(Config.PlayerKnockbackHeight > 0.0f ? MOVE_Falling : MOVE_Walking);
+
+    const uint16 RootMotionSourceId = Movement->ApplyRootMotionSource(Knockback);
+    if (RootMotionSourceId == static_cast<uint16>(ERootMotionSourceID::Invalid))
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("[BossSpiderCharge] Failed to apply player knockback Root Motion to %s."),
+            *GetNameSafe(TargetCharacter));
+        return;
+    }
+
+    TargetCharacter->ForceNetUpdate();
 }
 
 FGameplayEffectSpecHandle UASBossSpiderChargeAbility::MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const

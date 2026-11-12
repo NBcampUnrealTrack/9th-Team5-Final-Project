@@ -164,6 +164,15 @@ void UASInventoryViewModel::MoveSlot(int32 From, int32 To, FGuid ExpectedFrom, F
 {
 	if (!IsPlayerSource() || !Interaction.IsValid() || !ExpectedFrom.IsValid() || From == To
 		|| !MatchesSlot(From, ExpectedFrom) || !MatchesSlot(To, ExpectedTo)) return;
+	ClearFeedback();
+	const UASItemInstance* FromItem = Inventory->GetItemAtSlot(From);
+	const UASItemInstance* ToItem = Inventory->GetItemAtSlot(To);
+	if ((To >= 0 && !Inventory->CanPlaceItemAtSlot(FromItem->GetItemDefinition(), To))
+		|| (ToItem && From >= 0 && !Inventory->CanPlaceItemAtSlot(ToItem->GetItemDefinition(), From)))
+	{
+		HandleActionFailed(NSLOCTEXT("ASInventory", "QuickSlotUsableItemsOnly", "퀵슬롯에는 무기, 가방, 소비 아이템만 등록할 수 있습니다."));
+		return;
+	}
 	if (To == UASInventoryComponent::WeaponSlotIndex)
 	{
 		const UASItemSlotViewModel* Source = GetSlot(From);

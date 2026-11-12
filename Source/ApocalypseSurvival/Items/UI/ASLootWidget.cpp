@@ -25,11 +25,6 @@
 #include "GameFramework/PlayerController.h"
 #include "Relics/Data/ASRelicDefinition.h"
 
-namespace
-{
-	constexpr float LootTileSize = 72.f;
-	constexpr float LootTileSpacing = 6.f;
-}
 
 UASLootWidget::UASLootWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -39,32 +34,6 @@ UASLootWidget::UASLootWidget(const FObjectInitializer& ObjectInitializer)
 
 TSharedRef<SWidget> UASLootWidget::RebuildWidget()
 {
-	if (UUniformGridPanel* Grid = Cast<UUniformGridPanel>(ItemList))
-	{
-		if (UScrollBox* Scroll = Cast<UScrollBox>(Grid->GetParent()))
-		{
-			const FMargin ListPadding = CastChecked<UScrollBoxSlot>(Grid->Slot)->GetPadding();
-			Grid->RemoveFromParent();
-			// UniformGrid divides all allotted space between rows/columns. Fixed tiles instead
-			// wrap without distributing leftover space into the cards or their gaps.
-			UWrapBox* Tiles = WidgetTree->ConstructWidget<UWrapBox>();
-			Tiles->SetExplicitWrapSize(false);
-			Tiles->SetInnerSlotPadding(FVector2D(LootTileSpacing));
-			Tiles->SetHorizontalAlignment(HAlign_Left);
-			USizeBox* ListWidth = WidgetTree->ConstructWidget<USizeBox>();
-			const int32 MaxColumns = FMath::Max(1, Columns);
-			ListWidth->SetWidthOverride(MaxColumns * LootTileSize + (MaxColumns - 1) * LootTileSpacing);
-			ListWidth->SetContent(Tiles);
-			UScrollBoxSlot* ListSlot = CastChecked<UScrollBoxSlot>(Scroll->AddChild(ListWidth));
-			ListSlot->SetPadding(ListPadding);
-			ListSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-			ListSlot->SetHorizontalAlignment(HAlign_Left);
-			ListSlot->SetVerticalAlignment(VAlign_Top);
-			ItemList = Tiles;
-			// SetLootContext may have already populated the authored grid.
-			RenderedSlotCount = INDEX_NONE;
-		}
-	}
 	return Super::RebuildWidget();
 }
 
@@ -98,17 +67,6 @@ void UASLootWidget::NativeConstruct()
 	for (UWidget* Parent = ItemList ? ItemList->GetParent() : nullptr; Parent; Parent = Parent->GetParent())
 	{
 		if (UScrollBox* Scroll = Cast<UScrollBox>(Parent)) Scroll->SetConsumeMouseWheel(EConsumeMouseWheel::Always);
-	}
-	if (UScrollBoxSlot* ListSlot = ItemList ? Cast<UScrollBoxSlot>(ItemList->Slot) : nullptr)
-	{
-		// Scroll the grid at its desired row height instead of stretching rows to the viewport.
-		ListSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-		ListSlot->SetVerticalAlignment(VAlign_Top);
-	}
-
-	if (UWidget* DimBackground = IsValid(WidgetTree) ? WidgetTree->FindWidget(TEXT("DimBackground")) : nullptr)
-	{
-		DimBackground->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	if (!IsValid(LootPanelSlot) && IsValid(WidgetTree))
 	{

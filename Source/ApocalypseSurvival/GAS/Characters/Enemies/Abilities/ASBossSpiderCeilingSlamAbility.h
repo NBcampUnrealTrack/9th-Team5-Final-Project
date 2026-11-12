@@ -18,6 +18,8 @@ class APOCALYPSESURVIVAL_API UASBossSpiderCeilingSlamAbility : public UASMonster
     GENERATED_BODY()
 
 public:
+	UASBossSpiderCeilingSlamAbility();
+
     virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
         const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
         const FGameplayEventData* TriggerEventData) override;
@@ -26,6 +28,10 @@ public:
         bool bReplicatedEndAbility, bool bWasCancelled) override;
 
 protected:
+	/** Combo Core asset uses this to finish immediately after the common landing impact. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Ceiling Slam|Combo")
+	bool bFinishAfterLanding = false;
+
     virtual void StartWindupPresentation() override;
     virtual void StartActionPresentation() override;
 
@@ -92,6 +98,7 @@ private:
     void StopAIMovement();
     void RestoreAIFacing();
     void RestoreCharacterMovement();
+	FGameplayEventData MakeLandingCompletionPayload() const;
 
     FASBossSpiderCeilingSlamConfig ActiveConfig;
     FASMonsterPatternEntry ActivePattern;

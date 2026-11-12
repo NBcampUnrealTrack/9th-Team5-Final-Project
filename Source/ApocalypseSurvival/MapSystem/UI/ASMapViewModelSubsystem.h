@@ -21,6 +21,16 @@ class APOCALYPSESURVIVAL_API UASMapViewModelSubsystem : public UTickableWorldSub
 	GENERATED_BODY()
 
 public:
+	/** 이 월드의 로컬 팀 시야로 필터링한 공유 마커 위치. */
+	struct FMarkerData
+	{
+		TArray<FVector> MassEnemyMarkerLocations;
+		TArray<FVector> LootChestMarkerLocations;
+	};
+
+	/** 요청할 때만 수집하며, 0.1초 동안 모든 맵 위젯이 같은 결과를 읽는다. */
+	const FMarkerData& GetMarkerData();
+
 	static UASMapViewModelSubsystem* Get(const UObject* WorldContextObject);
 
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
@@ -41,6 +51,9 @@ protected:
 private:
 	void RefreshZoneHud();
 	void UnregisterViewModels();
+
+	FMarkerData MarkerData;
+	double LastMarkerRefreshTime = -1.0;
 
 	/** 모든 구역을 잠시 벗어났을 때 HUD에 유지할 마지막 구역. */
 	FName HeldZoneId;

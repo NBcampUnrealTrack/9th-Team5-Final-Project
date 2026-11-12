@@ -39,6 +39,9 @@ protected:
     /** Activate 전과 Windup 종료 시점에 타깃의 패턴별 전제 조건을 검증한다. */
     virtual bool IsChargeTargetValid(const AActor* Target) const;
 
+    /** 일반 Charge와 CaptureCharge가 충돌 연출 Cue를 서로 다르게 실행할 수 있게 한다. */
+    virtual void ExecuteChargeImpactPresentation(const FGameplayCueParameters& CueParameters);
+
     /** 현재 AbilitySpec의 PatternId로 PatternSet RuntimeConfig를 찾아 실행 중 쓸 스냅샷을 만든다. */
     virtual bool ResolveChargeConfig(FASBossSpiderChargeConfig& OutConfig) const;
 
@@ -68,10 +71,13 @@ private:
     bool ApplyInitialBlockerSweep(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     FVector ProjectChargeLocationToGround(const FVector& CandidateLocation,
         const FASBossSpiderChargeConfig& Config, const AASMonsterCharacter& Monster) const;
+    void EmitChargeFootstepDust(const FASBossSpiderChargeConfig& Config,
+        const AASMonsterCharacter& Monster, float DistanceAlongPath, float LateralSign);
 
     void SpawnChargeIndicator(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void DestroyChargeIndicator();
     void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
+    void ApplyPlayerKnockback(AActor& Target, const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredStatusSpec(const FASBossSpiderChargeConfig& Config) const;
 
@@ -81,6 +87,8 @@ private:
     FVector ChargeStartLocation = FVector::ZeroVector;
     FVector LockedChargeDirection = FVector::ForwardVector;
     float ResolvedTravelDistance = 0.0f;
+    float NextChargeDustDistance = 0.0f;
+    bool bNextChargeDustRight = false;
 
     FASCombatTargetHitSet HitTargets;
     TWeakObjectPtr<AASMonsterAttackIndicatorActor> ActiveIndicator;
@@ -112,6 +120,21 @@ protected:
     /** 실제 C++ 이동이 끝난 뒤 급정지 Recovery를 재생한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Charge|Presentation")
     FASMonsterPresentationMontage RecoveryPresentationMontage;
+
+    /** 돌진 경로에 남기는 발구름 먼지 사이의 이동 거리(cm). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Charge|Presentation|Dust",
+        meta = (ClampMin = "25.0"))
+    float ChargeDustStepSpacing = 160.0f;
+
+    /** 중심선에서 좌우 발구름 먼지까지의 거리(cm). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Charge|Presentation|Dust",
+        meta = (ClampMin = "0.0"))
+    float ChargeDustLateralOffset = 105.0f;
+
+    /** 현재 몸체 중심보다 뒤쪽에 발구름 먼지를 놓는 거리(cm). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Charge|Presentation|Dust",
+        meta = (ClampMin = "0.0"))
+    float ChargeDustRearOffset = 65.0f;
 
     /** GA Blueprint Shell은 Cosmetic 작업만 수행한다. 반환값이나 Timer 흐름에는 관여하지 않는다. */
     UFUNCTION(BlueprintImplementableEvent, Category = "Boss Spider|Charge|Cosmetic")

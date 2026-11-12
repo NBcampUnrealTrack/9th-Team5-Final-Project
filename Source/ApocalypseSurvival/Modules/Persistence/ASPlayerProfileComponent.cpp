@@ -295,14 +295,21 @@ TArray<FASModuleInstanceData> UASPlayerProfileComponent::GetLobbyDisplayModules(
 		: LocalCollection.IsValid() ? LocalCollection->GetEquippedModules() : TArray<FASModuleInstanceData>();
 }
 
-bool UASPlayerProfileComponent::RequestEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError)
+bool UASPlayerProfileComponent::CanEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError) const
 {
 	OutError.Reset();
-	if (!bLocalProfileSubmitted || !LocalCollection.IsValid() || ModuleSyncState == EASModuleLoadoutSyncState::Pending)
+	if (!bLocalProfileSubmitted || !LocalCollection.IsValid()
+		|| ModuleSyncState == EASModuleLoadoutSyncState::NotReady || ModuleSyncState == EASModuleLoadoutSyncState::Pending)
 	{
 		OutError = TEXT("프로필 준비 또는 서버 장착 적용이 끝난 뒤 다시 시도해 주세요.");
 		return false;
 	}
+	return LocalCollection->ValidateEquipModule(SlotIndex, InstanceId, OutError);
+}
+
+bool UASPlayerProfileComponent::RequestEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError)
+{
+	if (!CanEquipModule(SlotIndex, InstanceId, OutError)) return false;
 	if (const APlayerState* State = Cast<APlayerState>(GetOwner()))
 		if (AASLobbyPlayerController* Player = Cast<AASLobbyPlayerController>(State->GetPlayerController())) Player->SetReady(false);
 	if (!LocalCollection->EquipModule(SlotIndex, InstanceId, OutError))

@@ -12,6 +12,7 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Monster_Attack_HazardSequence, "Ability.Monster.Attack.HazardSequence");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Monster_Attack_RadialVolley, "Ability.Monster.Attack.RadialVolley");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Monster_Attack_RadialBurstCascade, "Ability.Monster.Attack.RadialBurstCascade");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Monster_Attack_ConcentricBurst, "Ability.Monster.Attack.ConcentricBurst");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Monster_Attack_Radial, "Ability.Monster.Attack.Radial");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Monster_Attack_SlowField, "Ability.Monster.Attack.SlowField");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Monster_Attack_SniperBeam, "Ability.Monster.Attack.SniperBeam");
@@ -23,6 +24,8 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Monster_ComboStep_HazardSequenceFinished, "Event.Monster.ComboStep.HazardSequenceFinished");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Monster_ComboStep_RadialVolleyFinished, "Event.Monster.ComboStep.RadialVolleyFinished");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Monster_ComboStep_RadialBurstCascadeFinished, "Event.Monster.ComboStep.RadialBurstCascadeFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Monster_ComboStep_SpiderCeilingSlamFinished, "Event.Monster.ComboStep.SpiderCeilingSlamFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Monster_ComboStep_ConcentricBurstFinished, "Event.Monster.ComboStep.ConcentricBurstFinished");
 
 	UE_DEFINE_GAMEPLAY_TAG(State_Monster_Dead, "State.Monster.Dead");
 	UE_DEFINE_GAMEPLAY_TAG(State_Monster_HitReact, "State.Monster.HitReact");

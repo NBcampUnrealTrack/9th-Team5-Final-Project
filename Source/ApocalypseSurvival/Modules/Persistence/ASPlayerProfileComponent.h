@@ -36,6 +36,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Profile|Modules")
 	FText GetModuleSyncMessage() const { return ModuleSyncMessage; }
 	TArray<FASModuleInstanceData> GetLobbyDisplayModules() const;
+	bool CanEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError) const;
 	bool RequestEquipModule(int32 SlotIndex, FGuid InstanceId, FString& OutError);
 	/** Server-side checkpoint before travel/teardown and explicit saves. */
 	void FlushQuestProgress();

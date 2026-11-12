@@ -44,7 +44,60 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
         {
 			AddError(TEXT("Boss Spider StateTree DecisionInterval must be greater than zero."));
         }
-		if (!StateTreeConfig->FanPatternId.IsValid()
+
+		const FASBossSpiderTacticalMovementConfig& Movement = StateTreeConfig->TacticalMovement;
+		if (!(Movement.CloseEnterDistance < Movement.CloseExitDistance
+			&& Movement.CloseExitDistance <= Movement.FarExitDistance
+			&& Movement.FarExitDistance < Movement.FarEnterDistance))
+		{
+			AddError(TEXT("Boss Spider tactical distances must satisfy CloseEnter < CloseExit <= FarExit < FarEnter."));
+		}
+		if (Movement.MaxDuration <= 0.0f || Movement.MaxTravelDistance <= 0.0f
+			|| Movement.RepathInterval <= 0.0f || Movement.NoProgressTimeout <= 0.0f)
+		{
+			AddError(TEXT("Boss Spider tactical movement budgets must all be greater than zero."));
+		}
+		if (Movement.MaxConsecutiveSameMove < 1)
+		{
+			AddError(TEXT("Boss Spider MaxConsecutiveSameMove must be at least one."));
+		}
+
+		const FASBossSpiderCombatFacingConfig& Facing = StateTreeConfig->CombatFacing;
+		if (!(Facing.IdleTurnStopAngle < Facing.IdleTurnStartAngle))
+		{
+			AddError(TEXT("Boss Spider combat facing angles must satisfy IdleTurnStopAngle < IdleTurnStartAngle."));
+		}
+		if (Facing.IdleTurnMaxYawRate <= 0.0f || Facing.IdleTurnYawAcceleration <= 0.0f
+			|| Facing.MovingTurnRate <= 0.0f)
+		{
+			AddError(TEXT("Boss Spider combat facing turn rates and acceleration must be greater than zero."));
+		}
+		if (Facing.MinTurnCommitTime < 0.0f || Facing.MoveStartSpeed < 0.0f)
+		{
+			AddError(TEXT("Boss Spider combat facing time and movement threshold cannot be negative."));
+		}
+		if (Facing.ReverseTurnThreshold < Facing.IdleTurnStartAngle)
+		{
+			AddError(TEXT("Boss Spider ReverseTurnThreshold must be at least IdleTurnStartAngle."));
+		}
+		if (Facing.IdleTurnMaxYawRate > 92.0f + KINDA_SMALL_NUMBER)
+		{
+			Context.AddWarning(FText::FromString(
+				TEXT("Boss Spider IdleTurnMaxYawRate exceeds the current Turn Additive coverage (46 deg/s * 2.0 play rate).")));
+		}
+		if (StateTreeConfig->MaxFacingDuration <= 0.0f)
+		{
+			AddError(TEXT("Boss Spider MaxFacingDuration must be greater than zero."));
+		}
+		if (StateTreeConfig->SamePatternRepeatMultiplier < 0.0f
+			|| StateTreeConfig->RecentPatternRepeatMultiplier < 0.0f)
+		{
+			AddError(TEXT("Boss Spider repeat multipliers cannot be negative."));
+		}
+		if (!StateTreeConfig->BasicMelee1PatternId.IsValid()
+			|| !StateTreeConfig->BasicMelee2PatternId.IsValid()
+			|| !StateTreeConfig->CloseEscapePatternId.IsValid()
+			|| !StateTreeConfig->FanPatternId.IsValid()
 			|| !StateTreeConfig->ChargePatternId.IsValid()
 			|| !StateTreeConfig->WebTrapPatternId.IsValid()
 			|| !StateTreeConfig->EggSummonPatternId.IsValid()
@@ -54,22 +107,124 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
 			AddError(TEXT("Boss Spider StateTree pattern IDs must all be configured."));
         }
 
-		const auto WarnIfStateTreePatternIsNotMigrated = [&ResolvedSet, &Context](const FGameplayTag PatternId,
-            const TCHAR* PatternLabel)
-        {
-            if (PatternId.IsValid() && !ResolvedSet.FindPattern(PatternId))
-            {
-                Context.AddWarning(FText::FromString(FString::Printf(
-					TEXT("Boss Spider StateTree %s '%s' has no enabled PatternEntry yet. This is allowed during incremental pattern migration."),
-                    PatternLabel, *PatternId.ToString())));
-            }
-        };
-		WarnIfStateTreePatternIsNotMigrated(StateTreeConfig->FanPatternId, TEXT("FanPatternId"));
-		WarnIfStateTreePatternIsNotMigrated(StateTreeConfig->ChargePatternId, TEXT("ChargePatternId"));
-		WarnIfStateTreePatternIsNotMigrated(StateTreeConfig->WebTrapPatternId, TEXT("WebTrapPatternId"));
-		WarnIfStateTreePatternIsNotMigrated(StateTreeConfig->EggSummonPatternId, TEXT("EggSummonPatternId"));
-		WarnIfStateTreePatternIsNotMigrated(StateTreeConfig->CeilingSlamPatternId, TEXT("CeilingSlamPatternId"));
-		WarnIfStateTreePatternIsNotMigrated(StateTreeConfig->CaptureChargePatternId, TEXT("CaptureChargePatternId"));
+		TSet<FGameplayTag> GeneralPatternIds;
+		const auto ValidateGeneralPattern = [&ResolvedSet, &Context, &AddError, &GeneralPatternIds](
+			const FGameplayTag PatternId, const TCHAR* PatternLabel)
+		{
+			if (!PatternId.IsValid())
+			{
+				return;
+			}
+
+			if (GeneralPatternIds.Contains(PatternId))
+			{
+				AddError(FString::Printf(TEXT("Boss Spider general pattern ID '%s' is configured more than once (%s)."),
+					*PatternId.ToString(), PatternLabel));
+				return;
+			}
+			GeneralPatternIds.Add(PatternId);
+
+			const FASMonsterPatternEntry* Pattern = ResolvedSet.FindPattern(PatternId);
+			if (!Pattern)
+			{
+				Context.AddWarning(FText::FromString(FString::Printf(
+					TEXT("Boss Spider general pattern %s '%s' has no enabled PatternEntry yet. This is allowed during incremental pattern migration."),
+					PatternLabel, *PatternId.ToString())));
+				return;
+			}
+
+			if (Pattern->SelectionWeight <= KINDA_SMALL_NUMBER)
+			{
+				AddError(FString::Printf(TEXT("Boss Spider general pattern %s '%s' requires a positive SelectionWeight."),
+					PatternLabel, *PatternId.ToString()));
+			}
+			if (Pattern->MinOwnerHealthPercent > KINDA_SMALL_NUMBER
+				|| Pattern->MaxOwnerHealthPercent < 1.0f - KINDA_SMALL_NUMBER)
+			{
+				AddError(FString::Printf(TEXT("Boss Spider general pattern %s '%s' must not use a health gate."),
+					PatternLabel, *PatternId.ToString()));
+			}
+		};
+
+		ValidateGeneralPattern(StateTreeConfig->BasicMelee1PatternId, TEXT("BasicMelee1PatternId"));
+		ValidateGeneralPattern(StateTreeConfig->BasicMelee2PatternId, TEXT("BasicMelee2PatternId"));
+		ValidateGeneralPattern(StateTreeConfig->FanPatternId, TEXT("FanPatternId"));
+		ValidateGeneralPattern(StateTreeConfig->ChargePatternId, TEXT("ChargePatternId"));
+		ValidateGeneralPattern(StateTreeConfig->WebTrapPatternId, TEXT("WebTrapPatternId"));
+		ValidateGeneralPattern(StateTreeConfig->CeilingSlamPatternId, TEXT("CeilingSlamPatternId"));
+		ValidateGeneralPattern(StateTreeConfig->EggSummonPatternId, TEXT("EggSummonPatternId"));
+
+		const auto ValidateMeleeRuntimeConfig = [&ResolvedSet, &AddError](
+			const FGameplayTag PatternId, const TCHAR* PatternLabel)
+		{
+			const FASMonsterPatternEntry* Pattern = ResolvedSet.FindPattern(PatternId);
+			if (Pattern && !Pattern->RuntimeConfig.GetPtr<FASBossSpiderMeleeConfig>())
+			{
+				AddError(FString::Printf(TEXT("Boss Spider %s '%s' requires FASBossSpiderMeleeConfig."),
+					PatternLabel, *PatternId.ToString()));
+			}
+		};
+		ValidateMeleeRuntimeConfig(StateTreeConfig->BasicMelee1PatternId, TEXT("BasicMelee1PatternId"));
+		ValidateMeleeRuntimeConfig(StateTreeConfig->BasicMelee2PatternId, TEXT("BasicMelee2PatternId"));
+
+		if (StateTreeConfig->CloseEscapePatternId.IsValid())
+		{
+			if (GeneralPatternIds.Contains(StateTreeConfig->CloseEscapePatternId))
+			{
+				AddError(TEXT("Boss Spider CloseEscapePatternId must not be part of the general pattern pool."));
+			}
+
+			const FASMonsterPatternEntry* CloseEscapePattern =
+				ResolvedSet.FindPattern(StateTreeConfig->CloseEscapePatternId);
+			if (!CloseEscapePattern)
+			{
+				Context.AddWarning(FText::FromString(FString::Printf(
+					TEXT("Boss Spider CloseEscapePatternId '%s' has no enabled PatternEntry yet. This is allowed during incremental pattern migration."),
+					*StateTreeConfig->CloseEscapePatternId.ToString())));
+			}
+			else
+			{
+				if (CloseEscapePattern->SelectionWeight > KINDA_SMALL_NUMBER)
+				{
+					AddError(TEXT("Boss Spider CloseEscape must keep SelectionWeight at zero because it is pressure-only."));
+				}
+				if (!CloseEscapePattern->RuntimeConfig.GetPtr<FASBossSpiderCloseEscapeConfig>())
+				{
+					AddError(TEXT("Boss Spider CloseEscape requires FASBossSpiderCloseEscapeConfig."));
+				}
+				if (CloseEscapePattern->MinOwnerHealthPercent > KINDA_SMALL_NUMBER
+					|| CloseEscapePattern->MaxOwnerHealthPercent < 1.0f - KINDA_SMALL_NUMBER)
+				{
+					AddError(TEXT("Boss Spider CloseEscape must not use a health gate."));
+				}
+			}
+		}
+
+		if (StateTreeConfig->CaptureChargePatternId.IsValid())
+		{
+			if (GeneralPatternIds.Contains(StateTreeConfig->CaptureChargePatternId))
+			{
+				AddError(TEXT("Boss Spider CaptureChargePatternId must not be part of the general pattern pool."));
+			}
+			if (StateTreeConfig->CaptureChargePatternId.MatchesTagExact(
+				StateTreeConfig->CloseEscapePatternId))
+			{
+				AddError(TEXT("Boss Spider CaptureChargePatternId and CloseEscapePatternId must be different."));
+			}
+
+			const FASMonsterPatternEntry* CaptureChargePattern =
+				ResolvedSet.FindPattern(StateTreeConfig->CaptureChargePatternId);
+			if (!CaptureChargePattern)
+			{
+				Context.AddWarning(FText::FromString(FString::Printf(
+					TEXT("Boss Spider CaptureChargePatternId '%s' has no enabled PatternEntry yet. This is allowed during incremental pattern migration."),
+					*StateTreeConfig->CaptureChargePatternId.ToString())));
+			}
+			else if (CaptureChargePattern->SelectionWeight > KINDA_SMALL_NUMBER)
+			{
+				AddError(TEXT("Boss Spider CaptureCharge must keep SelectionWeight at zero because it is Event-only."));
+			}
+		}
     }
 
     for (const FASMonsterPatternEntry& Entry : ResolvedSet.PatternEntries)
@@ -78,6 +233,59 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
         {
             continue;
         }
+
+		if (const FASBossSpiderMeleeConfig* MeleeConfig =
+			Entry.RuntimeConfig.GetPtr<FASBossSpiderMeleeConfig>())
+		{
+			if (!MeleeConfig->DamageEffectClass)
+			{
+				AddError(FString::Printf(TEXT("BasicMelee pattern '%s' requires DamageEffectClass."),
+					*Entry.PatternId.ToString()));
+			}
+			if (MeleeConfig->MontagePlayRate <= 0.0f
+				|| MeleeConfig->FacingTrackingDuration < 0.0f
+				|| MeleeConfig->MinimumFacingLockLeadTime < 0.0f
+				|| MeleeConfig->FacingUpdateInterval <= 0.0f
+				|| MeleeConfig->MaxHitWaitTime <= 0.0f
+				|| MeleeConfig->RecoveryTime < 0.0f)
+			{
+				AddError(FString::Printf(TEXT("BasicMelee pattern '%s' has invalid play rate, tracking, facing-lock, hit-wait, or recovery timing."),
+					*Entry.PatternId.ToString()));
+			}
+			if (MeleeConfig->HitRadius <= 0.0f
+				|| MeleeConfig->HitAngleDegrees < 1.0f || MeleeConfig->HitAngleDegrees > 360.0f)
+			{
+				AddError(FString::Printf(TEXT("BasicMelee pattern '%s' requires a positive HitRadius and HitAngleDegrees in [1, 360]."),
+					*Entry.PatternId.ToString()));
+			}
+		}
+
+		if (const FASBossSpiderCloseEscapeConfig* CloseEscapeConfig =
+			Entry.RuntimeConfig.GetPtr<FASBossSpiderCloseEscapeConfig>())
+		{
+			if (!(CloseEscapeConfig->PressureEnterDistance < CloseEscapeConfig->PressureExitDistance))
+			{
+				AddError(FString::Printf(TEXT("CloseEscape pattern '%s' requires PressureEnterDistance < PressureExitDistance."),
+					*Entry.PatternId.ToString()));
+			}
+			if (CloseEscapeConfig->RequiredPressureDuration < 0.0f
+				|| CloseEscapeConfig->EscapeCooldown < 0.0f
+				|| CloseEscapeConfig->TravelDuration <= 0.0f
+				|| CloseEscapeConfig->RecoveryTime < 0.0f)
+			{
+				AddError(FString::Printf(TEXT("CloseEscape pattern '%s' has invalid pressure, cooldown, movement, or recovery timing."),
+					*Entry.PatternId.ToString()));
+			}
+			if (CloseEscapeConfig->TravelDistance <= 0.0f
+				|| CloseEscapeConfig->MinimumTravelDistance < 0.0f
+				|| CloseEscapeConfig->MinimumTravelDistance > CloseEscapeConfig->TravelDistance
+				|| CloseEscapeConfig->ArcHeight < 0.0f
+				|| CloseEscapeConfig->BlockerSafetyPadding < 0.0f)
+			{
+				AddError(FString::Printf(TEXT("CloseEscape pattern '%s' has invalid movement distance or safety geometry."),
+					*Entry.PatternId.ToString()));
+			}
+		}
 
         if (const FASBossSpiderWebTrapConfig* WebTrapConfig =
             Entry.RuntimeConfig.GetPtr<FASBossSpiderWebTrapConfig>())

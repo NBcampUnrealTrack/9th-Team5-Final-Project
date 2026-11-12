@@ -2,12 +2,14 @@
 
 #include "AIController.h"
 #include "AbilitySystemComponent.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystemInterface.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/BossSpider/ASBossSpiderCeilingWebTether.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -20,8 +22,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
-#include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
+#include "Skills/ASSkillTags.h"
 
 namespace
 {
@@ -31,6 +33,11 @@ namespace
         const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
         return Capsule ? Capsule->GetScaledCapsuleRadius() : 0.0f;
     }
+}
+
+UASBossSpiderCeilingSlamAbility::UASBossSpiderCeilingSlamAbility()
+{
+	CompletionEventTag = ASGameplayTags::Event_Monster_ComboStep_SpiderCeilingSlamFinished;
 }
 
 void UASBossSpiderCeilingSlamAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -117,7 +124,7 @@ bool UASBossSpiderCeilingSlamAbility::ResolveCeilingSlamConfig(FASBossSpiderCeil
         return false;
     }
 
-    for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+    const auto TryResolvePattern = [&Definition, &OutConfig, &OutPattern](const FGameplayTag& PatternId)
     {
         FASMonsterPatternEntry Pattern;
         if (Definition->PatternSet->ResolvePatternConfig(PatternId, Pattern))
@@ -129,7 +136,26 @@ bool UASBossSpiderCeilingSlamAbility::ResolveCeilingSlamConfig(FASBossSpiderCeil
                 return true;
             }
         }
+        return false;
+    };
+
+    for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+    {
+        if (TryResolvePattern(PatternId))
+        {
+            return true;
+        }
     }
+
+    // A Combo-owned core step is granted through MonsterDefinition, not PatternSet.
+    // It therefore has no PatternId DynamicAbilityTag and must resolve the public pattern explicitly.
+    const FGameplayTag CeilingSlamPatternId = FGameplayTag::RequestGameplayTag(
+        TEXT("Ability.Monster.Attack.Spider.CeilingSlam"), false);
+    if (CeilingSlamPatternId.IsValid() && TryResolvePattern(CeilingSlamPatternId))
+    {
+        return true;
+    }
+
     return false;
 }
 
@@ -330,6 +356,12 @@ void UASBossSpiderCeilingSlamAbility::LandAndApplyImpact()
     ExecutePresentationCue(ASBossSpiderPresentationTags::CeilingSlam_Land, CueParameters);
 
     ApplyRadialDamage(ActiveConfig.LandingRadius, 1.0f, true);
+	if (bFinishAfterLanding)
+	{
+		FinishCeilingSlam();
+		return;
+	}
+
     BeginRecovery();
     BeginNextShockwave();
 }
@@ -417,8 +449,22 @@ void UASBossSpiderCeilingSlamAbility::FinishCeilingSlam()
 {
     if (IsActive())
     {
-        FinishComboStep(false);
+        const FGameplayEventData CompletionPayload = MakeLandingCompletionPayload();
+        FinishComboStep(false, &CompletionPayload);
     }
+}
+
+FGameplayEventData UASBossSpiderCeilingSlamAbility::MakeLandingCompletionPayload() const
+{
+	FGameplayEventData CompletionPayload;
+	FGameplayAbilityTargetData_LocationInfo* LocationData = new FGameplayAbilityTargetData_LocationInfo();
+	LocationData->SourceLocation.LocationType = EGameplayAbilityTargetingLocationType::LiteralTransform;
+	LocationData->SourceLocation.LiteralTransform = FTransform(RiseOrigin);
+	LocationData->TargetLocation.LocationType = EGameplayAbilityTargetingLocationType::LiteralTransform;
+	LocationData->TargetLocation.LiteralTransform = FTransform(LockedLandingLocation);
+	CompletionPayload.TargetData.Add(LocationData);
+	CompletionPayload.Target = LockedTarget.Get();
+	return CompletionPayload;
 }
 
 void UASBossSpiderCeilingSlamAbility::CancelCeilingSlam()

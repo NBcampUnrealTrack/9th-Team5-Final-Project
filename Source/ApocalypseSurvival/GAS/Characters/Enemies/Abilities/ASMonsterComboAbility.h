@@ -6,32 +6,72 @@
 
 class UAbilityTask_WaitGameplayEvent;
 
-/** 콤보에서 실행할 재사용 Ability 한 단계의 데이터다. */
+/** Legacy sequential combo entry. Kept so existing combo assets remain valid. */
 USTRUCT(BlueprintType)
 struct FASMonsterComboStep
 {
 	GENERATED_BODY()
 
-	/** 보스에게 부여된 개별 Ability의 고유 공격 태그. Ability.Monster.Attack 같은 상위 태그는 사용하지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (Categories = "Ability.Monster.Attack"))
 	FGameplayTag AbilityTag;
 
-	/** 해당 Ability가 정상 종료 시 전송하는 완료 이벤트 태그. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (Categories = "Event"))
 	FGameplayTag CompletionEventTag;
 
-	/** 이전 단계가 끝난 후 다음 Ability를 시작하기 전에 기다리는 시간. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (ClampMin = "0.0", Units = "s"))
 	float TransitionDelay = 0.0f;
 
-	/** 완료 이벤트가 오지 않으면 콤보를 취소하는 최대 대기 시간. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (ClampMin = "0.01", Units = "s"))
 	float Timeout = 3.0f;
 };
 
+/** Selects a single fixed step or one weighted variant for a combo stage. */
+UENUM(BlueprintType)
+enum class EASMonsterComboStageSelectionMode : uint8
+{
+	Single,
+	WeightedRandom
+};
+
+/** A candidate ability for a combo stage. */
+USTRUCT(BlueprintType)
+struct FASMonsterComboVariant
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (Categories = "Ability.Monster.Attack"))
+	FGameplayTag AbilityTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (Categories = "Event"))
+	FGameplayTag CompletionEventTag;
+
+	/** Used only by WeightedRandom. A value of zero excludes this candidate. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (ClampMin = "0.0"))
+	float Weight = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (ClampMin = "0.01", Units = "s"))
+	float Timeout = 3.0f;
+};
+
+/** One logical combo stage. A stage resolves to exactly one ability on the server. */
+USTRUCT(BlueprintType)
+struct FASMonsterComboStage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo")
+	EASMonsterComboStageSelectionMode SelectionMode = EASMonsterComboStageSelectionMode::Single;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (TitleProperty = "AbilityTag"))
+	TArray<FASMonsterComboVariant> Variants;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo", meta = (ClampMin = "0.0", Units = "s"))
+	float TransitionDelay = 0.0f;
+};
+
 /**
- * TArray에 설정한 임의 개수의 몬스터 Ability를 순서대로 실행하는 상위 콤보 Ability.
- * 개별 공격은 재사용 가능하고, 이 Ability는 순서·전환·타임아웃만 관리한다.
+ * A server-authoritative composite monster ability.
+ * ComboStages is the current data model. ComboSteps is a legacy fallback for existing assets.
  */
 UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API UASMonsterComboAbility : public UASMonsterPatternAbility
@@ -55,12 +95,18 @@ public:
 		bool bWasCancelled) override;
 
 protected:
-	/** 순서대로 실행할 콤보 단계. 2개 이상으로 제한하지 않는다. */
+	/** Preferred Stage-based data. When empty, ComboSteps is used for backwards compatibility. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Monster|Combo", meta = (TitleProperty = "SelectionMode"))
+	TArray<FASMonsterComboStage> ComboStages;
+
+	/** Existing linear combo data. Do not remove until existing assets are migrated. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Monster|Combo", meta = (TitleProperty = "AbilityTag"))
 	TArray<FASMonsterComboStep> ComboSteps;
 
 private:
 	void StartNextStep();
+	bool ResolveStepForIndex(int32 StepIndex, FASMonsterComboStep& OutStep);
+	bool ActivateStepWithPayload(const FASMonsterComboStep& Step);
 	void BeginWaitingForStep(const FASMonsterComboStep& Step);
 	void StopWaitingForStep();
 	void CancelActiveStep();
@@ -73,6 +119,9 @@ private:
 
 	int32 ActiveStepIndex = INDEX_NONE;
 	FGameplayTag ActiveStepAbilityTag;
+	FASMonsterComboStep ActiveStep;
+	FGameplayEventData PendingStepPayload;
+	bool bHasPendingStepPayload = false;
 	FTimerHandle StepTimeoutTimerHandle;
 	FTimerHandle TransitionTimerHandle;
 
