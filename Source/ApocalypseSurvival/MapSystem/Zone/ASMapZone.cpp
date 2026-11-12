@@ -9,6 +9,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Items/Loot/ASLootDefinition.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "MapSystem/Shared/ASMapPolygonAreaComponent.h"
@@ -151,6 +152,16 @@ TArray<FASZoneSpawnPointEntry> AASMapZone::GetSpawnPointEntries() const
 	return Result;
 }
 
+TArray<FASZoneChestPointEntry> AASMapZone::GetChestSpawnPointEntries() const
+{
+	TArray<FASZoneChestPointEntry> Result = ChestSpawnPoints;
+	for (FASZoneChestPointEntry& Point : Result)
+	{
+		Point.Transform = Point.Transform * GetActorTransform();
+	}
+	return Result;
+}
+
 void AASMapZone::ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWarnings) const
 {
 	if (ZoneId.IsNone())
@@ -167,6 +178,7 @@ void AASMapZone::ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWa
 	}
 	ValidateArea(OutErrors);
 	ValidateSpawnPoints(OutWarnings);
+	ValidateChestSpawnPoints(OutWarnings);
 }
 
 void AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
@@ -197,6 +209,24 @@ void AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
 	}
 }
 
+void AASMapZone::ValidateChestSpawnPoints(TArray<FString>& OutWarnings) const
+{
+	for (int32 Index = 0; Index < ChestSpawnPoints.Num(); ++Index)
+	{
+		const FASZoneChestPointEntry& Point = ChestSpawnPoints[Index];
+		if (!ContainsLocation((Point.Transform * GetActorTransform()).GetLocation()))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestSpawnPoints[%d] is outside the zone area."),
+				*ZoneId.ToString(), Index));
+		}
+		if (Point.GroupId < 1)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestSpawnPoints[%d] GroupId must be >= 1."),
+				*ZoneId.ToString(), Index));
+		}
+	}
+}
+
 bool AASMapZone::ValidateCampTable(TArray<FString>& OutWarnings) const
 {
 	const int32 InitialWarningCount = OutWarnings.Num();
@@ -218,6 +248,87 @@ bool AASMapZone::ValidateCampTable(TArray<FString>& OutWarnings) const
 		}
 	}
 	return OutWarnings.Num() == InitialWarningCount;
+}
+
+bool AASMapZone::ValidateChestTable(TArray<FString>& OutWarnings) const
+{
+	if (!ChestTable || ChestTable->GetRowStruct() != FASZoneChestRow::StaticStruct())
+	{
+		OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable must use FASZoneChestRow; this zone's chests are disabled."),
+			*ZoneId.ToString()));
+		return false;
+	}
+	bool bDisabled = false;
+	for (const auto& Pair : ChestTable->GetRowMap())
+	{
+		const FASZoneChestRow* Row = reinterpret_cast<const FASZoneChestRow*>(Pair.Value);
+		if (!Row || Row->GroupId < 1 || Row->MinDanger < ASMap::MinDangerLevel || Row->MaxDanger > ASMap::MaxDangerLevel || Row->MinDanger > Row->MaxDanger
+			|| !FMath::IsFinite(Row->Weight) || Row->Weight < 0.0f || Row->MinCount < 0 || Row->MaxCount < Row->MinCount)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': invalid ChestTable row '%s' (GroupId >= 1, danger 1..5, Min <= Max, finite Weight >= 0, 0 <= MinCount <= MaxCount required); this zone's chests are disabled."),
+				*ZoneId.ToString(), *Pair.Key.ToString()));
+			bDisabled = true;
+		}
+		if (!Row)
+		{
+			continue;
+		}
+		const FASLootChestPresetRow* Preset = nullptr;
+		if (IsValid(Row->LootPreset.DataTable) && !Row->LootPreset.RowName.IsNone()
+			&& Row->LootPreset.DataTable->GetRowStruct() == FASLootChestPresetRow::StaticStruct())
+		{
+			Preset = Row->LootPreset.DataTable->FindRow<FASLootChestPresetRow>(Row->LootPreset.RowName, TEXT("ZoneChestTable"), false);
+		}
+		FString Error = TEXT("select a FASLootChestPresetRow table row");
+		if (!Preset || !Preset->Validate(Error))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable row '%s' has an invalid LootPreset (%s); this zone's chests are disabled."),
+				*ZoneId.ToString(), *Pair.Key.ToString(), *Error));
+			bDisabled = true;
+		}
+	}
+	if (bDisabled)
+	{
+		return false;
+	}
+
+	TMap<int32, int32> PointCounts;
+	for (const FASZoneChestPointEntry& Point : ChestSpawnPoints)
+	{
+		if (Point.GroupId >= 1)
+		{
+			++PointCounts.FindOrAdd(Point.GroupId);
+		}
+	}
+	TSet<int32> RowGroups;
+	for (const auto& Pair : ChestTable->GetRowMap())
+	{
+		const FASZoneChestRow* Row = reinterpret_cast<const FASZoneChestRow*>(Pair.Value);
+		RowGroups.Add(Row->GroupId);
+		const int32 PointCount = PointCounts.FindRef(Row->GroupId);
+		if (PointCount == 0)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable row '%s' GroupId %d has no ChestSpawnPoints."),
+				*ZoneId.ToString(), *Pair.Key.ToString(), Row->GroupId));
+		}
+		else if (Row->MaxCount > PointCount)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable row '%s' MaxCount %d exceeds %d points in GroupId %d; extra chests are skipped."),
+				*ZoneId.ToString(), *Pair.Key.ToString(), Row->MaxCount, PointCount, Row->GroupId));
+		}
+	}
+	TArray<int32> PointGroups;
+	PointCounts.GetKeys(PointGroups);
+	PointGroups.Sort();
+	for (int32 GroupId : PointGroups)
+	{
+		if (!RowGroups.Contains(GroupId))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': chest GroupId %d has points but no ChestTable row."),
+				*ZoneId.ToString(), GroupId));
+		}
+	}
+	return !bDisabled;
 }
 
 bool AASMapZone::HasAreaShapes() const
