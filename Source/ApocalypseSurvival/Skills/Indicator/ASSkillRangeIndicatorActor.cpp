@@ -259,6 +259,11 @@ FVector AASSkillRangeIndicatorActor::ResolveTargetLocation(const AActor* InCaste
 		{
 			Result.Z = Hit.ImpactPoint.Z;
 		}
+		else
+		{
+			//바닥(WorldStatic)을 못 찾으면 캐릭터 발밑 높이로 (캡슐 중심 = 허리 높이에 생기지 않게)
+			Result.Z = Origin.Z - InCaster->GetSimpleCollisionHalfHeight();
+		}
 	}
 
 	return Result;
