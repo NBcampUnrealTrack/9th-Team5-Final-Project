@@ -40,6 +40,8 @@ protected:
 	TSubclassOf<UASQuestDialogueWidget> DialogueWidgetClass;
 
 private:
+	UPROPERTY() TSoftClassPtr<class UASQuestDialogueWidget> DefaultDialogueWidgetClass;
+
 	UASQuestComponent* GetQuests() const;
 	bool IsDialogueValid() const;
 	const TArray<FText>& GetDialogueLines() const;

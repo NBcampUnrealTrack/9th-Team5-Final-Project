@@ -3,33 +3,37 @@
 #include "Blueprint/UserWidget.h"
 #include "Modules/Data/ASModuleTypes.h"
 #include "ASModuleLoadoutWidget.generated.h"
-
+class UASModuleLoadoutViewModel;
+class UASModuleEntryViewModel;
+class UASModuleEntryWidget;
+class UPanelWidget;
 DECLARE_DELEGATE_OneParam(FASModuleSlotSelected, int32);
-
-/** Shared equipment display for lobby previews and the replicated in-run loadout. */
-UCLASS()
+UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API UASModuleLoadoutWidget : public UUserWidget
 {
-	GENERATED_BODY()
+ GENERATED_BODY()
 public:
-	UFUNCTION(BlueprintPure, Category = "Modules|ViewModel")
-	class UASModuleLoadoutViewModel* GetViewModel() const { return ViewModel; }
-	void ShowLobbyLoadout(const TArray<FASModuleInstanceData>& Instances);
-	void ShowAppliedLoadout();
-	/** Tall sidebar for the module menu; existing inventory tabs retain their horizontal layout. */
-	void SetSidebarLayout(bool bEnabled, int32 HighlightedSlot = INDEX_NONE);
-	FASModuleSlotSelected OnSlotSelected;
+ UASModuleLoadoutWidget(const FObjectInitializer& Initializer);
+ UFUNCTION(BlueprintPure) UASModuleLoadoutViewModel* GetViewModel() const { return ViewModel; }
+ void ShowLobbyLoadout(const TArray<FASModuleInstanceData>& Instances);
+ void ShowAppliedLoadout();
+ void SetSidebarLayout(bool bEnabled, int32 Slot = INDEX_NONE);
+ void SetSlotSelectionEnabled(bool bEnabled);
+ UFUNCTION(BlueprintCallable,Category="Modules|Layout") void SetLayoutOrientation(EOrientation Orientation);
+ UFUNCTION(BlueprintPure,Category="Modules|Layout") EOrientation GetLayoutOrientation() const { return LayoutOrientation; }
+ FASModuleSlotSelected OnSlotSelected;
 protected:
-	virtual void NativeOnInitialized() override;
-	virtual void NativeConstruct() override;
-	virtual void NativeDestruct() override;
-	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
+ virtual void NativePreConstruct() override;
+ virtual void NativeConstruct() override;
+ virtual void NativeDestruct() override;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UPanelWidget> SlotsPanel;
+ UPROPERTY(EditDefaultsOnly, Category="Modules|UI") TSoftClassPtr<UASModuleEntryWidget> EntryWidgetClass;
+ UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Modules|Layout") TEnumAsByte<EOrientation> LayoutOrientation=Orient_Horizontal;
 private:
-	UFUNCTION() void Refresh();
-	UPROPERTY(Transient) TObjectPtr<class UVerticalBox> Rows;
-	UPROPERTY(Transient) TObjectPtr<UASModuleLoadoutViewModel> ViewModel;
-	UPROPERTY(Transient) TArray<TObjectPtr<class UBorder>> SlotCards;
-	TOptional<TArray<FASModuleInstanceData>> PreviewLoadout;
-	bool bSidebarLayout = false;
-	int32 HighlightedSlot = INDEX_NONE;
+ UFUNCTION() void Refresh();
+ UPROPERTY(Transient) TObjectPtr<UASModuleLoadoutViewModel> ViewModel;
+ UPROPERTY(Transient) TArray<TObjectPtr<UASModuleEntryWidget>> EntryWidgets;
+ TOptional<TArray<FASModuleInstanceData>> PreviewLoadout;
+ bool bCanSelectSlots = false;
+ int32 HighlightedSlot = INDEX_NONE;
 };

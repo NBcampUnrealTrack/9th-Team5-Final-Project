@@ -47,6 +47,7 @@ Objectives에는 챕터별 추가 행동만 넣는다. 최종보스 목표를 �
 - 일반 가방 용량을 차지하지 않고, 퀵슬롯·장착·제작·버리기·거래의 대상이 아니다.
 - 인벤토리 상단 퀘스트 탭에서 아이템 획득 상태와 목표 진행도를 확인한다. UI 안내는 특정 NPC나 지역에 고정하지 않는다.
 - 퀘스트 화면은 ASQuestInventoryViewModel의 FieldNotify Presentation을 표시한다. 컴포넌트 구독·상태 문구·목표 및 아이템 수량 계산은 ViewModel에 있고, 위젯은 게임 데이터를 직접 조회하지 않는다.
+- `/Game/ApocalypseSurvival/Quests/UI`의 `WBP_QuestInventory`, `WBP_QuestEntry`, `WBP_QuestDialogue`에서 화면을 편집한다. Manual 컨텍스트는 각각 `QuestInventoryVM`, `QuestEntryVM`, `QuestDialogueVM`이다. 자세한 편집 안내는 `Tools/UI/README.md`를 참고한다.
 - 인벤토리·퀘스트·모듈·제작은 같은 상단 탭을 사용하며 제작 화면에서도 다른 탭으로 돌아올 수 있다. 모듈 탭에서는 이번 출격에 장착한 모듈을 확인한다. 모듈 교체는 기존 로비 선택 규칙을 따른다.
 
 ## 저장과 소유권
