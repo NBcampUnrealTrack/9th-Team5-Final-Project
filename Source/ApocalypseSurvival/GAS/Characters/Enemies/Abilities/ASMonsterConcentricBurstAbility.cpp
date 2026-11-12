@@ -154,6 +154,7 @@ void UASMonsterConcentricBurstAbility::SpawnCurrentRingIndicator()
 	}
 
 	const float OuterRadius = GetCurrentRingRadius() + RingWidth * 0.5f;
+	const float InnerRadius = FMath::Max(0.0f, GetCurrentRingRadius() - RingWidth * 0.5f);
 	const FTransform SpawnTransform(FRotator::ZeroRotator, BurstOrigin);
 	AASMonsterAttackIndicatorActor* Indicator = World->SpawnActorDeferred<AASMonsterAttackIndicatorActor>(
 		IndicatorClass, SpawnTransform, Character, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -162,8 +163,9 @@ void UASMonsterConcentricBurstAbility::SpawnCurrentRingIndicator()
 		return;
 	}
 
-	// Width carries the annulus width for ring-aware indicator Blueprints. Existing circle indicators use OuterRadius.
-	Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Circle, OuterRadius, 0.0f, RingWidth, TelegraphDuration);
+	// Match the telegraph annulus exactly to the damage query below.
+	Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Ring, OuterRadius, 0.0f, RingWidth,
+		TelegraphDuration, 0.0f, InnerRadius);
 	Indicator->FinishSpawning(SpawnTransform);
 	ActiveIndicator = Indicator;
 }

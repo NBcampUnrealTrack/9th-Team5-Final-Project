@@ -2,6 +2,8 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
@@ -20,6 +22,25 @@ AASMonsterAttackIndicatorActor::AASMonsterAttackIndicatorActor()
 
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
     RootComponent = SceneRoot;
+
+    IndicatorDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("IndicatorDecal"));
+    IndicatorDecal->SetupAttachment(SceneRoot);
+    IndicatorDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+    SetActorEnableCollision(false);
+
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> CircleMaterialFinder(
+        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/MI_Telegraph_Radial.MI_Telegraph_Radial"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> RectangleMaterialFinder(
+        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/MI_Telegraph_Charge.MI_Telegraph_Charge"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> SectorMaterialFinder(
+        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/M_Telegraph_Sector.M_Telegraph_Sector"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> RingMaterialFinder(
+        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/M_Telegraph_Ring.M_Telegraph_Ring"));
+
+    CircleMaterial = CircleMaterialFinder.Object;
+    RectangleMaterial = RectangleMaterialFinder.Object;
+    SectorMaterial = SectorMaterialFinder.Object;
+    RingMaterial = RingMaterialFinder.Object;
 }
 
 void AASMonsterAttackIndicatorActor::BeginPlay()
@@ -36,7 +57,9 @@ void AASMonsterAttackIndicatorActor::Tick(float DeltaSeconds)
 
     if (bIndicatorInitialized)
     {
-       BP_OnIndicatorProgress(GetProgress());
+       const float Progress = GetProgress();
+       UpdateCommonIndicatorProgress(Progress);
+       BP_OnIndicatorProgress(Progress);
     }
 }
 
@@ -50,11 +73,12 @@ void AASMonsterAttackIndicatorActor::GetLifetimeReplicatedProps(TArray<FLifetime
     DOREPLIFETIME(AASMonsterAttackIndicatorActor, Width);
     DOREPLIFETIME(AASMonsterAttackIndicatorActor, Duration);
     DOREPLIFETIME(AASMonsterAttackIndicatorActor, AngleDegrees);
+    DOREPLIFETIME(AASMonsterAttackIndicatorActor, InnerRadius);
     DOREPLIFETIME(AASMonsterAttackIndicatorActor, StartServerTime);
 }
 
 void AASMonsterAttackIndicatorActor::InitializeIndicator(EASMonsterAttackIndicatorShape InShape, float InRadius,
-    float InLength, float InWidth, float InDuration, float InAngleDegrees)
+    float InLength, float InWidth, float InDuration, float InAngleDegrees, float InInnerRadius)
 {
     if (!HasAuthority())
     {
@@ -67,6 +91,9 @@ void AASMonsterAttackIndicatorActor::InitializeIndicator(EASMonsterAttackIndicat
     Width = FMath::Max(0.0f, InWidth);
     Duration = FMath::Max(0.01f, InDuration);
     AngleDegrees = FMath::Clamp(InAngleDegrees, 0.0f, 360.0f);
+    InnerRadius = InShape == EASMonsterAttackIndicatorShape::Ring
+        ? FMath::Clamp(InInnerRadius, 0.0f, Radius)
+        : 0.0f;
     StartServerTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
     SetLifeSpan(Duration + 0.2f);
     ForceNetUpdate();
@@ -203,9 +230,120 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
     }
 
     bIndicatorInitialized = true;
+    ConfigureCommonIndicatorVisual();
     BP_OnIndicatorInitialized();
     ApplyCommonIndicatorMaterialParameters();
-    BP_OnIndicatorProgress(GetProgress());
+    const float Progress = GetProgress();
+    UpdateCommonIndicatorProgress(Progress);
+    BP_OnIndicatorProgress(Progress);
+}
+
+void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
+{
+    if (!IsValid(IndicatorDecal))
+    {
+        return;
+    }
+
+    UMaterialInterface* SelectedMaterial = nullptr;
+    FVector DecalSize(ProjectionDepth, 1.0f, 1.0f);
+
+    switch (Shape)
+    {
+    case EASMonsterAttackIndicatorShape::Circle:
+        SelectedMaterial = CircleMaterial;
+        DecalSize.Y = FMath::Max(Radius, 1.0f);
+        DecalSize.Z = FMath::Max(Radius, 1.0f);
+        break;
+
+    case EASMonsterAttackIndicatorShape::Rectangle:
+        SelectedMaterial = RectangleMaterial;
+        DecalSize.Y = FMath::Max(Width * 0.5f, 1.0f);
+        DecalSize.Z = FMath::Max(Length * 0.5f, 1.0f);
+        break;
+
+    case EASMonsterAttackIndicatorShape::Sector:
+        SelectedMaterial = SectorMaterial;
+        DecalSize.Y = FMath::Max(Radius, 1.0f);
+        DecalSize.Z = FMath::Max(Radius, 1.0f);
+        break;
+
+    case EASMonsterAttackIndicatorShape::Ring:
+        SelectedMaterial = RingMaterial;
+        DecalSize.Y = FMath::Max(Radius, 1.0f);
+        DecalSize.Z = FMath::Max(Radius, 1.0f);
+        break;
+
+    default:
+        break;
+    }
+
+    IndicatorDecal->DecalSize = DecalSize;
+    const bool bGrounded = PositionIndicatorOnGround();
+    IndicatorDecal->SetVisibility(SelectedMaterial != nullptr && bGrounded);
+
+    if (!SelectedMaterial || !bGrounded)
+    {
+        IndicatorMID = nullptr;
+        return;
+    }
+
+    IndicatorDecal->SetDecalMaterial(SelectedMaterial);
+    IndicatorMID = IndicatorDecal->CreateDynamicMaterialInstance();
+    if (!IndicatorMID)
+    {
+        return;
+    }
+
+    IndicatorMID->SetScalarParameterValue(TEXT("AngleDegrees"), AngleDegrees);
+    IndicatorMID->SetScalarParameterValue(TEXT("AspectRatio"), Width > KINDA_SMALL_NUMBER ? Length / Width : 1.0f);
+    IndicatorMID->SetScalarParameterValue(TEXT("InnerRadiusRatio"),
+        Radius > KINDA_SMALL_NUMBER ? InnerRadius / Radius : 0.0f);
+}
+
+bool AASMonsterAttackIndicatorActor::PositionIndicatorOnGround()
+{
+    UWorld* World = GetWorld();
+    if (!World || !IsValid(IndicatorDecal))
+    {
+        return false;
+    }
+
+    const FVector ActorLocation = GetActorLocation();
+    const FVector TraceStart = ActorLocation + FVector::UpVector * GroundTraceStartHeight;
+    const FVector TraceEnd = ActorLocation - FVector::UpVector * GroundTraceDepth;
+
+    FHitResult GroundHit;
+    FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MonsterIndicatorGround), false, this);
+    if (const AActor* IndicatorOwner = GetOwner())
+    {
+        QueryParams.AddIgnoredActor(IndicatorOwner);
+    }
+
+    FCollisionObjectQueryParams ObjectQueryParams;
+    ObjectQueryParams.AddObjectTypesToQuery(ECC_WorldStatic);
+    ObjectQueryParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+    if (!World->LineTraceSingleByObjectType(GroundHit, TraceStart, TraceEnd, ObjectQueryParams, QueryParams))
+    {
+        return false;
+    }
+
+    // DecalSize.X is the half depth of the projection box. The projector must stay
+    // just above the receiving surface and face down; placing it below the floor
+    // makes the one-way decal projection miss the floor entirely. A shallow box
+    // prevents it from reaching character meshes above the surface.
+    const float SurfaceAllowance = FMath::Clamp(GroundSurfaceAllowance, 0.0f, ProjectionDepth);
+    const FVector ProjectionCenter = GroundHit.ImpactPoint + FVector::UpVector * SurfaceAllowance;
+    IndicatorDecal->SetWorldLocation(ProjectionCenter);
+    return true;
+}
+
+void AASMonsterAttackIndicatorActor::UpdateCommonIndicatorProgress(float Progress)
+{
+    if (IndicatorMID)
+    {
+        IndicatorMID->SetScalarParameterValue(TEXT("Progress"), FMath::Clamp(Progress, 0.0f, 1.0f));
+    }
 }
 
 void AASMonsterAttackIndicatorActor::ApplyCommonIndicatorMaterialParameters()
@@ -219,32 +357,16 @@ void AASMonsterAttackIndicatorActor::ApplyCommonIndicatorMaterialParameters()
     const float NormalizedBorderWidth = WorldBorderWidth / ReferenceExtent;
     const float NormalizedEdgeSoftness = WorldEdgeSoftness / ReferenceExtent;
 
-    TInlineComponentArray<UDecalComponent*> DecalComponents(this);
-    for (UDecalComponent* DecalComponent : DecalComponents)
+    if (!IndicatorMID)
     {
-        if (!IsValid(DecalComponent))
-        {
-            continue;
-        }
-
-        UMaterialInstanceDynamic* DecalMID = Cast<UMaterialInstanceDynamic>(DecalComponent->GetDecalMaterial());
-        if (!DecalMID)
-        {
-            DecalMID = DecalComponent->CreateDynamicMaterialInstance();
-        }
-
-        if (!DecalMID)
-        {
-            continue;
-        }
-
-        DecalMID->SetScalarParameterValue(TEXT("OutlineWidth"), NormalizedBorderWidth);
-        DecalMID->SetScalarParameterValue(TEXT("EdgeSoftness"), NormalizedEdgeSoftness);
-
-        // Concentric indicators use a second border at their inner radius.
-        // Giving it the same normalized width keeps both borders at WorldBorderWidth.
-        DecalMID->SetScalarParameterValue(TEXT("InnerOutlineWidth"), NormalizedBorderWidth);
+        return;
     }
+
+    IndicatorMID->SetScalarParameterValue(TEXT("OutlineWidth"), NormalizedBorderWidth);
+    IndicatorMID->SetScalarParameterValue(TEXT("EdgeSoftness"), NormalizedEdgeSoftness);
+
+    // Legacy concentric materials also receive the common world-space thickness.
+    IndicatorMID->SetScalarParameterValue(TEXT("InnerOutlineWidth"), NormalizedBorderWidth);
 }
 
 float AASMonsterAttackIndicatorActor::GetMaterialReferenceExtent() const
@@ -253,6 +375,7 @@ float AASMonsterAttackIndicatorActor::GetMaterialReferenceExtent() const
     {
     case EASMonsterAttackIndicatorShape::Circle:
     case EASMonsterAttackIndicatorShape::Sector:
+    case EASMonsterAttackIndicatorShape::Ring:
         // Circle/sector shaders map normalized radius 1.0 to Radius centimetres.
         return FMath::Max(Radius, 0.0f);
 
