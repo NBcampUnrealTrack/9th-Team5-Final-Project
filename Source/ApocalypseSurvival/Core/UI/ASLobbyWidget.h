@@ -43,7 +43,6 @@ protected:
 	TObjectPtr<UButton> LeaveRoomButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby|Steam", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> InviteFriendsButton;
-	UPROPERTY(meta = (BindWidgetOptional))
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PlayerListText;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
