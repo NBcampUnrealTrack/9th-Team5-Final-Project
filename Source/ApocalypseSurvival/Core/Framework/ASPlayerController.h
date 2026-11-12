@@ -191,6 +191,9 @@ private:
 	/** 조종 중인 폰이 죽어 있는가. 죽은 동안은 클릭 이동과 상호작용을 받지 않는다. 어빌리티 입력은 ASC 가 막는다. */
 	bool IsPawnDead() const;
 
+	/** 경직·넉다운·속박처럼 전투 상태가 플레이어 조작을 막고 있는가. */
+	bool IsPawnCombatControlBlocked() const;
+
 	/** 커서가 뷰포트 가장자리에 있는 동안 카메라를 그 방향으로 민다. */
 	void UpdateCameraEdgeScroll(float DeltaTime);
 
