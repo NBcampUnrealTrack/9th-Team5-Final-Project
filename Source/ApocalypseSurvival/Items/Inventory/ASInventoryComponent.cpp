@@ -368,11 +368,9 @@ bool UASInventoryComponent::SwapSlots(const int32 FromSlot, const int32 ToSlot,
 		if (To) return To->GetItemDefinition()->ItemType == EASItemType::Bag && EquipBag(ExpectedToItem, GetInventoryAvatar());
 		return UnequipBag(GetInventoryAvatar(), ToSlot);
 	}
-	if (To && To->GetItemDefinition() == From->GetItemDefinition()
-		&& To->GetItemDefinition()->MaxStackSize > 1)
+	if (To && To->GetItemDefinition()->MaxStackSize > 1 && To->CanStackWith(From))
 	{
-		// Match loot transfer rules. A full destination leaves both stacks in place.
-		if (!To->CanStackWith(From)) return false;
+		// Merge only when the destination can accept quantity; otherwise swap the stacks below.
 		const int32 MergedQuantity = To->AddQuantity(From->GetQuantity());
 		From->RemoveQuantity(MergedQuantity);
 		if (!From->IsValidItemInstance()) Items.RemoveSingle(From);
