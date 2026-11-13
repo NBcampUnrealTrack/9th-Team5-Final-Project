@@ -1698,3 +1698,71 @@ void AASPlayerCharacter::HandleLevelChanged(int32 NewLevel)
 	
 	OnLevelUp(NewLevel);
 }
+
+
+void AASPlayerCharacter::PlayItemUseMontage(UAnimMontage* Montage)
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Montage || !AnimInstance || IsDead())
+	{
+		return;
+	}
+
+	// 이미 아이템을 쓰는 중이면 태그를 또 붙이지 않는다 (개수가 쌓이면 끝나도 안 떨어진다)
+	if (!ActiveItemUseMontage.IsValid())
+	{
+		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+		{
+			ASC->AddLooseGameplayTag(ASGameplayTags::State_UsingItem);
+		}
+	}
+	ActiveItemUseMontage = Montage;
+	SetEquippedWeaponVisible(false);
+
+	if (AnimInstance->Montage_Play(Montage) <= 0.0f)
+	{
+		FinishItemUse();
+		return;
+	}
+
+	FOnMontageEnded EndDelegate = FOnMontageEnded::CreateUObject(this, &AASPlayerCharacter::HandleItemUseMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
+}
+
+bool AASPlayerCharacter::IsUsingItem() const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	return ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_UsingItem);
+}
+
+void AASPlayerCharacter::HandleItemUseMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 같은 아이템을 연달아 써서 새 몽타주가 이전 것을 끊은 경우는 아직 사용 중이다
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (AnimInstance && ActiveItemUseMontage.IsValid() && AnimInstance->Montage_IsPlaying(ActiveItemUseMontage.Get()))
+	{
+		return;
+	}
+	FinishItemUse();
+}
+
+void AASPlayerCharacter::FinishItemUse()
+{
+	ActiveItemUseMontage.Reset();
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_UsingItem);
+	}
+	SetEquippedWeaponVisible(true);
+}
+
+void AASPlayerCharacter::SetEquippedWeaponVisible(bool bVisible)
+{
+	// 장비 데이터(인벤토리·퀵슬롯)는 그대로 두고 이 머신 화면에서만 숨긴다
+	const UASEquipmentComponent* Equipment = FindComponentByClass<UASEquipmentComponent>();
+	AActor* Weapon = Equipment ? Equipment->GetEquippedActor() : nullptr;
+	if (Weapon && Weapon->GetRootComponent())
+	{
+		Weapon->GetRootComponent()->SetVisibility(bVisible, true);
+	}
+}

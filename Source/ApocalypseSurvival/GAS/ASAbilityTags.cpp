@@ -17,6 +17,7 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_KnockedDown, "State.KnockedDown");
 	UE_DEFINE_GAMEPLAY_TAG(State_SuperArmor, "State.SuperArmor");
 	UE_DEFINE_GAMEPLAY_TAG(State_StaggerProtected, "State.StaggerProtected");
+	UE_DEFINE_GAMEPLAY_TAG(State_UsingItem, "State.UsingItem");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayEvent_Death, "GameplayEvent.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Behavior_SurvivesDeath, "Ability.Behavior.SurvivesDeath");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_StaminaRegen_Delay, "Effect.StaminaRegen.Delay");
