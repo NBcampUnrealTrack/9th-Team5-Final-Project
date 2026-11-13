@@ -98,6 +98,13 @@ float UASCombatImpactSettings::GetPlayerReactionDuration(const EASResolvedHitRea
 	}
 }
 
+float UASCombatImpactSettings::GetPlayerProtectionDuration(const EASResolvedHitReaction Reaction) const
+{
+	return Reaction == EASResolvedHitReaction::Knockdown
+		? FMath::Max(0.0f, PlayerKnockdownProtectionDuration)
+		: FMath::Max(0.0f, PlayerProtectionDuration);
+}
+
 float UASCombatImpactSettings::GetMeleeHitStopDuration(const EASImpactPreset ImpactPreset) const
 {
 	switch (ImpactPreset)

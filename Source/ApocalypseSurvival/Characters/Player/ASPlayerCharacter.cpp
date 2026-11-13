@@ -856,11 +856,11 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 		EGameplayTagReplicationState::TagAndCountToAll);
 	ASC->AddLooseGameplayTag(ASGameplayTags::State_StaggerProtected, 1,
 		EGameplayTagReplicationState::TagAndCountToAll);
-
+	
 	GetWorldTimerManager().SetTimer(ImpactReactionTimerHandle, this, &AASPlayerCharacter::ClearImpactReaction,
 		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerReactionDuration(Reaction)), false);
 	GetWorldTimerManager().SetTimer(StaggerProtectionTimerHandle, this, &AASPlayerCharacter::ClearStaggerProtection,
-		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->PlayerProtectionDuration), false);
+		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerProtectionDuration(Reaction)), false);
 }
 
 void AASPlayerCharacter::EnterDowned()
