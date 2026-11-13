@@ -7,6 +7,7 @@
 #include "ASSpawnTypes.generated.h"
 
 struct FRandomStream;
+struct FASZoneChestPointEntry;
 
 /** 구역별 캠프 후보. 같은 CampId의 행을 현재 위험도로 필터링한 뒤 가중 추첨한다. */
 USTRUCT(BlueprintType)
@@ -91,6 +92,16 @@ struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
 
 namespace ASSpawnRules
 {
+	/** 한 구역의 그룹별 상자 배치 계획. Row는 입력 배열을 가리킨다. */
+	struct FASZoneChestPlacement
+	{
+		const FASZoneChestRow* Row = nullptr;
+		TArray<FTransform> Transforms;
+	};
+
+	APOCALYPSESURVIVAL_API TArray<FASZoneChestPlacement> PlanZoneChests(TConstArrayView<FASZoneChestRow> Rows,
+		TConstArrayView<FASZoneChestPointEntry> Points, int32 Danger, FRandomStream& Random);
+
 	APOCALYPSESURVIVAL_API bool IsDangerInRange(int32 Danger, int32 Min, int32 Max);
 	/** 위험도 필터링을 마친 후보들에서 가중치로 선택한다. 양수 가중치가 없으면 INDEX_NONE. */
 	APOCALYPSESURVIVAL_API int32 PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random);
