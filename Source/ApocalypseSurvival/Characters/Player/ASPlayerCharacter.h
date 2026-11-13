@@ -97,9 +97,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat|Status")
 	bool IsWebBound() const;
 	
-	/** 아이템 사용 연출. 상체 몽타주를 재생하고, 끝날 때까지 무기를 숨기고 평타를 막는다. GameplayCue에서 모든 머신이 각자 부른다. */
+	/**
+	* 아이템 사용 연출. 몽타주를 재생하고, 끝날 때까지 무기를 숨기고 평타를 막는다. GameplayCue에서 모든 머신이 각자 부른다.
+	* bLockMovement면 줍기처럼 제자리 동작: 이동을 멈추고 이동·공격·스킬·퀵슬롯 입력을 막는다.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "Item")
-	void PlayItemUseMontage(UAnimMontage* Montage);
+	void PlayItemUseMontage(UAnimMontage* Montage, bool bLockMovement = false);
 
 	/** 아이템 사용 연출 중인가 (State.UsingItem). ABP가 무기 자세를 Unarmed로 보고 왼손 IK를 끌 때 쓴다. */
 	UFUNCTION(BlueprintPure, Category = "Item")
@@ -433,6 +436,9 @@ private:
 
 	/** 지금 재생 중인 아이템 사용 몽타주 */
 	TWeakObjectPtr<UAnimMontage> ActiveItemUseMontage;
+	
+	/** 이번 아이템 동작이 이동을 잠갔는가 (State.ItemUseLocked) */
+	bool bItemUseLocksMovement = false;
 
 	/** 서버 전용. 부활 시작 / 취소 / 진행 확인 */
 void StartRevive(AASPlayerCharacter* Reviver);

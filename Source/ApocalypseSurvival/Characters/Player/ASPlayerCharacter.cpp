@@ -1700,7 +1700,7 @@ void AASPlayerCharacter::HandleLevelChanged(int32 NewLevel)
 }
 
 
-void AASPlayerCharacter::PlayItemUseMontage(UAnimMontage* Montage)
+void AASPlayerCharacter::PlayItemUseMontage(UAnimMontage* Montage, bool bLockMovement)
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!Montage || !AnimInstance || IsDead())
@@ -1708,14 +1708,28 @@ void AASPlayerCharacter::PlayItemUseMontage(UAnimMontage* Montage)
 		return;
 	}
 
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+
 	// 이미 아이템을 쓰는 중이면 태그를 또 붙이지 않는다 (개수가 쌓이면 끝나도 안 떨어진다)
-	if (!ActiveItemUseMontage.IsValid())
+	if (ASC && !ActiveItemUseMontage.IsValid())
 	{
-		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
-		{
-			ASC->AddLooseGameplayTag(ASGameplayTags::State_UsingItem);
-		}
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_UsingItem);
 	}
+
+	// 줍기처럼 제자리에서 하는 동작은 이동과 입력을 잠그고, 진행 중인 이동을 멈춘다
+	if (ASC && bLockMovement && !bItemUseLocksMovement)
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_ItemUseLocked);
+		bItemUseLocksMovement = true;
+
+		if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetController()))
+		{
+			PlayerController->CancelMovementForCommittedAbility();
+			PlayerController->StopMovement();
+		}
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+
 	ActiveItemUseMontage = Montage;
 	SetEquippedWeaponVisible(false);
 
@@ -1752,7 +1766,12 @@ void AASPlayerCharacter::FinishItemUse()
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
 	{
 		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_UsingItem);
+		if (bItemUseLocksMovement)
+		{
+			ASC->RemoveLooseGameplayTag(ASGameplayTags::State_ItemUseLocked);
+		}
 	}
+	bItemUseLocksMovement = false;
 	SetEquippedWeaponVisible(true);
 }
 
