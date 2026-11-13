@@ -532,4 +532,8 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Progression|LevelUp")
 	TObjectPtr<USoundBase> LevelUpSound;
+	
+	// 부활해서 일어설 때 이펙트 (사운드 포함 NS). 비어 있으면 생략
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<UNiagaraSystem> ReviveEffect;
 };

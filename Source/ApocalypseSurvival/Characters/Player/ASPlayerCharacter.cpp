@@ -774,6 +774,14 @@ float AASPlayerCharacter::ResolveAttackRange(const AActor* Avatar, const UASItem
 
 void AASPlayerCharacter::OnRep_LyingDown()
 {
+	// 부활(누운 자세 해제) 이펙트. 쓰러진 채 죽으면 bLyingDown이 켜진 채라 여기 오지 않는다.
+	// 아래 몽타주 확인보다 먼저 둬서 애니가 없어도 이펙트는 나오게 한다.
+	if (!bLyingDown && ReviveEffect && GetNetMode() != NM_DedicatedServer)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
+			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+	}
+
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !DownedMontage)
 	{
