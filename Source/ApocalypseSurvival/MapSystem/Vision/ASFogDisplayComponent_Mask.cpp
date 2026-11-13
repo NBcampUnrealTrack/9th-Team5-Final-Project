@@ -87,16 +87,16 @@ FIntRect UASFogDisplayComponent::RasterizeTeamSources(const UASVisionWorldSubsys
 		{
 			const int32 MinX = FMath::FloorToInt(Min.X);
 			const int32 MinY = FMath::FloorToInt(Min.Y);
-			const int32 MaxX = FMath::CeilToInt(Max.X);
-			const int32 MaxY = FMath::CeilToInt(Max.Y);
+			const int32 MaxX = FMath::CeilToInt(Max.X) + 1;
+			const int32 MaxY = FMath::CeilToInt(Max.Y) + 1;
 			// 로컬 전용 타일도 복사 전에 표시한다.
 			if (!bDisplayOnly)
 			{
-				MarkVisibleTiles(FMath::Max(0, MinX), FMath::Max(0, MinY), FMath::Min(ResolutionX - 1, MaxX), FMath::Min(ResolutionY - 1, MaxY));
+				MarkVisibleTiles(FIntRect(FMath::Max(0, MinX), FMath::Max(0, MinY), FMath::Min(ResolutionX, MaxX), FMath::Min(ResolutionY, MaxY)));
 			}
 			const int32 Padding = Context.BlurRadius + 1;
 			LocalRegion = FIntRect(FMath::Clamp(MinX - Padding, 0, ResolutionX), FMath::Clamp(MinY - Padding, 0, ResolutionY),
-				FMath::Clamp(MaxX + 1 + Padding, 0, ResolutionX), FMath::Clamp(MaxY + 1 + Padding, 0, ResolutionY));
+				FMath::Clamp(MaxX + Padding, 0, ResolutionX), FMath::Clamp(MaxY + Padding, 0, ResolutionY));
 			if (LocalRegion.Width() <= 0 || LocalRegion.Height() <= 0)
 			{
 				LocalRegion = FIntRect(0, 0, 0, 0);
@@ -208,7 +208,7 @@ void UASFogDisplayComponent::RasterizeEllipse(TArray<uint8>& Cells, const FVecto
 	FIntRect Bounds;
 	if (ASFogMask::RasterizeEllipse(Cells, ResolutionX, ResolutionY, Center, Radii, Bounds) && bMarkTiles)
 	{
-		MarkVisibleTiles(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
+		MarkVisibleTiles(Bounds);
 	}
 }
 
@@ -217,7 +217,7 @@ void UASFogDisplayComponent::RasterizeTriangle(TArray<uint8>& Cells, const FVect
 	FIntRect Bounds;
 	if (ASFogMask::RasterizeTriangle(Cells, ResolutionX, ResolutionY, A, B, C, Bounds) && bMarkTiles)
 	{
-		MarkVisibleTiles(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
+		MarkVisibleTiles(Bounds);
 	}
 }
 
@@ -492,15 +492,15 @@ FIntRect UASFogDisplayComponent::TileRegion(int32 TileIndex) const
 	return FIntRect(MinX, MinY, FMath::Min(MinX + TileSize, ResolutionX), FMath::Min(MinY + TileSize, ResolutionY));
 }
 
-void UASFogDisplayComponent::MarkVisibleTiles(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+void UASFogDisplayComponent::MarkVisibleTiles(const FIntRect& Region)
 {
-	if (MinX > MaxX || MinY > MaxY)
+	if (Region.Width() <= 0 || Region.Height() <= 0)
 	{
 		return;
 	}
-	for (int32 Y = MinY / TileSize; Y <= MaxY / TileSize; ++Y)
+	for (int32 Y = Region.Min.Y / TileSize; Y <= (Region.Max.Y - 1) / TileSize; ++Y)
 	{
-		for (int32 X = MinX / TileSize; X <= MaxX / TileSize; ++X)
+		for (int32 X = Region.Min.X / TileSize; X <= (Region.Max.X - 1) / TileSize; ++X)
 		{
 			CurrentVisibleTiles[Y * TilesX + X] = 1;
 		}

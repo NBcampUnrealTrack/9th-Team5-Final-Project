@@ -21,6 +21,7 @@
 #include "MassCommonFragments.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntitySubsystem.h"
+#include "MassEntityTemplate.h"
 #include "NavigationSystem.h"
 #include "TimerManager.h"
 
@@ -212,7 +213,7 @@ void UASZoneSpawnSubsystem::BuildWaveUnits(const FASZoneNightWaveRow& Wave)
 		// 에셋이 없는 몹이 대기열에서 매번 실패해 웨이브 전체를 멈추지 않도록 밤 시작에 미리 뺀다.
 		if (Unit.Count > 0 && !IsUnitSpawnable(Unit))
 		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] NightWaveTable Day %d has a unit without a loadable monster class or Mass config; it is skipped."),
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] NightWaveTable Day %d has a unit without a loadable monster class or a valid Mass config (AS Mass Monster Trait); it is skipped."),
 				Wave.Day);
 			continue;
 		}
@@ -407,7 +408,16 @@ bool UASZoneSpawnSubsystem::IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry&
 {
 	if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 	{
-		return Unit.MassEntityConfig.LoadSynchronous() && GetWorld()->GetSubsystem<UASMassMonsterSubsystem>();
+		UMassEntityConfigAsset* Config = Unit.MassEntityConfig.LoadSynchronous();
+		if (!Config || !GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
+		{
+			return false;
+		}
+		// UASMassMonsterSubsystem::SpawnMonsters와 같은 조건으로, 거절될 설정이 웨이브 대기열을 막지 않게 한다.
+		const FMassEntityTemplate& Template = Config->GetOrCreateEntityTemplate(*GetWorld());
+		const FMassElementBitSet& Elements = Template.GetCompositionDescriptor().GetElementsBitSet();
+		return Template.IsValid() && Elements.Contains<FTransformFragment>()
+			&& Elements.Contains<FASMassMonsterHomeFragment>() && Elements.Contains<FASMassMonsterBehaviorFragment>();
 	}
 	return Unit.MonsterClass.LoadSynchronous() != nullptr;
 }

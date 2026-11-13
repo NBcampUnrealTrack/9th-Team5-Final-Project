@@ -129,6 +129,8 @@ void AASSkillRangeIndicatorActor::UpdateIndicator()
 	const FVector Origin = CasterPawn->GetActorLocation();
 	SetActorLocation(Origin);
 
+	const FVector GroundOrigin = ResolveTargetLocation(CasterPawn, Origin, 0.0f);
+	
 	FVector CursorLocation;
 	if (GetCursorWorldLocation(CasterPawn, CursorLocation))
 	{
@@ -171,22 +173,22 @@ void AASSkillRangeIndicatorActor::UpdateIndicator()
 		break;
 	}
 	case EASSkillTargetingType::Self:
-		TargetLocation = Origin;
+		TargetLocation = GroundOrigin;
 		break;
 	default:
-		TargetLocation = Origin + AimDirection * Settings.ForwardOffset;
+		TargetLocation = GroundOrigin + AimDirection * Settings.ForwardOffset;
 		break;
 	}
 
 	const float Yaw = AimDirection.Rotation().Yaw;
 
-	RangeDecal->SetWorldLocationAndRotation(Origin, ASSkillRangeIndicatorPrivate::MakeDecalRotation(0.0f));
+	RangeDecal->SetWorldLocationAndRotation(GroundOrigin, ASSkillRangeIndicatorPrivate::MakeDecalRotation(0.0f));
 
 	FVector AreaLocation = TargetLocation;
 	if (Settings.TargetingType == EASSkillTargetingType::Direction && Settings.Shape == EASSkillIndicatorShape::Line)
 	{
 		//데칼 위치 수정
-		AreaLocation = Origin + AimDirection * (Settings.Length * 0.5f * LineRadiusDisplayScale);
+		AreaLocation = GroundOrigin + AimDirection * (Settings.Length * 0.5f * LineRadiusDisplayScale);
 	}
 
 	AreaDecal->SetWorldLocationAndRotation(AreaLocation, ASSkillRangeIndicatorPrivate::MakeDecalRotation(Yaw));

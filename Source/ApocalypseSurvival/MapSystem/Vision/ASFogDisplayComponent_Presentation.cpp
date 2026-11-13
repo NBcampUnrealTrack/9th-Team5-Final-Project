@@ -1,6 +1,6 @@
 ﻿#include "MapSystem/Vision/ASFogDisplayComponent.h"
 
-// UASFogDisplayComponent 구현: 표시 확정과 페이드, 텍스처 업로드, 월드 안개 머티리얼과 포스트 프로세스.
+// UASFogDisplayComponent 구현: 로컬 표시 확정과 A 채널 페이드, 텍스처 업로드, 월드 안개 머티리얼과 포스트 프로세스.
 
 #include "Engine/LocalPlayer.h"
 #include "Engine/PostProcessVolume.h"
@@ -21,6 +21,7 @@
 #include "RHI.h"
 #include "TextureResource.h"
 
+// 로컬 G/R은 매 UpdateLocalMask에서 목표값으로 확정하므로 A 채널만 페이드한다.
 void UASFogDisplayComponent::CommitLocalMaterialChannels(const FIntRect& Region)
 {
 	const FIntRect Clamped(
@@ -36,9 +37,7 @@ void UASFogDisplayComponent::CommitLocalMaterialChannels(const FIntRect& Region)
 		const int32 Start = Y * ResolutionX + Clamped.Min.X;
 		const int32 Width = Clamped.Width();
 		FMemory::Memcpy(DisplayShownAlpha.GetData() + Start, DisplayTargetAlpha.GetData() + Start, Width);
-		FMemory::Memcpy(DisplayFadeFromAlpha.GetData() + Start, DisplayTargetAlpha.GetData() + Start, Width);
 		FMemory::Memcpy(OthersShownAlpha.GetData() + Start, OthersTargetAlpha.GetData() + Start, Width);
-		FMemory::Memcpy(OthersFadeFromAlpha.GetData() + Start, OthersTargetAlpha.GetData() + Start, Width);
 	}
 }
 
@@ -91,11 +90,9 @@ void UASFogDisplayComponent::ResolveExitedLocalRegion(const FIntRect& PreviousLo
 			FMemory::Memcpy(DisplayRawAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
 			FMemory::Memcpy(DisplayTargetAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
 			FMemory::Memcpy(DisplayShownAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
-			FMemory::Memcpy(DisplayFadeFromAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
 			FMemory::Memcpy(OthersRawAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
 			FMemory::Memcpy(OthersTargetAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
 			FMemory::Memcpy(OthersShownAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
-			FMemory::Memcpy(OthersFadeFromAlpha.GetData() + Start, TargetAlpha.GetData() + Start, Width);
 		}
 		OutUploadRegions.Add(Region);
 	}
@@ -131,8 +128,6 @@ void UASFogDisplayComponent::StartTeamFogFade(float FadeSeconds)
 				continue;
 			}
 			const FIntRect Region = TileRegion(TileIndex);
-			FIntRect LocalTileRegion = Region;
-			LocalTileRegion.Clip(LocalRegion);
 			bool bSettled = true;
 			for (int32 Y = Region.Min.Y; Y < Region.Max.Y; ++Y)
 			{
@@ -141,19 +136,6 @@ void UASFogDisplayComponent::StartTeamFogFade(float FadeSeconds)
 				{
 					bSettled = false;
 					break;
-				}
-			}
-			if (bSettled && LocalTileRegion.Width() > 0 && LocalTileRegion.Height() > 0)
-			{
-				for (int32 Y = LocalTileRegion.Min.Y; Y < LocalTileRegion.Max.Y; ++Y)
-				{
-					const int32 Start = Y * ResolutionX + LocalTileRegion.Min.X;
-					if (FMemory::Memcmp(DisplayShownAlpha.GetData() + Start, DisplayTargetAlpha.GetData() + Start, LocalTileRegion.Width()) != 0
-						|| FMemory::Memcmp(OthersShownAlpha.GetData() + Start, OthersTargetAlpha.GetData() + Start, LocalTileRegion.Width()) != 0)
-					{
-						bSettled = false;
-						break;
-					}
 				}
 			}
 			// 이미 목표에 도달한 타일은 대기에서 뺀다.
@@ -166,15 +148,6 @@ void UASFogDisplayComponent::StartTeamFogFade(float FadeSeconds)
 			{
 				const int32 Start = Y * ResolutionX + Region.Min.X;
 				FMemory::Memcpy(FadeFromAlpha.GetData() + Start, ShownAlpha.GetData() + Start, Region.Width());
-			}
-			if (LocalTileRegion.Width() > 0 && LocalTileRegion.Height() > 0)
-			{
-				for (int32 Y = LocalTileRegion.Min.Y; Y < LocalTileRegion.Max.Y; ++Y)
-				{
-					const int32 Start = Y * ResolutionX + LocalTileRegion.Min.X;
-					FMemory::Memcpy(DisplayFadeFromAlpha.GetData() + Start, DisplayShownAlpha.GetData() + Start, LocalTileRegion.Width());
-					FMemory::Memcpy(OthersFadeFromAlpha.GetData() + Start, OthersShownAlpha.GetData() + Start, LocalTileRegion.Width());
-				}
 			}
 		}
 		bHasPendingFade = PendingFadeTiles.Contains(1);
@@ -212,29 +185,6 @@ void UASFogDisplayComponent::UpdateShownAlpha(float Fraction)
 		FIntRect Dirty;
 		bool bChanged = ASFogMask::LerpToward(ShownAlpha, FadeFromAlpha, TargetAlpha, ResolutionX, ResolutionY,
 			Fraction, Region, Dirty);
-		FIntRect LocalTileRegion = Region;
-		LocalTileRegion.Clip(LocalRegion);
-		if (LocalTileRegion.Width() > 0 && LocalTileRegion.Height() > 0)
-		{
-			auto LerpLocalAlpha = [&](TArray<uint8>& Shown, const TArray<uint8>& From, const TArray<uint8>& Target)
-			{
-				FIntRect LocalDirty;
-				if (ASFogMask::LerpToward(Shown, From, Target, ResolutionX, ResolutionY, Fraction, LocalTileRegion, LocalDirty))
-				{
-					if (bChanged)
-					{
-						Dirty.Union(LocalDirty);
-					}
-					else
-					{
-						Dirty = LocalDirty;
-					}
-					bChanged = true;
-				}
-			};
-			LerpLocalAlpha(DisplayShownAlpha, DisplayFadeFromAlpha, DisplayTargetAlpha);
-			LerpLocalAlpha(OthersShownAlpha, OthersFadeFromAlpha, OthersTargetAlpha);
-		}
 		if (bChanged)
 		{
 			ShownChangedRegions.Add(Dirty);
