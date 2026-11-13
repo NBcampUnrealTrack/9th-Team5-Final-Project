@@ -4,11 +4,37 @@
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Core/UI/ASUIManagerSubsystem.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
+
+namespace
+{
+	// 뷰포트 레이어 맵 아래에 그려지는 플레이어 레이어 화면들.
+	const FName PlayerLayerScreenNames[] = { TEXT("InGameMenu"), TEXT("ModuleMenu"), TEXT("GameResult") };
+
+	bool HasOpenPlayerLayerScreen(const UUserWidget& Widget)
+	{
+		ULocalPlayer* LocalPlayer = Widget.GetOwningLocalPlayer();
+		const UASUIManagerSubsystem* UIManager = LocalPlayer ? LocalPlayer->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+		if (!UIManager)
+		{
+			return false;
+		}
+		for (const FName ScreenName : PlayerLayerScreenNames)
+		{
+			if (UIManager->GetScreen(ScreenName))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
 
 TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 {
@@ -62,7 +88,9 @@ void UASMapHudWidget::NativeConstruct()
 			ExpandedMapWidget = CreateWidget<UUserWidget>(OwningPlayer, ExpandedMapClass);
 			if (ExpandedMapWidget)
 			{
-				// 팀 HUD(뷰포트 레이어, 인벤토리 바 10)보다 위, 게임 메뉴(20)보다 아래에 그린다.
+				// 팀 HUD(뷰포트 레이어, 인벤토리 바 10)보다 위에 그린다.
+				// 관리 화면(게임 메뉴 등)은 플레이어 레이어라 Z 순서와 무관하게 맵 아래에 그려진다.
+				// 관리 화면이 열려 있으면 NativeTick에서 맵을 닫는다.
 				ExpandedMapWidget->AddToViewport(15);
 				// 위치·크기 설정은 앵커를 좌상단으로 되돌리므로 늘이는 앵커만 지정한다.
 				ExpandedMapWidget->SetAnchorsInViewport(FAnchors(0.1f, 0.1f, 0.9f, 0.9f));
@@ -80,7 +108,11 @@ void UASMapHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		// 뷰모델이 HUD보다 늦게 생성될 수 있어 매 틱 조회한다.
 		const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
-		const UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr;
+		UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr;
+		if (ViewModel && ViewModel->IsExpandedMapOpen() && HasOpenPlayerLayerScreen(*this))
+		{
+			ViewModel->SetExpandedMapOpen(false);
+		}
 		const ESlateVisibility TargetVisibility = ViewModel ? ViewModel->GetExpandedMapVisibility() : ESlateVisibility::Collapsed;
 		if (ExpandedMapWidget->GetVisibility() != TargetVisibility)
 		{

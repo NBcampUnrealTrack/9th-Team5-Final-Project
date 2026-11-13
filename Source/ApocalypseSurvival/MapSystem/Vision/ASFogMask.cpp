@@ -10,11 +10,11 @@ bool ASFogMask::RasterizeEllipse(TArray<uint8>& Cells, int32 Width, int32 Height
 
 	OutBounds = FIntRect(
 		FMath::Max(0, FMath::FloorToInt(Center.X - Radii.X)), FMath::Max(0, FMath::FloorToInt(Center.Y - Radii.Y)),
-		FMath::Min(Width - 1, FMath::CeilToInt(Center.X + Radii.X)), FMath::Min(Height - 1, FMath::CeilToInt(Center.Y + Radii.Y)));
-	for (int32 Y = OutBounds.Min.Y; Y <= OutBounds.Max.Y; ++Y)
+		FMath::Min(Width, FMath::CeilToInt(Center.X + Radii.X) + 1), FMath::Min(Height, FMath::CeilToInt(Center.Y + Radii.Y) + 1));
+	for (int32 Y = OutBounds.Min.Y; Y < OutBounds.Max.Y; ++Y)
 	{
 		const double DY = (Y + 0.5 - Center.Y) / Radii.Y;
-		for (int32 X = OutBounds.Min.X; X <= OutBounds.Max.X; ++X)
+		for (int32 X = OutBounds.Min.X; X < OutBounds.Max.X; ++X)
 		{
 			const double DX = (X + 0.5 - Center.X) / Radii.X;
 			if (DX * DX + DY * DY <= 1.0)
@@ -31,8 +31,8 @@ bool ASFogMask::RasterizeTriangle(TArray<uint8>& Cells, int32 Width, int32 Heigh
 {
 	OutBounds = FIntRect(
 		FMath::Max(0, FMath::FloorToInt(FMath::Min3(A.X, B.X, C.X))), FMath::Max(0, FMath::FloorToInt(FMath::Min3(A.Y, B.Y, C.Y))),
-		FMath::Min(Width - 1, FMath::CeilToInt(FMath::Max3(A.X, B.X, C.X))), FMath::Min(Height - 1, FMath::CeilToInt(FMath::Max3(A.Y, B.Y, C.Y))));
-	if (OutBounds.Min.X > OutBounds.Max.X || OutBounds.Min.Y > OutBounds.Max.Y)
+		FMath::Min(Width, FMath::CeilToInt(FMath::Max3(A.X, B.X, C.X)) + 1), FMath::Min(Height, FMath::CeilToInt(FMath::Max3(A.Y, B.Y, C.Y)) + 1));
+	if (OutBounds.Min.X >= OutBounds.Max.X || OutBounds.Min.Y >= OutBounds.Max.Y)
 	{
 		return false;
 	}
@@ -42,11 +42,11 @@ bool ASFogMask::RasterizeTriangle(TArray<uint8>& Cells, int32 Width, int32 Heigh
 	{
 		return false;
 	}
-	for (int32 Y = OutBounds.Min.Y; Y <= OutBounds.Max.Y; ++Y)
+	for (int32 Y = OutBounds.Min.Y; Y < OutBounds.Max.Y; ++Y)
 	{
 		int32 SpanMinX;
 		int32 SpanMaxX;
-		if (TriangleRowSpan(A, B, C, Area, Y, OutBounds.Min.X, OutBounds.Max.X, SpanMinX, SpanMaxX))
+		if (TriangleRowSpan(A, B, C, Area, Y, OutBounds.Min.X, OutBounds.Max.X - 1, SpanMinX, SpanMaxX))
 		{
 			FMemory::Memset(Cells.GetData() + Y * Width + SpanMinX, 1, SpanMaxX - SpanMinX + 1);
 		}

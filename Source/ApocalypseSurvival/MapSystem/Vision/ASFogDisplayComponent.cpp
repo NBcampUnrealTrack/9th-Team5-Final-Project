@@ -58,11 +58,9 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 		DisplayRawAlpha.Init(0, CellCount);
 		DisplayTargetAlpha.SetNumUninitialized(CellCount);
 		DisplayShownAlpha.SetNumUninitialized(CellCount);
-		DisplayFadeFromAlpha.Init(0, CellCount);
 		OthersRawAlpha.Init(0, CellCount);
 		OthersTargetAlpha.SetNumUninitialized(CellCount);
 		OthersShownAlpha.SetNumUninitialized(CellCount);
-		OthersFadeFromAlpha.Init(0, CellCount);
 		BlurScratch.Reset();
 		TilesX = FMath::DivideAndRoundUp(ResolutionX, TileSize);
 		TilesY = FMath::DivideAndRoundUp(ResolutionY, TileSize);

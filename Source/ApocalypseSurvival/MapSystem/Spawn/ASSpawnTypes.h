@@ -7,6 +7,7 @@
 #include "ASSpawnTypes.generated.h"
 
 struct FRandomStream;
+struct FASZoneChestPointEntry;
 
 /** 구역별 캠프 후보. 같은 CampId의 행을 현재 위험도로 필터링한 뒤 가중 추첨한다. */
 USTRUCT(BlueprintType)
@@ -32,6 +33,37 @@ struct APOCALYPSESURVIVAL_API FASZoneCampRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn")
 	TArray<FASMonsterSpawnGroupUnitEntry> Units;
+};
+
+/** 구역별 상자 후보. 같은 GroupId의 행을 현재 위험도로 필터링한 뒤 가중 추첨한다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneChestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1"))
+	int32 GroupId = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 MinDanger = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 MaxDanger = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
+	float Weight = 1.0f;
+
+	/** 상자 등급·클래스·내용물 프리셋. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (RowType = "/Script/ApocalypseSurvival.ASLootChestPresetRow"))
+	FDataTableRowHandle LootPreset;
+
+	/** 이 그룹 지점 중 상자를 놓을 최소 개수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
+	int32 MinCount = 1;
+
+	/** 최대 개수. 그룹 지점 수보다 크면 지점 수만큼만 놓는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
+	int32 MaxCount = 1;
 };
 
 /** 현재 날짜 이하의 가장 큰 Day 행을 사용하며 마지막 행은 이후에도 적용한다. */
@@ -60,6 +92,20 @@ struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
 
 namespace ASSpawnRules
 {
+	/** 한 구역의 그룹별 상자 배치 계획. Row는 입력 배열을 가리킨다. */
+	struct FASZoneChestPlacement
+	{
+		const FASZoneChestRow* Row = nullptr;
+		TArray<FTransform> Transforms;
+	};
+
+	APOCALYPSESURVIVAL_API TArray<FASZoneChestPlacement> PlanZoneChests(TConstArrayView<FASZoneChestRow> Rows,
+		TConstArrayView<FASZoneChestPointEntry> Points, int32 Danger, FRandomStream& Random);
+
+	/** 행이 있는 그룹에 지점이 하나라도 있으면 true. 없으면 그 구역은 상자를 깔 수 없다. */
+	APOCALYPSESURVIVAL_API bool HasPlaceableChestGroup(TConstArrayView<FASZoneChestRow> Rows,
+		TConstArrayView<FASZoneChestPointEntry> Points);
+
 	APOCALYPSESURVIVAL_API bool IsDangerInRange(int32 Danger, int32 Min, int32 Max);
 	/** 위험도 필터링을 마친 후보들에서 가중치로 선택한다. 양수 가중치가 없으면 INDEX_NONE. */
 	APOCALYPSESURVIVAL_API int32 PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random);
