@@ -16,6 +16,7 @@
 #include "Core/Input/ASInputConfig.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "InputCoreTypes.h"
@@ -299,6 +300,7 @@ void AASPlayerController::OnToggleItemNames()
 
 void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 {
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) return;
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (bBossIntroInputBlocked || IsResultPhase()) return;
 	if (IsInGameMenuOpen()) return;
@@ -577,6 +579,8 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
 	if (IsResultPhase())
 	{
 		ItemInteractionComponent->CloseInventory();
@@ -782,7 +786,8 @@ void AASPlayerController::OnMoveStarted()
 			bRightClickAttackEnabled = LocalSettings->IsRightClickAttackEnabled();
 		}
 	}
-	if (bRightClickAttackEnabled && AttackMoveComponent->StartTargetAttack(Destination))
+	if (bRightClickAttackEnabled && !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())
+		&& AttackMoveComponent->StartTargetAttack(Destination))
 	{
 		return;
 	}

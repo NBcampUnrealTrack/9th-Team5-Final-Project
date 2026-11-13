@@ -1,7 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/PlayerController.h"
+#include "Core/Framework/ASPlayerController.h"
+#include "Interaction/ASLobbyServiceNpc.h"
 #include "ASLobbyPlayerController.generated.h"
 
 class UUserWidget;
@@ -10,12 +11,20 @@ class AASLobbyGameState;
 class AGameStateBase;
 
 UCLASS()
-class APOCALYPSESURVIVAL_API AASLobbyPlayerController : public APlayerController
+class APOCALYPSESURVIVAL_API AASLobbyPlayerController : public AASPlayerController
 {
 	GENERATED_BODY()
 
 public:
 	AASLobbyPlayerController();
+	UFUNCTION(BlueprintCallable, Category = "Lobby|UI")
+	void OpenMatchmaking();
+	UFUNCTION(BlueprintCallable, Category = "Lobby|UI")
+	void CloseMatchmaking();
+	UFUNCTION(Client, Reliable)
+	void ClientOpenLobbyService(EASLobbyService Service, TSubclassOf<UUserWidget> WindowClass);
+	UFUNCTION(Server, Reliable)
+	void ServerChangePrivateCharacter(int32 Index);
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void SetReady(bool bReady);
 	UFUNCTION(BlueprintCallable, Category = "Lobby")

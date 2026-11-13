@@ -1,4 +1,5 @@
 #include "Core/Framework/ASSessionSubsystem.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 
 #include "Engine/LocalPlayer.h"
@@ -585,6 +586,24 @@ bool UASSessionSubsystem::HostTravelToMap(const FString& MapPath)
 	}
 
 	return World->ServerTravel(TravelURL);
+}
+
+bool UASSessionSubsystem::HasActiveRoom() const
+{
+	return SessionInterface.IsValid() && SessionInterface->GetNamedSession(NAME_GameSession) != nullptr;
+}
+
+bool UASSessionSubsystem::HostCurrentLobby()
+{
+	UWorld* World = GetWorld();
+	if (!World || !World->GetAuthGameMode<AASPrivateLobbyGameMode>() || !HasActiveRoom()) return false;
+	if (World->GetNetMode() == NM_ListenServer) return true;
+	if (World->GetNetMode() != NM_Standalone) return false;
+	FURL ListenURL = World->URL;
+	ListenURL.AddOption(TEXT("listen"));
+	const bool bListening = World->Listen(ListenURL);
+	if (bListening) World->GetAuthGameMode<AASPrivateLobbyGameMode>()->RefreshLobby();
+	return bListening;
 }
 
 void UASSessionSubsystem::SetLobbyOpen(const bool bOpen)

@@ -26,12 +26,15 @@ public:
 	AASLobbyGameState* GetLobbyState() const;
 	UFUNCTION(BlueprintPure, Category = "Lobby")
 	bool IsLocalHost() const;
+	UFUNCTION(BlueprintCallable, Category = "Lobby")
+	void CloseMatchmaking();
 
 protected:
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Lobby|MVVM")
 	TObjectPtr<UASLobbyViewModel> LobbyViewModel;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Lobby")
 	void OnLobbyUpdated();
