@@ -59,6 +59,15 @@ TArray<ASSpawnRules::FASZoneChestPlacement> ASSpawnRules::PlanZoneChests(TConstA
 	return Placements;
 }
 
+bool ASSpawnRules::HasPlaceableChestGroup(TConstArrayView<FASZoneChestRow> Rows,
+	TConstArrayView<FASZoneChestPointEntry> Points)
+{
+	return Points.ContainsByPredicate([Rows](const FASZoneChestPointEntry& Point)
+	{
+		return Point.GroupId >= 1 && Rows.ContainsByPredicate([&Point](const FASZoneChestRow& Row) { return Row.GroupId == Point.GroupId; });
+	});
+}
+
 bool ASSpawnRules::IsDangerInRange(int32 Danger, int32 Min, int32 Max)
 {
 	return Danger >= Min && Danger <= Max;

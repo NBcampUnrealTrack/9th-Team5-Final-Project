@@ -49,15 +49,24 @@ void UASZoneLootSpawnSubsystem::Activate()
 		{
 			continue;
 		}
+		TArray<FASZoneChestRow*> RowPointers;
+		Zone->GetChestTable()->GetAllRows(TEXT("ZoneSpawnChests"), RowPointers);
+		// 매치 도중 테이블을 재임포트해도 복사한 배치 규칙은 바뀌지 않는다.
+		TArray<FASZoneChestRow> Rows;
+		for (const FASZoneChestRow* Row : RowPointers)
+		{
+			Rows.Add(*Row);
+		}
+		// 깔 수 있는 그룹이 없는 구역을 등록하면 기존 상자 경로만 꺼지므로 활성 구역으로 세지 않는다.
+		if (!ASSpawnRules::HasPlaceableChestGroup(Rows, Zone->GetChestSpawnPointEntries()))
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneChest] Zone '%s': no chest point matches a ChestTable row; this zone's chests are disabled."),
+				*Zone->GetZoneId().ToString());
+			continue;
+		}
 		FZone& Entry = Zones.AddDefaulted_GetRef();
 		Entry.Zone = Zone;
-		TArray<FASZoneChestRow*> Rows;
-		Zone->GetChestTable()->GetAllRows(TEXT("ZoneSpawnChests"), Rows);
-		// 매치 도중 테이블을 재임포트해도 복사한 배치 규칙은 바뀌지 않는다.
-		for (const FASZoneChestRow* Row : Rows)
-		{
-			Entry.Rows.Add(*Row);
-		}
+		Entry.Rows = MoveTemp(Rows);
 	}
 }
 

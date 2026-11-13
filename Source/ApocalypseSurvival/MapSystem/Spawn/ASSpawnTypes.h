@@ -102,6 +102,10 @@ namespace ASSpawnRules
 	APOCALYPSESURVIVAL_API TArray<FASZoneChestPlacement> PlanZoneChests(TConstArrayView<FASZoneChestRow> Rows,
 		TConstArrayView<FASZoneChestPointEntry> Points, int32 Danger, FRandomStream& Random);
 
+	/** 행이 있는 그룹에 지점이 하나라도 있으면 true. 없으면 그 구역은 상자를 깔 수 없다. */
+	APOCALYPSESURVIVAL_API bool HasPlaceableChestGroup(TConstArrayView<FASZoneChestRow> Rows,
+		TConstArrayView<FASZoneChestPointEntry> Points);
+
 	APOCALYPSESURVIVAL_API bool IsDangerInRange(int32 Danger, int32 Min, int32 Max);
 	/** 위험도 필터링을 마친 후보들에서 가중치로 선택한다. 양수 가중치가 없으면 INDEX_NONE. */
 	APOCALYPSESURVIVAL_API int32 PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random);
