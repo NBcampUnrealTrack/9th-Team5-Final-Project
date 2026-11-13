@@ -111,7 +111,7 @@ protected:
 	
 	//데칼 투영 깊이 (경사·계단에서 끊기지 않게)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator", meta = (ClampMin = "1.0", Units = "cm"))
-	float DecalDepth = 200.0f;
+	float DecalDepth = 60.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Indicator")
 	FASSkillIndicatorSettings Settings;
