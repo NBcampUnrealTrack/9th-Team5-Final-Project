@@ -10,7 +10,18 @@
 #include "Core/Loading/ASLoadingDefinition.h"
 #include "Core/Framework/ASGameInstance.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/LevelStreaming.h"
+#include "UObject/Package.h"
+
+namespace
+{
+	// Read-ahead may use at most this share of the preparation timeout; the rest loads during travel instead of failing.
+	constexpr double PreloadBudgetRatio = 0.6;
+	// After the match starts, keep the screen until the local pawn has arrived, but no longer than this.
+	constexpr double MaxPawnWaitSeconds = 3.0;
+}
 
 void UASLoadingFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -26,6 +37,8 @@ void UASLoadingFlowSubsystem::Deinitialize()
 	FWorldDelegates::OnGameInstanceWorldChanged.RemoveAll(this);
 	Tasks.Empty();
 	bActive = false;
+	bAwaitingMatchStart = false;
+	ReleaseDestinationPreload();
 	Super::Deinitialize();
 }
 
@@ -135,6 +148,75 @@ void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& Destin
 	Publish();
 	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Preparation started IN %s for %s"), *GetWorld()->GetOutermost()->GetName(), *PreparationDestination);
 	OnLoadingStarted.Broadcast();
+	BeginDestinationPreload();
+}
+
+void UASLoadingFlowSubsystem::BeginDestinationPreload()
+{
+	ReleaseDestinationPreload();
+	if (PreparationDestination.IsEmpty() || !FPackageName::DoesPackageExist(PreparationDestination)) return;
+	PreloadTask = BeginTask(NSLOCTEXT("ASLoading", "PreloadMap", "Loading map..."), this);
+	if (!PreloadTask.IsValid()) return;
+	PreloadedDestination = PreparationDestination;
+	PreloadStartedAt = FPlatformTime::Seconds();
+	PendingPreloads = 1;
+	// Loading world -> transition world -> destination: hold the references for at most these two switches.
+	PreloadWorldChangesLeft = 2;
+	const int32 Generation = ++PreloadGeneration;
+	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Reading ahead %s"), *PreloadedDestination);
+	LoadPackageAsync(PreloadedDestination,
+		FLoadPackageAsyncDelegate::CreateUObject(this, &ThisClass::HandleMapPackagePreloaded, Generation, true));
+}
+
+void UASLoadingFlowSubsystem::HandleMapPackagePreloaded(const FName& PackageName, UPackage* Package,
+	EAsyncLoadingResult::Type Result, int32 Generation, bool bPersistentMap)
+{
+	// A cancelled or superseded read-ahead must not touch the current one.
+	if (Generation != PreloadGeneration) return;
+	--PendingPreloads;
+	UWorld* LoadedWorld = Result == EAsyncLoadingResult::Succeeded && Package ? UWorld::FindWorldInPackage(Package) : nullptr;
+	if (LoadedWorld)
+	{
+		PreloadedMapObjects.Emplace(LoadedWorld);
+		if (bPersistentMap)
+		{
+			for (const ULevelStreaming* Streaming : LoadedWorld->GetStreamingLevels())
+			{
+				if (!Streaming || !Streaming->ShouldBeAlwaysLoaded()) continue;
+				const FString SubLevel = Streaming->GetWorldAssetPackageName();
+				if (SubLevel.IsEmpty() || !FPackageName::DoesPackageExist(SubLevel)) continue;
+				++PendingPreloads;
+				LoadPackageAsync(SubLevel,
+					FLoadPackageAsyncDelegate::CreateUObject(this, &ThisClass::HandleMapPackagePreloaded, Generation, false));
+			}
+		}
+	}
+	else
+	{
+		// Read-ahead is only an optimisation: the travel itself loads and reports a broken map.
+		UE_LOG(LogTemp, Warning, TEXT("[LoadingLevel] Could not read ahead %s"), *PackageName.ToString());
+	}
+	if (PendingPreloads <= 0) FinishDestinationPreload(TEXT("done"));
+}
+
+void UASLoadingFlowSubsystem::FinishDestinationPreload(const TCHAR* Reason)
+{
+	if (!PreloadTask.IsValid()) return;
+	const FGuid Task = PreloadTask;
+	PreloadTask.Invalidate();
+	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Read-ahead finished (%s): %d map packages in %.1fs"),
+		Reason, PreloadedMapObjects.Num(), FPlatformTime::Seconds() - PreloadStartedAt);
+	CompleteTask(Task);
+}
+
+void UASLoadingFlowSubsystem::ReleaseDestinationPreload()
+{
+	++PreloadGeneration;
+	PendingPreloads = 0;
+	PreloadWorldChangesLeft = 0;
+	PreloadTask.Invalidate();
+	PreloadedDestination.Empty();
+	PreloadedMapObjects.Reset();
 }
 
 void UASLoadingFlowSubsystem::ReportLoadingLevelFailure(const FText& Error)
@@ -144,23 +226,76 @@ void UASLoadingFlowSubsystem::ReportLoadingLevelFailure(const FText& Error)
 
 void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld* OldWorld, UWorld* NewWorld)
 {
-	if (Instance != GetGameInstance() || !OldWorld || OldWorld == NewWorld
-		|| !IsLoadingLevelMap(OldWorld->GetOutermost()->GetName())) return;
-	// World switching runs before the destination's BeginPlay. Never cover the gameplay world.
+	if (Instance != GetGameInstance() || OldWorld == NewWorld) return;
+	// The engine owns the read-ahead world once it becomes the current one. Until then the references must
+	// survive the transition world; never hold them past the destination, or the next travel could not unload it.
+	// Releasing also invalidates read-ahead callbacks that are still in flight.
+	if (!PreloadedDestination.IsEmpty())
+	{
+		const bool bArrived = NewWorld && NormalizeMapName(NewWorld->GetOutermost()->GetName()) == PreloadedDestination;
+		if (bArrived || --PreloadWorldChangesLeft <= 0) ReleaseDestinationPreload();
+	}
+	if (!OldWorld || !IsLoadingLevelMap(OldWorld->GetOutermost()->GetName())) return;
 	const bool bCompleted = bPreparingInLoadingLevel && bPreparationReported && Tasks.IsEmpty();
 	bActive = false;
 	bPreparingInLoadingLevel = false;
 	bPreparationReported = false;
 	Tasks.Empty();
 	Status.bInLoadingLevel = false;
-	Status.Phase = bCompleted ? EASLoadingPhase::Completed : EASLoadingPhase::Cancelled;
 	PendingDestination.Empty();
 	PendingTravelId.Invalidate();
 	ExpectedPlayers = 0;
+	if (bCompleted && !IsRunningDedicatedServer())
+	{
+		// The destination still has to be attached to the world on each machine, at each machine's own speed.
+		// Keep the screen until the server starts the match so nobody sees the game before the others.
+		bAwaitingMatchStart = true;
+		AwaitDestination = PreparationDestination;
+		AwaitStartedAt = FPlatformTime::Seconds();
+		MatchStartSeenAt = 0;
+		Status.Phase = EASLoadingPhase::WaitingForPlayers;
+		Status.Message = NSLOCTEXT("ASLoading", "WaitingPlayers", "Waiting for all players...");
+		Publish();
+		UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Left loading world; screen stays until the match starts in %s"), *AwaitDestination);
+		return;
+	}
+	if (!bCompleted) ReleaseDestinationPreload();
+	Status.Phase = bCompleted ? EASLoadingPhase::Completed : EASLoadingPhase::Cancelled;
 	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->HideLoadingScreen();
 	Publish();
-	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Left loading world; screen closed before destination BeginPlay"));
+	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Left loading world; screen closed"));
 	if (bCompleted) OnLoadingCompleted.Broadcast();
+}
+
+void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
+{
+	if (Now - AwaitStartedAt > Timeout)
+	{
+		EndAwaitMatchStart(TEXT("timed out waiting for the match to start"));
+		return;
+	}
+	const UWorld* World = GetWorld();
+	// The transition world carries the loading level's game state; only the destination's state counts.
+	if (!World || World->IsInSeamlessTravel() || NormalizeMapName(World->GetOutermost()->GetName()) != AwaitDestination) return;
+	const AGameStateBase* GameState = World->GetGameState();
+	if (!GameState || !GameState->HasMatchStarted()) return;
+	if (MatchStartSeenAt == 0) MatchStartSeenAt = Now;
+	const APlayerController* LocalPlayer = GetGameInstance()->GetFirstLocalPlayerController();
+	if ((LocalPlayer && LocalPlayer->GetPawn()) || Now - MatchStartSeenAt >= MaxPawnWaitSeconds)
+		EndAwaitMatchStart(TEXT("match started"));
+}
+
+void UASLoadingFlowSubsystem::EndAwaitMatchStart(const TCHAR* Reason)
+{
+	if (!bAwaitingMatchStart) return;
+	bAwaitingMatchStart = false;
+	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Screen closed in %s after %.1fs (%s)"),
+		*AwaitDestination, FPlatformTime::Seconds() - AwaitStartedAt, Reason);
+	AwaitDestination.Empty();
+	Status.Phase = EASLoadingPhase::Completed;
+	Status.Message = FText::GetEmpty();
+	Publish();
+	OnLoadingCompleted.Broadcast();
 }
 
 FGuid UASLoadingFlowSubsystem::BeginTask(FText Label, UObject* Owner)
@@ -193,6 +328,7 @@ void UASLoadingFlowSubsystem::Fail(const FText& Error)
 	Status.Phase = EASLoadingPhase::Failed;
 	Status.Message = Error;
 	Tasks.Empty();
+	ReleaseDestinationPreload();
 	UE_LOG(LogTemp, Warning, TEXT("[Loading] %s"), *Error.ToString());
 	Publish();
 	OnLoadingFailed.Broadcast(Error);
@@ -202,7 +338,10 @@ void UASLoadingFlowSubsystem::CancelLoading()
 {
 	check(IsInGameThread());
 	bActive = false;
+	bAwaitingMatchStart = false;
+	AwaitDestination.Empty();
 	Tasks.Empty();
+	ReleaseDestinationPreload();
 	Status.Phase = EASLoadingPhase::Cancelled;
 	bPreparingInLoadingLevel = false;
 	bPreparationReported = false;
@@ -238,14 +377,24 @@ void UASLoadingFlowSubsystem::Publish()
 
 bool UASLoadingFlowSubsystem::Tick(float DeltaSeconds)
 {
+	const double Now = FPlatformTime::Seconds();
+	// Last resort: never keep read-ahead worlds referenced if the travel that should consume them never happens.
+	if (!PreloadedDestination.IsEmpty() && !bActive && Now - PreloadStartedAt > Timeout + 30.0) ReleaseDestinationPreload();
+	if (bAwaitingMatchStart)
+	{
+		TickAwaitMatchStart(Now);
+		return true;
+	}
 	if (!bActive) return true;
 	if (!GetWorld() || !IsLoadingLevelMap(GetWorld()->GetOutermost()->GetName())) return true;
-	const double Now = FPlatformTime::Seconds();
 	if (Now - StartedAt > Timeout)
 	{
 		Fail(NSLOCTEXT("ASLoading", "Timeout", "Loading timed out. Return to the menu and try again."));
 		return true;
 	}
+	// A slow disk must not turn the read-ahead into a timeout failure; whatever is left loads during travel.
+	if (PreloadTask.IsValid() && Now - PreloadStartedAt > Timeout * PreloadBudgetRatio)
+		FinishDestinationPreload(TEXT("time budget reached"));
 	for (const auto& Task : Tasks)
 	{
 		if (!Task.Value.Owner.IsValid())
