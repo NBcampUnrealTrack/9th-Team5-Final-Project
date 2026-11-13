@@ -3,9 +3,12 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "ASLoadingFlowSubsystem.generated.h"
 
 class UASLoadingDefinition;
+class UPackage;
 
 UENUM(BlueprintType)
 enum class EASLoadingPhase : uint8 { Idle, Traveling, Preparing, Completed, Failed, Cancelled, WaitingForPlayers };
@@ -28,7 +31,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FASLoadingStarted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FASLoadingCompleted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLoadingFailed, FText, Error);
 
-/** Preparation barrier in the loading level. Callers own their asynchronous work. Game-thread API. */
+/**
+ * Preparation barrier in the loading level. Callers own their asynchronous work. Game-thread API.
+ * The destination map itself is read ahead here, and the screen stays up in the destination until the
+ * server starts the match, so every player sees the game at the same moment.
+ */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASLoadingFlowSubsystem : public UGameInstanceSubsystem
 {
@@ -51,7 +58,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Loading") void CancelLoading();
 	UFUNCTION(BlueprintCallable, Category="Loading") void ReturnToMainMenu();
 	UFUNCTION(BlueprintPure, Category="Loading") FASLoadingStatus GetStatus() const { return Status; }
-	UFUNCTION(BlueprintPure, Category="Loading") bool IsLoading() const { return bActive; }
+	/** True while preparing in the loading level and while the screen is kept up waiting for the match to start. */
+	UFUNCTION(BlueprintPure, Category="Loading") bool IsLoading() const { return bActive || bAwaitingMatchStart; }
 	/** Register your preparation tasks synchronously here, then launch your own async loads. */
 	UPROPERTY(BlueprintAssignable, Category="Loading") FASLoadingStarted OnLoadingStarted;
 	UPROPERTY(BlueprintAssignable, Category="Loading") FASLoadingStatusChanged OnStatusChanged;
@@ -87,4 +95,28 @@ private:
 	bool Tick(float DeltaSeconds);
 	void Fail(const FText& Error);
 	void Publish();
+
+	// Destination read-ahead: the map and its always-loaded sublevels are loaded asynchronously as one
+	// preparation task, so the disk read happens before the "all players ready" barrier.
+	void BeginDestinationPreload();
+	void HandleMapPackagePreloaded(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result,
+		int32 Generation, bool bPersistentMap);
+	void FinishDestinationPreload(const TCHAR* Reason);
+	void ReleaseDestinationPreload();
+	FGuid PreloadTask;
+	int32 PreloadGeneration = 0;
+	int32 PendingPreloads = 0;
+	int32 PreloadWorldChangesLeft = 0;
+	double PreloadStartedAt = 0;
+	FString PreloadedDestination;
+	/** Keeps the read-ahead worlds alive across the transition world's garbage collection. */
+	TArray<TStrongObjectPtr<UObject>> PreloadedMapObjects;
+
+	// Screen kept up in the destination until the server starts the match.
+	void TickAwaitMatchStart(double Now);
+	void EndAwaitMatchStart(const TCHAR* Reason);
+	bool bAwaitingMatchStart = false;
+	FString AwaitDestination;
+	double AwaitStartedAt = 0;
+	double MatchStartSeenAt = 0;
 };
