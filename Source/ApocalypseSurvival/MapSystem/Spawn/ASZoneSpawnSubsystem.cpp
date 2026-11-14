@@ -29,6 +29,8 @@ namespace
 {
 	// 산개 위치 탐색의 최대 시도 횟수.
 	constexpr int32 ScatterAttemptCount = 24;
+	// 마지막 회차에서 실패한 수량만 제한 횟수로 재시도한다.
+	constexpr int32 MaxWaveRetryTicks = 10;
 	// 내비게이션 투영의 수평/수직 탐색 범위.
 	constexpr float NavProjectionExtentXY = 100.0f;
 	constexpr float NavProjectionExtentZ = 500.0f;
@@ -81,6 +83,12 @@ void UASZoneSpawnSubsystem::Activate()
 {
 	// 활성화는 의도적으로 매치당 한 번(첫 낮)에만 시도한다.
 	bActivationAttempted = true;
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+	if (!MapState || !MapState->IsMapReady())
+	{
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Map is not ready; zone spawn stays inactive and the existing path is used for this match."));
+		return;
+	}
 	UASMapDefinition* Map = UASMapFunctionLibrary::GetMapDefinition(this);
 	UASSpawnDefinition* Definition = Map ? Map->SpawnDefinition.Get() : nullptr;
 	if (!IsValid(Definition))
@@ -235,7 +243,10 @@ void UASZoneSpawnSubsystem::StopWave()
 	WaveReleaseCount = 0;
 	WaveRoundsRemaining = 0;
 	WavePendingRounds = 0;
+	WaveRetryTicksRemaining = 0;
+	WaveFailedUnits = 0;
 	WavePlayerCount = 0;
+	WaveQuotaRemaining = 0.0;
 	WavePointAccumulators.Reset();
 }
 
@@ -247,7 +258,7 @@ void UASZoneSpawnSubsystem::HandleNightEnded()
 
 bool UASZoneSpawnSubsystem::IsNightSpawnFinished() const
 {
-	return !IsActive() || (WaveRoundsRemaining == 0 && WavePendingRounds == 0);
+	return !IsActive() || (WaveRoundsRemaining == 0 && WavePendingRounds == 0 && WaveRetryTicksRemaining == 0);
 }
 
 void UASZoneSpawnSubsystem::SpawnWaveTick()
@@ -257,6 +268,7 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 		StopWave();
 		return;
 	}
+	const bool bRetryTick = WaveRetryTicksRemaining > 0;
 	// 예정 회차가 끝난 뒤의 재시도는 새 몫을 더하지 않는다.
 	if (WaveRoundsRemaining > 0)
 	{
@@ -264,29 +276,34 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 		++WavePendingRounds;
 	}
 	const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this);
-	if (!MapWorld)
-	{
-		return;
-	}
 	TArray<FCandidate> Candidates;
-	const TArray<FVector> Players = GetLivingPlayerLocations();
-	for (AASMapZone* Zone : MapWorld->GetZones())
+	if (MapWorld)
 	{
-		const TArray<FTransform> Points = Zone->GetSpawnTransforms();
-		for (int32 PointIndex : ASSpawnRules::CollectNightCandidatePoints(Points, Players,
-			SpawnDefinition->NightCircleRadius, [this](const FVector& Location) { return IsSeen(Location); }))
+		const TArray<FVector> Players = GetLivingPlayerLocations();
+		for (AASMapZone* Zone : MapWorld->GetZones())
 		{
-			Candidates.Add({ Zone, PointIndex, Points[PointIndex] });
+			const TArray<FTransform> Points = Zone->GetSpawnTransforms();
+			for (int32 PointIndex : ASSpawnRules::CollectNightCandidatePoints(Points, Players,
+				SpawnDefinition->NightCircleRadius, [this](const FVector& Location) { return IsSeen(Location); }))
+			{
+				Candidates.Add({ Zone, PointIndex, Points[PointIndex] });
+			}
 		}
 	}
 	if (Candidates.IsEmpty())
 	{
+		if (bRetryTick)
+		{
+			// 후보가 사라져도 재시도 예산은 소진한다.
+			FinishWaveTick(WaveFailedUnits, true);
+		}
 		return;
 	}
 	Shuffle(Candidates, Random);
 	TArray<FCandidate> QuotaCandidates;
 	const TArray<int32> DueCounts = ComputeWaveQuotas(Candidates, QuotaCandidates);
 	int32 Spawned = 0;
+	int32 FailedUnits = 0;
 	for (int32 QuotaIndex = 0; QuotaIndex < QuotaCandidates.Num(); ++QuotaIndex)
 	{
 		const FCandidate& Candidate = QuotaCandidates[QuotaIndex];
@@ -304,11 +321,13 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 				Candidate.Transform, Candidate.Zone->GetSpawnSettings(), EPackRole::Wave, &UsedLocations);
 			if (Pack.Members.IsEmpty())
 			{
-				// 실패한 수량과 유닛 순서를 보존하고 다음 회차에서 다시 배치한다.
+				// 실패한 수량과 유닛 순서를 보존하고 다음 틱에서 다시 배치한다.
+				FailedUnits += Due;
 				break;
 			}
 			++WaveUnitIndex;
 			Accumulator -= Pack.Members.Num();
+			WaveQuotaRemaining -= Pack.Members.Num();
 			Spawned += Pack.Members.Num();
 			WavePack.Members.Append(MoveTemp(Pack.Members));
 		}
@@ -318,9 +337,34 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	{
 		GameMode->ReportWaveSpawned(Spawned);
 	}
+	FinishWaveTick(FailedUnits, bRetryTick);
+}
+
+void UASZoneSpawnSubsystem::FinishWaveTick(int32 FailedUnits, bool bRetryTick)
+{
+	WaveFailedUnits = FailedUnits;
+	if (WaveRoundsRemaining == 0)
+	{
+		if (FailedUnits == 0)
+		{
+			WaveRetryTicksRemaining = 0;
+		}
+		else if (bRetryTick)
+		{
+			--WaveRetryTicksRemaining;
+		}
+		else
+		{
+			WaveRetryTicksRemaining = MaxWaveRetryTicks;
+		}
+		if (FailedUnits > 0 && WaveRetryTicksRemaining == 0)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Night wave retry limit reached; abandoning %d unit(s)."), FailedUnits);
+		}
+	}
 	if (IsNightSpawnFinished())
 	{
-		// 완료 기준은 회차 처리이며 남은 잔량은 추가 회차를 만들지 않는다.
+		// 소수 잔량은 추가 회차를 만들지 않는다.
 		GetWorld()->GetTimerManager().ClearTimer(WaveSpawnTimer);
 		// 처치 이벤트는 이미 끝났을 수 있으므로 마지막 회차 뒤 조기 종료를 직접 다시 확인한다.
 		if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
@@ -332,7 +376,7 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 
 TArray<int32> UASZoneSpawnSubsystem::ComputeWaveQuotas(const TArray<FCandidate>& Candidates, TArray<FCandidate>& QuotaCandidates)
 {
-	// 지점마다 내림하면 지점이 많을수록 잔량이 버려진다. 회차 전체 몫의 정수 부분을 누적 몫이 큰 지점부터 나눈다.
+	// 총량은 후보 변경과 무관하게 보존하고, 지점별 몫은 배치 순서에만 쓴다.
 	TArray<double> Accumulators;
 	for (const FCandidate& Candidate : Candidates)
 	{
@@ -342,12 +386,14 @@ TArray<int32> UASZoneSpawnSubsystem::ComputeWaveQuotas(const TArray<FCandidate>&
 			continue;
 		}
 		double& Accumulator = WavePointAccumulators.FindOrAdd(Candidate.Zone).FindOrAdd(Candidate.PointIndex);
-		Accumulator += ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
+		const double Quota = ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
 			WaveReleaseCount, MapDefinition->GetNightSpawnMultiplier(Danger)) * WavePendingRounds;
+		Accumulator += Quota;
+		WaveQuotaRemaining += Quota;
 		QuotaCandidates.Add(Candidate);
 		Accumulators.Add(Accumulator);
 	}
-	return ASSpawnRules::AllocateWholeUnits(Accumulators);
+	return ASSpawnRules::AllocateWholeUnits(Accumulators, ASSpawnRules::WholeUnitsDue(WaveQuotaRemaining));
 }
 
 void UASZoneSpawnSubsystem::StopAll()

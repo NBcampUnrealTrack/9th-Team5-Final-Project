@@ -2,23 +2,14 @@
 
 // UASFogDisplayComponent 구현: 로컬 표시 확정과 A 채널 페이드, 텍스처 업로드, 월드 안개 머티리얼과 포스트 프로세스.
 
-#include "Engine/LocalPlayer.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
-#include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
-#include "MapSystem/Vision/ASFogOfWarManager.h"
-#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
-#include "MapSystem/Vision/ASVisionSourceComponent.h"
-#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
-#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "RHI.h"
 #include "TextureResource.h"
 
 // 로컬 G/R은 매 UpdateLocalMask에서 목표값으로 확정하므로 A 채널만 페이드한다.

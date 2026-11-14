@@ -27,6 +27,12 @@ void UASZoneLootSpawnSubsystem::Activate()
 {
 	// 매치당 첫 낮에 한 번만 시도한다. 맵을 스트리밍하지 않아 이후 로드된 구역은 수집하지 않는다.
 	bActivationAttempted = true;
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+	if (!MapState || !MapState->IsMapReady())
+	{
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneChest] Map is not ready; zone chests stay inactive and the existing path is used for this match."));
+		return;
+	}
 	Random.GenerateNewSeed();
 	const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this);
 	if (!MapWorld)

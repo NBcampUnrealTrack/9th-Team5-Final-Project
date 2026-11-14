@@ -20,8 +20,6 @@ enum class EASMapMarkerType : uint8
 	Interactable
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASOnLocalVisibilityChangedSignature, bool, bVisible);
-
 /**
  * 전장의 안개가 숨길 수 있는 적과 상호작용 대상에 추가한다.
  *
@@ -70,10 +68,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AS|Vision")
 	void RefreshLocalPresentation();
 	void SetBossIntroVisible(bool bVisible);
-
-	/** 로컬 팀에게 이 대상이 나타나거나 사라질 때 각 머신에서 발생한다. */
-	UPROPERTY(BlueprintAssignable, Category = "AS|Vision")
-	FASOnLocalVisibilityChangedSignature OnLocalVisibilityChanged;
 
 protected:
 	virtual void BeginPlay() override;

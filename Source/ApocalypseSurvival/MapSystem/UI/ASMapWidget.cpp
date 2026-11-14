@@ -319,6 +319,7 @@ struct UASMapWidget::FPaintContext
 	FSlateWindowElementList& Out;
 	const FMapView& View;
 	const UASMapDefinition& Definition;
+	FLinearColor ColorAndOpacityTint;
 	FSlateFontInfo Font;
 	/** Slate가 초기화되지 않으면 사용자 정점(구역 채우기, 화살표)을 그릴 수 없다. */
 	bool bCanDrawCustomVerts;
@@ -343,6 +344,7 @@ int32 UASMapWidget::NativePaint(
 	TRACE_CPUPROFILER_EVENT_SCOPE(ASMapWidget_Paint);
 
 	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	const FLinearColor ColorAndOpacityTint = InWidgetStyle.GetColorAndOpacityTint() * GetColorAndOpacity();
 
 	const FVector2D LocalSize = FVector2D(AllottedGeometry.GetLocalSize());
 	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
@@ -351,7 +353,7 @@ int32 UASMapWidget::NativePaint(
 	const UASVisionWorldSubsystem* VisionSubsystem = UASVisionWorldSubsystem::Get(this);
 	const UWorld* World = GetWorld();
 
-	DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &SolidBrush, FVector2D::ZeroVector, LocalSize, BackgroundColor);
+	DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &SolidBrush, FVector2D::ZeroVector, LocalSize, BackgroundColor * ColorAndOpacityTint);
 
 	FMapView View;
 	if (!ComputeView(LocalSize, Definition, View) || !MapState || !Subsystem || !VisionSubsystem || !World)
@@ -365,6 +367,7 @@ int32 UASMapWidget::NativePaint(
 		OutDrawElements,
 		View,
 		*Definition,
+		ColorAndOpacityTint,
 		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", 9),
 		bCanDrawCustomVerts,
 		bCanDrawCustomVerts ? FSlateApplication::Get().GetRenderer()->GetResourceHandle(SolidBrush) : FSlateResourceHandle()};
@@ -374,7 +377,7 @@ int32 UASMapWidget::NativePaint(
 	// 1. 배경 이미지.
 	if (MapTextureBrush.GetResourceObject())
 	{
-		DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &MapTextureBrush, MapTopLeft, MapSize, FLinearColor::White);
+		DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &MapTextureBrush, MapTopLeft, MapSize, ColorAndOpacityTint);
 	}
 
 	// 2. 전장의 안개는 지형만 어둡게 한다. 구역 상태는 공유 맵 데이터이므로 그 위에서 읽을 수 있다.
@@ -382,7 +385,7 @@ int32 UASMapWidget::NativePaint(
 	const UASVisionDefinition* VisionDefinition = FogManager ? FogManager->GetVisionDefinition() : nullptr;
 	if (bShowFog && VisionDefinition && FogBrush.GetResourceObject())
 	{
-		DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &FogBrush, MapTopLeft, MapSize, FLinearColor(0, 0, 0, 1));
+		DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &FogBrush, MapTopLeft, MapSize, FLinearColor(0, 0, 0, 1) * ColorAndOpacityTint);
 	}
 
 	// 3. 구역: 공유 위험도 채우기와 구역 액터의 이름.
@@ -426,7 +429,7 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 		FZoneAreaCache& Area = GetCachedZoneArea(Zone);
 		FLinearColor Fill = Context.Definition.GetDangerColor(Danger);
 		Fill.A = ZoneFillOpacity;
-		const FColor VertexColor = Fill.ToFColor(true);
+		const FColor VertexColor = (Fill * Context.ColorAndOpacityTint).ToFColor(true);
 		if (Context.bCanDrawCustomVerts)
 		{
 			for (const TArray<FVector2D>& Triangles : Area.WorldTriangles)
@@ -472,7 +475,7 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 					: FVector2D(120.0, 16.0);
 			}
 
-			DrawCenteredText(Context.Out, LabelLayer, Context.Geometry, Area.Label, Context.Font, Area.LabelSize, Center, FLinearColor::White);
+			DrawCenteredText(Context.Out, LabelLayer, Context.Geometry, Area.Label, Context.Font, Area.LabelSize, Center, Context.ColorAndOpacityTint);
 		}
 	}
 }
@@ -498,7 +501,7 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 		const FVector2D Position = Context.WorldToLocal(Owner->GetActorLocation());
 		const FVector2D Size(MarkerSize, MarkerSize);
 		DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Position - Size * 0.5, Size,
-			GetMarkerColor(static_cast<uint8>(Target->GetMarkerType())));
+			GetMarkerColor(static_cast<uint8>(Target->GetMarkerType())) * Context.ColorAndOpacityTint);
 	}
 }
 
@@ -510,7 +513,7 @@ void UASMapWidget::DrawLocationMarkers(const FPaintContext& Context, const TArra
 	for (const FVector& Location : Locations)
 	{
 		const FVector2D Position = Context.WorldToLocal(Location);
-		DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Position - Size * 0.5, Size, Color);
+		DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Position - Size * 0.5, Size, Color * Context.ColorAndOpacityTint);
 	}
 }
 
@@ -540,7 +543,7 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 				const FVector2D Position = Context.WorldToLocal(Pawn->GetActorLocation());
 				const FVector2D Size(MarkerSize, MarkerSize);
 				DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush,
-					Position - Size * 0.5, Size, DeadPlayerColor);
+					Position - Size * 0.5, Size, DeadPlayerColor * Context.ColorAndOpacityTint);
 			}
 			continue;
 		}
@@ -549,7 +552,7 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 		const float Size = bLocal ? MarkerSize * 1.6f : MarkerSize * 1.2f;
 		const FVector2D Position = Context.WorldToLocal(Pawn->GetActorLocation());
 		const int32 MarkerLayer = Layer + (bLocal ? 2 : 1);
-		const FLinearColor Color = bLocal ? LocalPlayerColor : AllyColor;
+		const FLinearColor Color = (bLocal ? LocalPlayerColor : AllyColor) * Context.ColorAndOpacityTint;
 		if (!Context.bCanDrawCustomVerts)
 		{
 			DrawRect(Context.Out, MarkerLayer, Context.Geometry, &SolidBrush,

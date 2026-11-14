@@ -113,8 +113,7 @@ bool AASMapZone::ValidateArea(TArray<FString>& OutErrors) const
 			OutErrors.Add(FString::Printf(TEXT("Zone '%s', component '%s': Unscaled box X/Y extent or sphere/capsule radius must be greater than zero."),
 				*ZoneId.ToString(), *AreaComponent->GetName()));
 		}
-		const FRotator Rotation = AreaComponent->GetComponentRotation();
-		if (FMath::Abs(Rotation.Pitch) > 0.1 || FMath::Abs(Rotation.Roll) > 0.1)
+		if (!ASMapShapeUtils::HasFlatRotation(AreaComponent))
 		{
 			OutErrors.Add(FString::Printf(TEXT("Zone '%s', component '%s': World Pitch and Roll must be within 0.1 degrees of zero."),
 				*ZoneId.ToString(), *AreaComponent->GetName()));
@@ -391,7 +390,15 @@ void AASMapZone::BuildBoundary()
 	BoundaryComponent = CreateBoundaryComponent(TEXT("BoundaryComponent"), BoundaryPlaneMesh);
 	BoundaryJointComponent = CreateBoundaryComponent(TEXT("BoundaryJointComponent"), BoundaryCylinderMesh);
 
-	const TArray<TArray<FVector2D>>& Outlines = GetAreaOutlines();
+	TArray<TArray<FVector2D>> Outlines;
+	for (const TArray<FVector2D>& Outline : GetAreaOutlines())
+	{
+		TArray<FVector2D> Vertices;
+		if (ASMapShapeUtils::ComputeInsetOutline(Outline, 0.0, Vertices))
+		{
+			Outlines.Add(MoveTemp(Vertices));
+		}
+	}
 	const double BoundaryZ = GetActorLocation().Z + BoundaryHeight;
 	const double HalfWidth = BoundaryWidth * 0.5;
 	const FVector JointScale(BoundaryWidth / 100.0, BoundaryWidth / 100.0, 0.002);
@@ -399,23 +406,28 @@ void AASMapZone::BuildBoundary()
 	const FBoxSphereBounds CylinderBounds = BoundaryCylinderMesh->GetBounds();
 	const double JointTopOffset = (CylinderBounds.Origin.Z + CylinderBounds.BoxExtent.Z) * JointScale.Z;
 	TArray<FVector2D> InsetVertices;
-	for (const TArray<FVector2D>& Outline : Outlines)
+	for (int32 OutlineIndex = 0; OutlineIndex < Outlines.Num(); ++OutlineIndex)
 	{
 		// 리본 중심선이 구역 안쪽에 오도록 폭의 절반만큼 민다.
-		if (!ASMapShapeUtils::ComputeInsetOutline(Outline, HalfWidth, InsetVertices))
+		if (!ASMapShapeUtils::ComputeInsetOutline(Outlines[OutlineIndex], HalfWidth, InsetVertices))
 		{
 			continue;
 		}
-		for (const FVector2D& InsetVertex : InsetVertices)
+		TArray<FVector2D> JointVertices;
+		if (Outlines.Num() == 1)
 		{
-			const FVector JointLocation(InsetVertex.X, InsetVertex.Y, BoundaryZ - JointTopOffset);
-			BoundaryJointComponent->AddInstance(FTransform(FRotator::ZeroRotator, JointLocation, JointScale));
+			JointVertices = InsetVertices;
 		}
-		// 안쪽 다각형의 변마다 분할이나 길이 겹침 없이 리본 하나를 배치한다.
-		for (int32 Index = 0; Index < InsetVertices.Num(); ++Index)
+		const TArray<ASMapShapeUtils::FBoundarySegment> Segments = ASMapShapeUtils::CollectUnionBoundarySegments(Outlines, OutlineIndex);
+		for (const ASMapShapeUtils::FBoundarySegment& Segment : Segments)
 		{
-			const FVector2D& Start = InsetVertices[Index];
-			const FVector2D Edge = InsetVertices[(Index + 1) % InsetVertices.Num()] - Start;
+			const FVector2D& InsetStart = InsetVertices[Segment.EdgeIndex];
+			const FVector2D& InsetEnd = InsetVertices[(Segment.EdgeIndex + 1) % InsetVertices.Num()];
+			const FVector2D Start = Segment.StartAlpha == 0.0 ? InsetStart : FMath::Lerp(InsetStart, InsetEnd, Segment.StartAlpha);
+			const FVector2D End = Segment.EndAlpha == 1.0 ? InsetEnd : FMath::Lerp(InsetStart, InsetEnd, Segment.EndAlpha);
+			JointVertices.AddUnique(Start);
+			JointVertices.AddUnique(End);
+			const FVector2D Edge = End - Start;
 			const double EdgeLength = Edge.Size();
 			if (EdgeLength <= UE_KINDA_SMALL_NUMBER)
 			{
@@ -427,6 +439,11 @@ void AASMapZone::BuildBoundary()
 			const FVector Location(Center.X, Center.Y, BoundaryZ);
 			const FVector Scale(EdgeLength / 100.0, BoundaryWidth / 100.0, 1.0);
 			BoundaryComponent->AddInstance(FTransform(Rotation, Location, Scale));
+		}
+		for (const FVector2D& Vertex : JointVertices)
+		{
+			const FVector JointLocation(Vertex.X, Vertex.Y, BoundaryZ - JointTopOffset);
+			BoundaryJointComponent->AddInstance(FTransform(FRotator::ZeroRotator, JointLocation, JointScale));
 		}
 	}
 }

@@ -29,10 +29,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Auto Attach")
 	TArray<TSubclassOf<AActor>> AutoVisibilityTargetClasses;
 
-	/** 기본값은 State.Dead. ASC에 이 태그가 있는 캐릭터는 시야를 제공하지 않으며, 비우면 검사를 끈다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GAS")
-	FGameplayTag DeadStateTag;
-
 	/** 서버에서 이 애셋 태그 중 하나를 가진 어빌리티가 활성화되면 소유자의 수풀 은폐를 AttackRevealSeconds 동안 해제한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GAS")
 	FGameplayTagContainer AttackRevealAbilityTags;

@@ -3,7 +3,6 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Player/ASPlayerCharacter.h"
-#include "GAS/ASAbilityTags.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -13,7 +12,6 @@ UASVisionDefinition::UASVisionDefinition()
 {
 	AutoVisionSourceClasses = { AASPlayerCharacter::StaticClass() };
 	AutoVisibilityTargetClasses = { AASMonsterCharacter::StaticClass() };
-	DeadStateTag = ASGameplayTags::State_Dead;
 	AttackRevealAbilityTags.AddTag(ASGameplayTags::Ability_Monster_Attack);
 }
 
@@ -49,12 +47,12 @@ bool UASVisionDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 
 	if (ExploredAlpha == 0)
 	{
-		OutErrors.Add(FString::Printf(TEXT("%s: ExploredAlpha must be greater than 0 so vision changes reach the fog texture."), *AssetName));
+		OutErrors.Add(FString::Printf(TEXT("%s: ExploredAlpha must be greater than 0; at 0 explored areas look the same as visible areas on the fog display."), *AssetName));
 	}
 
 	if (UnexploredAlpha == 0)
 	{
-		OutErrors.Add(FString::Printf(TEXT("%s: UnexploredAlpha must be greater than 0 so vision changes reach the fog texture."), *AssetName));
+		OutErrors.Add(FString::Printf(TEXT("%s: UnexploredAlpha must be greater than 0; at 0 unexplored areas look the same as visible areas on the fog display."), *AssetName));
 	}
 
 	if (Settings.FogEdgeBlurTexels < 0 || Settings.FogEdgeBlurTexels > 8)

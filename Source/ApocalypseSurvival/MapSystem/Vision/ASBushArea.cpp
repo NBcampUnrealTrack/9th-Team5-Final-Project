@@ -47,6 +47,11 @@ void AASBushArea::BeginPlay()
 	ASMapShapeUtils::DisableAreaShapeCollision(AreaShapes);
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Component : AreaShapes)
 	{
+		if (const UPrimitiveComponent* AreaComponent = Component.Get(); AreaComponent && !ASMapShapeUtils::HasFlatRotation(AreaComponent))
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Bush '%s', component '%s': World Pitch and Roll must be within 0.1 degrees of zero; height-ignoring containment is wrong for tilted shapes."),
+				*GetBushId().ToString(), *AreaComponent->GetName());
+		}
 		if (const UASMapPolygonAreaComponent* Polygon = Cast<UASMapPolygonAreaComponent>(Component.Get()))
 		{
 			FString Error;

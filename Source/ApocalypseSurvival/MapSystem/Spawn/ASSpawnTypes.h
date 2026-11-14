@@ -117,9 +117,6 @@ namespace ASSpawnRules
 		int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier);
 	/** 누적 몫에서 지금 내보낼 정수 마릿수. 0.1을 열 번 더한 0.9999…처럼 반복 덧셈 오차로 한 마리를 잃지 않게 보정한다. */
 	APOCALYPSESURVIVAL_API int32 WholeUnitsDue(double Accumulator);
-	/**
-	 * 후보 지점들의 누적 몫 합계에서 정수 부분을 지점별 마릿수로 나눈다.
-	 * 한 마리씩 누적 몫이 가장 큰 지점(동률이면 앞쪽)에 배정하므로 지점마다 내림해서 잃는 양이 없다.
-	 */
-	APOCALYPSESURVIVAL_API TArray<int32> AllocateWholeUnits(TConstArrayView<double> Accumulators);
+	/** 지정 수량을 누적 몫이 큰 지점부터 한 마리씩 배정한다. 동률이면 앞쪽 지점을 쓴다. */
+	APOCALYPSESURVIVAL_API TArray<int32> AllocateWholeUnits(TConstArrayView<double> Accumulators, int32 UnitCount);
 }
