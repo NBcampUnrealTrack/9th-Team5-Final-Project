@@ -1,11 +1,8 @@
 ﻿#include "MapSystem/Vision/ASFogDisplayComponent.h"
 
-#include "Engine/LocalPlayer.h"
-#include "Engine/PostProcessVolume.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
@@ -14,7 +11,6 @@
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHI.h"
 #include "TextureResource.h"
@@ -278,7 +274,7 @@ const UASVisionSourceComponent* UASFogDisplayComponent::GetLocalVisionSource() c
 	for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
 	{
 		if (Source->GetOwner() == Pawn && Source->GetTeamId() == LocalTeam
-			&& Source->IsProvidingVision(VisionDefinition->DeadStateTag))
+			&& Source->IsProvidingVision())
 		{
 			return Source;
 		}

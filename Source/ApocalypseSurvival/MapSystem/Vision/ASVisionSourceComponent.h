@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "GameplayTagContainer.h"
 #include "MapSystem/Vision/ASVisionTypes.h"
 #include "ASVisionSourceComponent.generated.h"
 
@@ -33,8 +32,8 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Vision")
 	void SetVisionActive(bool bActive);
 
-	/** 활성 상태이고 소유자가 살아 있으며 DeadStateTag가 없음 (죽은 아군은 시야를 제공하지 않음). */
-	bool IsProvidingVision(const FGameplayTag& DeadStateTag) const;
+	/** 활성 상태이고 소유자가 표시되며 사망 태그가 없어야 한다. GAS 액터는 ASC 준비 후 시야를 제공한다. */
+	bool IsProvidingVision() const;
 
 protected:
 	virtual void BeginPlay() override;

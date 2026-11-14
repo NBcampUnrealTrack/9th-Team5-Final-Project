@@ -200,18 +200,12 @@ void UASVisibilityComponent::UpdateLocalPresentation(bool bForce)
 		return;
 	}
 
-	const bool bChanged = !bPresentationInitialized || bVisible != bLocallyVisible;
 	bLocallyVisible = bVisible;
 	bPresentationInitialized = true;
 
 	if (bHideOwnerWhenNotVisible)
 	{
 		SetOwnerPresentationVisible(bVisible);
-	}
-
-	if (bChanged)
-	{
-		OnLocalVisibilityChanged.Broadcast(bVisible);
 	}
 }
 

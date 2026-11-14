@@ -12,8 +12,6 @@ class UASVisionSourceComponent;
 class UTexture2D;
 struct FASFogMaterialState;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASOnWallOcclusionChangedSignature, bool, bEnabled);
-
 /**
  * 팀 시야와 탐색 영역 추적.
  *
@@ -67,9 +65,6 @@ public:
 	/** 복제된 서버 시간으로 평가한 현재 밤 비율 (0: 낮, 1: 밤). */
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	float GetNightAlpha() const;
-
-	UPROPERTY(BlueprintAssignable, Category = "AS|Vision")
-	FASOnWallOcclusionChangedSignature OnWallOcclusionChanged;
 
 	/** 서버에서 모든 머신의 탐색 데이터를 초기화한다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Vision")
@@ -128,9 +123,6 @@ private:
 	ECollisionChannel GetVisionWallChannel() const;
 
 	UFUNCTION()
-	void OnRep_WallOcclusionEnabled();
-
-	UFUNCTION()
 	void OnRep_DebugMapRevealed();
 
 	UFUNCTION()
@@ -139,7 +131,7 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASFogDisplayComponent> FogDisplayComponent;
 
-	UPROPERTY(ReplicatedUsing = OnRep_WallOcclusionEnabled)
+	UPROPERTY(Replicated)
 	bool bWallOcclusionEnabled = true;
 
 	UPROPERTY(ReplicatedUsing = OnRep_DebugMapRevealed)
