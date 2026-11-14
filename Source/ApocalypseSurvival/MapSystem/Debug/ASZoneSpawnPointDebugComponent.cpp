@@ -3,6 +3,7 @@
 #include "MapSystem/Zone/ASMapZone.h"
 
 #if WITH_EDITOR
+#include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "MapSystem/Spawn/ASSpawnTypes.h"
 #endif
@@ -208,6 +209,71 @@ UASZoneSpawnPointDebugComponent::UASZoneSpawnPointDebugComponent()
 	bUseEditorCompositing = true;
 }
 
+#if WITH_EDITOR
+void UASZoneSpawnPointDebugComponent::OnRegister()
+{
+	Super::OnRegister();
+	BindDataTableDelegates();
+}
+
+void UASZoneSpawnPointDebugComponent::OnUnregister()
+{
+	UnbindDataTableDelegates();
+	Super::OnUnregister();
+}
+
+void UASZoneSpawnPointDebugComponent::BindDataTableDelegates()
+{
+	TArray<TWeakObjectPtr<UDataTable>> Tables;
+	const AASMapZone* Zone = Cast<AASMapZone>(GetOwner());
+	const UWorld* World = Zone ? Zone->GetWorld() : nullptr;
+	if (World && !World->IsGameWorld())
+	{
+		if (const UDataTable* Table = Zone->GetCampTable())
+		{
+			Tables.AddUnique(const_cast<UDataTable*>(Table));
+		}
+		if (const UDataTable* Table = Zone->GetChestTable())
+		{
+			Tables.AddUnique(const_cast<UDataTable*>(Table));
+		}
+	}
+
+	if (BoundTables == Tables)
+	{
+		return;
+	}
+
+	UnbindDataTableDelegates();
+	BoundTables = MoveTemp(Tables);
+	for (const TWeakObjectPtr<UDataTable>& Table : BoundTables)
+	{
+		if (UDataTable* DataTable = Table.Get())
+		{
+			DataTable->OnDataTableChanged().AddUObject(this, &UASZoneSpawnPointDebugComponent::OnDataTableChanged);
+		}
+	}
+}
+
+void UASZoneSpawnPointDebugComponent::UnbindDataTableDelegates()
+{
+	for (const TWeakObjectPtr<UDataTable>& Table : BoundTables)
+	{
+		if (UDataTable* DataTable = Table.Get())
+		{
+			DataTable->OnDataTableChanged().RemoveAll(this);
+		}
+	}
+	BoundTables.Reset();
+}
+
+void UASZoneSpawnPointDebugComponent::OnDataTableChanged()
+{
+	UpdateBounds();
+	MarkRenderStateDirty();
+}
+#endif
+
 FBoxSphereBounds UASZoneSpawnPointDebugComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 #if WITH_EDITOR
@@ -282,6 +348,8 @@ void UASZoneSpawnPointDebugComponent::OnUpdateTransform(EUpdateTransformFlags Up
 FDebugRenderSceneProxy* UASZoneSpawnPointDebugComponent::CreateDebugSceneProxy()
 {
 #if WITH_EDITOR
+	// 구역 속성 편집으로 프록시를 다시 만들 때 테이블 교체도 반영한다.
+	BindDataTableDelegates();
 	if (const AASMapZone* Zone = Cast<AASMapZone>(GetOwner()))
 	{
 		// 텍스트 delegate도 생성되지 않도록 PIE·게임 월드에서는 프록시를 만들지 않는다.
