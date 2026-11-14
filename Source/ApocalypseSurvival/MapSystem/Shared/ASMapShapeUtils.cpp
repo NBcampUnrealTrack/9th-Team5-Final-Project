@@ -308,6 +308,98 @@ namespace ASMapShapeUtils
 		return true;
 	}
 
+	TArray<FBoundarySegment> CollectUnionBoundarySegments(const TArray<TArray<FVector2D>>& Outlines, int32 OutlineIndex)
+	{
+		TArray<FBoundarySegment> Segments;
+		const TArray<FVector2D>& Outline = Outlines[OutlineIndex];
+		double TwiceArea = 0.0;
+		for (int32 Index = 1; Index + 1 < Outline.Num(); ++Index)
+		{
+			TwiceArea += (Outline[Index] - Outline[0]) ^ (Outline[Index + 1] - Outline[0]);
+		}
+		for (int32 EdgeIndex = 0; EdgeIndex < Outline.Num(); ++EdgeIndex)
+		{
+			const FVector2D& Start = Outline[EdgeIndex];
+			const FVector2D Edge = Outline[(EdgeIndex + 1) % Outline.Num()] - Start;
+			const double EdgeLength = Edge.Size();
+			if (EdgeLength <= UE_KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const FVector2D Outward = FVector2D(Edge.Y, -Edge.X) / EdgeLength * (TwiceArea > 0.0 ? 1.0 : -1.0);
+			TArray<double> Splits = { 0.0, 1.0 };
+			for (int32 OtherIndex = 0; OtherIndex < Outlines.Num(); ++OtherIndex)
+			{
+				if (OtherIndex == OutlineIndex)
+				{
+					continue;
+				}
+				const TArray<FVector2D>& Other = Outlines[OtherIndex];
+				for (int32 Index = 0; Index < Other.Num(); ++Index)
+				{
+					const FVector2D& A = Other[Index];
+					const FVector2D& B = Other[(Index + 1) % Other.Num()];
+					const FVector2D OtherEdge = B - A;
+					const double Cross = Edge ^ OtherEdge;
+					if (!FMath::IsNearlyZero(Cross))
+					{
+						const double Alpha = ((A - Start) ^ OtherEdge) / Cross;
+						const double OtherAlpha = ((A - Start) ^ Edge) / Cross;
+						if (Alpha >= 0.0 && Alpha <= 1.0 && OtherAlpha >= 0.0 && OtherAlpha <= 1.0)
+						{
+							Splits.Add(Alpha);
+						}
+					}
+					else
+					{
+						// 겹치는 직선 변도 양 끝에서 나눈다.
+						for (const FVector2D& Point : { A, B })
+						{
+							if (PointOnSegment(Start, Start + Edge, Point))
+							{
+								Splits.Add(FMath::Clamp(FVector2D::DotProduct(Point - Start, Edge) / Edge.SizeSquared(), 0.0, 1.0));
+							}
+						}
+					}
+				}
+			}
+			Splits.Sort();
+			for (int32 Index = 0; Index + 1 < Splits.Num(); ++Index)
+			{
+				if ((Splits[Index + 1] - Splits[Index]) * EdgeLength <= UE_KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
+				// 바깥쪽 1cm가 다른 도형 안이면 합집합의 내부 변이다.
+				const FVector2D Probe = Start + Edge * ((Splits[Index] + Splits[Index + 1]) * 0.5) + Outward;
+				bool bCovered = false;
+				for (int32 OtherIndex = 0; OtherIndex < Outlines.Num(); ++OtherIndex)
+				{
+					if (OtherIndex != OutlineIndex && PolygonContainsPoint(Outlines[OtherIndex], Probe))
+					{
+						bCovered = true;
+						break;
+					}
+				}
+				if (!bCovered)
+				{
+					Segments.Add({ EdgeIndex, Splits[Index], Splits[Index + 1] });
+				}
+			}
+		}
+		return Segments;
+	}
+
+	bool HasFlatRotation(const UPrimitiveComponent* Component, float ToleranceDegrees)
+	{
+		if (!Component)
+		{
+			return false;
+		}
+		const FRotator Rotation = Component->GetComponentRotation();
+		return FMath::Abs(Rotation.Pitch) <= ToleranceDegrees && FMath::Abs(Rotation.Roll) <= ToleranceDegrees;
+	}
+
 	bool ShapeContainsLocation(const UPrimitiveComponent* Component, const FVector& Location, bool bIgnoreHeight)
 	{
 		if (!Component || Component->ComponentHasTag(NotAreaTag))
