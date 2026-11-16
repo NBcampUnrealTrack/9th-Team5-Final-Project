@@ -292,6 +292,10 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Impact")
 	EASStaggerResistance StaggerResistance = EASStaggerResistance::Normal;
 
+	/** 몬스터 속성. Actor 몬스터 Definition을 쓰면 그 값을 우선한다. */
+	UPROPERTY(EditAnywhere, Category = "Combat|Element")
+	EASElement Element = EASElement::None;
+
 	/** 소환 횟수를 모두 쓴 사이렌이 사용할 약한 근접 공격 설정. */
 	UPROPERTY(EditAnywhere, Category = "Combat|Fallback", meta = (ClampMin = "0.0", Units = "cm"))
 	float FallbackMeleeAttackRange = 180.0f;

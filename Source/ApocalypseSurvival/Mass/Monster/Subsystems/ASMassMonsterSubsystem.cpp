@@ -20,6 +20,7 @@
 #include "Core/Framework/ASGameState.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 #include "StructUtils/StructView.h"
 #include "TimerManager.h"
 
@@ -1057,8 +1058,15 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		{
 			continue;
 		}
-
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - Damage);
+		
+		// 속성: 약점 배율 × 표식 배율
+		const UASCombatImpactSettings* ElementSettings = GetDefault<UASCombatImpactSettings>();
+		const float WeaknessMultiplier = ElementSettings
+			? ElementSettings->GetElementDamageMultiplier(ImpactContext.Element, Config->Element)
+			: 1.0f;
+		const float FinalDamage = Damage * WeaknessMultiplier
+			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Candidate.Entity, CurrentTime);
+		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
 		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
 			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Candidate.Entity))
@@ -1067,7 +1075,10 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		}
 		if (Health->CurrentHealth > 0.0f)
 		{
-			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config, ImpactContext, CurrentTime);
+			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config,
+				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
+			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Candidate.Entity, ImpactContext.Element,
+				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
 		{
@@ -1140,7 +1151,14 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			continue;
 		}
 
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - Damage);
+		// 속성: 약점 배율 × 표식 배율
+		const UASCombatImpactSettings* ElementSettings = GetDefault<UASCombatImpactSettings>();
+		const float WeaknessMultiplier = ElementSettings
+			? ElementSettings->GetElementDamageMultiplier(ImpactContext.Element, Config->Element)
+			: 1.0f;
+		const float FinalDamage = Damage * WeaknessMultiplier
+			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Entity, CurrentTime);
+		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
 		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
 			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Entity))
@@ -1149,7 +1167,10 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 		}
 		if (Health->CurrentHealth > 0.0f)
 		{
-			ApplyImpactReactionToMonster(EntityManager, Entity, *Config, ImpactContext, CurrentTime);
+			ApplyImpactReactionToMonster(EntityManager, Entity, *Config,
+				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
+			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Entity, ImpactContext.Element,
+				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
 		{

@@ -11,6 +11,7 @@
 #include "Mass/Monster/Combat/ASMonsterDamageable.h"
 #include "Skills/ASSkillTags.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 #include "Engine/World.h"
 
 ASMassMonsterDamage::EApplyResult ASMassMonsterDamage::ApplyToActor(
@@ -52,8 +53,10 @@ ASMassMonsterDamage::EApplyResult ASMassMonsterDamage::ApplyToActor(
 		TargetASC->ApplyGameplayEffectSpecToSelf(DamageSpec);
 		if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(TargetActor))
 		{
-			Player->ApplyImpactReaction(ImpactContext);
+			Player->ApplyImpactReaction(
+				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, EASStaggerResistance::Normal, true));
 		}
+		UASElementStatusLibrary::ApplyElementStatusToActor(TargetActor, DamageCauser, ImpactContext.Element);
 		return EApplyResult::Applied;
 	}
 

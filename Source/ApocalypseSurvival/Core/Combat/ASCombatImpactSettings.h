@@ -44,6 +44,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Player|Protection", meta = (ClampMin = "0.0", Units = "s"))
 	float PlayerKnockdownProtectionDuration = 2.0f;
 
+    /** 약점 속성으로 맞았을 때 피해 배율 (임시). */
+    UPROPERTY(Config, EditAnywhere, Category = "Element", meta = (ClampMin = "1.0"))
+    float ElementWeaknessMultiplier = 1.5f;
+
 	/** 근접 Standard 공격이 명중했을 때만 재생하는 로컬 타격 정지 시간. */
 	UPROPERTY(Config, EditAnywhere, Category = "Hit Stop", meta = (ClampMin = "0.0", Units = "s"))
 	float MeleeStandardHitStop = 0.035f;
@@ -72,6 +76,12 @@ public:
 	
 	/** 반응 종류별 재경직 보호 시간. 넉다운은 전용 값, 그 외는 PlayerProtectionDuration. */
 	float GetPlayerProtectionDuration(EASResolvedHitReaction Reaction) const;
+    
+    /** 이 속성의 약점(이 속성을 이기는 속성). None이면 None. */
+    static EASElement GetWeaknessOf(EASElement DefenderElement);
+    
+    /** 공격 속성이 대상 속성의 약점이면 ElementWeaknessMultiplier, 아니면 1. */
+    float GetElementDamageMultiplier(EASElement AttackElement, EASElement DefenderElement) const;
 
 	/** 근접 공격자의 로컬 타격 정지 연출 시간. 원거리 또는 None/Rapid은 0이다. */
 	float GetMeleeHitStopDuration(EASImpactPreset ImpactPreset) const;
