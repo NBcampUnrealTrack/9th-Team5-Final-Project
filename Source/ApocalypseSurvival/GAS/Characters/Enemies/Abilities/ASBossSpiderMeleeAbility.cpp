@@ -18,7 +18,6 @@
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectTypes.h"
-#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "Skills/ASSkillEventNotify.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
@@ -38,8 +37,6 @@ UASBossSpiderMeleeAbility::UASBossSpiderMeleeAbility()
 	FGameplayTagContainer AssetTagsToSet = GetAssetTags();
 	AssetTagsToSet.AddTag(ASGameplayTags::Ability_Monster_Attack_Melee);
 	SetAssetTags(AssetTagsToSet);
-	TrailCueTag = ASBossSpiderPresentationTags::Melee_Light_Trail;
-	ImpactCueTag = ASBossSpiderPresentationTags::Melee_Light_Impact;
 }
 
 void UASBossSpiderMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -104,7 +101,6 @@ void UASBossSpiderMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 	ActiveConfig = ConfigSnapshot;
 	LockedTarget = Target;
 	LockedFacing = InitialFacing;
-	ResolvedHitNotifyDelay = HitNotifyDelay;
 	bHasActiveConfig = true;
 	bFacingLocked = false;
 	bHitApplied = false;
@@ -151,7 +147,7 @@ void UASBossSpiderMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 
 	World->GetTimerManager().SetTimer(HitTimeoutTimerHandle, this,
 		&ThisClass::HandleHitTimeout,
-		FMath::Max(ResolvedHitNotifyDelay + 0.25f, ActiveConfig.MaxHitWaitTime), false);
+		FMath::Max(HitNotifyDelay + 0.25f, ActiveConfig.MaxHitWaitTime), false);
 
 	OnBasicMeleeStarted();
 }
@@ -311,75 +307,6 @@ void UASBossSpiderMeleeAbility::LockFacing()
 	}
 	bFacingLocked = true;
 	OnBasicMeleeFacingLocked();
-
-	// Montage Notify의 저장 시각과 실제 GameplayEvent 도달 시각이 일치하지 않을 수 있으므로,
-	// Trail은 예측 Notify 시각이 아니라 확정된 방향 고정과 최소 회피시간을 기준으로 예약한다.
-	if (TrailCueTag.IsValid() && TrailDuration > 0.0f)
-	{
-		const float TrailStartAfterLock = FMath::Max(0.0f,
-			ActiveConfig.MinimumFacingLockLeadTime - FMath::Max(0.0f, TrailLeadTime));
-		if (TrailStartAfterLock <= 0.0f)
-		{
-			StartMeleeTrailPresentation();
-		}
-		else if (UWorld* World = Monster->GetWorld())
-		{
-			World->GetTimerManager().SetTimer(TrailStartTimerHandle, this,
-				&ThisClass::StartMeleeTrailPresentation, TrailStartAfterLock, false);
-		}
-	}
-}
-
-void UASBossSpiderMeleeAbility::StartMeleeTrailPresentation()
-{
-	if (!IsActive() || !bHasActiveConfig || !TrailCueTag.IsValid() || TrailDuration <= 0.0f)
-	{
-		return;
-	}
-
-	AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
-	if (!IsValid(Monster))
-	{
-		return;
-	}
-
-	FGameplayCueParameters CueParameters;
-	CueParameters.Location = Monster->GetActorLocation();
-	CueParameters.Normal = bFacingLocked ? LockedFacing : Monster->GetActorForwardVector().GetSafeNormal2D();
-	CueParameters.RawMagnitude = FMath::Max(0.0f, TrailDuration);
-	AddPresentationCue(TrailCueTag, CueParameters);
-	UE_LOG(LogTemp, Log,
-		TEXT("[BossSpiderMeleeVFX] Trail requested. Ability=%s Cue=%s Duration=%.3f"),
-		*GetNameSafe(GetClass()), *TrailCueTag.ToString(), TrailDuration);
-
-	Monster->GetWorldTimerManager().SetTimer(TrailStopTimerHandle, this,
-		&ThisClass::StopMeleeTrailPresentation, TrailDuration, false);
-}
-
-void UASBossSpiderMeleeAbility::StopMeleeTrailPresentation()
-{
-	if (TrailCueTag.IsValid())
-	{
-		RemovePresentationCue(TrailCueTag);
-	}
-}
-
-void UASBossSpiderMeleeAbility::ExecuteMeleeImpactPresentation(AActor& HitActor)
-{
-	if (!ImpactCueTag.IsValid())
-	{
-		return;
-	}
-
-	FGameplayCueParameters CueParameters;
-	CueParameters.Location = HitActor.GetActorLocation();
-	CueParameters.Normal = LockedFacing;
-	CueParameters.RawMagnitude = 1.0f;
-	ExecutePresentationCue(ImpactCueTag, CueParameters);
-	UE_LOG(LogTemp, Log,
-		TEXT("[BossSpiderMeleeVFX] Impact requested. Ability=%s Cue=%s Target=%s Location=%s"),
-		*GetNameSafe(GetClass()), *ImpactCueTag.ToString(), *GetNameSafe(&HitActor),
-		*CueParameters.Location.ToCompactString());
 }
 
 void UASBossSpiderMeleeAbility::HandleMeleeHitEvent(FGameplayEventData Payload)
@@ -433,7 +360,6 @@ void UASBossSpiderMeleeAbility::HandleMeleeHitEvent(FGameplayEventData Payload)
 		{
 			if (IsValid(HitActor))
 			{
-				ExecuteMeleeImpactPresentation(*HitActor);
 				OnBasicMeleeConfirmedHit(HitActor, HitActor->GetActorLocation());
 			}
 		}
@@ -561,8 +487,6 @@ void UASBossSpiderMeleeAbility::CleanupMelee(const bool bWasCancelled)
 		{
 			World->GetTimerManager().ClearTimer(FacingUpdateTimerHandle);
 			World->GetTimerManager().ClearTimer(FacingLockTimerHandle);
-			World->GetTimerManager().ClearTimer(TrailStartTimerHandle);
-			World->GetTimerManager().ClearTimer(TrailStopTimerHandle);
 			World->GetTimerManager().ClearTimer(HitTimeoutTimerHandle);
 			World->GetTimerManager().ClearTimer(RecoveryTimerHandle);
 		}
@@ -573,11 +497,9 @@ void UASBossSpiderMeleeAbility::CleanupMelee(const bool bWasCancelled)
 		HitEventTask->EndTask();
 		HitEventTask = nullptr;
 	}
-	StopMeleeTrailPresentation();
 	RestoreAIFacing();
 	LockedTarget.Reset();
 	FacingLockedWorldTime = 0.0;
-	ResolvedHitNotifyDelay = 0.0f;
 	bHasActiveConfig = false;
 	bFacingLocked = false;
 	bHitApplied = false;

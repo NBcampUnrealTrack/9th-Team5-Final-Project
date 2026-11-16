@@ -33,24 +33,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Basic Melee|Presentation")
 	FName MontageStartSection = NAME_None;
 
-	/** Hit Notify보다 몇 초 먼저 지속 Trail Cue를 시작할지 결정한다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Basic Melee|Presentation",
-		meta = (ClampMin = "0.0", Units = "s"))
-	float TrailLeadTime = 0.08f;
-
-	/** Trail Cue를 유지하는 시간이다. Ability 취소 시에는 즉시 제거한다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Basic Melee|Presentation",
-		meta = (ClampMin = "0.0", Units = "s"))
-	float TrailDuration = 0.20f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Basic Melee|Presentation",
-		meta = (Categories = "GameplayCue.BossSpider.Melee"))
-	FGameplayTag TrailCueTag;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Basic Melee|Presentation",
-		meta = (Categories = "GameplayCue.BossSpider.Melee"))
-	FGameplayTag ImpactCueTag;
-
 	UFUNCTION(BlueprintImplementableEvent, Category = "Boss Spider|Basic Melee|Cosmetic")
 	void OnBasicMeleeStarted();
 
@@ -78,9 +60,6 @@ private:
 		const FASMonsterPatternEntry& Pattern) const;
 	void UpdateTrackingFacing();
 	void LockFacing();
-	void StartMeleeTrailPresentation();
-	void StopMeleeTrailPresentation();
-	void ExecuteMeleeImpactPresentation(AActor& HitActor);
 
 	UFUNCTION()
 	void HandleMeleeHitEvent(FGameplayEventData Payload);
@@ -104,12 +83,9 @@ private:
 
 	FTimerHandle FacingUpdateTimerHandle;
 	FTimerHandle FacingLockTimerHandle;
-	FTimerHandle TrailStartTimerHandle;
-	FTimerHandle TrailStopTimerHandle;
 	FTimerHandle HitTimeoutTimerHandle;
 	FTimerHandle RecoveryTimerHandle;
 	double FacingLockedWorldTime = 0.0;
-	float ResolvedHitNotifyDelay = 0.0f;
 	bool bHasActiveConfig = false;
 	bool bFacingLocked = false;
 	bool bHitApplied = false;
