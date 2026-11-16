@@ -4,6 +4,8 @@
 #include "GAS/ASAbilityTags.h"
 #include "Net/UnrealNetwork.h"
 #include "Core/Framework/ASGameState.h"
+#include "AbilitySystemComponent.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 
 namespace
 {
@@ -64,6 +66,11 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 
 		const float Reduction = FMath::Clamp(GetDamageReduction(), 0.0f, MaxDamageReduction);
 		Data.EvaluatedData.Magnitude *= (1.0f - Reduction);
+		
+		// 속성: 표식(받는 피해 증가), 약화(주는 피해 감소)
+		Data.EvaluatedData.Magnitude *= UASElementStatusLibrary::GetDamageTakenMultiplier(&Data.Target)
+			* UASElementStatusLibrary::GetDamageDealtMultiplier(
+				Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent());
 	}
 
 	return true;
@@ -78,6 +85,12 @@ void UASHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.0f, GetMaxHealth()));
+	}
+	
+	// 속성: Actor 몬스터의 공격이면 그 몬스터 속성의 상태이상을 건다.
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute() && Data.EvaluatedData.Magnitude < 0.0f)
+	{
+		UASElementStatusLibrary::HandleDamageEffectExecuted(Data.EffectSpec, Data.Target.GetAvatarActor());
 	}
 }
 

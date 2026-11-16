@@ -4,6 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
 #include "Items/Data/ASItemTypes.h"
+#include "Core/Combat/ASCombatImpactTypes.h"
 #include "ASItemDefinition.generated.h"
 
 class AActor;
@@ -85,6 +86,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Weapon|Attack",
 		meta = (EditCondition = "ItemType == EASItemType::Weapon", EditConditionHides))
 	TSoftObjectPtr<UASWeaponAttackProfile> AttackProfile;
+	
+	/** 무기 공격 속성. 몬스터의 약점 속성이면 추가 피해, 상태이상 종류도 이 값으로 정한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Weapon|Attack",
+		meta = (EditCondition = "ItemType == EASItemType::Weapon", EditConditionHides))
+	EASElement Element = EASElement::None;
 
 	/** Must derive from ASItemUseAbility; CommitAbility consumes UseQuantity. Null uses the default data-driven ability. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Consumable|GAS",

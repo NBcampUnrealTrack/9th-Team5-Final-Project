@@ -38,6 +38,21 @@ enum class EASResolvedHitReaction : uint8
 };
 
 /**
+ * 공격과 몬스터의 속성. 상성: 불 > 얼음 > 대지 > 불, 빛 <-> 어둠.
+ * 몬스터는 자기 속성을 가지고, 그 속성을 이기는 속성으로 맞으면 약점 피해를 받는다.
+ */
+UENUM(BlueprintType)
+enum class EASElement : uint8
+{
+	None UMETA(DisplayName = "None"),
+	Fire UMETA(DisplayName = "Fire"),
+	Ice UMETA(DisplayName = "Ice"),
+	Earth UMETA(DisplayName = "Earth"),
+	Light UMETA(DisplayName = "Light"),
+	Dark UMETA(DisplayName = "Dark")
+};
+
+/**
  * 피해 Effect와 별개로 한 공격의 경직 의도를 전달하는 런타임 정보다.
  * Actor와 Mass 대상이 동일한 프리셋으로 판정하도록 CombatTargetSubsystem 경로에서 사용한다.
  */
@@ -63,6 +78,10 @@ struct APOCALYPSESURVIVAL_API FASCombatImpactContext
 	/** Normal 저항 몬스터에만 적용하는 서버 권한 위치 이동 거리. 0이면 물리 넉백 없음. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "cm"))
 	float KnockbackDistance = 0.0f;
+
+	/** 공격 속성. 대상 몬스터의 약점이면 추가 피해, 상태이상의 종류도 이 값으로 정한다. None이면 무속성. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Element")
+	EASElement Element = EASElement::None;
 
 	bool RequestsControlReaction() const { return Preset != EASImpactPreset::None; }
 };
