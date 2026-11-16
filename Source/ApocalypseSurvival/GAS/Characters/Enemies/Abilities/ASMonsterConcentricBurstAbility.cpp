@@ -2,6 +2,7 @@
 
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
+#include "Characters/Enemy/BossSpider/ASBossSpiderStoneRupture.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Engine/World.h"
@@ -192,28 +193,7 @@ void UASMonsterConcentricBurstAbility::ApplyCurrentRingDamage()
 	const float RingRadius = GetCurrentRingRadius();
 	const float InnerRadius = FMath::Max(0.0f, RingRadius - RingWidth * 0.5f);
 	const float OuterRadius = RingRadius + RingWidth * 0.5f;
-	FGameplayCueParameters CueParameters;
-	// ConcentricBurst is a ground rupture, not one large energy shockwave at the
-	// center. Place cosmetic eruptions along the same annulus used by the damage
-	// query so the visible circle expands with each ring.
-	const float SafeSpacing = FMath::Max(50.0f, GroundBurstSpacing);
-	const int32 GroundBurstCount = FMath::Clamp(
-		FMath::CeilToInt((2.0f * PI * RingRadius) / SafeSpacing),
-		8,
-		32);
-	CueParameters.Normal = FVector::UpVector;
-	CueParameters.RawMagnitude = RingRadius;
-	// GameplayCue contract: Location is an eruption point on the active ring,
-	// RawMagnitude is that ring's radius, and NormalizedMagnitude is its width.
-	CueParameters.NormalizedMagnitude = FMath::Max(0.0f, RingWidth);
-	CueParameters.GameplayEffectLevel = CurrentRingIndex + 1;
-	for (int32 BurstIndex = 0; BurstIndex < GroundBurstCount; ++BurstIndex)
-	{
-		const float AngleRadians = (2.0f * PI * BurstIndex) / GroundBurstCount;
-		const FVector RingDirection(FMath::Cos(AngleRadians), FMath::Sin(AngleRadians), 0.0f);
-		CueParameters.Location = BurstOrigin + RingDirection * RingRadius;
-		ExecutePresentationCue(BurstCueTag, CueParameters);
-	}
+	PlayCurrentRingPresentation(*Character, RingRadius);
 
 	FASCombatTargetQuery Query;
 	Query.Shape = EASCombatTargetShape::Radius;
@@ -245,6 +225,37 @@ void UASMonsterConcentricBurstAbility::ApplyCurrentRingDamage()
 		FASCombatImpactContext TargetImpactContext = ImpactContext;
 		TargetImpactContext.HitDirection = (Target->GetActorLocation() - BurstOrigin).GetSafeNormal2D();
 		UASCombatTargetSubsystem::ApplyEffectSpecToActor(DamageSpec, Target, TargetImpactContext);
+	}
+}
+
+void UASMonsterConcentricBurstAbility::PlayCurrentRingPresentation(ACharacter& Character, float RingRadius)
+{
+	static const FGameplayTag StoneRuptureTag = FGameplayTag::RequestGameplayTag(
+		FName(TEXT("GameplayCue.Monster.GroundBurst.Concentric")), false);
+	if (BurstCueTag.MatchesTagExact(StoneRuptureTag))
+	{
+		AASBossSpiderStoneRupture::Spawn(Character, BurstOrigin, RingRadius, RingWidth, false);
+		return;
+	}
+
+	// Custom cue tags retain the per-eruption payload used by existing subclasses.
+	const float SafeSpacing = FMath::Max(50.0f, GroundBurstSpacing);
+	const int32 MaxBurstCountForRing = FMath::Clamp(8 + CurrentRingIndex * 2, 8, 12);
+	const int32 GroundBurstCount = FMath::Clamp(
+		FMath::CeilToInt((2.0f * PI * RingRadius) / SafeSpacing), 8, MaxBurstCountForRing);
+	FRandomStream BurstRandom(HashCombine(GetTypeHash(BurstOrigin), GetTypeHash(CurrentRingIndex)));
+	FGameplayCueParameters CueParameters;
+	CueParameters.Normal = FVector::UpVector;
+	CueParameters.RawMagnitude = RingRadius;
+	CueParameters.NormalizedMagnitude = FMath::Max(0.0f, RingWidth);
+	CueParameters.GameplayEffectLevel = CurrentRingIndex + 1;
+	for (int32 BurstIndex = 0; BurstIndex < GroundBurstCount; ++BurstIndex)
+	{
+		const float Angle = (2.0f * PI * BurstIndex) / GroundBurstCount
+			+ FMath::DegreesToRadians(BurstRandom.FRandRange(-8.0f, 8.0f));
+		const float Radius = FMath::Max(0.0f, RingRadius + BurstRandom.FRandRange(-RingWidth * 0.15f, RingWidth * 0.15f));
+		CueParameters.Location = BurstOrigin + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Radius;
+		ExecutePresentationCue(BurstCueTag, CueParameters);
 	}
 }
 

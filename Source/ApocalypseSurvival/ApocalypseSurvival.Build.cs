@@ -63,6 +63,8 @@ public class ApocalypseSurvival : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"MoviePlayer",
 			"RenderCore",
+			"GeometryCore",
+			"GeometryFramework",
 			"CoreOnline",
 			"EngineSettings",
 			"SlateCore",
