@@ -60,7 +60,6 @@ void AASFogOfWarManager::SetWallOcclusionEnabled(bool bEnabled)
 		return;
 	}
 	bWallOcclusionEnabled = bEnabled;
-	OnWallOcclusionChanged.Broadcast(bEnabled);
 	ForceNetUpdate();
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Wall occlusion %s."), bEnabled ? TEXT("enabled") : TEXT("disabled"));
 }
@@ -84,7 +83,7 @@ void AASFogOfWarManager::OnRep_DebugMapRevealed()
 void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 {
 	const float Target = bNight ? 1.0f : 0.0f;
-	if (!HasAuthority() || Target == NightBlend.ToAlpha)
+	if (!HasAuthority() || (Target == NightBlend.ToAlpha && (!bImmediate || NightBlend.FromAlpha == Target)))
 	{
 		return;
 	}
@@ -103,11 +102,6 @@ float AASFogOfWarManager::GetNightAlpha() const
 {
 	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
 	return NightBlend.Evaluate(UASVisionFunctionLibrary::GetServerTimeSeconds(this), BlendSeconds);
-}
-
-void AASFogOfWarManager::OnRep_WallOcclusionEnabled()
-{
-	OnWallOcclusionChanged.Broadcast(bWallOcclusionEnabled);
 }
 
 void AASFogOfWarManager::ResetExploredForAllPlayers()
@@ -318,7 +312,47 @@ bool AASFogOfWarManager::IsLocationExplored(const FVector& Location) const
 
 bool AASFogOfWarManager::IsLocationVisibleLocally(const FVector& Location) const
 {
-	return FogDisplayComponent->IsLocationVisibleLocally(Location);
+	if (!FogDisplayComponent->IsLocationVisibleLocally(Location))
+	{
+		return false;
+	}
+	if (bDebugMapRevealed || !IsWallOcclusionEnabled())
+	{
+		return true;
+	}
+	const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
+	if (!Subsystem || !VisionDefinition)
+	{
+		return false;
+	}
+
+	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
+	const float NightAlpha = GetNightAlpha();
+	const FVector TargetLocation = Location + FVector(0.0, 0.0, VisionDefinition->Settings.TraceHeightOffset);
+	for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+	{
+		if (!IsValid(Source) || Source->GetTeamId() != LocalTeam || !Source->IsProvidingVision())
+		{
+			continue;
+		}
+		const AActor* SourceOwner = Source->GetOwner();
+		if (!IsValid(SourceOwner))
+		{
+			continue;
+		}
+		const float Radius = Source->GetVisionRadius(VisionDefinition->Settings, NightAlpha);
+		if (FVector::DistSquared2D(SourceOwner->GetActorLocation(), Location) > FMath::Square(Radius))
+		{
+			continue;
+		}
+		// 부채꼴 광선 사이의 얇은 벽도 논리 시야를 가린다.
+		FHitResult Hit;
+		if (!TraceVisionWall(Hit, GetTraceLocation(SourceOwner), TargetLocation, SourceOwner))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool AASFogOfWarManager::IsLocationConcealedByBushLocally(const FVector& Location) const
@@ -343,7 +377,7 @@ bool AASFogOfWarManager::IsLocationConcealedByBushLocally(const FVector& Locatio
 		for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
 		{
 			if (!IsValid(Source) || Source->GetTeamId() != LocalTeam
-				|| !Source->IsProvidingVision(VisionDefinition->DeadStateTag))
+				|| !Source->IsProvidingVision())
 			{
 				continue;
 			}
@@ -461,7 +495,7 @@ void AASFogOfWarManager::ServerEvaluateVisibility()
 	TMap<const UASVisionSourceComponent*, FName> SourceBushIds;
 	for (UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
 	{
-		if (Source->IsProvidingVision(VisionDefinition->DeadStateTag))
+		if (Source->IsProvidingVision())
 		{
 			SourcesByTeam.FindOrAdd(Source->GetTeamId()).Add(Source);
 			const AActor* SourceActor = Source->GetOwner();

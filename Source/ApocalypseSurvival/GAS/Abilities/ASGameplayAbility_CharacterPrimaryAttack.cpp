@@ -35,6 +35,7 @@ UASGameplayAbility_CharacterPrimaryAttack::UASGameplayAbility_CharacterPrimaryAt
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Dodging);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Casting);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_UsingItem);
 }
 
 float UASGameplayAbility_CharacterPrimaryAttack::GetCurrentAttackRange() const

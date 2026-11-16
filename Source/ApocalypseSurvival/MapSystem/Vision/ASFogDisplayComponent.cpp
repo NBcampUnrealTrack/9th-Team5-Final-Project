@@ -1,11 +1,8 @@
 ﻿#include "MapSystem/Vision/ASFogDisplayComponent.h"
 
-#include "Engine/LocalPlayer.h"
-#include "Engine/PostProcessVolume.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
@@ -14,7 +11,6 @@
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHI.h"
 #include "TextureResource.h"
@@ -58,11 +54,9 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 		DisplayRawAlpha.Init(0, CellCount);
 		DisplayTargetAlpha.SetNumUninitialized(CellCount);
 		DisplayShownAlpha.SetNumUninitialized(CellCount);
-		DisplayFadeFromAlpha.Init(0, CellCount);
 		OthersRawAlpha.Init(0, CellCount);
 		OthersTargetAlpha.SetNumUninitialized(CellCount);
 		OthersShownAlpha.SetNumUninitialized(CellCount);
-		OthersFadeFromAlpha.Init(0, CellCount);
 		BlurScratch.Reset();
 		TilesX = FMath::DivideAndRoundUp(ResolutionX, TileSize);
 		TilesY = FMath::DivideAndRoundUp(ResolutionY, TileSize);
@@ -280,7 +274,7 @@ const UASVisionSourceComponent* UASFogDisplayComponent::GetLocalVisionSource() c
 	for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
 	{
 		if (Source->GetOwner() == Pawn && Source->GetTeamId() == LocalTeam
-			&& Source->IsProvidingVision(VisionDefinition->DeadStateTag))
+			&& Source->IsProvidingVision())
 		{
 			return Source;
 		}

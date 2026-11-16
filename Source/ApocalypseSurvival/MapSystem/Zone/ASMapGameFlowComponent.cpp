@@ -166,7 +166,7 @@ bool UASMapGameFlowComponent::InitializeMap(UASMapDefinition* InMapDefinition, U
 
 	if (ValidationErrors.Num() > 0)
 	{
-		UE_LOG(LogApocalypseSurvival, Error, TEXT("Map initialization failed with %d error(s); OnMapReady was not sent."), ValidationErrors.Num());
+		UE_LOG(LogApocalypseSurvival, Error, TEXT("Map initialization failed with %d error(s)."), ValidationErrors.Num());
 		for (const FString& Error : ValidationErrors)
 		{
 			UE_LOG(LogApocalypseSurvival, Error, TEXT("  %s"), *Error);
@@ -195,14 +195,11 @@ bool UASMapGameFlowComponent::InitializeMap(UASMapDefinition* InMapDefinition, U
 
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map ready: %d zones from %s."), ZoneConfigs.Num(), *MapDefinition->GetName());
 
-	// 준비 알림에 연결했던 시작 처리를 같은 순서로 직접 실행한다.
-	if (GetOwner() && GetOwner()->HasAuthority())
+	// 맵이 준비되면 바로 시작한다.
+	const int32 Seed = MatchSeed != 0 ? MatchSeed : FMath::RandRange(1, MAX_int32 - 1);
+	if (StartMap(Seed))
 	{
-		const int32 Seed = MatchSeed != 0 ? MatchSeed : FMath::RandRange(1, MAX_int32 - 1);
-		if (StartMap(Seed))
-		{
-			ApplyCurrentPhase();
-		}
+		ApplyCurrentPhase();
 	}
 	return true;
 }

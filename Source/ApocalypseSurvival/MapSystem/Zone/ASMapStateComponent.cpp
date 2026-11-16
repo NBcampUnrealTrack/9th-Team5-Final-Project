@@ -63,19 +63,5 @@ void UASMapStateComponent::BroadcastDifference(const FASMapStateSnapshot& OldSna
 		OnMatchReset.Broadcast();
 	}
 
-	for (const FASZoneRuntimeState& NewState : NewSnapshot.Zones)
-	{
-		const FASZoneRuntimeState* OldState = OldSnapshot.FindZone(NewState.ZoneId);
-		if (!OldState || *OldState != NewState)
-		{
-			OnZoneStateChanged.Broadcast(NewState.ZoneId, NewState);
-		}
-	}
-
-	if (!OldSnapshot.bMapReady && NewSnapshot.bMapReady)
-	{
-		OnMapReady.Broadcast();
-	}
-
 	OnMapStateUpdated.Broadcast();
 }

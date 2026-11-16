@@ -96,6 +96,7 @@ private:
 	/** 밤 웨이브 행에서 생성 가능한 유닛 목록을 구성한다. */
 	void BuildWaveUnits(const FASZoneNightWaveRow& Wave);
 	void SpawnWaveTick();
+	void FinishWaveTick(int32 FailedUnits, bool bRetryTick);
 	/** 지점별 누적 몫을 갱신하고 후보와 생성할 정수 수량을 반환한다. */
 	TArray<int32> ComputeWaveQuotas(const TArray<FCandidate>& Candidates, TArray<FCandidate>& QuotaCandidates);
 	void StopWave();
@@ -140,9 +141,14 @@ private:
 	int32 WaveReleaseCount = 0;
 	int32 WaveRoundsRemaining = 0;
 	int32 WavePendingRounds = 0;
+	int32 WaveRetryTicksRemaining = 0;
+	// 후보가 없는 재시도에서도 마지막 실패 수량을 보존한다.
+	int32 WaveFailedUnits = 0;
 	/** 밤 시작 시 GameState->PlayerArray.Num(): 생존 여부와 무관한 접속 인원. */
 	int32 WavePlayerCount = 0;
-	/** (구역, 원본 지점 인덱스)별 소수 잔량과 배치에 실패한 정수 수량. */
+	/** 생성 성공분을 뺀 웨이브 전체 잔량. */
+	double WaveQuotaRemaining = 0.0;
+	/** 배치 지점 선택에 쓰는 (구역, 원본 지점 인덱스)별 누적 몫. */
 	TMap<TWeakObjectPtr<AASMapZone>, TMap<int32, double>> WavePointAccumulators;
 	FSpawnPack WavePack;
 	TArray<FCamp> Camps;

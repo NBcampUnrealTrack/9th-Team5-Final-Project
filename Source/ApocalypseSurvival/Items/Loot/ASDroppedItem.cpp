@@ -308,7 +308,10 @@ int32 AASDroppedItem::Pickup(APawn* Interactor, UASInventoryComponent* TargetInv
 		UASQuestComponent* Quests = Interactor->GetPlayerState() ? Interactor->GetPlayerState()->FindComponentByClass<UASQuestComponent>() : nullptr;
 		return Quests ? Quests->CollectQuestItem(Item->GetItemDefinition(), Item->GetQuantity()) : 0;
 	}
-	return DroppedInventory->TransferItemTo(TargetInventory, Item, Item->GetQuantity());
+	const int32 Transferred = DroppedInventory->TransferItemTo(TargetInventory, Item, Item->GetQuantity());
+	// 줍기 동작 연출 (캐릭터 쪽 GameplayCue, 모든 화면)
+	if (Transferred > 0) ASC->ExecuteGameplayCue(ASGameplayTags::GameplayCue_Player_Pickup);
+	return Transferred;
 }
 
 float AASDroppedItem::GetDropFootprintRadius() const

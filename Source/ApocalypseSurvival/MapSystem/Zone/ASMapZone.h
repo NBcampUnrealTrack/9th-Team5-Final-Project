@@ -89,10 +89,23 @@ public:
 
 	const UDataTable* GetCampTable() const { return CampTable; }
 
+	/** 상자 후보 테이블을 반환한다. */
+	const UDataTable* GetChestTable() const { return ChestTable; }
+
+	/** 상자 지점의 월드 변환과 그룹 번호를 반환한다. */
+	UFUNCTION(BlueprintPure, Category = "AS|Map")
+	TArray<FASZoneChestPointEntry> GetChestSpawnPointEntries() const;
+
+	/** 오류가 있으면 이 구역의 상자만 비활성화한다. 배치 경고는 허용한다. */
+	bool ValidateChestTable(TArray<FString>& OutWarnings) const;
+
 	const FASZoneSpawnSettings& GetSpawnSettings() const { return SpawnSettings; }
 
 	/** 공통 지점의 영역과 캠프 번호를 검증해 OutWarnings에 경고를 추가한다. */
 	void ValidateSpawnPoints(TArray<FString>& OutWarnings) const;
+
+	/** 상자 지점의 영역과 그룹 번호를 검증해 경고를 추가한다. */
+	void ValidateChestSpawnPoints(TArray<FString>& OutWarnings) const;
 
 	bool HasAreaShapes() const;
 
@@ -130,6 +143,13 @@ private:
 	/** 공통 상대 지점 목록. 캠프도 밤 웨이브 후보로 사용한다. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true"))
 	TArray<FASZoneSpawnPointEntry> ZoneSpawnPoints;
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn|Chest", meta = (AllowPrivateAccess = "true", RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASZoneChestRow"))
+	TObjectPtr<UDataTable> ChestTable;
+
+	/** 상자 스폰 지점. 몬스터 지점과 분리해 밤 웨이브 후보로 쓰지 않는다. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn|Chest", meta = (AllowPrivateAccess = "true"))
+	TArray<FASZoneChestPointEntry> ChestSpawnPoints;
 
 	UPROPERTY(EditInstanceOnly, Category = "Spawn")
 	FASZoneSpawnSettings SpawnSettings;

@@ -24,13 +24,6 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
-	UFUNCTION(BlueprintPure, Category = "AS|Cutaway")
-	bool IsCut() const { return bCut; }
-
-	/** 지금 숨길 대상으로 잡혀 있는 부품 수 (디버그용). */
-	UFUNCTION(BlueprintPure, Category = "AS|Cutaway")
-	int32 GetUpperPartCount() const { return UpperParts.Num(); }
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -56,5 +49,6 @@ private:
 	TObjectPtr<UBoxComponent> TriggerArea;
 
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> UpperParts;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> HiddenParts;
 	bool bCut = false;
 };

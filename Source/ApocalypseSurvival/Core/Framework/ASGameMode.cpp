@@ -5,6 +5,7 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
+#include "MapSystem/Spawn/ASZoneLootSpawnSubsystem.h"
 #include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "Core/Framework/ASPlayerRecordComponent.h"
 #include "Core/Framework/ASRespawnPoint.h"
@@ -175,11 +176,19 @@ void AASGameMode::StartDay(int32 Day)
 			SpawnSubsystem->HandleDayStarted(Day, DaySpawnDataTable, MonsterSpawnGroupDataTable);
 		}
 	}
-	if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
+	UASZoneLootSpawnSubsystem* ZoneLoot = GetWorld()->GetSubsystem<UASZoneLootSpawnSubsystem>();
+	if (ZoneLoot)
 	{
-		LootSpawnSubsystem->HandleDayStarted(Day, LootDaySpawnScheduleDataTable, Duration);
+		ZoneLoot->HandleDayStarted(Day);
 	}
-	
+	if (!ZoneLoot || !ZoneLoot->IsActive())
+	{
+		if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
+		{
+			LootSpawnSubsystem->HandleDayStarted(Day, LootDaySpawnScheduleDataTable, Duration);
+		}
+	}
+
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnDayTimeUp, Duration, false);
 }
 
