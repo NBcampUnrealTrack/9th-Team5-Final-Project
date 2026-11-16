@@ -4,6 +4,8 @@
 #include "Core/UI/ASPrivateLobbyPanelWidget.h"
 #include "Core/UI/ASHubMainMenuWidget.h"
 #include "Core/UI/ASMatchmakingWindowWidget.h"
+#include "Interaction/UI/ASNpcNameplateWidget.h"
+#include "Items/UI/ASMenuStyle.h"
 #include "Core/Framework/ASHubMainMenuGameMode.h"
 #include "Interaction/ASLobbyServiceNpc.h"
 #include "Quests/Dialogue/ASQuestNpc.h"
@@ -47,6 +49,40 @@ int32 RedesignLobbyCharacters();
 
 namespace
 {
+int32 CreateNpcNameplates()
+{
+	const TCHAR* Path = TEXT("/Game/ApocalypseSurvival/Core/UI/World/WBP_NpcNameplate");
+	if (FPackageName::DoesPackageExist(Path)) return 0;
+	auto* BP = Cast<UWidgetBlueprint>(FKismetEditorUtilities::CreateBlueprint(UASNpcNameplateWidget::StaticClass(),
+		CreatePackage(Path), TEXT("WBP_NpcNameplate"), BPTYPE_Normal,
+		UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+	if (!BP) return 1;
+	auto* Size = BP->WidgetTree->ConstructWidget<USizeBox>();
+	Size->SetMinDesiredWidth(110); Size->SetMaxDesiredWidth(244);
+	BP->WidgetTree->RootWidget = Size;
+	auto* Background = BP->WidgetTree->ConstructWidget<UBorder>();
+	Background->SetBrushColor(FLinearColor(.018f, .022f, .018f, .88f));
+	Background->SetPadding(FMargin(12, 7)); Size->SetContent(Background);
+	auto* Layout = BP->WidgetTree->ConstructWidget<UVerticalBox>(); Background->SetContent(Layout);
+	auto* Name = BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("NameText"));
+	Name->bIsVariable = true; Name->SetText(FText::FromString(TEXT("NPC")));
+	ASMenuStyle::StyleText(Name, 17, ASMenuStyle::Text, true);
+	Name->SetJustification(ETextJustify::Center); Name->SetWrapTextAt(220);
+	Name->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, .8f)); Name->SetShadowOffset(FVector2D(0, 1));
+	Layout->AddChildToVerticalBox(Name);
+	auto* Role = BP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("RoleText"));
+	Role->bIsVariable = true; Role->SetText(FText::FromString(TEXT("담당 기능")));
+	ASMenuStyle::StyleText(Role, 13, ASMenuStyle::Accent);
+	Role->SetJustification(ETextJustify::Center); Role->SetWrapTextAt(220);
+	Layout->AddChildToVerticalBox(Role)->SetPadding(FMargin(0, 3, 0, 0));
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+	FKismetEditorUtilities::CompileBlueprint(BP);
+	FAssetRegistryModule::AssetCreated(BP); BP->MarkPackageDirty();
+	FSavePackageArgs Args; Args.TopLevelFlags = RF_Public | RF_Standalone;
+	return UPackage::SavePackage(BP->GetPackage(), BP,
+		*FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension()), Args) ? 0 : 1;
+}
+
 bool Save(UObject* Asset)
 {
 	FAssetRegistryModule::AssetCreated(Asset);
@@ -227,6 +263,7 @@ int32 UASLobbyAuthoringCommandlet::Main(const FString& Params)
 	if (FParse::Param(*Params, TEXT("RepairLobbyNavigation"))) return RepairLobbyNavigation();
 	if (FParse::Param(*Params, TEXT("CreateMatchmakingWindow"))) return CreateMatchmakingWindow();
 	if (FParse::Param(*Params, TEXT("RedesignLobbyCharacters"))) return RedesignLobbyCharacters();
+	if (FParse::Param(*Params, TEXT("CreateNpcNameplates"))) return CreateNpcNameplates();
 	const TCHAR* ControllerPath = TEXT("/Game/ApocalypseSurvival/Core/Framework/BP_PrivateLobbyPlayerController");
 	UBlueprint* Controller = LoadObject<UBlueprint>(nullptr, ControllerPath);
 	if (!Controller)

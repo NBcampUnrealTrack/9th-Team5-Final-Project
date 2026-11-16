@@ -72,6 +72,8 @@ public:
 	/** 조종 중인 폰을 Destination 에서 가장 가까운 이동 가능 지점으로 걸어가게 한다. */
 	UFUNCTION(BlueprintCallable, Category = "Movement")
 	void RequestMoveTo(const FVector& Destination);
+	/** Nameplates use the same approach-and-interact path as clicking an NPC in the world. */
+	bool RequestNpcInteraction(AActor* Npc);
 
 	AASPlayerCameraManager* GetASPlayerCameraManager() const;
 

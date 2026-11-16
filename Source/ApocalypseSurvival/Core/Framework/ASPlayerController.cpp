@@ -42,6 +42,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
+#include "Interaction/ASInteractable.h"
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
@@ -748,6 +749,21 @@ void AASPlayerController::SetBossIntroInputBlocked(bool bBlocked)
 	// Releases that occur while the overlay owns focus must not leave gameplay keys held down.
 	FlushPressedKeys();
 	bBossIntroInputBlocked = bBlocked;
+}
+
+bool AASPlayerController::RequestNpcInteraction(AActor* Npc)
+{
+	if (!IsLocalController() || !IsValid(Npc) || Npc->GetWorld() != GetWorld()
+		|| !Npc->Implements<UASInteractable>() || !IsValid(GetPawn())
+		|| bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked()
+		|| CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()
+		|| ItemInteractionComponent->IsLootOpen()) return false;
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return false;
+	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent();
+		Abilities && Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
+	AttackMoveComponent->NotifyExternalMoveRequested();
+	return ItemInteractionComponent->TryInteractWith(Npc);
 }
 
 void AASPlayerController::OnMoveStarted()

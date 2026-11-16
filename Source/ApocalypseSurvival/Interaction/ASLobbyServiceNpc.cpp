@@ -1,4 +1,5 @@
 #include "Interaction/ASLobbyServiceNpc.h"
+#include "Interaction/UI/ASNpcNameplateComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
@@ -19,6 +20,35 @@ AASLobbyServiceNpc::AASLobbyServiceNpc()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Shape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (Shape.Succeeded()) Mesh->SetStaticMesh(Shape.Object);
 	Mesh->SetRelativeScale3D(FVector(.6f, .6f, 1.6f));
+	Nameplate = CreateDefaultSubobject<UASNpcNameplateComponent>(TEXT("Nameplate"));
+	Nameplate->SetupAttachment(Mesh);
+}
+
+void AASLobbyServiceNpc::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	RefreshNameplate();
+}
+
+void AASLobbyServiceNpc::BeginPlay()
+{
+	Super::BeginPlay();
+	RefreshNameplate();
+}
+
+FText AASLobbyServiceNpc::GetServiceLabel() const
+{
+	switch (Service)
+	{
+	case EASLobbyService::Modules: return NSLOCTEXT("LobbyNPC", "Modules", "모듈 설정");
+	case EASLobbyService::Characters: return NSLOCTEXT("LobbyNPC", "Characters", "캐릭터 변경");
+	default: return NSLOCTEXT("LobbyNPC", "Matchmaking", "매칭");
+	}
+}
+
+void AASLobbyServiceNpc::RefreshNameplate()
+{
+	if (Nameplate) Nameplate->SetNpcText(DisplayName, GetServiceLabel());
 }
 
 bool AASLobbyServiceNpc::CanInteract_Implementation(AActor* Interactor) const

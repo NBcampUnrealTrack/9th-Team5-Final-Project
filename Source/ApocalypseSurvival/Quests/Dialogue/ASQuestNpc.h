@@ -12,6 +12,9 @@ class APOCALYPSESURVIVAL_API AASQuestNpc : public AActor, public IASInteractable
 	GENERATED_BODY()
 public:
 	AASQuestNpc();
+	virtual void OnConstruction(const FTransform& Transform) override;
+	UFUNCTION(BlueprintCallable, Category = "Quest|NPC")
+	void RefreshNameplate();
 	UFUNCTION(BlueprintPure, Category = "Quest|NPC")
 	FName GetNpcId() const;
 	UFUNCTION(BlueprintPure, Category = "Quest|NPC")
@@ -33,4 +36,10 @@ public:
 	float InteractionRange = 250.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|NPC")
 	TObjectPtr<class UStaticMeshComponent> Mesh;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|NPC|Nameplate")
+	TObjectPtr<class UASNpcNameplateComponent> Nameplate;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|NPC|Nameplate")
+	FText NameplateRole;
+protected:
+	virtual void BeginPlay() override;
 };

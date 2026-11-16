@@ -6,6 +6,7 @@
 
 class UStaticMeshComponent;
 class UUserWidget;
+class UASNpcNameplateComponent;
 
 UENUM(BlueprintType)
 enum class EASLobbyService : uint8 { Modules, Characters, Matchmaking };
@@ -17,6 +18,11 @@ class APOCALYPSESURVIVAL_API AASLobbyServiceNpc : public AActor, public IASInter
 	GENERATED_BODY()
 public:
 	AASLobbyServiceNpc();
+	virtual void OnConstruction(const FTransform& Transform) override;
+	UFUNCTION(BlueprintPure, Category = "Lobby")
+	FText GetServiceLabel() const;
+	UFUNCTION(BlueprintCallable, Category = "Lobby")
+	void RefreshNameplate();
 	virtual bool CanInteract_Implementation(AActor* Interactor) const override;
 	virtual void Interact_Implementation(AActor* Interactor) override;
 	virtual FVector GetInteractionLocation_Implementation() const override { return GetActorLocation(); }
@@ -32,4 +38,8 @@ public:
 	TSubclassOf<UUserWidget> WidgetClass;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby|Nameplate")
+	TObjectPtr<UASNpcNameplateComponent> Nameplate;
+protected:
+	virtual void BeginPlay() override;
 };
