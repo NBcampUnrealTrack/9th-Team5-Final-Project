@@ -16,4 +16,14 @@ namespace ASGameplayTags
 
 	/** 약화(어둠). 주는 피해 감소. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Debuff_Element_Weakened);
+	
+	
+	/** 빙결이 끝난 뒤 다시 빙결되지 않는 대기 상태. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Element_Freeze);
+
+	/** 상태이상 이펙트용 GameplayCue. GCN 에셋은 에디터 작업 때 만든다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Element_Burn);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Element_Frozen);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Element_Marked);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Element_Weakened);
 }

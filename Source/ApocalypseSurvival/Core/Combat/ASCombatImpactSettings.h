@@ -47,6 +47,46 @@ public:
     /** 약점 속성으로 맞았을 때 피해 배율 (임시). */
     UPROPERTY(Config, EditAnywhere, Category = "Element", meta = (ClampMin = "1.0"))
     float ElementWeaknessMultiplier = 1.5f;
+	
+	/** 하드 CC(빙결, 대지 넘어뜨림)가 걸릴 확률 (임시). 연사 무기로 계속 묶이지 않게 한다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HardCCChance = 0.3f;
+
+	/** 화상 지속 시간 (임시). 피해는 1초마다 들어간다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", Units = "s"))
+	float BurnDuration = 3.0f;
+
+	/** 화상 1초당 피해 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0"))
+	float BurnDamagePerTick = 5.0f;
+
+	/** 일반(Mass) 몬스터 빙결 시간 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", Units = "s"))
+	float MonsterFreezeDuration = 1.5f;
+
+	/** 플레이어 빙결 시간. 짧게 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", Units = "s"))
+	float PlayerFreezeDuration = 0.5f;
+
+	/** 빙결이 끝난 뒤 다시 빙결되지 않는 시간 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", Units = "s"))
+	float FreezeReapplyCooldown = 3.0f;
+
+	/** 표식 지속 시간 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", Units = "s"))
+	float MarkedDuration = 5.0f;
+
+	/** 표식 대상이 받는 피해 배율 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "1.0"))
+	float MarkedDamageTakenMultiplier = 1.2f;
+
+	/** 약화 지속 시간 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", Units = "s"))
+	float WeakenedDuration = 5.0f;
+
+	/** 약화 대상이 주는 피해 배율 (임시). */
+	UPROPERTY(Config, EditAnywhere, Category = "Element|Status", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WeakenedDamageDealtMultiplier = 0.8f;
 
 	/** 근접 Standard 공격이 명중했을 때만 재생하는 로컬 타격 정지 시간. */
 	UPROPERTY(Config, EditAnywhere, Category = "Hit Stop", meta = (ClampMin = "0.0", Units = "s"))

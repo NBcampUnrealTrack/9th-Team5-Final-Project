@@ -396,6 +396,9 @@ private:
 	
 	/** 거미줄 속박 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleWebBoundTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 빙결 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동을 멈추고 애니메이션을 정지한다. */
+	void HandleFrozenTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void OnBreakFreePressed();
 
 	UFUNCTION(Server, Reliable)
@@ -417,6 +420,7 @@ private:
 	FDelegateHandle StaggeredTagChangedHandle;
 	FDelegateHandle InvulnerableTagChangedHandle;
 	FDelegateHandle WebBoundTagChangedHandle;
+	FDelegateHandle FrozenTagChangedHandle;
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;
 	FTimerHandle StaggerProtectionTimerHandle;

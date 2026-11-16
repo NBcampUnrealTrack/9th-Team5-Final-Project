@@ -10,6 +10,7 @@
 #include "Mass/Monster/Targeting/ASMonsterTargetableComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
+#include "Core/Combat/ASElementTags.h"
 #include "Core/Testing/ASCombatImpactTestLibrary.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
@@ -492,6 +493,10 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	WebBoundTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleWebBoundTagChanged);
+	
+	FrozenTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::Debuff_Element_Frozen, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleFrozenTagChanged);
 
 	// 늦게 접속한 클라이언트는 이미 죽어 있는 플레이어를 받을 수 있다. 태그 알림은 그때 오지 않는다.
 	if (IsDead())
@@ -603,6 +608,13 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
 				.Remove(WebBoundTagChangedHandle);
 		}
+		
+		if (FrozenTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::Debuff_Element_Frozen, EGameplayTagEventType::NewOrRemoved)
+				.Remove(FrozenTagChangedHandle);
+		}
 	}
 
 	HealthChangedHandle.Reset();
@@ -612,6 +624,7 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 	StaggeredTagChangedHandle.Reset();
 	InvulnerableTagChangedHandle.Reset();
 	WebBoundTagChangedHandle.Reset();
+	FrozenTagChangedHandle.Reset();
 }
 
 void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
@@ -981,6 +994,40 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 			MoveComp->SetMovementMode(MOVE_Walking);
 		}
 		OnStaggerChanged(false);
+	}
+}
+
+
+void AASPlayerCharacter::HandleFrozenTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (NewCount > 0)
+	{
+		// 빙결: 진행 중인 이동을 멈춘다. 새 입력은 컨트롤러의 IsPawnCombatControlBlocked가 막는다.
+		if (AController* OwnController = GetController())
+		{
+			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
+			{
+				PlayerController->CancelMovementForCommittedAbility();
+			}
+			OwnController->StopMovement();
+		}
+		if (MoveComp)
+		{
+			MoveComp->StopMovementImmediately();
+		}
+		// 얼어붙은 표현: 그 자세로 애니메이션을 멈춘다.
+		if (USkeletalMeshComponent* MeshComp = GetMesh())
+		{
+			MeshComp->GlobalAnimRateScale = 0.0f;
+		}
+	}
+	else
+	{
+		if (USkeletalMeshComponent* MeshComp = GetMesh())
+		{
+			MeshComp->GlobalAnimRateScale = 1.0f;
+		}
 	}
 }
 
