@@ -7,6 +7,7 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/BossSpider/ASBossSpiderCeilingWebTether.h"
+#include "Characters/Enemy/BossSpider/ASBossSpiderStoneRupture.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
@@ -349,11 +350,8 @@ void UASBossSpiderCeilingSlamAbility::LandAndApplyImpact()
     StartActionPresentation();
     OnCeilingSlamLanded(LockedLandingLocation);
 
-    FGameplayCueParameters CueParameters;
-    CueParameters.Location = LockedLandingLocation;
-    CueParameters.Normal = FVector::UpVector;
-    CueParameters.RawMagnitude = ActiveConfig.LandingRadius;
-    ExecutePresentationCue(ASBossSpiderPresentationTags::CeilingSlam_Land, CueParameters);
+    AASBossSpiderStoneRupture::Spawn(*Monster, LockedLandingLocation,
+        ActiveConfig.LandingRadius * 0.68f, ActiveConfig.LandingRadius * 0.33f, true);
 
     ApplyRadialDamage(ActiveConfig.LandingRadius, 1.0f, true);
 	if (bFinishAfterLanding)
