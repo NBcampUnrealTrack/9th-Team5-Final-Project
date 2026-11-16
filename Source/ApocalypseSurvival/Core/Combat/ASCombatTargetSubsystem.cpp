@@ -2,7 +2,9 @@
 
 #include <GAS/ASAbilityTags.h>
 #include "Core/Combat/ASCombatDiagnostics.h"
-
+#include "Core/Combat/ASCombatImpactSettings.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
@@ -226,18 +228,67 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 	AActor* Target,
 	const FASCombatImpactContext& ImpactContext)
 {
-	const int32 AppliedSpecCount = ApplyEffectSpecsToActor(EffectSpecs, Target);
+	// 속성 약점: 몬스터가 약점 속성으로 맞으면 피해에 배율을 곱한 사본을 적용한다.
+	// 원본 Spec은 범위 공격에서 여러 대상이 같이 쓰므로 직접 바꾸지 않는다.
+	const AASMonsterCharacter* TargetMonster = Cast<AASMonsterCharacter>(Target);
+	const UASMonsterDefinition* TargetDefinition = TargetMonster ? TargetMonster->GetMonsterDefinition() : nullptr;
+	const UASCombatImpactSettings* ElementSettings = GetDefault<UASCombatImpactSettings>();
+	const float ElementMultiplier = (TargetDefinition && ElementSettings)
+		? ElementSettings->GetElementDamageMultiplier(ImpactContext.Element, TargetDefinition->Element)
+		: 1.0f;
+
+	int32 AppliedSpecCount = 0;
+	if (FMath::IsNearlyEqual(ElementMultiplier, 1.0f))
+	{
+		AppliedSpecCount = ApplyEffectSpecsToActor(EffectSpecs, Target);
+	}
+	else
+	{
+		TArray<FGameplayEffectSpecHandle> ScaledSpecs;
+		for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+		{
+			if (!EffectSpec.IsValid())
+			{
+				continue;
+			}
+			FGameplayEffectSpecHandle ScaledSpec(new FGameplayEffectSpec(*EffectSpec.Data.Get()));
+			const float BaseDamage = ScaledSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f);
+			if (!FMath::IsNearlyZero(BaseDamage))
+			{
+				ScaledSpec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, BaseDamage * ElementMultiplier);
+			}
+			ScaledSpecs.Add(ScaledSpec);
+		}
+		AppliedSpecCount = ApplyEffectSpecsToActor(ScaledSpecs, Target);
+	}
+
 	if (AppliedSpecCount > 0)
 	{
+		// 속성: 대지 경직·넉백 보정과 상태이상 적용. 규칙은 ASElementStatusLibrary 안에서만 정한다.
+		AActor* ElementInstigator = nullptr;
+		for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+		{
+			if (EffectSpec.IsValid())
+			{
+				ElementInstigator = EffectSpec.Data->GetContext().GetInstigator();
+				break;
+			}
+		}
+
 		if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Target))
 		{
-			Monster->ApplyImpactReaction(ImpactContext);
-			Monster->ApplyImpactKnockback(ImpactContext);
+			const FASCombatImpactContext ElementImpact = UASElementStatusLibrary::ResolveElementImpact(ImpactContext,
+				TargetDefinition ? TargetDefinition->StaggerResistance : EASStaggerResistance::Normal, false);
+			Monster->ApplyImpactReaction(ElementImpact);
+			Monster->ApplyImpactKnockback(ElementImpact);
 		}
 		else if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target))
 		{
-			Player->ApplyImpactReaction(ImpactContext);
+			Player->ApplyImpactReaction(
+				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, EASStaggerResistance::Normal, true));
 		}
+
+		UASElementStatusLibrary::ApplyElementStatusToActor(Target, ElementInstigator, ImpactContext.Element);
 	}
 	return AppliedSpecCount;
 }

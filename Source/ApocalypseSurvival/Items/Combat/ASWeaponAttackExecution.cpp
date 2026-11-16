@@ -50,6 +50,7 @@ namespace ASWeaponAttackExecutionPrivate
 	{
 		FASCombatImpactContext Result;
 		Result.Preset = Context.Profile ? Context.Profile->ImpactPreset : EASImpactPreset::None;
+		Result.Element = Context.Definition ? Context.Definition->Element : EASElement::None;
 		Result.HitLocation = HitLocation;
 		Result.HitDirection = HitDirection.GetSafeNormal();
 		return Result;
