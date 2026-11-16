@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | `/Game/ApocalypseSurvival/Modules/UI` | `WBP_ModuleMenu` | U 모듈창, 좌우 비율, 목록과 상세 영역, 버튼, 안내 문구 배치 |
 | 같은 폴더 | `WBP_ModuleLoadout` | 공용 장착 목록. 모듈창에서는 세로, 인벤토리 탭에서는 가로 |
-| 같은 폴더 | `WBP_ModuleLoadoutEntry` | 장착칸의 이름·효과·강조 테두리 |
+| 같은 폴더 | `WBP_ModuleLoadoutEntry` | 장착칸의 이미지·선택 테두리·장착 표시 |
 | 같은 폴더 | `WBP_ModuleInventoryEntry` | 보유 모듈의 격자 셀·아이콘·장착 표시 |
 | `/Game/ApocalypseSurvival/Quests/UI` | `WBP_QuestInventory` | 퀘스트 탭의 제목·목록·빈 목록 안내 |
 | 같은 폴더 | `WBP_QuestEntry` | 퀘스트별 제목·상태·설명·목표·물품 |
@@ -36,6 +36,32 @@ Designer에서 폰트·색·패딩·크기·정렬을 수정하고 Compile/Save�
 View Bindings에는 표시 데이터만 연결한다. C++이 런타임 모델을 Manual 컨텍스트에 공급한다.
 색상이나 폰트가 데이터 바인딩에 포함되지 않은 위젯은 Designer 설정이 그대로 유지된다.
 목록은 C++이 실제 데이터 수에 맞춰 항목 WBP를 생성하며, 개별 항목의 내부 트리를 변경하지 않는다.
+
+모듈 목록과 장착칸은 이미지로 표시한다. 클릭하면 모듈창 아래의 상세 영역에 이름·종류·기본 효과·추가 옵션이 표시된다.
+인벤토리의 모듈 탭에서도 장착 이미지를 클릭하면 아래 설명이 바뀌며, 출격 후에도 효과 열람은 가능하다.
+이미지 원본 7종과 편집 프롬프트는 `Content/Resources/Modules/Source`에 보관하며, Unreal 텍스처는 `/Game/Resources/Modules/Icons`에 있다.
+아이콘은 발광과 복잡한 금속 장식을 줄인 무광 카트리지·단순 표식으로 통일했다. 이전 원본은 `Source/Legacy`에 보관한다.
+`DT_Modules.Icon`에서 각 모듈의 이미지를 지정한다. 같은 공격력·체력 계열은 이미지를 공유하고 특수 효과는 별도 이미지를 사용한다.
+`Tools/UI/import_module_art.py`는 기존 텍스처를 Resources로 옮기고 원본을 다시 가져온 뒤 효과별 Icon을 연결한다. 나머지 모듈 데이터 보존을 검사한다.
+이동 후 `ASUIAuthoringCommandlet -FixModuleArtRedirectors`로 참조를 정리한다.
+이번 이미지 전용 WBP 이관은 `ASUIAuthoringCommandlet -ModuleArtwork`로 재현한다. 완료된 에셋은 재실행해도 덮어쓰지 않는다.
+
+장착할 슬롯을 먼저 선택하고 보유 모듈을 선택한다. 같은 종류는 기존 서버 중복 제한과 같은 `GetCoreEffectIdentity()`로 판정한다.
+`AttackPowerModule`(공격력 모듈)과 `OutputAmplifier`(출력 증폭기)는 `CoreEffectId=AttackPower`를 공유하는 같은 종류다.
+
+| 선택 슬롯 | 조건 | 동작 |
+| --- | --- | --- |
+| 비어 있음 | 다른 슬롯에 같은 종류 없음 | 선택한 슬롯에 장착 |
+| 비어 있음 | 다른 슬롯에 같은 종류 있음 | 장착 불가 |
+| 장착됨 | 선택한 슬롯의 모듈과 같은 종류 | 선택한 슬롯 교체 |
+| 장착됨 | 다른 종류이고 빈 슬롯 있음 | 다른 슬롯과 중복되지 않을 때 빈 슬롯에 장착 |
+| 장착됨 | 다른 종류이고 빈 슬롯 없음 | 나머지 슬롯과 중복되지 않을 때 선택한 슬롯 교체 |
+
+다른 슬롯에 같은 종류가 있어도 그 슬롯을 자동으로 찾아 교체하지 않는다.
+장착 슬롯의 모듈을 클릭하면 기본 동작 버튼이 `[F] 장착 해제`로 바뀌고 F로 해당 슬롯만 해제한다.
+보유 목록에서 모듈을 고르면 F는 장착/교체 동작으로 돌아온다. F를 길게 눌렀을 때 반복 실행하지 않는다.
+버튼은 실제 목적지와 장착/교체/해제 동작을 표시하며, 모든 변경은 기존 프로필·서버 검증을 거친다.
+`ApocalypseSurvival.UI.Modules.AutoSlotEquip`는 실제 로비에서 서버 적용까지 검사하며, `SaveSlotPrefix=ModuleArtUITest...`인 격리된 테스트 프로필로 실행한다.
 
 `BindWidget`로 연결된 위젯 이름은 기능 연결에 사용된다. 이름을 바꾸려면 C++ 선언도 함께 변경한다.
 상위 레이아웃이나 자식 장식 위젯은 자유롭게 변경할 수 있다.

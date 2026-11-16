@@ -38,6 +38,7 @@ public:
  UFUNCTION(BlueprintCallable) void SelectModule(FGuid InstanceId);
  UFUNCTION(BlueprintCallable) void SelectSlot(int32 SlotIndex);
  UFUNCTION(BlueprintCallable) void EquipSelectedModule();
+ UFUNCTION(BlueprintCallable) void ActivateSelection();
  UFUNCTION(BlueprintCallable) void Unequip() { Equip(FGuid()); }
  FGuid GetSelectedModuleId() const { return SelectedModuleId; }
  int32 GetSelectedSlot() const { return SelectedSlot; }
@@ -51,6 +52,8 @@ public:
 private:
  APlayerController* GetOwningPlayer() const { return OwnerController.Get(); }
  FText GetSelectedEquipBlockReason() const;
+ int32 GetEquipTargetSlot() const;
+ bool IsInspectingEquippedSlot() const;
  bool CanEquipSelectedModule() const;
  bool CanUnequipSelectedSlot() const;
  void Equip(FGuid InstanceId);
@@ -65,5 +68,6 @@ private:
  bool bCanUnequip=false;
  int32 SelectedSlot=0;
  FGuid SelectedModuleId;
+ bool bSelectedFromLoadout=false;
  FText Error;
 };

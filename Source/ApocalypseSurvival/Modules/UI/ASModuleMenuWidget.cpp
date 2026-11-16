@@ -70,7 +70,7 @@ void UASModuleMenuWidget::Refresh()
 }
 void UASModuleMenuWidget::SelectModule(FGuid Id) { if(ViewModel) ViewModel->SelectModule(Id); }
 FGuid UASModuleMenuWidget::GetSelectedModuleId() const { return ViewModel?ViewModel->GetSelectedModuleId():FGuid(); }
-void UASModuleMenuWidget::Equip() { if(ViewModel) ViewModel->EquipSelectedModule(); }
+void UASModuleMenuWidget::Equip() { if(ViewModel) ViewModel->ActivateSelection(); }
 void UASModuleMenuWidget::Unequip() { if(ViewModel) ViewModel->Unequip(); }
 void UASModuleMenuWidget::Close() { if(auto* Local=GetOwningLocalPlayer()) Local->GetSubsystem<UASModuleMenuSubsystem>()->CloseModuleMenu(); }
 FReply UASModuleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Event)
