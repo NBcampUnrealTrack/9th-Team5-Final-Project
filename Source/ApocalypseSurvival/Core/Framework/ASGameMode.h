@@ -116,6 +116,8 @@ bool IsMultiplayerRules() const;
 	void DebugKillPlayer();
 	
 protected:
+	// 맵 이동으로 넘어오는 플레이어가 모두 도착할 때까지 매치 시작을 미룬다.
+	virtual bool ReadyToStartMatch_Implementation() override;
 	virtual void HandleMatchHasStarted() override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
@@ -136,6 +138,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Death")
 	TSubclassOf<AASLootChest> CorpseLootClass;
 	
+	// 맵 이동 직후 아직 도착하지 않은 플레이어를 기다리는 최대 시간. 넘으면 도착한 인원으로 시작
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Time", meta = (ClampMin = "0.0", Units = "s"))
+	float TravelArrivalTimeout = 60.f;
+
 	// 게임 시작 전 대기 시간 (초)
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Time")
 	float ReadyDuration = 3.f;
@@ -225,6 +231,10 @@ protected:
 	
 	// 보스를 잡았는가
 	bool bBossDefeatedThisNight = false;
+
+	// 이동 중인 플레이어를 기다리기 시작한 시각 (0이면 아직 기다린 적 없음)
+	double TravelWaitStartedAt = 0.0;
+	bool bTravelWaitTimedOut = false;
 	
 	// 사망과 리스폰
 	UASPlayerRecordComponent* GetOrCreateRecord(AController* Controller) const;

@@ -9,6 +9,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Items/Loot/ASLootDefinition.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "MapSystem/Shared/ASMapPolygonAreaComponent.h"
@@ -112,8 +113,7 @@ bool AASMapZone::ValidateArea(TArray<FString>& OutErrors) const
 			OutErrors.Add(FString::Printf(TEXT("Zone '%s', component '%s': Unscaled box X/Y extent or sphere/capsule radius must be greater than zero."),
 				*ZoneId.ToString(), *AreaComponent->GetName()));
 		}
-		const FRotator Rotation = AreaComponent->GetComponentRotation();
-		if (FMath::Abs(Rotation.Pitch) > 0.1 || FMath::Abs(Rotation.Roll) > 0.1)
+		if (!ASMapShapeUtils::HasFlatRotation(AreaComponent))
 		{
 			OutErrors.Add(FString::Printf(TEXT("Zone '%s', component '%s': World Pitch and Roll must be within 0.1 degrees of zero."),
 				*ZoneId.ToString(), *AreaComponent->GetName()));
@@ -151,6 +151,16 @@ TArray<FASZoneSpawnPointEntry> AASMapZone::GetSpawnPointEntries() const
 	return Result;
 }
 
+TArray<FASZoneChestPointEntry> AASMapZone::GetChestSpawnPointEntries() const
+{
+	TArray<FASZoneChestPointEntry> Result = ChestSpawnPoints;
+	for (FASZoneChestPointEntry& Point : Result)
+	{
+		Point.Transform = Point.Transform * GetActorTransform();
+	}
+	return Result;
+}
+
 void AASMapZone::ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWarnings) const
 {
 	if (ZoneId.IsNone())
@@ -167,6 +177,7 @@ void AASMapZone::ValidateZone(TArray<FString>& OutErrors, TArray<FString>& OutWa
 	}
 	ValidateArea(OutErrors);
 	ValidateSpawnPoints(OutWarnings);
+	ValidateChestSpawnPoints(OutWarnings);
 }
 
 void AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
@@ -197,6 +208,24 @@ void AASMapZone::ValidateSpawnPoints(TArray<FString>& OutWarnings) const
 	}
 }
 
+void AASMapZone::ValidateChestSpawnPoints(TArray<FString>& OutWarnings) const
+{
+	for (int32 Index = 0; Index < ChestSpawnPoints.Num(); ++Index)
+	{
+		const FASZoneChestPointEntry& Point = ChestSpawnPoints[Index];
+		if (!ContainsLocation((Point.Transform * GetActorTransform()).GetLocation()))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestSpawnPoints[%d] is outside the zone area."),
+				*ZoneId.ToString(), Index));
+		}
+		if (Point.GroupId < 1)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestSpawnPoints[%d] GroupId must be >= 1."),
+				*ZoneId.ToString(), Index));
+		}
+	}
+}
+
 bool AASMapZone::ValidateCampTable(TArray<FString>& OutWarnings) const
 {
 	const int32 InitialWarningCount = OutWarnings.Num();
@@ -218,6 +247,87 @@ bool AASMapZone::ValidateCampTable(TArray<FString>& OutWarnings) const
 		}
 	}
 	return OutWarnings.Num() == InitialWarningCount;
+}
+
+bool AASMapZone::ValidateChestTable(TArray<FString>& OutWarnings) const
+{
+	if (!ChestTable || ChestTable->GetRowStruct() != FASZoneChestRow::StaticStruct())
+	{
+		OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable must use FASZoneChestRow; this zone's chests are disabled."),
+			*ZoneId.ToString()));
+		return false;
+	}
+	bool bDisabled = false;
+	for (const auto& Pair : ChestTable->GetRowMap())
+	{
+		const FASZoneChestRow* Row = reinterpret_cast<const FASZoneChestRow*>(Pair.Value);
+		if (!Row || Row->GroupId < 1 || Row->MinDanger < ASMap::MinDangerLevel || Row->MaxDanger > ASMap::MaxDangerLevel || Row->MinDanger > Row->MaxDanger
+			|| !FMath::IsFinite(Row->Weight) || Row->Weight < 0.0f || Row->MinCount < 0 || Row->MaxCount < Row->MinCount)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': invalid ChestTable row '%s' (GroupId >= 1, danger 1..5, Min <= Max, finite Weight >= 0, 0 <= MinCount <= MaxCount required); this zone's chests are disabled."),
+				*ZoneId.ToString(), *Pair.Key.ToString()));
+			bDisabled = true;
+		}
+		if (!Row)
+		{
+			continue;
+		}
+		const FASLootChestPresetRow* Preset = nullptr;
+		if (IsValid(Row->LootPreset.DataTable) && !Row->LootPreset.RowName.IsNone()
+			&& Row->LootPreset.DataTable->GetRowStruct() == FASLootChestPresetRow::StaticStruct())
+		{
+			Preset = Row->LootPreset.DataTable->FindRow<FASLootChestPresetRow>(Row->LootPreset.RowName, TEXT("ZoneChestTable"), false);
+		}
+		FString Error = TEXT("select a FASLootChestPresetRow table row");
+		if (!Preset || !Preset->Validate(Error))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable row '%s' has an invalid LootPreset (%s); this zone's chests are disabled."),
+				*ZoneId.ToString(), *Pair.Key.ToString(), *Error));
+			bDisabled = true;
+		}
+	}
+	if (bDisabled)
+	{
+		return false;
+	}
+
+	TMap<int32, int32> PointCounts;
+	for (const FASZoneChestPointEntry& Point : ChestSpawnPoints)
+	{
+		if (Point.GroupId >= 1)
+		{
+			++PointCounts.FindOrAdd(Point.GroupId);
+		}
+	}
+	TSet<int32> RowGroups;
+	for (const auto& Pair : ChestTable->GetRowMap())
+	{
+		const FASZoneChestRow* Row = reinterpret_cast<const FASZoneChestRow*>(Pair.Value);
+		RowGroups.Add(Row->GroupId);
+		const int32 PointCount = PointCounts.FindRef(Row->GroupId);
+		if (PointCount == 0)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable row '%s' GroupId %d has no ChestSpawnPoints."),
+				*ZoneId.ToString(), *Pair.Key.ToString(), Row->GroupId));
+		}
+		else if (Row->MaxCount > PointCount)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': ChestTable row '%s' MaxCount %d exceeds %d points in GroupId %d; extra chests are skipped."),
+				*ZoneId.ToString(), *Pair.Key.ToString(), Row->MaxCount, PointCount, Row->GroupId));
+		}
+	}
+	TArray<int32> PointGroups;
+	PointCounts.GetKeys(PointGroups);
+	PointGroups.Sort();
+	for (int32 GroupId : PointGroups)
+	{
+		if (!RowGroups.Contains(GroupId))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': chest GroupId %d has points but no ChestTable row."),
+				*ZoneId.ToString(), GroupId));
+		}
+	}
+	return !bDisabled;
 }
 
 bool AASMapZone::HasAreaShapes() const
@@ -280,7 +390,15 @@ void AASMapZone::BuildBoundary()
 	BoundaryComponent = CreateBoundaryComponent(TEXT("BoundaryComponent"), BoundaryPlaneMesh);
 	BoundaryJointComponent = CreateBoundaryComponent(TEXT("BoundaryJointComponent"), BoundaryCylinderMesh);
 
-	const TArray<TArray<FVector2D>>& Outlines = GetAreaOutlines();
+	TArray<TArray<FVector2D>> Outlines;
+	for (const TArray<FVector2D>& Outline : GetAreaOutlines())
+	{
+		TArray<FVector2D> Vertices;
+		if (ASMapShapeUtils::ComputeInsetOutline(Outline, 0.0, Vertices))
+		{
+			Outlines.Add(MoveTemp(Vertices));
+		}
+	}
 	const double BoundaryZ = GetActorLocation().Z + BoundaryHeight;
 	const double HalfWidth = BoundaryWidth * 0.5;
 	const FVector JointScale(BoundaryWidth / 100.0, BoundaryWidth / 100.0, 0.002);
@@ -288,23 +406,28 @@ void AASMapZone::BuildBoundary()
 	const FBoxSphereBounds CylinderBounds = BoundaryCylinderMesh->GetBounds();
 	const double JointTopOffset = (CylinderBounds.Origin.Z + CylinderBounds.BoxExtent.Z) * JointScale.Z;
 	TArray<FVector2D> InsetVertices;
-	for (const TArray<FVector2D>& Outline : Outlines)
+	for (int32 OutlineIndex = 0; OutlineIndex < Outlines.Num(); ++OutlineIndex)
 	{
 		// 리본 중심선이 구역 안쪽에 오도록 폭의 절반만큼 민다.
-		if (!ASMapShapeUtils::ComputeInsetOutline(Outline, HalfWidth, InsetVertices))
+		if (!ASMapShapeUtils::ComputeInsetOutline(Outlines[OutlineIndex], HalfWidth, InsetVertices))
 		{
 			continue;
 		}
-		for (const FVector2D& InsetVertex : InsetVertices)
+		TArray<FVector2D> JointVertices;
+		if (Outlines.Num() == 1)
 		{
-			const FVector JointLocation(InsetVertex.X, InsetVertex.Y, BoundaryZ - JointTopOffset);
-			BoundaryJointComponent->AddInstance(FTransform(FRotator::ZeroRotator, JointLocation, JointScale));
+			JointVertices = InsetVertices;
 		}
-		// 안쪽 다각형의 변마다 분할이나 길이 겹침 없이 리본 하나를 배치한다.
-		for (int32 Index = 0; Index < InsetVertices.Num(); ++Index)
+		const TArray<ASMapShapeUtils::FBoundarySegment> Segments = ASMapShapeUtils::CollectUnionBoundarySegments(Outlines, OutlineIndex);
+		for (const ASMapShapeUtils::FBoundarySegment& Segment : Segments)
 		{
-			const FVector2D& Start = InsetVertices[Index];
-			const FVector2D Edge = InsetVertices[(Index + 1) % InsetVertices.Num()] - Start;
+			const FVector2D& InsetStart = InsetVertices[Segment.EdgeIndex];
+			const FVector2D& InsetEnd = InsetVertices[(Segment.EdgeIndex + 1) % InsetVertices.Num()];
+			const FVector2D Start = Segment.StartAlpha == 0.0 ? InsetStart : FMath::Lerp(InsetStart, InsetEnd, Segment.StartAlpha);
+			const FVector2D End = Segment.EndAlpha == 1.0 ? InsetEnd : FMath::Lerp(InsetStart, InsetEnd, Segment.EndAlpha);
+			JointVertices.AddUnique(Start);
+			JointVertices.AddUnique(End);
+			const FVector2D Edge = End - Start;
 			const double EdgeLength = Edge.Size();
 			if (EdgeLength <= UE_KINDA_SMALL_NUMBER)
 			{
@@ -316,6 +439,11 @@ void AASMapZone::BuildBoundary()
 			const FVector Location(Center.X, Center.Y, BoundaryZ);
 			const FVector Scale(EdgeLength / 100.0, BoundaryWidth / 100.0, 1.0);
 			BoundaryComponent->AddInstance(FTransform(Rotation, Location, Scale));
+		}
+		for (const FVector2D& Vertex : JointVertices)
+		{
+			const FVector JointLocation(Vertex.X, Vertex.Y, BoundaryZ - JointTopOffset);
+			BoundaryJointComponent->AddInstance(FTransform(FRotator::ZeroRotator, JointLocation, JointScale));
 		}
 	}
 }

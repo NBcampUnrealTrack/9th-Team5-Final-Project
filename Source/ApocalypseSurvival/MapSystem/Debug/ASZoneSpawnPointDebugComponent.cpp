@@ -3,6 +3,7 @@
 #include "MapSystem/Zone/ASMapZone.h"
 
 #if WITH_EDITOR
+#include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "MapSystem/Spawn/ASSpawnTypes.h"
 #endif
@@ -14,8 +15,14 @@ namespace ASZoneSpawnPointDebugPrivate
 	constexpr float PointArrowLength = 120.0f;
 	constexpr float PointArrowHeadSize = 20.0f;
 	constexpr float CampPoleHeight = 400.0f;
+	constexpr float ChestPoleHeight = 200.0f;
 	constexpr float ProblemLabelOffset = 80.0f;
 	const FVector CampBoxExtent(100.0, 100.0, 60.0);
+	const FVector ChestBoxExtent(60.0, 40.0, 30.0);
+	const FColor ChestGroupColors[] =
+	{
+		FColor::Cyan, FColor(0, 128, 255), FColor::Magenta, FColor(160, 90, 255), FColor::Yellow, FColor::White
+	};
 
 	class FZoneSpawnPointSceneProxy : public FDebugRenderSceneProxy
 	{
@@ -102,6 +109,79 @@ namespace ASZoneSpawnPointDebugPrivate
 					Texts.Emplace(FString::Join(Problems, TEXT(", ")), ProblemLabelLocation, FLinearColor(FColor::Red));
 				}
 			}
+
+			const UDataTable* ChestTable = Zone->GetChestTable();
+			Warnings.Reset();
+			const bool bValidChestTable = ChestTable && Zone->ValidateChestTable(Warnings);
+			TMap<int32, FIntPoint> ChestGroupCounts;
+			if (bValidChestTable)
+			{
+				TArray<FASZoneChestRow*> Rows;
+				ChestTable->GetAllRows(TEXT("ZoneSpawnPointDebug"), Rows);
+				for (const FASZoneChestRow* Row : Rows)
+				{
+					if (FIntPoint* Counts = ChestGroupCounts.Find(Row->GroupId))
+					{
+						Counts->X = FMath::Min(Counts->X, Row->MinCount);
+						Counts->Y = FMath::Max(Counts->Y, Row->MaxCount);
+					}
+					else
+					{
+						ChestGroupCounts.Add(Row->GroupId, FIntPoint(Row->MinCount, Row->MaxCount));
+					}
+				}
+			}
+
+			for (const FASZoneChestPointEntry& Point : Zone->GetChestSpawnPointEntries())
+			{
+				const FVector Location = Point.Transform.GetLocation();
+				TArray<FString> Problems;
+				if (!Zone->ContainsLocation(Location))
+				{
+					Problems.Add(TEXT("outside zone"));
+				}
+				if (Point.GroupId < 1)
+				{
+					Problems.Add(TEXT("GroupId must be >= 1"));
+				}
+				if (!ChestTable)
+				{
+					Problems.Add(TEXT("no ChestTable"));
+				}
+				else if (!bValidChestTable)
+				{
+					Problems.Add(TEXT("invalid ChestTable"));
+				}
+				else if (!ChestGroupCounts.Contains(Point.GroupId))
+				{
+					Problems.Add(FString::Printf(TEXT("no row for G%d"), Point.GroupId));
+				}
+				const FColor Color = !Problems.IsEmpty() ? FColor::Red
+					: ChestGroupColors[(Point.GroupId - 1) % UE_ARRAY_COUNT(ChestGroupColors)];
+
+				// 월드 크기를 고정하고 상자 밑면을 지점에 맞춘다.
+				const FTransform BoxTransform(Point.Transform.GetRotation(), Location + FVector(0.0, 0.0, ChestBoxExtent.Z));
+				Boxes.Emplace(FBox(-ChestBoxExtent, ChestBoxExtent), Color, BoxTransform, WireMesh, 2.0f);
+
+				const FVector PoleTop = Location + FVector(0.0, 0.0, ChestPoleHeight);
+				Lines.Emplace(Location, PoleTop, Color, 2.0f);
+				FString Label = FString::Printf(TEXT("Chest G%d"), Point.GroupId);
+				if (const FIntPoint* Counts = ChestGroupCounts.Find(Point.GroupId))
+				{
+					Label += Counts->X == Counts->Y ? FString::Printf(TEXT(" x%d"), Counts->X)
+						: FString::Printf(TEXT(" x%d-%d"), Counts->X, Counts->Y);
+				}
+				Texts.Emplace(Label, PoleTop, FLinearColor(Color));
+
+				ArrowLines.Emplace(Location, Location + Point.Transform.GetRotation().GetForwardVector() * PointArrowLength,
+					Color, PointArrowHeadSize);
+
+				if (!Problems.IsEmpty())
+				{
+					const FVector ProblemLabelLocation = PoleTop + FVector(0.0, 0.0, ProblemLabelOffset);
+					Texts.Emplace(FString::Join(Problems, TEXT(", ")), ProblemLabelLocation, FLinearColor(FColor::Red));
+				}
+			}
 		}
 
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
@@ -128,6 +208,71 @@ UASZoneSpawnPointDebugComponent::UASZoneSpawnPointDebugComponent()
 	bSelectable = true;
 	bUseEditorCompositing = true;
 }
+
+#if WITH_EDITOR
+void UASZoneSpawnPointDebugComponent::OnRegister()
+{
+	Super::OnRegister();
+	BindDataTableDelegates();
+}
+
+void UASZoneSpawnPointDebugComponent::OnUnregister()
+{
+	UnbindDataTableDelegates();
+	Super::OnUnregister();
+}
+
+void UASZoneSpawnPointDebugComponent::BindDataTableDelegates()
+{
+	TArray<TWeakObjectPtr<UDataTable>> Tables;
+	const AASMapZone* Zone = Cast<AASMapZone>(GetOwner());
+	const UWorld* World = Zone ? Zone->GetWorld() : nullptr;
+	if (World && !World->IsGameWorld())
+	{
+		if (const UDataTable* Table = Zone->GetCampTable())
+		{
+			Tables.AddUnique(const_cast<UDataTable*>(Table));
+		}
+		if (const UDataTable* Table = Zone->GetChestTable())
+		{
+			Tables.AddUnique(const_cast<UDataTable*>(Table));
+		}
+	}
+
+	if (BoundTables == Tables)
+	{
+		return;
+	}
+
+	UnbindDataTableDelegates();
+	BoundTables = MoveTemp(Tables);
+	for (const TWeakObjectPtr<UDataTable>& Table : BoundTables)
+	{
+		if (UDataTable* DataTable = Table.Get())
+		{
+			DataTable->OnDataTableChanged().AddUObject(this, &UASZoneSpawnPointDebugComponent::OnDataTableChanged);
+		}
+	}
+}
+
+void UASZoneSpawnPointDebugComponent::UnbindDataTableDelegates()
+{
+	for (const TWeakObjectPtr<UDataTable>& Table : BoundTables)
+	{
+		if (UDataTable* DataTable = Table.Get())
+		{
+			DataTable->OnDataTableChanged().RemoveAll(this);
+		}
+	}
+	BoundTables.Reset();
+}
+
+void UASZoneSpawnPointDebugComponent::OnDataTableChanged()
+{
+	UpdateBounds();
+	MarkRenderStateDirty();
+}
+#endif
 
 FBoxSphereBounds UASZoneSpawnPointDebugComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
@@ -169,6 +314,22 @@ FBoxSphereBounds UASZoneSpawnPointDebugComponent::CalcBounds(const FTransform& L
 			}
 		}
 
+		for (const FASZoneChestPointEntry& Point : Zone->GetChestSpawnPointEntries())
+		{
+			const FVector Location = Point.Transform.GetLocation();
+			const FVector ArrowEnd = Location + Point.Transform.GetRotation().GetForwardVector() * ASZoneSpawnPointDebugPrivate::PointArrowLength;
+			SpawnBounds += Location;
+			SpawnBounds += FBox(ArrowEnd - ArrowExtent, ArrowEnd + ArrowExtent);
+
+			const FTransform BoxTransform(Point.Transform.GetRotation(), Location + FVector(0.0, 0.0, ASZoneSpawnPointDebugPrivate::ChestBoxExtent.Z));
+			SpawnBounds += FBox(-ASZoneSpawnPointDebugPrivate::ChestBoxExtent, ASZoneSpawnPointDebugPrivate::ChestBoxExtent).TransformBy(BoxTransform);
+
+			const FVector PoleTop = Location + FVector(0.0, 0.0, ASZoneSpawnPointDebugPrivate::ChestPoleHeight);
+			SpawnBounds += FBox(PoleTop - LabelExtent, PoleTop + LabelExtent);
+			const FVector ProblemLabelLocation = PoleTop + FVector(0.0, 0.0, ASZoneSpawnPointDebugPrivate::ProblemLabelOffset);
+			SpawnBounds += FBox(ProblemLabelLocation - LabelExtent, ProblemLabelLocation + LabelExtent);
+		}
+
 		if (SpawnBounds.IsValid)
 		{
 			return FBoxSphereBounds(SpawnBounds.ExpandBy(2.0));
@@ -187,6 +348,8 @@ void UASZoneSpawnPointDebugComponent::OnUpdateTransform(EUpdateTransformFlags Up
 FDebugRenderSceneProxy* UASZoneSpawnPointDebugComponent::CreateDebugSceneProxy()
 {
 #if WITH_EDITOR
+	// 구역 속성 편집으로 프록시를 다시 만들 때 테이블 교체도 반영한다.
+	BindDataTableDelegates();
 	if (const AASMapZone* Zone = Cast<AASMapZone>(GetOwner()))
 	{
 		// 텍스트 delegate도 생성되지 않도록 PIE·게임 월드에서는 프록시를 만들지 않는다.

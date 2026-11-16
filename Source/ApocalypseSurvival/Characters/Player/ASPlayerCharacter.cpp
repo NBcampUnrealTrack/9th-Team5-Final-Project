@@ -774,6 +774,14 @@ float AASPlayerCharacter::ResolveAttackRange(const AActor* Avatar, const UASItem
 
 void AASPlayerCharacter::OnRep_LyingDown()
 {
+	// 부활(누운 자세 해제) 이펙트. 쓰러진 채 죽으면 bLyingDown이 켜진 채라 여기 오지 않는다.
+	// 아래 몽타주 확인보다 먼저 둬서 애니가 없어도 이펙트는 나오게 한다.
+	if (!bLyingDown && ReviveEffect && GetNetMode() != NM_DedicatedServer)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
+			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+	}
+
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !DownedMontage)
 	{
@@ -856,11 +864,11 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 		EGameplayTagReplicationState::TagAndCountToAll);
 	ASC->AddLooseGameplayTag(ASGameplayTags::State_StaggerProtected, 1,
 		EGameplayTagReplicationState::TagAndCountToAll);
-
+	
 	GetWorldTimerManager().SetTimer(ImpactReactionTimerHandle, this, &AASPlayerCharacter::ClearImpactReaction,
 		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerReactionDuration(Reaction)), false);
 	GetWorldTimerManager().SetTimer(StaggerProtectionTimerHandle, this, &AASPlayerCharacter::ClearStaggerProtection,
-		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->PlayerProtectionDuration), false);
+		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerProtectionDuration(Reaction)), false);
 }
 
 void AASPlayerCharacter::EnterDowned()
@@ -1689,4 +1697,91 @@ void AASPlayerCharacter::HandleLevelChanged(int32 NewLevel)
 	}
 	
 	OnLevelUp(NewLevel);
+}
+
+
+void AASPlayerCharacter::PlayItemUseMontage(UAnimMontage* Montage, bool bLockMovement)
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Montage || !AnimInstance || IsDead())
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+
+	// 이미 아이템을 쓰는 중이면 태그를 또 붙이지 않는다 (개수가 쌓이면 끝나도 안 떨어진다)
+	if (ASC && !ActiveItemUseMontage.IsValid())
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_UsingItem);
+	}
+
+	// 줍기처럼 제자리에서 하는 동작은 이동과 입력을 잠그고, 진행 중인 이동을 멈춘다
+	if (ASC && bLockMovement && !bItemUseLocksMovement)
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_ItemUseLocked);
+		bItemUseLocksMovement = true;
+
+		if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetController()))
+		{
+			PlayerController->CancelMovementForCommittedAbility();
+			PlayerController->StopMovement();
+		}
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+
+	ActiveItemUseMontage = Montage;
+	SetEquippedWeaponVisible(false);
+
+	if (AnimInstance->Montage_Play(Montage) <= 0.0f)
+	{
+		FinishItemUse();
+		return;
+	}
+
+	FOnMontageEnded EndDelegate = FOnMontageEnded::CreateUObject(this, &AASPlayerCharacter::HandleItemUseMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
+}
+
+bool AASPlayerCharacter::IsUsingItem() const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	return ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_UsingItem);
+}
+
+void AASPlayerCharacter::HandleItemUseMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 같은 아이템을 연달아 써서 새 몽타주가 이전 것을 끊은 경우는 아직 사용 중이다
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (AnimInstance && ActiveItemUseMontage.IsValid() && AnimInstance->Montage_IsPlaying(ActiveItemUseMontage.Get()))
+	{
+		return;
+	}
+	FinishItemUse();
+}
+
+void AASPlayerCharacter::FinishItemUse()
+{
+	ActiveItemUseMontage.Reset();
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_UsingItem);
+		if (bItemUseLocksMovement)
+		{
+			ASC->RemoveLooseGameplayTag(ASGameplayTags::State_ItemUseLocked);
+		}
+	}
+	bItemUseLocksMovement = false;
+	SetEquippedWeaponVisible(true);
+}
+
+void AASPlayerCharacter::SetEquippedWeaponVisible(bool bVisible)
+{
+	// 장비 데이터(인벤토리·퀵슬롯)는 그대로 두고 이 머신 화면에서만 숨긴다
+	const UASEquipmentComponent* Equipment = FindComponentByClass<UASEquipmentComponent>();
+	AActor* Weapon = Equipment ? Equipment->GetEquippedActor() : nullptr;
+	if (Weapon && Weapon->GetRootComponent())
+	{
+		Weapon->GetRootComponent()->SetVisibility(bVisible, true);
+	}
 }

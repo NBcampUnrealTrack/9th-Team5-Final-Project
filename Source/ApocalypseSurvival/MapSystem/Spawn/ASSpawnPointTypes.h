@@ -21,6 +21,21 @@ struct APOCALYPSESURVIVAL_API FASZoneSpawnPointEntry
 	int32 CampId = 0;
 };
 
+/** 구역 액터 기준 상자 스폰 지점. 같은 GroupId 지점 중에서 무작위로 골라 상자를 놓는다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneChestPointEntry
+{
+	GENERATED_BODY()
+
+	/** 구역 액터 기준 상대 변환. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (MakeEditWidget))
+	FTransform Transform = FTransform::Identity;
+
+	/** 같은 GroupId의 ChestTable 행 중에서 선택한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1"))
+	int32 GroupId = 1;
+};
+
 /** 구역 안에서 공유하는 분산 배치와 낮 몬스터 귀환 설정. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneSpawnSettings

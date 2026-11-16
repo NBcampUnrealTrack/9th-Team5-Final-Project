@@ -5,6 +5,7 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
+#include "MapSystem/Spawn/ASZoneLootSpawnSubsystem.h"
 #include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "Core/Framework/ASPlayerRecordComponent.h"
 #include "Core/Framework/ASRespawnPoint.h"
@@ -111,6 +112,31 @@ AASGameState* AASGameMode::GetASGameState() const
 
 // 단계 진행
 
+bool AASGameMode::ReadyToStartMatch_Implementation()
+{
+	// 로딩 맵에서 넘어오는 중인 플레이어가 남아 있으면 Ready 단계를 시작하지 않는다.
+	// 먼저 도착한 쪽은 로딩 화면 뒤에서 기다리고, 매치가 시작되는 순간 모두의 화면이 같이 걷힌다(UASLoadingFlowSubsystem).
+	if (GetMatchState() == MatchState::WaitingToStart && NumTravellingPlayers > 0 && !bTravelWaitTimedOut)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (TravelWaitStartedAt <= 0.0)
+		{
+			TravelWaitStartedAt = Now;
+			UE_LOG(LogTemp, Log, TEXT("[GameMode] 이동 중인 플레이어 %d명을 기다림 (최대 %.0f초)"), NumTravellingPlayers, TravelArrivalTimeout);
+		}
+		if (Now - TravelWaitStartedAt < TravelArrivalTimeout)
+		{
+			return false;
+		}
+
+		// 끝내 도착하지 않는 사람 때문에 나머지가 멈추지 않도록, 도착한 인원으로 시작한다.
+		bTravelWaitTimedOut = true;
+		UE_LOG(LogTemp, Warning, TEXT("[GameMode] 이동 대기 시간 초과: %d명이 도착하지 않았지만 시작"), NumTravellingPlayers);
+	}
+
+	return Super::ReadyToStartMatch_Implementation();
+}
+
 void AASGameMode::HandleMatchHasStarted()
 {
 	Super::HandleMatchHasStarted();
@@ -152,11 +178,19 @@ void AASGameMode::StartDay(int32 Day)
 			SpawnSubsystem->HandleDayStarted(Day, DaySpawnDataTable, MonsterSpawnGroupDataTable);
 		}
 	}
-	if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
+	UASZoneLootSpawnSubsystem* ZoneLoot = GetWorld()->GetSubsystem<UASZoneLootSpawnSubsystem>();
+	if (ZoneLoot)
 	{
-		LootSpawnSubsystem->HandleDayStarted(Day, LootDaySpawnScheduleDataTable, Duration);
+		ZoneLoot->HandleDayStarted(Day);
 	}
-	
+	if (!ZoneLoot || !ZoneLoot->IsActive())
+	{
+		if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
+		{
+			LootSpawnSubsystem->HandleDayStarted(Day, LootDaySpawnScheduleDataTable, Duration);
+		}
+	}
+
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnDayTimeUp, Duration, false);
 }
 

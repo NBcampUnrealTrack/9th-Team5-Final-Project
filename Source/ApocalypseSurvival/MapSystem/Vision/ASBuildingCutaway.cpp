@@ -1,10 +1,12 @@
 ﻿#include "MapSystem/Vision/ASBuildingCutaway.h"
 
+#include "ApocalypseSurvival.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
@@ -44,6 +46,11 @@ void AASBuildingCutaway::BeginPlay()
 	{
 		SetActorTickEnabled(false);
 		return;
+	}
+	if (TriggerArea && !ASMapShapeUtils::HasFlatRotation(TriggerArea))
+	{
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Cutaway '%s', component '%s': World Pitch and Roll must be within 0.1 degrees of zero; height-ignoring containment is wrong for tilted shapes."),
+			*GetName(), *TriggerArea->GetName());
 	}
 	GatherUpperParts();
 }
@@ -104,12 +111,42 @@ void AASBuildingCutaway::GatherUpperParts()
 void AASBuildingCutaway::ApplyCut(const bool bNewCut)
 {
 	bCut = bNewCut;
-	for (const TWeakObjectPtr<UPrimitiveComponent>& Part : UpperParts)
+	if (bNewCut)
 	{
-		if (UPrimitiveComponent* Component = Part.Get())
+		for (const TWeakObjectPtr<UPrimitiveComponent>& Part : UpperParts)
 		{
-			Component->SetVisibility(!bNewCut, false);
+			if (UPrimitiveComponent* Component = Part.Get(); Component && Component->IsVisible())
+			{
+				HiddenParts.Add(Component);
+				Component->SetVisibility(false, false);
+			}
 		}
+	}
+	else
+	{
+		// 숨김 책임이 있는 부품만 복원하거나 넘긴다.
+		for (const TWeakObjectPtr<UPrimitiveComponent>& Part : HiddenParts)
+		{
+			if (UPrimitiveComponent* Component = Part.Get())
+			{
+				bool bHandedOver = false;
+				for (TActorIterator<AASBuildingCutaway> It(GetWorld()); It; ++It)
+				{
+					if (It->bCut && It->UpperParts.Contains(Part))
+					{
+						// 다른 영역에 남아 있으면 복원 책임을 넘긴다.
+						It->HiddenParts.AddUnique(Part);
+						bHandedOver = true;
+						break;
+					}
+				}
+				if (!bHandedOver)
+				{
+					Component->SetVisibility(true, false);
+				}
+			}
+		}
+		HiddenParts.Reset();
 	}
 }
 

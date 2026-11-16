@@ -39,6 +39,10 @@ public:
 	/** 플레이어가 실제 경직을 받은 직후 재경직을 막는 시간. 피해는 막지 않는다. */
 	UPROPERTY(Config, EditAnywhere, Category = "Player|Protection", meta = (ClampMin = "0.0", Units = "s"))
 	float PlayerProtectionDuration = 0.60f;
+	
+	/** 플레이어가 넉다운을 받은 직후 재경직을 막는 시간. 넉다운이 경직보다 길어서 따로 둔다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Player|Protection", meta = (ClampMin = "0.0", Units = "s"))
+	float PlayerKnockdownProtectionDuration = 2.0f;
 
 	/** 근접 Standard 공격이 명중했을 때만 재생하는 로컬 타격 정지 시간. */
 	UPROPERTY(Config, EditAnywhere, Category = "Hit Stop", meta = (ClampMin = "0.0", Units = "s"))
@@ -65,6 +69,9 @@ public:
 
 	/** 플레이어가 최종 반응 상태를 유지해야 하는 시간. */
 	float GetPlayerReactionDuration(EASResolvedHitReaction Reaction) const;
+	
+	/** 반응 종류별 재경직 보호 시간. 넉다운은 전용 값, 그 외는 PlayerProtectionDuration. */
+	float GetPlayerProtectionDuration(EASResolvedHitReaction Reaction) const;
 
 	/** 근접 공격자의 로컬 타격 정지 연출 시간. 원거리 또는 None/Rapid은 0이다. */
 	float GetMeleeHitStopDuration(EASImpactPreset ImpactPreset) const;
