@@ -3,6 +3,7 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/UI/ASPrivateLobbyPanelWidget.h"
 #include "Core/UI/ASHubMainMenuWidget.h"
+#include "Core/UI/ASMatchmakingWindowWidget.h"
 #include "Core/Framework/ASHubMainMenuGameMode.h"
 #include "Interaction/ASLobbyServiceNpc.h"
 #include "Quests/Dialogue/ASQuestNpc.h"
@@ -15,6 +16,12 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/ScaleBox.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/NamedSlot.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -35,6 +42,8 @@
 #include "Misc/PackageName.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UnrealType.h"
+
+int32 RedesignLobbyCharacters();
 
 namespace
 {
@@ -160,6 +169,54 @@ int32 CreateHubMainMenu()
 	World->GetWorldSettings()->DefaultGameMode = AASHubMainMenuGameMode::StaticClass();
 	return UEditorLoadingAndSavingUtils::SaveMap(World, MapPath) ? 0 : 1;
 }
+
+int32 CreateMatchmakingWindow()
+{
+	const TCHAR* Path = TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_MatchmakingWindow");
+	if (FPackageName::DoesPackageExist(Path)) return 0;
+	auto* BP = Cast<UWidgetBlueprint>(FKismetEditorUtilities::CreateBlueprint(UASMatchmakingWindowWidget::StaticClass(),
+		CreatePackage(Path), TEXT("WBP_MatchmakingWindow"), BPTYPE_Normal,
+		UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+	if (!BP) return 1;
+	auto* Canvas = BP->WidgetTree->ConstructWidget<UCanvasPanel>();
+	Canvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	BP->WidgetTree->RootWidget = Canvas;
+	auto* Fit = BP->WidgetTree->ConstructWidget<UScaleBox>();
+	Fit->SetStretch(EStretch::ScaleToFit); Fit->SetStretchDirection(EStretchDirection::DownOnly);
+	auto* FitSlot = Canvas->AddChildToCanvas(Fit);
+	FitSlot->SetAnchors(FAnchors(.06f, .06f, .94f, .94f)); FitSlot->SetOffsets(FMargin(0));
+	auto* Size = BP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("WindowSize"));
+	Size->bIsVariable = true; Size->SetWidthOverride(1280); Size->SetHeightOverride(800); Fit->SetContent(Size);
+	auto* Frame = BP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("WindowFrame"));
+	Frame->bIsVariable = true; Frame->SetBrushColor(FLinearColor(.025f, .04f, .06f, .98f));
+	Frame->SetPadding(FMargin(12)); Size->SetContent(Frame);
+	auto* Layout = BP->WidgetTree->ConstructWidget<UVerticalBox>(); Frame->SetContent(Layout);
+	auto* HeaderSize = BP->WidgetTree->ConstructWidget<USizeBox>(); HeaderSize->SetHeightOverride(52);
+	Layout->AddChildToVerticalBox(HeaderSize)->SetPadding(FMargin(8, 0, 8, 12));
+	auto* Header = BP->WidgetTree->ConstructWidget<UHorizontalBox>(); HeaderSize->SetContent(Header);
+	auto* Title = BP->WidgetTree->ConstructWidget<UTextBlock>(); Title->SetText(FText::FromString(TEXT("매칭")));
+	auto Font = Title->GetFont(); Font.Size = 26; Title->SetFont(Font);
+	auto* TitleSlot = Header->AddChildToHorizontalBox(Title); TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	TitleSlot->SetVerticalAlignment(VAlign_Center);
+	auto* Close = BP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("CloseButton"));
+	Close->bIsVariable = true;
+	auto* CloseText = BP->WidgetTree->ConstructWidget<UTextBlock>(); CloseText->SetText(FText::FromString(TEXT("닫기  ×")));
+	CloseText->SetColorAndOpacity(FLinearColor::Black); Close->SetContent(CloseText);
+	Header->AddChildToHorizontalBox(Close)->SetPadding(FMargin(20, 4));
+	auto* ContentFit = BP->WidgetTree->ConstructWidget<UScaleBox>(); ContentFit->SetStretch(EStretch::ScaleToFit);
+	Layout->AddChildToVerticalBox(ContentFit)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	auto* SourceSize = BP->WidgetTree->ConstructWidget<USizeBox>();
+	SourceSize->SetWidthOverride(1920); SourceSize->SetHeightOverride(1080); ContentFit->SetContent(SourceSize);
+	auto* Content = BP->WidgetTree->ConstructWidget<UNamedSlot>(UNamedSlot::StaticClass(), TEXT("ContentSlot"));
+	Content->bIsVariable = true; SourceSize->SetContent(Content);
+	auto* Hint = BP->WidgetTree->ConstructWidget<UTextBlock>();
+	Hint->SetText(FText::FromString(TEXT("Esc로 닫기 · 창을 닫아도 방 참가 상태는 유지됩니다.")));
+	Hint->SetJustification(ETextJustify::Right);
+	Layout->AddChildToVerticalBox(Hint)->SetPadding(FMargin(8, 12, 8, 0));
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+	FKismetEditorUtilities::CompileBlueprint(BP);
+	return Save(BP) ? 0 : 1;
+}
 }
 
 UASLobbyAuthoringCommandlet::UASLobbyAuthoringCommandlet() { IsClient = false; IsEditor = true; LogToConsole = true; }
@@ -168,6 +225,8 @@ int32 UASLobbyAuthoringCommandlet::Main(const FString& Params)
 {
 	if (FParse::Param(*Params, TEXT("CreateMainMenu"))) return CreateHubMainMenu();
 	if (FParse::Param(*Params, TEXT("RepairLobbyNavigation"))) return RepairLobbyNavigation();
+	if (FParse::Param(*Params, TEXT("CreateMatchmakingWindow"))) return CreateMatchmakingWindow();
+	if (FParse::Param(*Params, TEXT("RedesignLobbyCharacters"))) return RedesignLobbyCharacters();
 	const TCHAR* ControllerPath = TEXT("/Game/ApocalypseSurvival/Core/Framework/BP_PrivateLobbyPlayerController");
 	UBlueprint* Controller = LoadObject<UBlueprint>(nullptr, ControllerPath);
 	if (!Controller)

@@ -342,7 +342,7 @@ void UASItemInteractionComponent::InitializeInventoryBar()
 		if (InventoryBar)
 		{
 			InventoryBar->SetInventory(GetPlayerInventory());
-			InventoryBar->AddToViewport(10);
+			InventoryBar->AddToPlayerScreen(0);
 		}
 	}
 }

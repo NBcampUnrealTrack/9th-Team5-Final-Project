@@ -1,6 +1,8 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Core/Framework/ASCharacterSelectSubsystem.h"
+#include "GameFramework/WorldSettings.h"
 #include "Characters/Player/Data/ASCharacterRoster.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Modules/UI/ASModuleMenuSubsystem.h"
@@ -10,6 +12,7 @@
 #include "Core/Framework/ASLobbyGameMode.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
+#include "Core/UI/ASMatchmakingWindowWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Characters/Player/UI/ASCharacterSelectWidget.h"
@@ -77,7 +80,19 @@ void AASLobbyPlayerController::OpenMatchmaking()
 	if (!Class) Class = LoadClass<UUserWidget>(nullptr, bInRoom
 		? TEXT("/Game/ApocalypseSurvival/Core/UI/MainMenu/WBP_Lobby.WBP_Lobby_C")
 		: TEXT("/Game/ApocalypseSurvival/Core/UI/MainMenu/WBP_MainMenu.WBP_MainMenu_C"));
-	UI->OpenScreen(TEXT("Matchmaking"), Class, 40);
+	ShowMatchmakingWindow(Class);
+}
+
+void AASLobbyPlayerController::ShowMatchmakingWindow(TSubclassOf<UUserWidget> ContentClass)
+{
+	ULocalPlayer* Local = GetLocalPlayer();
+	auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI || !ContentClass) return;
+	const auto Class = LoadClass<UASMatchmakingWindowWidget>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_MatchmakingWindow.WBP_MatchmakingWindow_C"));
+	if (!Class) return;
+	auto* Window = Cast<UASMatchmakingWindowWidget>(UI->OpenScreen(TEXT("Matchmaking"), Class, 40));
+	if (Window && !Window->SetContentClass(ContentClass)) UI->CloseScreen(TEXT("Matchmaking"));
 }
 
 void AASLobbyPlayerController::CloseMatchmaking()
@@ -96,7 +111,7 @@ void AASLobbyPlayerController::ClientOpenLobbyService_Implementation(const EASLo
 	{
 		const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 		if (WindowClass && Sessions && !Sessions->HasActiveRoom() && PrepareForModuleMenu())
-			UI->OpenScreen(TEXT("Matchmaking"), WindowClass, 40);
+			ShowMatchmakingWindow(WindowClass);
 		else OpenMatchmaking();
 		return;
 	}
@@ -110,7 +125,32 @@ void AASLobbyPlayerController::ClientOpenLobbyService_Implementation(const EASLo
 
 void AASLobbyPlayerController::ServerChangePrivateCharacter_Implementation(const int32 Index)
 {
-	if (auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>()) Mode->ChangeCharacter(this, Index);
+	auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
+	ClientPrivateCharacterApplied(Index, Mode && Mode->ChangeCharacter(this, Index));
+}
+
+void AASLobbyPlayerController::ClientPrivateCharacterApplied_Implementation(const int32 Index, const bool bSuccess)
+{
+	if (bSuccess && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+	{
+		const auto* Defaults = GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject<AASPrivateLobbyGameMode>();
+		const auto* Roster = Defaults->GetCharacterRoster();
+		GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->SetSelectedCharacter(Roster ? Roster->GetCharacterAt(Index) : nullptr);
+	}
+	OnPrivateCharacterApplied.Broadcast(Index, bSuccess);
+}
+
+void AASLobbyPlayerController::OnRep_Pawn()
+{
+	Super::OnRep_Pawn();
+	if (!GetPawn() || !IsLocalController() || HasAuthority() || bSubmittedPrivateCharacter
+		|| !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) return;
+	bSubmittedPrivateCharacter = true;
+	const auto* Defaults = GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject<AASPrivateLobbyGameMode>();
+	const auto* Roster = Defaults->GetCharacterRoster();
+	const auto* Selected = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
+	const int32 Index = Roster ? Roster->Characters.IndexOfByKey(Selected) : INDEX_NONE;
+	if (Index != INDEX_NONE) ServerChangePrivateCharacter(Index);
 }
 
 void AASLobbyPlayerController::HandleGameStateSet(AGameStateBase* State)

@@ -4,8 +4,28 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
+#include "Core/UI/ASMatchmakingWindowWidget.h"
+#include "Core/UI/ASMainMenuWidget.h"
+#include "Core/UI/ASLobbyWidget.h"
+#include "Core/UI/ASPrivateLobbyPanelWidget.h"
+#include "Core/Framework/ASLobbyGameState.h"
+#include "Core/Framework/ASCharacterSelectSubsystem.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Components/VerticalBox.h"
+#include "Components/TextBlock.h"
+#include "UnrealClient.h"
+#include "Tests/AutomationCommon.h"
+#include "Core/Framework/ASSessionSubsystem.h"
+#include "OnlineSubsystem.h"
+#include "OnlineSubsystemUtils.h"
+#include "Online/OnlineSessionNames.h"
+#include "Components/Button.h"
+#include "Components/NamedSlot.h"
+#include "Components/SizeBox.h"
+#include "InputCoreTypes.h"
 #include "Interaction/ASLobbyServiceNpc.h"
 #include "Characters/Player/Data/ASCharacterRoster.h"
+#include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Modules/ASModuleComponent.h"
 #include "Modules/UI/ASModuleMenuSubsystem.h"
 #include "Quests/ASQuestComponent.h"
@@ -68,15 +88,67 @@ bool FASPrivateLobbyTest::RunTest(const FString& Parameters)
 				Npc->Interact_Implementation(Pawn);
 				UUserWidget* Window = UI->GetScreen(TEXT("Matchmaking"));
 				TestNotNull(TEXT("NPC opens existing room creation/join UI"), Window);
+				TestNotNull(TEXT("Matching uses its own window frame"), Cast<UASMatchmakingWindowWidget>(Window));
+				if (Window)
+				{
+					auto* Content = Cast<UNamedSlot>(Window->GetWidgetFromName(TEXT("ContentSlot")));
+					TestNotNull(TEXT("Room browser is embedded in the window"), Content ? Cast<UASMainMenuWidget>(Content->GetContent()) : nullptr);
+					auto* Size = Cast<USizeBox>(Window->GetWidgetFromName(TEXT("WindowSize")));
+					TestTrue(TEXT("Window has bounded dimensions"), Size && Size->GetWidthOverride() == 1280 && Size->GetHeightOverride() == 800);
+				}
 				Npc->Interact_Implementation(Pawn);
 				TestEqual(TEXT("Repeated interaction reuses the same window"), UI->GetScreen(TEXT("Matchmaking")), Window);
 				TestEqual(TEXT("Opening matching does not queue travel"), World->NextURL, TravelBefore);
 				TestTrue(TEXT("Opening matching preserves current pawn"), Player->GetPawn() == Pawn);
-				Player->CloseMatchmaking();
+				if (Window)
+					if (auto* Close = Cast<UButton>(Window->GetWidgetFromName(TEXT("CloseButton")))) Close->OnClicked.Broadcast();
 				TestNull(TEXT("Closing window returns to hub"), UI->GetScreen(TEXT("Matchmaking")));
+				TestFalse(TEXT("Close restores gameplay screen state"), UI->HasOpenScreens());
+				Npc->Interact_Implementation(Pawn);
+				Window = UI->GetScreen(TEXT("Matchmaking"));
+				TestNotNull(TEXT("Matching window reopens from the same NPC"), Window);
+				if (Window) TestTrue(TEXT("Esc is handled by the window"), Window->TakeWidget()->OnPreviewKeyDown(FGeometry(), FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0)).IsEventHandled());
+				TestNull(TEXT("Esc returns to lobby"), UI->GetScreen(TEXT("Matchmaking")));
+				TestTrue(TEXT("Closing preserves the lobby character"), Player->GetPawn() == Pawn);
+				if (auto* OnlineService = Online::GetSubsystem(World); OnlineService && OnlineService->GetSubsystemName() == FName(TEXT("NULL")))
+				{
+					auto Interface = OnlineService->GetSessionInterface();
+					FOnlineSessionSettings Settings;
+					Settings.NumPublicConnections = 4;
+					Settings.bShouldAdvertise = false;
+					if (TestTrue(TEXT("Create local-only session fixture"), Interface.IsValid() && Interface->CreateSession(0, NAME_GameSession, Settings)))
+					{
+						Player->OpenMatchmaking();
+						Window = UI->GetScreen(TEXT("Matchmaking"));
+						auto* Content = Window ? Cast<UNamedSlot>(Window->GetWidgetFromName(TEXT("ContentSlot"))) : nullptr;
+						TestNotNull(TEXT("Joined room opens readiness inside the same window frame"), Content ? Cast<UASLobbyWidget>(Content->GetContent()) : nullptr);
+						Player->CloseMatchmaking();
+						TestTrue(TEXT("Closing does not leave the room"), Instance->GetSubsystem<UASSessionSubsystem>()->HasActiveRoom());
+						Player->OpenMatchmaking();
+						TestNotNull(TEXT("Room window can reopen without joining again"), UI->GetScreen(TEXT("Matchmaking")));
+						Player->CloseMatchmaking();
+						Interface->RemoveNamedSession(NAME_GameSession);
+					}
+				}
 				Npc->Service = EASLobbyService::Characters;
 				Npc->Interact_Implementation(Pawn);
-				TestNotNull(TEXT("Character NPC opens character window"), UI->GetScreen(TEXT("PrivateCharacterSelection")));
+				auto* CharacterPanel = Cast<UASPrivateLobbyPanelWidget>(UI->GetScreen(TEXT("PrivateCharacterSelection")));
+				if (TestNotNull(TEXT("Character NPC opens character window"), CharacterPanel))
+				{
+					auto* List = Cast<UVerticalBox>(CharacterPanel->GetWidgetFromName(TEXT("CharacterList")));
+					TestTrue(TEXT("Character window has a roster list"), List && List->GetChildrenCount() > 1);
+					CharacterPanel->SelectCharacter(1);
+					CharacterPanel->ApplyCharacter();
+					TestTrue(TEXT("Applying a lobby choice replaces the pawn"), Player->GetPawn() != Pawn);
+					Pawn = Player->GetPawn();
+					const auto* Expected = Mode->GetCharacterRoster()->GetCharacterAt(1);
+					TestTrue(TEXT("Selected character is committed before matchmaking"), Player->GetPlayerState<AASPlayerState>()->GetCharacterDefinition() == Expected);
+					auto* Name = Cast<UTextBlock>(CharacterPanel->GetWidgetFromName(TEXT("CharacterNameText")));
+					TestTrue(TEXT("Character detail shows selected name"), Name && Name->GetText().EqualTo(Expected->DisplayName));
+					auto* Apply = Cast<UButton>(CharacterPanel->GetWidgetFromName(TEXT("ApplyButton")));
+					TestTrue(TEXT("Applied character cannot be redundantly applied"), Apply && !Apply->GetIsEnabled());
+				}
+				TestFalse(TEXT("Private lobby skips the second character selection"), Mode->UsesMatchCharacterSelection());
 				UI->CloseAllScreens();
 				auto* State = Player->GetPlayerState<AASPlayerState>();
 				auto* Abilities = Cast<UASAbilitySystemComponent>(State->GetAbilitySystemComponent());
@@ -145,6 +217,57 @@ bool FASPrivateLobbyMovementTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLobbyCharacterPresentationTest, "ApocalypseSurvival.Lobby.CharacterPanelPresentation",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FASLobbyCharacterPresentationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = nullptr;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		if (Context.World() && Context.WorldType == EWorldType::Game
+			&& AASPrivateLobbyGameMode::IsPrivateLobby(Context.World())) { World = Context.World(); break; }
+	if (!TestNotNull(TEXT("Game is running on the personal lobby map"), World)) return false;
+	auto* Player = Cast<AASLobbyPlayerController>(World->GetFirstPlayerController());
+	auto* Mode = World->GetAuthGameMode<AASPrivateLobbyGameMode>();
+	if (!Player || !Mode) return false;
+	Player->ClientOpenLobbyService(EASLobbyService::Characters, Mode->CharacterWidgetClass);
+	if (FParse::Param(FCommandLine::Get(), TEXT("CaptureCharacterUI")))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>([]()
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots/PrivateLobbyCharacters.png"), true, false);
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(2.f));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLobbyDirectStartTest, "ApocalypseSurvival.Lobby.StartsWithLobbyCharacter",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FASLobbyDirectStartTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = nullptr;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		if (Context.World() && Context.WorldType == EWorldType::Game
+			&& AASPrivateLobbyGameMode::IsPrivateLobby(Context.World())) { World = Context.World(); break; }
+	if (!TestNotNull(TEXT("Game is running on the personal lobby map"), World)) return false;
+	auto* Player = Cast<AASLobbyPlayerController>(World->GetFirstPlayerController());
+	auto* Mode = World->GetAuthGameMode<AASPrivateLobbyGameMode>();
+	if (!Player || !Mode) return false;
+	TestTrue(TEXT("Lobby character changes before departure"), Mode->ChangeCharacter(Player, 1));
+	const auto* Selected = Player->GetPlayerState<AASPlayerState>()->GetCharacterDefinition();
+	Player->SetReady(true);
+	Mode->TryStartGame(Player);
+	TestTrue(TEXT("Start immediately enters travel, without selection phase"), World->GetGameState<AASLobbyGameState>()->LobbyPhase == EASLobbyPhase::Travelling);
+	TestTrue(TEXT("Departure keeps the lobby character"), Player->GetPlayerState<AASPlayerState>()->GetCharacterDefinition() == Selected);
+	TestTrue(TEXT("Selection is marked received before gameplay spawn"), Player->GetPlayerState<AASPlayerState>()->HasReceivedCharacterSelection());
+	TestFalse(TEXT("Post-room character screen is never opened"), Player->GetLocalPlayer()->GetSubsystem<UASUIManagerSubsystem>()->GetScreen(TEXT("CharacterSelection")) != nullptr);
 	return true;
 }
 #endif

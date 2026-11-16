@@ -650,9 +650,16 @@ void UASSessionSubsystem::HandleCreateSessionComplete(
 	}
 
 	bCreatingSession = false;
-	if (!bWasSuccessful) HostedRoomCode.Reset();
-	UE_LOG(LogTemp, Log, TEXT("[Session] 세션 생성: %s"), bWasSuccessful ? TEXT("성공") : TEXT("실패"));
-	OnSessionCreated.Broadcast(bWasSuccessful);
+	bool bRoomReady = bWasSuccessful;
+	// Room creation must finish even when its window was closed during the online request.
+	if (bRoomReady && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()) && !HostCurrentLobby())
+	{
+		bRoomReady = false;
+		DestroySession();
+	}
+	if (!bRoomReady) HostedRoomCode.Reset();
+	UE_LOG(LogTemp, Log, TEXT("[Session] 세션 생성: %s"), bRoomReady ? TEXT("성공") : TEXT("실패"));
+	OnSessionCreated.Broadcast(bRoomReady);
 }
 
 void UASSessionSubsystem::HandleFindSessionsComplete(const bool bWasSuccessful)

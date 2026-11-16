@@ -10,6 +10,8 @@ class UASCharacterSelectWidget;
 class AASLobbyGameState;
 class AGameStateBase;
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FASPrivateCharacterApplied, int32, bool);
+
 UCLASS()
 class APOCALYPSESURVIVAL_API AASLobbyPlayerController : public AASPlayerController
 {
@@ -25,6 +27,7 @@ public:
 	void ClientOpenLobbyService(EASLobbyService Service, TSubclassOf<UUserWidget> WindowClass);
 	UFUNCTION(Server, Reliable)
 	void ServerChangePrivateCharacter(int32 Index);
+	FASPrivateCharacterApplied OnPrivateCharacterApplied;
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void SetReady(bool bReady);
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
@@ -41,6 +44,7 @@ public:
 	void SetCharacterSelectionOnServer(int32 Index, bool bReady);
 
 protected:
+	virtual void OnRep_Pawn() override;
 	virtual void BeginPlay() override;
 	virtual void ReceivedPlayer() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -52,6 +56,10 @@ protected:
 	TSubclassOf<UASCharacterSelectWidget> CharacterSelectWidgetClass;
 
 private:
+	UFUNCTION(Client, Reliable)
+	void ClientPrivateCharacterApplied(int32 Index, bool bSuccess);
+	bool bSubmittedPrivateCharacter = false;
+	void ShowMatchmakingWindow(TSubclassOf<UUserWidget> ContentClass);
 	void InitializeLobbyUI();
 	UFUNCTION(Server, Reliable)
 	void ServerSetReady(bool bReady);

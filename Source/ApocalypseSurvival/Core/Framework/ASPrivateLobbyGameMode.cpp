@@ -16,6 +16,8 @@
 
 AASPrivateLobbyGameMode::AASPrivateLobbyGameMode()
 {
+	MinimumPlayers = 1;
+	bUseMatchCharacterSelection = false;
 	PlayerStateClass = AASPlayerState::StaticClass();
 	PlayerControllerClass = AASLobbyPlayerController::StaticClass();
 	static ConstructorHelpers::FObjectFinder<UASCharacterRoster> Roster(TEXT("/Game/ApocalypseSurvival/Data/Player/Characters/DA_CharacterRoster.DA_CharacterRoster"));

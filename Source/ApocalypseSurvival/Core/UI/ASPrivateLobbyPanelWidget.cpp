@@ -1,4 +1,5 @@
 #include "Core/UI/ASPrivateLobbyPanelWidget.h"
+#include "Core/UI/ASLobbyCharacterEntryWidget.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
 #include "Characters/Player/Data/ASCharacterRoster.h"
@@ -6,17 +7,24 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "UObject/ConstructorHelpers.h"
+#include "GAS/ASAbilitySet.h"
+#include "Skills/ASSkillAbility.h"
+#include "Skills/Data/ASSkillData.h"
+#include "Core/Input/ASInputTags.h"
 
 UASPrivateLobbyPanelWidget::UASPrivateLobbyPanelWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
 	static ConstructorHelpers::FObjectFinder<UASCharacterRoster> Asset(TEXT("/Game/ApocalypseSurvival/Data/Player/Characters/DA_CharacterRoster.DA_CharacterRoster"));
 	if (Asset.Succeeded()) Roster = Asset.Object;
+	CharacterEntryClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_LobbyCharacterEntry.WBP_LobbyCharacterEntry_C"));
 }
 
 void UASPrivateLobbyPanelWidget::NativeConstruct()
@@ -27,6 +35,8 @@ void UASPrivateLobbyPanelWidget::NativeConstruct()
 	if (NextButton) NextButton->OnClicked.AddUniqueDynamic(this, &ThisClass::NextCharacter);
 	if (PreviousButton) PreviousButton->OnClicked.AddUniqueDynamic(this, &ThisClass::PreviousCharacter);
 	if (ApplyButton) ApplyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ApplyCharacter);
+	if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
+		Player->OnPrivateCharacterApplied.AddUObject(this, &ThisClass::HandleCharacterApplied);
 	const AASPrivateLobbyGameMode* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
 	if (Mode && Mode->GetCharacterRoster()) Roster = Mode->GetCharacterRoster();
 	if (Roster)
@@ -35,6 +45,41 @@ void UASPrivateLobbyPanelWidget::NativeConstruct()
 		SelectedIndex = Roster->Characters.IndexOfByKey(Current);
 		if (SelectedIndex == INDEX_NONE) CycleCharacter(1);
 	}
+	BuildCharacterList();
+	RefreshCharacter();
+}
+
+void UASPrivateLobbyPanelWidget::NativeDestruct()
+{
+	if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>()) Player->OnPrivateCharacterApplied.RemoveAll(this);
+	Super::NativeDestruct();
+}
+
+void UASPrivateLobbyPanelWidget::BuildCharacterList()
+{
+	if (!CharacterList || !Roster) return;
+	CharacterList->ClearChildren(); Entries.Reset(); EntryIndices.Reset();
+	const auto Class = CharacterEntryClass.LoadSynchronous();
+	if (!Class) return;
+	for (int32 Index = 0; Index < Roster->Characters.Num(); ++Index)
+	{
+		const auto* Character = Roster->GetCharacterAt(Index);
+		if (!Character || !Character->CharacterClass) continue;
+		auto* Entry = CreateWidget<UASLobbyCharacterEntryWidget>(GetOwningPlayer(), Class);
+		CharacterList->AddChildToVerticalBox(Entry)->SetPadding(FMargin(0, 0, 0, 8));
+		Entry->SetCharacter(Character, Index);
+		Entry->OnChosen.AddUObject(this, &ThisClass::SelectCharacter);
+		Entries.Add(Entry);
+		EntryIndices.Add(Index);
+	}
+}
+
+void UASPrivateLobbyPanelWidget::SelectCharacter(const int32 Index)
+{
+	const auto* Character = Roster ? Roster->GetCharacterAt(Index) : nullptr;
+	if (bApplying || !Character || !Character->CharacterClass) return;
+	SelectedIndex = Index;
+	if (StatusText) StatusText->SetText(FText::GetEmpty());
 	RefreshCharacter();
 }
 
@@ -44,7 +89,7 @@ void UASPrivateLobbyPanelWidget::PreviousCharacter() { CycleCharacter(-1); }
 
 void UASPrivateLobbyPanelWidget::CycleCharacter(const int32 Direction)
 {
-	if (!Roster || Roster->Characters.IsEmpty()) return;
+	if (bApplying || !Roster || Roster->Characters.IsEmpty()) return;
 	const int32 Count = Roster->Characters.Num();
 	for (int32 Step = 0; Step < Count; ++Step)
 	{
@@ -58,12 +103,55 @@ void UASPrivateLobbyPanelWidget::CycleCharacter(const int32 Direction)
 void UASPrivateLobbyPanelWidget::RefreshCharacter()
 {
 	const auto* Character = Roster ? Roster->GetCharacterAt(SelectedIndex) : nullptr;
+	const auto* Current = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
 	if (CharacterNameText) CharacterNameText->SetText(Character ? Character->DisplayName : FText::GetEmpty());
-	if (ApplyButton) ApplyButton->SetIsEnabled(Character && Character->CharacterClass);
+	if (CurrentCharacterText) CurrentCharacterText->SetText(Current
+		? FText::Format(NSLOCTEXT("PrivateLobby", "CurrentCharacter", "사용 중  {0}"), Current->DisplayName) : FText::GetEmpty());
+	if (CharacterTitleText) CharacterTitleText->SetText(Character ? Character->Title : FText::GetEmpty());
+	TArray<FString> Metadata;
+	if (Character) for (const FText& Value : {Character->Role, Character->CombatStyle, Character->RepresentativeWeapons})
+		if (!Value.IsEmpty()) Metadata.Add(Value.ToString());
+	if (CharacterMetaText) CharacterMetaText->SetText(FText::FromString(FString::Join(Metadata, TEXT("  /  "))));
+	if (DescriptionText)
+	{
+		DescriptionText->SetText(Character ? Character->Description : FText::GetEmpty());
+		DescriptionText->SetVisibility(Character && !Character->Description.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (AbilityNameText) AbilityNameText->SetText(Character ? Character->AbilityName : FText::GetEmpty());
+	FString Skills;
+	if (Character) for (const auto& Skill : Character->SkillDisplays)
+	{
+		if (!Skills.IsEmpty()) Skills += TEXT("\n\n");
+		Skills += Skill.Key.IsEmpty() ? Skill.Name.ToString() : Skill.Key.ToString() + TEXT("  ·  ") + Skill.Name.ToString();
+		if (!Skill.Description.IsEmpty()) Skills += TEXT("\n") + Skill.Description.ToString();
+	}
+	if (Character && Skills.IsEmpty() && Character->CharacterAbilitySet)
+		for (const auto& Entry : Character->CharacterAbilitySet->GetGrantedAbilities())
+		{
+			const auto* Ability = Entry.Ability ? Cast<UASSkillAbility>(Entry.Ability->GetDefaultObject()) : nullptr;
+			const auto* Data = Ability ? Ability->GetSkillData() : nullptr;
+			if (!Data || Data->DisplayName.IsEmpty()) continue;
+			const TCHAR* Key = Entry.InputTag == ASGameplayTags::InputTag_Skill_Q ? TEXT("Q")
+				: Entry.InputTag == ASGameplayTags::InputTag_Skill_W ? TEXT("W")
+				: Entry.InputTag == ASGameplayTags::InputTag_Skill_E ? TEXT("E")
+				: Entry.InputTag == ASGameplayTags::InputTag_Skill_R ? TEXT("R") : TEXT("");
+			if (!Skills.IsEmpty()) Skills += TEXT("\n\n");
+			Skills += FString(Key).IsEmpty() ? Data->DisplayName.ToString() : FString(Key) + TEXT("  ·  ") + Data->DisplayName.ToString();
+			if (!Data->Description.IsEmpty()) Skills += TEXT("\n") + Data->Description.ToString();
+		}
+	if (SkillDetailsText) SkillDetailsText->SetText(FText::FromString(Skills));
+	if (ApplyButton) ApplyButton->SetIsEnabled(!bApplying && Character && Character->CharacterClass && Character != Current);
+	if (ApplyLabel) ApplyLabel->SetText(Character == Current ? NSLOCTEXT("PrivateLobby", "InUse", "사용 중") : NSLOCTEXT("PrivateLobby", "Apply", "선택 적용"));
+	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
+	{
+		const int32 Index = EntryIndices[EntryIndex];
+		Entries[EntryIndex]->UpdateSelection(Index == SelectedIndex, Roster->GetCharacterAt(Index) == Current);
+	}
 }
 
 void UASPrivateLobbyPanelWidget::ApplyCharacter()
 {
+	if (bApplying) return;
 	auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
 	if (!Mode)
 	{
@@ -71,20 +159,30 @@ void UASPrivateLobbyPanelWidget::ApplyCharacter()
 		if (!State || State->bGameStarting) return;
 		if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
 		{
+			bApplying = true;
+			RefreshCharacter();
 			Player->ServerChangePrivateCharacter(SelectedIndex);
-			GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->SetSelectedCharacter(Roster->GetCharacterAt(SelectedIndex));
-			if (StatusText) StatusText->SetText(NSLOCTEXT("PrivateLobby", "CharacterRequested", "캐릭터 변경을 요청했습니다."));
+			if (StatusText) StatusText->SetText(NSLOCTEXT("PrivateLobby", "CharacterRequested", "적용 중…"));
 		}
 		return;
 	}
 	const bool bChanged = Mode && Mode->ChangeCharacter(GetOwningPlayer(), SelectedIndex);
-	if (StatusText) StatusText->SetText(bChanged
+	HandleCharacterApplied(SelectedIndex, bChanged);
+}
+
+void UASPrivateLobbyPanelWidget::HandleCharacterApplied(const int32 Index, const bool bSuccess)
+{
+	bApplying = false;
+	if (StatusText) StatusText->SetText(bSuccess
 		? NSLOCTEXT("PrivateLobby", "CharacterApplied", "캐릭터를 변경했습니다.")
-		: NSLOCTEXT("PrivateLobby", "CharacterFailed", "캐릭터를 변경하지 못했습니다."));
+		: NSLOCTEXT("PrivateLobby", "CharacterFailed", "지금은 캐릭터를 변경할 수 없습니다."));
+	RefreshCharacter();
 }
 
 FReply UASPrivateLobbyPanelWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	if (Event.GetKey() == EKeys::Escape) { ClosePanel(); return FReply::Handled(); }
+	if (Event.GetKey() == EKeys::Left) { PreviousCharacter(); return FReply::Handled(); }
+	if (Event.GetKey() == EKeys::Right) { NextCharacter(); return FReply::Handled(); }
 	return Super::NativeOnKeyDown(Geometry, Event);
 }
