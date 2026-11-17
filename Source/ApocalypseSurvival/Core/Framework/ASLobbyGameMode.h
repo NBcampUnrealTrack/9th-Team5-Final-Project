@@ -24,8 +24,12 @@ public:
 	void SelectCharacter(AASLobbyPlayerController* Player, int32 Index);
 	void SetCharacterReady(AASLobbyPlayerController* Player, bool bReady);
 	static int32 ResolveCharacterIndex(const UASCharacterRoster* Roster, int32 RequestedIndex);
+	bool UsesMatchCharacterSelection() const { return bUseMatchCharacterSelection; }
 
 protected:
+	/** Temporary switch: private hubs already choose a character before entering a room. */
+	UPROPERTY(EditDefaultsOnly, Category = "Lobby|CharacterSelect")
+	bool bUseMatchCharacterSelection = true;
 	UPROPERTY(EditDefaultsOnly, Category = "Lobby", meta = (ClampMin = "1"))
 	int32 MinimumPlayers = 2;
 	UPROPERTY(EditDefaultsOnly, Category = "Lobby|CharacterSelect")

@@ -1,4 +1,6 @@
 #include "Core/UI/ASLobbyWidget.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
+#include "InputCoreTypes.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/CanvasPanel.h"
@@ -18,6 +20,7 @@ void UASLobbyWidget::NativeConstruct()
 {
 	if (!LobbyViewModel) LobbyViewModel = NewObject<UASLobbyViewModel>(this);
 	Super::NativeConstruct();
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) SetIsFocusable(true);
 	if (!RoomCodeText)
 	{
 		if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(GetRootWidget()))
@@ -57,6 +60,20 @@ void UASLobbyWidget::NativeConstruct()
 	if (StartGameButton) StartGameButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestStartGame);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
 	HandleLobbyUpdated();
+}
+
+void UASLobbyWidget::CloseMatchmaking()
+{
+	if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>()) Player->CloseMatchmaking();
+}
+
+FReply UASLobbyWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	if (Event.GetKey() == EKeys::Escape && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+	{
+		CloseMatchmaking(); return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(Geometry, Event);
 }
 
 void UASLobbyWidget::NativeDestruct()

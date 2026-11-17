@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "ASLocalSettingsSubsystem.generated.h"
 
 class UInputMappingContext;
@@ -35,6 +36,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
 	void SetRightClickAttackEnabled(bool bEnabled);
 	void ResetMappedKeys(UInputMappingContext* Source);
+	UFUNCTION(BlueprintPure, Category="Settings|Input") FKey GetMenuShortcutKey(EASMenuShortcut Shortcut) const;
+	UFUNCTION(BlueprintCallable, Category="Settings|Input") bool SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error);
+	UFUNCTION(BlueprintCallable, Category="Settings|Input") void ResetMenuShortcutKeys();
 	FASKeyMappingsChanged OnKeyMappingsChanged;
 
 private:

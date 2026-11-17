@@ -16,4 +16,10 @@ public:
 	TSoftObjectPtr<UWorld> DefaultGameMap;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="1", Units="s"))
 	float TimeoutSeconds = 120.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
+	float ReadyQuietSeconds = 0.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
+	float MinimumPreparationSeconds = 0.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
+	float MatchPawnWaitSeconds = 3.f;
 };

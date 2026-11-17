@@ -1,6 +1,22 @@
 #include "Modules/UI/ASModulePresentation.h"
 #include "Modules/Data/ASModuleSettings.h"
 
+namespace
+{
+FText StatLabel(EASModuleStat Stat)
+{
+ switch(Stat)
+ {
+ case EASModuleStat::AttackPower:return NSLOCTEXT("Modules","StatAttackPower","공격력");
+ case EASModuleStat::MaxHealth:return NSLOCTEXT("Modules","StatMaxHealth","최대 체력");
+ case EASModuleStat::MaxMana:return NSLOCTEXT("Modules","StatMaxMana","최대 마나");
+ case EASModuleStat::MaxStamina:return NSLOCTEXT("Modules","StatMaxStamina","최대 스태미나");
+ case EASModuleStat::MoveSpeed:return NSLOCTEXT("Modules","StatMoveSpeed","이동 속도");
+ default:return FText::GetEmpty();
+ }
+}
+}
+
 FASModulePresentation ASModulePresentation::Build(const FASModuleInstanceData& Instance)
 {
 	FASModulePresentation Result;
@@ -28,9 +44,13 @@ FASModulePresentation ASModulePresentation::Build(const FASModuleInstanceData& I
 	for (const auto& Option : Instance.Options)
 	{
 		const auto* Data = Settings->FindOption(Option.OptionId, Error);
+		FText Label = Data ? Data->DisplayName : FText::FromName(Option.OptionId);
+		const EASModuleStat Stat = Option.Stat != EASModuleStat::None ? Option.Stat : Data ? Data->Stat : EASModuleStat::None;
+		if (Label.IsEmpty() || Label.ToString() == StaticEnum<EASModuleStat>()->GetNameStringByValue(static_cast<int64>(Stat)))
+			if (const FText Friendly = StatLabel(Stat); !Friendly.IsEmpty()) Label = Friendly;
 		Result.Options.Add(FText::Format(Option.Value >= 0
 			? NSLOCTEXT("Modules", "Option", "{0}  +{1}") : NSLOCTEXT("Modules", "NegativeOption", "{0}  {1}"),
-			Data ? Data->DisplayName : FText::FromName(Option.OptionId), FText::AsNumber(Option.Value)));
+			Label, FText::AsNumber(Option.Value)));
 	}
 	Result.Effects = FText::Join(FText::FromString(TEXT("\n")), Result.Options);
 	TArray<FText> Lines{Result.Name};

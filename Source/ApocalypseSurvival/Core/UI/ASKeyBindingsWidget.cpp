@@ -35,6 +35,7 @@ void UASKeyBindingRowWidget::NativeOnInitialized()
 
 void UASKeyBindingRowWidget::SetMapping(UInputMappingContext* Context, const int32 Index)
 {
+	bMenuShortcut = false;
 	MappingContext = Context;
 	MappingIndex = Index;
 	if (!Context || !Context->GetMappings().IsValidIndex(Index)) return;
@@ -53,6 +54,22 @@ void UASKeyBindingRowWidget::SetMapping(UInputMappingContext* Context, const int
 	}
 }
 
+void UASKeyBindingRowWidget::SetMenuShortcut(EASMenuShortcut Shortcut)
+{
+	bMenuShortcut = true;
+	MenuShortcut = Shortcut;
+	ActionLabel->SetText(Shortcut == EASMenuShortcut::ToggleModules
+		? NSLOCTEXT("MenuInput", "ToggleModules", "모듈창 열기 / 닫기")
+		: NSLOCTEXT("MenuInput", "ActivateModule", "모듈 장착 / 해제"));
+	if (const auto* Player = GetOwningLocalPlayer())
+		if (const auto* Settings = Player->GetSubsystem<UASLocalSettingsSubsystem>())
+		{
+			bUpdatingKey = true;
+			KeySelector->SetSelectedKey(FInputChord(Settings->GetMenuShortcutKey(Shortcut)));
+			bUpdatingKey = false;
+		}
+}
+
 void UASKeyBindingRowWidget::HandleKeySelected(const FInputChord Key)
 {
 	if (bUpdatingKey) return;
@@ -63,6 +80,10 @@ void UASKeyBindingRowWidget::HandleKeySelected(const FInputChord Key)
 	if (Key.bCtrl || Key.bAlt || Key.bShift || Key.bCmd)
 	{
 		Error = FText::FromString(TEXT("보조키 조합 없이 키 하나를 선택해 주세요."));
+	}
+	else if (bMenuShortcut)
+	{
+		Settings->SetMenuShortcutKey(MenuShortcut, Key.Key, Error);
 	}
 	else
 	{
@@ -81,7 +102,8 @@ void UASKeyBindingRowWidget::HandleKeySelected(const FInputChord Key)
 		}
 	}
 	ErrorLabel->SetText(Error);
-	SetMapping(MappingContext, MappingIndex);
+	if (bMenuShortcut) SetMenuShortcut(MenuShortcut);
+	else SetMapping(MappingContext, MappingIndex);
 }
 
 void UASKeyBindingsWidget::NativeOnInitialized()
@@ -122,9 +144,9 @@ void UASKeyBindingsWidget::SetMappingContext(UInputMappingContext* Context)
 
 void UASKeyBindingsWidget::RebuildRows()
 {
-	if (!Rows || !MappingContext) return;
+	if (!Rows) return;
 	Rows->ClearChildren();
-	for (int32 Index = 0; Index < MappingContext->GetMappings().Num(); ++Index)
+	for (int32 Index = 0; MappingContext && Index < MappingContext->GetMappings().Num(); ++Index)
 	{
 		const FEnhancedActionKeyMapping& Mapping = MappingContext->GetMappings()[Index];
 		if (!Mapping.Action || !Mapping.Key.IsValid() || Mapping.Key.IsGamepadKey() || Mapping.Key.IsAnalog()) continue;
@@ -133,13 +155,25 @@ void UASKeyBindingsWidget::RebuildRows()
 		Row->SetMapping(MappingContext, Index);
 		Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 6.0f));
 	}
+	for (const auto Shortcut : {EASMenuShortcut::ToggleModules, EASMenuShortcut::ActivateModule})
+	{
+		if (auto* Row = CreateWidget<UASKeyBindingRowWidget>(GetOwningPlayer()))
+		{
+			Row->SetMenuShortcut(Shortcut);
+			Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 6.0f));
+		}
+	}
 }
 
 void UASKeyBindingsWidget::ResetKeys()
 {
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
-		if (UASLocalSettingsSubsystem* Settings = Player->GetSubsystem<UASLocalSettingsSubsystem>()) Settings->ResetMappedKeys(MappingContext);
+		if (UASLocalSettingsSubsystem* Settings = Player->GetSubsystem<UASLocalSettingsSubsystem>())
+		{
+			Settings->ResetMappedKeys(MappingContext);
+			Settings->ResetMenuShortcutKeys();
+		}
 	}
 	RebuildRows();
 }
