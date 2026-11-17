@@ -89,3 +89,11 @@ WBP에 저장한다. 마이그레이션 버전이 기록된 에셋은 재실행�
 제작 UI의 초기 이관 과정에서 누락된 열 간격·버튼 정렬·이미지 확대는 `-RepairCrafting`으로 제작 WBP 3개만 복원할 수 있다.
 복원 여부는 에셋 메타데이터에 기록하므로 재실행해도 이후 Designer 편집을 덮어쓰지 않는다.
 `WBP_Crafting`의 `RecipeColumnWidth`, `MaterialColumnWidth`, `ResultPreviewSize`, `CraftButtonSize`에서 각 영역의 크기를 조정한다.
+
+모듈창에서 안내 문구 변경으로 영역 크기가 변하는 문제는 `-RepairModuleLayout`으로 `WBP_ModuleMenu`만 수정한다.
+창은 1480×900 기준으로 화면에 맞춰 축소하고, `EquipActionSize`(64),
+`ControlsHintSize`(40)에서 각 안내 영역의 높이를 고정한다. 긴 문구는 영역 안에서 줄바꿈한다.
+복구 버전을 에셋에 기록하므로 재실행해도 이후 Designer 편집을 덮어쓰지 않는다.
+
+`-SimplifyModuleFooter`는 왼쪽 아래의 별도 장착 해제 버튼과 서버 동기화 상태 문구 및 빈 영역을 제거한다.
+장착 슬롯의 모듈을 선택한 뒤 상세 영역 버튼 또는 F로 해제하는 동작은 유지한다.

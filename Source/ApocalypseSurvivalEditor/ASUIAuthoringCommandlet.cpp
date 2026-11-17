@@ -27,6 +27,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -741,6 +742,67 @@ void AuthorModuleArtwork()
   }
  }
 }
+// Repair only the affected WBP once; subsequent Designer edits remain authoritative.
+void RepairModuleMenuLayout()
+{
+ auto* BP=LoadObject<UWidgetBlueprint>(nullptr,*(Modules+TEXT("WBP_ModuleMenu")));
+ if(!BP){bFailed=true;return;}
+ const TCHAR* RepairVersion=TEXT("ModuleStableLayout1");
+ if(BP->GetOutermost()->GetMetaData().GetValue(BP,RepairVersion)==FString(TEXT("1")))return;
+ auto* Frame=Cast<UBorder>(BP->WidgetTree->FindWidget(TEXT("WindowFrame")));
+ auto* WindowSize=Frame?Cast<USizeBox>(Frame->GetParent()):nullptr;
+ auto* Equip=Cast<UButton>(BP->WidgetTree->FindWidget(TEXT("EquipButton")));
+ auto* EquipLabel=Equip?Cast<UTextBlock>(Equip->GetContent()):nullptr;
+ auto* Status=Cast<UTextBlock>(BP->WidgetTree->FindWidget(TEXT("StatusText")));
+ auto* Controls=Cast<UTextBlock>(BP->WidgetTree->FindWidget(TEXT("ControlsText")));
+ if(!WindowSize || !EquipLabel || !Status || !Controls)
+ {bFailed=true;UE_LOG(LogTemp,Error,TEXT("Module menu layout does not match the expected structure"));return;}
+
+ // Scale the authored window dimensions, never the current message's desired size.
+ WindowSize->SetWidthOverride(1480);WindowSize->SetHeightOverride(900);
+ auto* FrameSlot=CastChecked<USizeBoxSlot>(Frame->Slot);
+ FrameSlot->SetHorizontalAlignment(HAlign_Fill);FrameSlot->SetVerticalAlignment(VAlign_Fill);
+ const auto ReserveRow=[BP](UWidget* Widget,FName Name,float Height)
+ {
+  auto* Parent=CastChecked<UVerticalBox>(Widget->GetParent());
+  const int32 Index=Parent->GetChildIndex(Widget);
+  auto* OldSlot=CastChecked<UVerticalBoxSlot>(Widget->Slot);
+  const FMargin Padding=OldSlot->GetPadding();
+  Widget->RemoveFromParent();
+  auto* Size=BP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),Name);
+  Size->SetHeightOverride(Height);Size->SetContent(Widget);
+  Parent->InsertChildAt(Index,Size);
+  auto* Slot=CastChecked<UVerticalBoxSlot>(Size->Slot);
+  Slot->SetPadding(Padding);Slot->SetHorizontalAlignment(HAlign_Fill);
+ };
+ // Explicit wrap widths avoid auto-wrap prepass feedback as the selected module changes.
+ EquipLabel->SetAutoWrapText(false);EquipLabel->SetWrapTextAt(1000);
+ EquipLabel->SetJustification(ETextJustify::Center);
+ ReserveRow(Equip,TEXT("EquipActionSize"),64);
+ for(auto* Text:{Status,Controls})
+ {Text->SetAutoWrapText(false);Text->SetWrapTextAt(1360);}
+ ReserveRow(Status,TEXT("StatusMessageSize"),40);
+ ReserveRow(Controls,TEXT("ControlsHintSize"),40);
+ BP->GetOutermost()->GetMetaData().SetValue(BP,RepairVersion,TEXT("1"));
+ Save(BP);
+}
+void SimplifyModuleFooter()
+{
+ auto* BP=LoadObject<UWidgetBlueprint>(nullptr,*(Modules+TEXT("WBP_ModuleMenu")));
+ if(!BP){bFailed=true;return;}
+ const TCHAR* RepairVersion=TEXT("ModuleSimpleFooter1");
+ if(BP->GetOutermost()->GetMetaData().GetValue(BP,RepairVersion)==FString(TEXT("1")))return;
+ FBindings Bindings(BP,UASModuleMenuViewModel::StaticClass(),TEXT("ModuleMenuVM"));
+ TArray<FGuid> Remove;
+ for(const auto& Binding:Bindings.View->GetBindings())
+  if(Binding.DestinationPath.GetWidgetName()==TEXT("UnequipButton") || Binding.DestinationPath.GetWidgetName()==TEXT("StatusText"))
+   Remove.Add(Binding.BindingId);
+ for(const auto& Id:Remove)Bindings.View->RemoveBinding(Bindings.View->GetBinding(Id));
+ for(const TCHAR* Name:{TEXT("UnequipButton"),TEXT("StatusMessageSize"),TEXT("StatusText")})
+  if(auto* Widget=BP->WidgetTree->FindWidget(Name))Widget->RemoveFromParent();
+ BP->GetOutermost()->GetMetaData().SetValue(BP,RepairVersion,TEXT("1"));
+ Save(BP);
+}
 void FixModuleArtRedirectors()
 {
  TArray<UObjectRedirector*> Redirectors;
@@ -760,6 +822,8 @@ void FixModuleArtRedirectors()
 UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
+ if(FParse::Param(*Params,TEXT("SimplifyModuleFooter"))){SimplifyModuleFooter();return bFailed?1:0;}
+ if(FParse::Param(*Params,TEXT("RepairModuleLayout"))){RepairModuleMenuLayout();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("RepairCrafting"))){RepairCraftingLayout();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("ConsolidateModules"))){ConsolidateModuleWidgets();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("ModuleArtwork"))){AuthorModuleArtwork();return bFailed?1:0;}

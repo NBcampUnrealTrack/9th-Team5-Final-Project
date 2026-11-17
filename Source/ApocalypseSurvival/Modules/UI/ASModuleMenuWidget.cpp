@@ -42,7 +42,7 @@ void UASModuleMenuWidget::NativeTick(const FGeometry& Geometry,float DeltaTime)
 void UASModuleMenuWidget::Refresh()
 {
  if (!ViewModel) return;
- if (InventoryGrid && RenderedEntries!=ViewModel->InventoryEntries)
+ if (InventoryGrid && (!bInventoryRendered || RenderedEntries!=ViewModel->InventoryEntries))
  {
   const auto Class=EntryWidgetClass.LoadSynchronous();
   if (Class)
@@ -56,6 +56,7 @@ void UASModuleMenuWidget::Refresh()
     Entry->SetViewModel(RenderedEntries.IsValidIndex(Index)?RenderedEntries[Index].Get():NewObject<UASModuleEntryViewModel>(this));
     InventoryGrid->AddChildToUniformGrid(Entry,Index/Columns,Index%Columns);
    }
+   bInventoryRendered=true;
   }
  }
  ASItemViewBinding::Set(this,TEXT("SelectedModuleVM"),ViewModel->SelectedEntry);

@@ -25,8 +25,8 @@ public:
 	void CloseMatchmaking();
 	UFUNCTION(Client, Reliable)
 	void ClientOpenLobbyService(EASLobbyService Service, TSubclassOf<UUserWidget> WindowClass);
-	UFUNCTION(Server, Reliable)
-	void ServerChangePrivateCharacter(int32 Index);
+	bool RequestPrivateCharacterChange(int32 Index);
+	bool IsPrivateCharacterChangePending() const { return PendingPrivateCharacterRequestId != 0; }
 	FASPrivateCharacterApplied OnPrivateCharacterApplied;
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void SetReady(bool bReady);
@@ -56,8 +56,14 @@ protected:
 	TSubclassOf<UASCharacterSelectWidget> CharacterSelectWidgetClass;
 
 private:
+	friend class FASPrivateLobbyTest;
+	UFUNCTION(Server, Reliable)
+	void ServerChangePrivateCharacter(int32 Index, int32 RequestId);
 	UFUNCTION(Client, Reliable)
-	void ClientPrivateCharacterApplied(int32 Index, bool bSuccess);
+	void ClientPrivateCharacterApplied(int32 Index, bool bSuccess, int32 RequestId);
+	int32 LastPrivateCharacterRequestId = 0;
+	int32 PendingPrivateCharacterRequestId = 0;
+	int32 PendingPrivateCharacterIndex = INDEX_NONE;
 	bool bSubmittedPrivateCharacter = false;
 	void ShowMatchmakingWindow(TSubclassOf<UUserWidget> ContentClass);
 	void InitializeLobbyUI();

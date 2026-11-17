@@ -76,8 +76,9 @@ void UASPrivateLobbyPanelWidget::BuildCharacterList()
 
 void UASPrivateLobbyPanelWidget::SelectCharacter(const int32 Index)
 {
+	const auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
 	const auto* Character = Roster ? Roster->GetCharacterAt(Index) : nullptr;
-	if (bApplying || !Character || !Character->CharacterClass) return;
+	if ((Player && Player->IsPrivateCharacterChangePending()) || !Character || !Character->CharacterClass) return;
 	SelectedIndex = Index;
 	if (StatusText) StatusText->SetText(FText::GetEmpty());
 	RefreshCharacter();
@@ -89,7 +90,8 @@ void UASPrivateLobbyPanelWidget::PreviousCharacter() { CycleCharacter(-1); }
 
 void UASPrivateLobbyPanelWidget::CycleCharacter(const int32 Direction)
 {
-	if (bApplying || !Roster || Roster->Characters.IsEmpty()) return;
+	const auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
+	if ((Player && Player->IsPrivateCharacterChangePending()) || !Roster || Roster->Characters.IsEmpty()) return;
 	const int32 Count = Roster->Characters.Num();
 	for (int32 Step = 0; Step < Count; ++Step)
 	{
@@ -102,6 +104,9 @@ void UASPrivateLobbyPanelWidget::CycleCharacter(const int32 Direction)
 
 void UASPrivateLobbyPanelWidget::RefreshCharacter()
 {
+	const auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
+	const bool bApplying = Player && Player->IsPrivateCharacterChangePending();
+	if (bApplying && StatusText) StatusText->SetText(NSLOCTEXT("PrivateLobby", "CharacterRequested", "적용 중…"));
 	const auto* Character = Roster ? Roster->GetCharacterAt(SelectedIndex) : nullptr;
 	const auto* Current = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
 	if (CharacterNameText) CharacterNameText->SetText(Character ? Character->DisplayName : FText::GetEmpty());
@@ -151,28 +156,15 @@ void UASPrivateLobbyPanelWidget::RefreshCharacter()
 
 void UASPrivateLobbyPanelWidget::ApplyCharacter()
 {
-	if (bApplying) return;
-	auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
-	if (!Mode)
-	{
-		const auto* State = GetWorld()->GetGameState<AASLobbyGameState>();
-		if (!State || State->bGameStarting) return;
-		if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
-		{
-			bApplying = true;
-			RefreshCharacter();
-			Player->ServerChangePrivateCharacter(SelectedIndex);
-			if (StatusText) StatusText->SetText(NSLOCTEXT("PrivateLobby", "CharacterRequested", "적용 중…"));
-		}
-		return;
-	}
-	const bool bChanged = Mode && Mode->ChangeCharacter(GetOwningPlayer(), SelectedIndex);
-	HandleCharacterApplied(SelectedIndex, bChanged);
+	auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
+	const auto* State = GetWorld()->GetGameState<AASLobbyGameState>();
+	if (!Player || !State || State->bGameStarting || Player->IsPrivateCharacterChangePending()) return;
+	Player->RequestPrivateCharacterChange(SelectedIndex);
+	RefreshCharacter();
 }
 
 void UASPrivateLobbyPanelWidget::HandleCharacterApplied(const int32 Index, const bool bSuccess)
 {
-	bApplying = false;
 	if (StatusText) StatusText->SetText(bSuccess
 		? NSLOCTEXT("PrivateLobby", "CharacterApplied", "캐릭터를 변경했습니다.")
 		: NSLOCTEXT("PrivateLobby", "CharacterFailed", "지금은 캐릭터를 변경할 수 없습니다."));

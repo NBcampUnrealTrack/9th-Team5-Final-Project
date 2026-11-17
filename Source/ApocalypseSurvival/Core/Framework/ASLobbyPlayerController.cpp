@@ -123,14 +123,29 @@ void AASLobbyPlayerController::ClientOpenLobbyService_Implementation(const EASLo
 	if (WindowClass && PrepareForModuleMenu()) UI->OpenScreen(TEXT("PrivateCharacterSelection"), WindowClass, 40);
 }
 
-void AASLobbyPlayerController::ServerChangePrivateCharacter_Implementation(const int32 Index)
+bool AASLobbyPlayerController::RequestPrivateCharacterChange(const int32 Index)
 {
-	auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
-	ClientPrivateCharacterApplied(Index, Mode && Mode->ChangeCharacter(this, Index));
+	if (!IsLocalController() || IsPrivateCharacterChangePending()
+		|| !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) return false;
+	LastPrivateCharacterRequestId = LastPrivateCharacterRequestId == MAX_int32 ? 1 : LastPrivateCharacterRequestId + 1;
+	PendingPrivateCharacterRequestId = LastPrivateCharacterRequestId;
+	PendingPrivateCharacterIndex = Index;
+	ServerChangePrivateCharacter(Index, PendingPrivateCharacterRequestId);
+	return true;
 }
 
-void AASLobbyPlayerController::ClientPrivateCharacterApplied_Implementation(const int32 Index, const bool bSuccess)
+void AASLobbyPlayerController::ServerChangePrivateCharacter_Implementation(const int32 Index, const int32 RequestId)
 {
+	auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
+	ClientPrivateCharacterApplied(Index, Mode && Mode->ChangeCharacter(this, Index), RequestId);
+}
+
+void AASLobbyPlayerController::ClientPrivateCharacterApplied_Implementation(const int32 Index, const bool bSuccess, const int32 RequestId)
+{
+	if (!IsPrivateCharacterChangePending() || RequestId != PendingPrivateCharacterRequestId
+		|| Index != PendingPrivateCharacterIndex) return;
+	PendingPrivateCharacterRequestId = 0;
+	PendingPrivateCharacterIndex = INDEX_NONE;
 	if (bSuccess && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
 	{
 		const auto* Defaults = GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject<AASPrivateLobbyGameMode>();
@@ -150,7 +165,7 @@ void AASLobbyPlayerController::OnRep_Pawn()
 	const auto* Roster = Defaults->GetCharacterRoster();
 	const auto* Selected = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
 	const int32 Index = Roster ? Roster->Characters.IndexOfByKey(Selected) : INDEX_NONE;
-	if (Index != INDEX_NONE) ServerChangePrivateCharacter(Index);
+	if (Index != INDEX_NONE) RequestPrivateCharacterChange(Index);
 }
 
 void AASLobbyPlayerController::HandleGameStateSet(AGameStateBase* State)
@@ -219,6 +234,8 @@ void AASLobbyPlayerController::ClearLobbyScreens()
 
 void AASLobbyPlayerController::PreClientTravel(const FString& PendingURL, const ETravelType TravelType, const bool bIsSeamlessTravel)
 {
+	PendingPrivateCharacterRequestId = 0;
+	PendingPrivateCharacterIndex = INDEX_NONE;
 	ClearLobbyScreens();
 	Super::PreClientTravel(PendingURL, TravelType, bIsSeamlessTravel);
 }

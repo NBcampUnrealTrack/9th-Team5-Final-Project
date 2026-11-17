@@ -102,7 +102,9 @@ bool AASPrivateLobbyGameMode::ChangeCharacter(APlayerController* Player, const i
 	// Spawn first, so a failed class spawn leaves the current character intact.
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	APawn* NewPawn = GetWorld()->SpawnActor<APawn>(Definition->CharacterClass, OldPawn->GetActorTransform(), Params);
+	// Keep the new character's default scale instead of multiplying it by the previous pawn's scale.
+	APawn* NewPawn = GetWorld()->SpawnActor<APawn>(Definition->CharacterClass,
+		OldPawn->GetActorLocation(), OldPawn->GetActorRotation(), Params);
 	if (!NewPawn) return false;
 	UASModuleComponent* Modules = State->FindComponentByClass<UASModuleComponent>();
 	const auto Loadout = Modules->GetEquippedModules();

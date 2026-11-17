@@ -55,5 +55,4 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UASLobbyCharacterEntryWidget>> Entries;
 	TArray<int32> EntryIndices;
 	int32 SelectedIndex = INDEX_NONE;
-	bool bApplying = false;
 };

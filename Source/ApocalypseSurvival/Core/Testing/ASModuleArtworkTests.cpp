@@ -26,6 +26,42 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASModuleArtworkTest,"ApocalypseSurvival.UI.Modules.ImageSelection",
  EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASModuleEmptyInventoryTest,"ApocalypseSurvival.UI.Modules.EmptyInventory",
+ EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FASModuleEmptyInventoryTest::RunTest(const FString& Parameters)
+{
+ UWorld* World=nullptr;
+ for(const FWorldContext& Context:GEngine->GetWorldContexts())
+  if(Context.WorldType==EWorldType::Game && Context.World() && AASPrivateLobbyGameMode::IsPrivateLobby(Context.World())){World=Context.World();break;}
+ if(!TestNotNull(TEXT("Private lobby world"),World))return false;
+ auto* Player=World->GetFirstPlayerController();
+ auto* Local=Player?Player->GetLocalPlayer():nullptr;
+ if(!TestNotNull(TEXT("Local player"),Local))return false;
+ auto* Collection=Local->GetSubsystem<UASModuleCollectionSubsystem>();
+ if(!TestTrue(TEXT("Run with an isolated empty module profile"),Collection->GetOwnedModules().IsEmpty()))return false;
+ auto* UI=Local->GetSubsystem<UASUIManagerSubsystem>();
+ auto* MenuSystem=Local->GetSubsystem<UASModuleMenuSubsystem>();
+ for(int32 Pass=0;Pass<2;++Pass)
+ {
+  MenuSystem->ToggleModuleMenu();
+  auto* Menu=Cast<UASModuleMenuWidget>(UI->GetScreen(TEXT("ModuleMenu")));
+  if(!TestNotNull(TEXT("Empty module menu opens"),Menu))return false;
+  auto* Grid=Cast<UPanelWidget>(Menu->GetWidgetFromName(TEXT("InventoryGrid")));
+  if(TestNotNull(TEXT("Inventory grid"),Grid))
+  {
+   TestEqual(TEXT("Empty profile still renders the 32 placeholder cells"),Grid->GetChildrenCount(),32);
+   for(auto* Child:Grid->GetAllChildren())
+   {
+    auto* Entry=Cast<UASModuleEntryWidget>(Child);
+    TestTrue(TEXT("Placeholder has no owned instance"),Entry && Entry->GetViewModel() && !Entry->GetViewModel()->InstanceId.IsValid());
+   }
+  }
+  MenuSystem->CloseModuleMenu();
+ }
+ return true;
+}
+
 bool FASModuleArtworkTest::RunTest(const FString& Parameters)
 {
  UWorld* World=nullptr;

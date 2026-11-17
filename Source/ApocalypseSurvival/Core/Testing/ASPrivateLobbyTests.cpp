@@ -147,6 +147,37 @@ bool FASPrivateLobbyTest::RunTest(const FString& Parameters)
 					TestTrue(TEXT("Character detail shows selected name"), Name && Name->GetText().EqualTo(Expected->DisplayName));
 					auto* Apply = Cast<UButton>(CharacterPanel->GetWidgetFromName(TEXT("ApplyButton")));
 					TestTrue(TEXT("Applied character cannot be redundantly applied"), Apply && !Apply->GetIsEnabled());
+					// Model a response delayed across closing/reopening the character window.
+					const auto PanelClass = CharacterPanel->GetClass();
+					const int32 PreviousRequest = Player->LastPrivateCharacterRequestId;
+					const int32 PendingRequest = ++Player->LastPrivateCharacterRequestId;
+					Player->PendingPrivateCharacterRequestId = PendingRequest;
+					Player->PendingPrivateCharacterIndex = 0;
+					CharacterPanel->ClosePanel();
+					CharacterPanel = Cast<UASPrivateLobbyPanelWidget>(UI->OpenScreen(TEXT("PrivateCharacterSelection"), PanelClass, 40));
+					if (TestNotNull(TEXT("Character window reopens while request is pending"), CharacterPanel))
+					{
+						Apply = Cast<UButton>(CharacterPanel->GetWidgetFromName(TEXT("ApplyButton")));
+						CharacterPanel->SelectCharacter(0);
+						Name = Cast<UTextBlock>(CharacterPanel->GetWidgetFromName(TEXT("CharacterNameText")));
+						TestTrue(TEXT("Reopened window keeps selection locked while pending"), Name && Name->GetText().EqualTo(Expected->DisplayName));
+						TestTrue(TEXT("Reopened window keeps apply disabled"), Apply && !Apply->GetIsEnabled());
+						TestFalse(TEXT("Controller rejects a second request while pending"), Player->RequestPrivateCharacterChange(0));
+						int32 Responses = 0;
+						const auto ResponseHandle = Player->OnPrivateCharacterApplied.AddLambda([&Responses](int32, bool){ ++Responses; });
+						Player->ClientPrivateCharacterApplied_Implementation(1, true, PreviousRequest);
+						Player->ClientPrivateCharacterApplied_Implementation(1, true, PendingRequest);
+						TestTrue(TEXT("Old or mismatched response cannot release pending request"), Player->IsPrivateCharacterChangePending());
+						TestEqual(TEXT("Stale responses do not reach reopened UI"), Responses, 0);
+						Player->ClientPrivateCharacterApplied_Implementation(0, false, PendingRequest);
+						TestFalse(TEXT("Matching failure releases the request for retry"), Player->IsPrivateCharacterChangePending());
+						TestEqual(TEXT("Only matching response is delivered"), Responses, 1);
+						Player->ClientPrivateCharacterApplied_Implementation(0, false, PendingRequest);
+						TestEqual(TEXT("Duplicate response is ignored"), Responses, 1);
+						Player->OnPrivateCharacterApplied.Remove(ResponseHandle);
+						CharacterPanel->SelectCharacter(0);
+						TestTrue(TEXT("Selection and apply recover after response"), Apply && Apply->GetIsEnabled());
+					}
 				}
 				TestFalse(TEXT("Private lobby skips the second character selection"), Mode->UsesMatchCharacterSelection());
 				UI->CloseAllScreens();
