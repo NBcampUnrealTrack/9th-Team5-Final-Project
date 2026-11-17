@@ -13,6 +13,7 @@ class UASItemInstance;
 class UASPlayerAttributeSet;
 class UASCharacterDefinition;
 class UASProgressionComponent;
+class UASSkillUpgradeComponent;
 
 class UASModuleComponent;
 class UASRelicComponent;
@@ -104,6 +105,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Progression")
 	UASProgressionComponent* GetProgressionComponent() const { return ProgressionComponent; }
 
+	UFUNCTION(BlueprintPure, Category = "SkillUpgrade")
+	UASSkillUpgradeComponent* GetSkillUpgradeComponent() const { return SkillUpgradeComponent; }
+
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASQuestComponent> QuestComponent;
@@ -166,5 +170,9 @@ private:
 	/* 레벨, 경험치, 스킬포인트. PlayerState에 있어서 리스폰 시 유지 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Progression", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASProgressionComponent> ProgressionComponent;
+
+	/* 스킬 강화 선택지와 고른 기록. Progression의 강화 단계 알림을 받아 처리 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SkillUpgrade", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UASSkillUpgradeComponent> SkillUpgradeComponent;
 	
 };

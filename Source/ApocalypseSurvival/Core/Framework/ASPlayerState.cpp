@@ -18,6 +18,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
+#include "Skills/Upgrade/ASSkillUpgradeComponent.h"
 #include "Modules/ASModuleComponent.h"
 #include "Relics/ASRelicComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -41,6 +42,7 @@ AASPlayerState::AASPlayerState()
 	CombatAttributeSet = CreateDefaultSubobject<UASCombatAttributeSet>(TEXT("CombatAttributeSet"));
 	PlayerAttributeSet = CreateDefaultSubobject<UASPlayerAttributeSet>(TEXT("PlayerAttributeSet"));
 	ProgressionComponent = CreateDefaultSubobject<UASProgressionComponent>(TEXT("ProgressionComponent"));
+	SkillUpgradeComponent = CreateDefaultSubobject<UASSkillUpgradeComponent>(TEXT("SkillUpgradeComponent"));
 
 	// PlayerState 는 기본 복제 주기가 느려서 그대로 두면 어트리뷰트 갱신이 늦게 보인다.
 	SetNetUpdateFrequency(100.0f);
@@ -297,5 +299,6 @@ void AASPlayerState::ResetForNewMatch()
 	bCharacterSelectionSent = false;
 	EquippedItemRecord.Reset();
 	ProgressionComponent->ResetForNewMatch();
+	SkillUpgradeComponent->ResetForNewMatch();
 	ForceNetUpdate();
 }
