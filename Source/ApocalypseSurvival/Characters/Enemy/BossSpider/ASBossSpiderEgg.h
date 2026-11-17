@@ -5,7 +5,8 @@
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "ASBossSpiderEgg.generated.h"
 
-class AASBossSpiderEgg;
+class UNiagaraSystem;
+class USplineMeshComponent;
 
 UENUM(BlueprintType)
 enum class EASBossSpiderEggState : uint8
@@ -64,6 +65,7 @@ private:
     void SetDescentInvulnerable(bool bInvulnerable);
     void SetEggState(EASBossSpiderEggState NewState);
     void ShowHealthBarAfterLanding();
+    void PlayLandingEffects(USplineMeshComponent* WebStrand, const FVector& WebAnchor);
 
     UPROPERTY(ReplicatedUsing = OnRep_EggState)
     EASBossSpiderEggState EggState = EASBossSpiderEggState::Descending;
@@ -74,12 +76,17 @@ private:
     UPROPERTY(Replicated)
     float HatchEndServerTime = 0.0f;
 
+    UPROPERTY()
+    TObjectPtr<UNiagaraSystem> LandingDustSystem;
+
     FASBossSpiderEggSummonConfig ActiveConfig;
     TWeakObjectPtr<AASMonsterCharacter> BossMonster;
     FTimerHandle LandingTimerHandle;
+    FTimerHandle LandingWebTimerHandle;
     FTimerHandle HatchTimerHandle;
     FTimerHandle BossMonitorTimerHandle;
     FTimerHandle HealthBarRevealTimerHandle;
+    float ObservedDescentEndServerTime = 0.0f;
     bool bInitialized = false;
 	bool bEggActiveTagRegistered = false;
     bool bDescentInvulnerable = false;

@@ -156,6 +156,41 @@ struct APOCALYPSESURVIVAL_API FASMonsterRequestPatternByIdTask : public FStateTr
 		const FStateTreeTransitionResult& Transition) const override;
 };
 
+USTRUCT()
+struct FASEliteSelectPatternInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UASMonsterCombatComponent> CombatComponent;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UASMonsterTargetingComponent> TargetingComponent;
+
+	UPROPERTY(VisibleAnywhere, Category = "Output", meta = (Categories = "Ability.Monster.Attack"))
+	FGameplayTag SelectedPatternId;
+};
+
+/** 우선순위에 따라 선택하고 같은 상태의 Request Task에 ID를 전달한다. */
+USTRUCT(meta = (DisplayName = "AS Elite Select Pattern", Category = "AS|Monster|Elite"))
+struct APOCALYPSESURVIVAL_API FASEliteSelectPatternTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FASEliteSelectPatternInstanceData;
+
+	FASEliteSelectPatternTask()
+	{
+		bShouldCallTick = false;
+		bConsideredForCompletion = false;
+		bCanEditConsideredForCompletion = false;
+	}
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
+		const FStateTreeTransitionResult& Transition) const override;
+};
+
 /** 보스 스파이더의 현재 즉시 실행 가능한 패턴을 결정하는 Task 데이터. */
 USTRUCT()
 struct FASBossSpiderSelectExecutablePatternInstanceData

@@ -1,4 +1,5 @@
 #include "Modules/ASModuleComponent.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 
 #include "Core/Framework/ASPlayerState.h"
 #include "GameFramework/PlayerController.h"
@@ -149,6 +150,8 @@ bool UASModuleComponent::GetAbilityCoreValue(FGameplayAbilitySpecHandle AbilityH
 }
 void UASModuleComponent::InitializeForAvatar()
 {
+	// Hub selections stay editable; run effects are applied after entering gameplay.
+	if (GetWorld() && GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>()) return;
 	UASAbilitySystemComponent* ASC = GetModuleASC();
 	if (!ASC || !ASC->IsOwnerActorAuthoritative() || !IsValid(ASC->GetAvatarActor())) return;
 	if (bEffectsApplied && InitializedAvatar == ASC->GetAvatarActor()) return;

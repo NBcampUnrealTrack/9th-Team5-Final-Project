@@ -93,5 +93,6 @@ void UASModuleLoadoutViewModel::UpdateEntries()
  }
  for(int32 Index=0;Index<Count;++Index)
   EntryModels[Index]->SetModule(DisplayedInstances.IsValidIndex(Index)?DisplayedInstances[Index]:FASModuleInstanceData(),
-   Index==HighlightedSlot,DisplayedInstances.IsValidIndex(Index)&&!DisplayedInstances[Index].IsEmpty(),bCanSelectSlots,Index);
+   Index==HighlightedSlot,DisplayedInstances.IsValidIndex(Index)&&!DisplayedInstances[Index].IsEmpty(),
+   bCanSelectSlots || (DisplayedInstances.IsValidIndex(Index)&&!DisplayedInstances[Index].IsEmpty()),Index);
 }

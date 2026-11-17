@@ -9,6 +9,7 @@
 class AASMonsterAttackIndicatorActor;
 class AASBossSpiderEgg;
 class AASBossSpiderWebTrap;
+class UAnimMontage;
 class UGameplayEffect;
 
 /** 패턴을 예약하지 않고 수행하는 보스 스파이더 공통 전술 이동 설정이다. */
@@ -186,6 +187,9 @@ struct FASBossSpiderMeleeConfig : public FASMonsterPatternRuntimeConfig
 {
     GENERATED_BODY()
 
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Presentation")
+    TObjectPtr<UAnimMontage> MontageOverride;
+
     /** Montage 재생 속도다. Hit Notify 도달시간 계산과 실제 재생이 반드시 이 값을 함께 사용한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Basic Melee|Timing", meta = (ClampMin = "0.01"))
     float MontagePlayRate = 1.0f;
@@ -288,6 +292,22 @@ struct FASBossSpiderCloseEscapeConfig : public FASMonsterPatternRuntimeConfig
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Timing", meta = (ClampMin = "0.0", Units = "s"))
     float RecoveryTime = 0.35f;
+
+    /** 설정하면 도약 후 전방 반격으로 이어지고 일반 AI도 근접 압박을 누적한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Counter")
+    TObjectPtr<UAnimMontage> CounterMontage;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Counter")
+    TSubclassOf<UGameplayEffect> CounterDamageEffectClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Counter", meta = (ClampMin = "1.0", Units = "cm"))
+    float CounterRadius = 280.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Counter", meta = (ClampMin = "1.0", ClampMax = "360.0", Units = "deg"))
+    float CounterAngleDegrees = 100.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Close Escape|Counter", meta = (ClampMin = "0.0"))
+    float CounterAttackPowerScale = 1.35f;
 };
 
 /** 보스 스파이더의 일반/포획 돌진에 공통으로 쓰는 서버 권한 설정이다. */
@@ -307,6 +327,10 @@ struct FASBossSpiderChargeConfig : public FASMonsterPatternRuntimeConfig
     /** 이동이 끝난 뒤 방향을 고정한 채 유지하는 Ability 내부 후딜. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge", meta = (ClampMin = "0.0", Units = "s"))
     float RecoveryTime = 1.2f;
+
+    /** 양수면 월드 벽도 검사하고 벽에 막힌 돌진의 후딜을 이 시간까지 연장한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge|Collision", meta = (ClampMin = "0.0", Units = "s"))
+    float WallImpactRecoveryTime = 0.0f;
 
     /** 타깃과 가까워도 유지할 최소 실제 이동 거리. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charge", meta = (ClampMin = "0.0", Units = "cm"))

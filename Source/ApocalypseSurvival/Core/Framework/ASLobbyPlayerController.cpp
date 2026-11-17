@@ -1,10 +1,19 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
+#include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
+#include "Core/Framework/ASPlayerState.h"
+#include "Core/Framework/ASCharacterSelectSubsystem.h"
+#include "GameFramework/WorldSettings.h"
+#include "Characters/Player/Data/ASCharacterRoster.h"
+#include "Core/Framework/ASSessionSubsystem.h"
+#include "Modules/UI/ASModuleMenuSubsystem.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Core/Framework/ASLobbyGameMode.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
+#include "Core/UI/ASMatchmakingWindowWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Characters/Player/UI/ASCharacterSelectWidget.h"
@@ -40,7 +49,8 @@ void AASLobbyPlayerController::InitializeLobbyUI()
 	GetWorld()->GameStateSetEvent.AddUObject(this, &ThisClass::HandleGameStateSet);
 	ULocalPlayer* Local = GetLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
-	if (LobbyWidgetClass && UI && !CharacterSelectWidget)
+	const bool bPrivateLobby = AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld());
+	if (!bPrivateLobby && LobbyWidgetClass && UI && !CharacterSelectWidget)
 	{
 		// Reuse the screen if an existing BP BeginPlay already created it.
 		TArray<UUserWidget*> ExistingWidgets;
@@ -56,6 +66,106 @@ void AASLobbyPlayerController::InitializeLobbyUI()
 			: UI->OpenScreen(TEXT("Lobby"), LobbyWidgetClass, 0);
 	}
 	HandleGameStateSet(GetWorld()->GetGameState());
+	if (bPrivateLobby && GetNetMode() == NM_Client) OpenMatchmaking();
+}
+
+void AASLobbyPlayerController::OpenMatchmaking()
+{
+	if (!IsLocalController() || !PrepareForModuleMenu()) return;
+	ULocalPlayer* Local = GetLocalPlayer();
+	auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI) return;
+	const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+	const bool bInRoom = Sessions && Sessions->HasActiveRoom();
+	TSubclassOf<UUserWidget> Class = bInRoom ? LobbyWidgetClass : nullptr;
+	const auto* Settings = GetDefault<UASFrontendSettings>();
+	if (!Class) Class = (bInRoom ? Settings->RoomLobbyWidgetClass : Settings->RoomBrowserWidgetClass).LoadSynchronous();
+	ShowMatchmakingWindow(Class);
+}
+
+void AASLobbyPlayerController::ShowMatchmakingWindow(TSubclassOf<UUserWidget> ContentClass)
+{
+	ULocalPlayer* Local = GetLocalPlayer();
+	auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI || !ContentClass) return;
+	const auto* Settings = GetDefault<UASFrontendSettings>();
+	const auto Class = Settings->MatchmakingWindowClass.LoadSynchronous();
+	if (!Class) return;
+	auto* Window = Cast<UASMatchmakingWindowWidget>(UI->OpenScreen(TEXT("Matchmaking"), Class, Settings->LobbyWindowZOrder));
+	if (Window && !Window->SetContentClass(ContentClass)) UI->CloseScreen(TEXT("Matchmaking"));
+}
+
+void AASLobbyPlayerController::CloseMatchmaking()
+{
+	if (ULocalPlayer* Local = GetLocalPlayer())
+		if (auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>()) UI->CloseScreen(TEXT("Matchmaking"));
+}
+
+void AASLobbyPlayerController::ClientOpenLobbyService_Implementation(const EASLobbyService Service, TSubclassOf<UUserWidget> WindowClass)
+{
+	if (!IsLocalController()) return;
+	ULocalPlayer* Local = GetLocalPlayer();
+	auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	if (!UI) return;
+	if (Service == EASLobbyService::Matchmaking)
+	{
+		const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+		if (WindowClass && Sessions && !Sessions->HasActiveRoom() && PrepareForModuleMenu())
+			ShowMatchmakingWindow(WindowClass);
+		else OpenMatchmaking();
+		return;
+	}
+	if (Service == EASLobbyService::Modules)
+	{
+		if (!UI->GetScreen(TEXT("ModuleMenu"))) Local->GetSubsystem<UASModuleMenuSubsystem>()->ToggleModuleMenu();
+		return;
+	}
+	if (WindowClass && PrepareForModuleMenu()) UI->OpenScreen(TEXT("PrivateCharacterSelection"), WindowClass, GetDefault<UASFrontendSettings>()->LobbyWindowZOrder);
+}
+
+bool AASLobbyPlayerController::RequestPrivateCharacterChange(const int32 Index)
+{
+	if (!IsLocalController() || IsPrivateCharacterChangePending()
+		|| !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) return false;
+	LastPrivateCharacterRequestId = LastPrivateCharacterRequestId == MAX_int32 ? 1 : LastPrivateCharacterRequestId + 1;
+	PendingPrivateCharacterRequestId = LastPrivateCharacterRequestId;
+	PendingPrivateCharacterIndex = Index;
+	ServerChangePrivateCharacter(Index, PendingPrivateCharacterRequestId);
+	return true;
+}
+
+void AASLobbyPlayerController::ServerChangePrivateCharacter_Implementation(const int32 Index, const int32 RequestId)
+{
+	auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
+	ClientPrivateCharacterApplied(Index, Mode && Mode->ChangeCharacter(this, Index), RequestId);
+}
+
+void AASLobbyPlayerController::ClientPrivateCharacterApplied_Implementation(const int32 Index, const bool bSuccess, const int32 RequestId)
+{
+	if (!IsPrivateCharacterChangePending() || RequestId != PendingPrivateCharacterRequestId
+		|| Index != PendingPrivateCharacterIndex) return;
+	PendingPrivateCharacterRequestId = 0;
+	PendingPrivateCharacterIndex = INDEX_NONE;
+	if (bSuccess && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+	{
+		const auto* Defaults = GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject<AASPrivateLobbyGameMode>();
+		const auto* Roster = Defaults->GetCharacterRoster();
+		GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->SetSelectedCharacter(Roster ? Roster->GetCharacterAt(Index) : nullptr);
+	}
+	OnPrivateCharacterApplied.Broadcast(Index, bSuccess);
+}
+
+void AASLobbyPlayerController::OnRep_Pawn()
+{
+	Super::OnRep_Pawn();
+	if (!GetPawn() || !IsLocalController() || HasAuthority() || bSubmittedPrivateCharacter
+		|| !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) return;
+	bSubmittedPrivateCharacter = true;
+	const auto* Defaults = GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject<AASPrivateLobbyGameMode>();
+	const auto* Roster = Defaults->GetCharacterRoster();
+	const auto* Selected = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
+	const int32 Index = Roster ? Roster->Characters.IndexOfByKey(Selected) : INDEX_NONE;
+	if (Index != INDEX_NONE) RequestPrivateCharacterChange(Index);
 }
 
 void AASLobbyPlayerController::HandleGameStateSet(AGameStateBase* State)
@@ -82,6 +192,7 @@ void AASLobbyPlayerController::HandleLobbyPhaseChanged()
 	CharacterSelectWidget = CreateWidget<UASCharacterSelectWidget>(this, CharacterSelectWidgetClass);
 	if (!CharacterSelectWidget) return;
 	UI->CloseScreen(TEXT("Lobby"), false);
+	UI->CloseScreen(TEXT("Matchmaking"), false);
 	RemoveOwnedWidgets(LobbyWidgetClass);
 	LobbyWidget = nullptr;
 	UI->ShowScreen(TEXT("CharacterSelection"), CharacterSelectWidget);
@@ -104,7 +215,7 @@ void AASLobbyPlayerController::ClearLobbyScreens()
 	{
 		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
 		{
-			for (const FName Name : { FName(TEXT("Lobby")), FName(TEXT("CharacterSelection")) })
+			for (const FName Name : { FName(TEXT("Lobby")), FName(TEXT("Matchmaking")), FName(TEXT("CharacterSelection")), FName(TEXT("PrivateCharacterSelection")) })
 			{
 				if (UUserWidget* Screen = UI->GetScreen(Name); Screen && Screen->GetOwningPlayer() == this)
 				{
@@ -123,6 +234,8 @@ void AASLobbyPlayerController::ClearLobbyScreens()
 
 void AASLobbyPlayerController::PreClientTravel(const FString& PendingURL, const ETravelType TravelType, const bool bIsSeamlessTravel)
 {
+	PendingPrivateCharacterRequestId = 0;
+	PendingPrivateCharacterIndex = INDEX_NONE;
 	ClearLobbyScreens();
 	Super::PreClientTravel(PendingURL, TravelType, bIsSeamlessTravel);
 }
@@ -149,7 +262,16 @@ void AASLobbyPlayerController::ServerSetCharacterReady_Implementation(const bool
 
 void AASLobbyPlayerController::InitializeCharacterSelection(const int32 DefaultIndex)
 {
-	if (HasAuthority()) SetCharacterSelectionOnServer(DefaultIndex, false);
+	if (!HasAuthority()) return;
+	int32 InitialIndex = DefaultIndex;
+	if (const auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>())
+	{
+		const auto* Roster = Mode->GetCharacterRoster();
+		const auto* State = GetPlayerState<AASPlayerState>();
+		if (Roster && State)
+			InitialIndex = AASLobbyGameMode::ResolveCharacterIndex(Roster, Roster->Characters.IndexOfByKey(State->GetCharacterDefinition()));
+	}
+	SetCharacterSelectionOnServer(InitialIndex, false);
 }
 
 void AASLobbyPlayerController::SetCharacterSelectionOnServer(const int32 Index, const bool bReady)

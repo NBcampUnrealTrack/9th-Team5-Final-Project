@@ -40,6 +40,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UUserWidget* GetScreen(FName ScreenName) const;
+	bool HasOpenScreens() const { return !ScreenOrder.IsEmpty(); }
 
 	// HUDs do not participate in the modal stack or change input, cursor, or focus.
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD", meta = (DeterminesOutputType = "WidgetClass"))

@@ -53,6 +53,14 @@ void AASPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AASPlayerState, CharacterDefinition);
+	DOREPLIFETIME(AASPlayerState, bTeamBeingRevived);
+}
+
+void AASPlayerState::SetTeamBeingRevived(bool bNewBeingRevived)
+{
+	if (!HasAuthority() || bTeamBeingRevived == bNewBeingRevived) return;
+	bTeamBeingRevived = bNewBeingRevived;
+	ForceNetUpdate();
 }
 
 void AASPlayerState::ClientInitialize(AController* C)
@@ -123,6 +131,7 @@ void AASPlayerState::CopyProperties(APlayerState* PlayerState)
 
 void AASPlayerState::OnRep_CharacterDefinition()
 {
+	OnCharacterDefinitionChanged.Broadcast();
 	if (ProgressionComponent)
 	{
 		ProgressionComponent->NotifyProgressionDataChanged();
@@ -196,6 +205,7 @@ UASItemInstance* AASPlayerState::GetEquippedItemRecord() const
 
 void AASPlayerState::ResetForRespawn()
 {
+	SetTeamBeingRevived(false);
 	if (!HasAuthority())
 	{
 		return;
@@ -227,6 +237,7 @@ void AASPlayerState::SetCharacterDefinition(const UASCharacterDefinition* InDefi
 	}
 	
 	CharacterDefinition = InDefinition;
+	OnCharacterDefinitionChanged.Broadcast();
 }
 
 void AASPlayerState::ApplyCharacterDefinitionOnce()
@@ -267,6 +278,7 @@ void AASPlayerState::ApplyCharacterDefinitionOnce()
 
 void AASPlayerState::ResetForNewMatch()
 {
+	SetTeamBeingRevived(false);
 	if (!HasAuthority()) return;
 	AbilitySystemComponent->CancelAllAbilities();
 	ModuleComponent->ResetForNextRun();
@@ -293,6 +305,7 @@ void AASPlayerState::ResetForNewMatch()
 		}
 	}
 	CharacterDefinition = nullptr;
+	OnCharacterDefinitionChanged.Broadcast();
 	bCharacterDefinitionApplied = false;
 	bCharacterAbilitySetGranted = false;
 	bCharacterSelectionReceived = false;

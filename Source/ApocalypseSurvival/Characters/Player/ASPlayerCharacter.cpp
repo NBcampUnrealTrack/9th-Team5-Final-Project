@@ -394,6 +394,18 @@ void AASPlayerCharacter::LoadVisualMeshAsync()
 		AssetsToLoad, FStreamableDelegate::CreateUObject(this, &AASPlayerCharacter::OnVisualMeshLoaded));
 }
 
+bool AASPlayerCharacter::IsVisualReady() const
+{
+	if (!HasActorBegunPlay()) return false;
+	const auto* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
+	if (!VisualMesh) VisualMesh = GetMesh();
+	if (!VisualMesh || !VisualMesh->IsRegistered() || !VisualMesh->GetSkeletalMeshAsset()) return false;
+	if (!VisualMeshAsset.IsNull() && (!VisualMeshAsset.IsValid()
+		|| VisualMesh->GetSkeletalMeshAsset() != VisualMeshAsset.Get())) return false;
+	return VisualAnimClass.IsNull() || (VisualAnimClass.IsValid() && VisualMesh->GetAnimInstance()
+		&& VisualMesh->GetAnimInstance()->IsA(VisualAnimClass.Get()));
+}
+
 void AASPlayerCharacter::OnVisualMeshLoaded()
 {
 	USkeletalMeshComponent* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
@@ -1398,6 +1410,13 @@ void AASPlayerCharacter::Revive()
 
 void AASPlayerCharacter::OnRep_BeingRevived()
 {
+	if (HasAuthority())
+	{
+		if (AASPlayerState* State = GetPlayerState<AASPlayerState>())
+		{
+			State->SetTeamBeingRevived(bBeingRevived);
+		}
+	}
 	OnBeingRevivedChanged(bBeingRevived);
 }
 

@@ -17,6 +17,8 @@ class APOCALYPSESURVIVAL_API UASMainMenuWidget : public UUserWidget
 public:
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void HostRoom(const FString& RoomName, bool bUsePassword, const FString& Password);
+	UFUNCTION(BlueprintCallable, Category = "Session")
+	void CloseMatchmaking();
 
 	UPROPERTY(BlueprintReadOnly, Category = "Session")
 	bool bIsHosting = false;
@@ -28,6 +30,7 @@ protected:
 	TObjectPtr<UTextBlock> ConnectionStatusText;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Session")
 	void OnHostRoomFailed(const FText& Message);

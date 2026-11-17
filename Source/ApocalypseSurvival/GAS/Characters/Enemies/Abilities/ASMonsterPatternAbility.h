@@ -75,6 +75,10 @@ protected:
 	bool PlayPresentationMontage(UAnimMontage* Montage, float PlayRate = 1.0f,
 		FName StartSectionName = NAME_None);
 
+	/** Montage의 첫 Event.Skill.Hit Notify가 도달하는 실제 재생 시간이다. */
+	static bool ResolvePresentationHitDelay(const UAnimMontage* Montage, FName StartSection,
+		float PlayRate, float& OutDelay);
+
 	/** 이 Monster Ability가 재생 중인 Presentation Montage의 Section을 전환한다. */
 	bool JumpPresentationMontageSection(FName SectionName);
 
