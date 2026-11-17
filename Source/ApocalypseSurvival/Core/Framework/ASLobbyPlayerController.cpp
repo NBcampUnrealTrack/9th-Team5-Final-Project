@@ -1,4 +1,5 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
@@ -77,9 +78,8 @@ void AASLobbyPlayerController::OpenMatchmaking()
 	const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	const bool bInRoom = Sessions && Sessions->HasActiveRoom();
 	TSubclassOf<UUserWidget> Class = bInRoom ? LobbyWidgetClass : nullptr;
-	if (!Class) Class = LoadClass<UUserWidget>(nullptr, bInRoom
-		? TEXT("/Game/ApocalypseSurvival/Core/UI/MainMenu/WBP_Lobby.WBP_Lobby_C")
-		: TEXT("/Game/ApocalypseSurvival/Core/UI/MainMenu/WBP_MainMenu.WBP_MainMenu_C"));
+	const auto* Settings = GetDefault<UASFrontendSettings>();
+	if (!Class) Class = (bInRoom ? Settings->RoomLobbyWidgetClass : Settings->RoomBrowserWidgetClass).LoadSynchronous();
 	ShowMatchmakingWindow(Class);
 }
 
@@ -88,10 +88,10 @@ void AASLobbyPlayerController::ShowMatchmakingWindow(TSubclassOf<UUserWidget> Co
 	ULocalPlayer* Local = GetLocalPlayer();
 	auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI || !ContentClass) return;
-	const auto Class = LoadClass<UASMatchmakingWindowWidget>(nullptr,
-		TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_MatchmakingWindow.WBP_MatchmakingWindow_C"));
+	const auto* Settings = GetDefault<UASFrontendSettings>();
+	const auto Class = Settings->MatchmakingWindowClass.LoadSynchronous();
 	if (!Class) return;
-	auto* Window = Cast<UASMatchmakingWindowWidget>(UI->OpenScreen(TEXT("Matchmaking"), Class, 40));
+	auto* Window = Cast<UASMatchmakingWindowWidget>(UI->OpenScreen(TEXT("Matchmaking"), Class, Settings->LobbyWindowZOrder));
 	if (Window && !Window->SetContentClass(ContentClass)) UI->CloseScreen(TEXT("Matchmaking"));
 }
 
@@ -120,7 +120,7 @@ void AASLobbyPlayerController::ClientOpenLobbyService_Implementation(const EASLo
 		if (!UI->GetScreen(TEXT("ModuleMenu"))) Local->GetSubsystem<UASModuleMenuSubsystem>()->ToggleModuleMenu();
 		return;
 	}
-	if (WindowClass && PrepareForModuleMenu()) UI->OpenScreen(TEXT("PrivateCharacterSelection"), WindowClass, 40);
+	if (WindowClass && PrepareForModuleMenu()) UI->OpenScreen(TEXT("PrivateCharacterSelection"), WindowClass, GetDefault<UASFrontendSettings>()->LobbyWindowZOrder);
 }
 
 bool AASLobbyPlayerController::RequestPrivateCharacterChange(const int32 Index)

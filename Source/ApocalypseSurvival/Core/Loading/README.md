@@ -20,6 +20,8 @@ Loading_Proto는 ASLoadingLevelGameMode를 사용하는 독립적인 작은 맵�
 엔진이 내부적으로 사용하는 Seamless Travel의 중간 월드와는 별개입니다.
 `Core/Loading/DA_LoadingDefinition`에서 `Loading Map`, `Default Game Map`, `Timeout Seconds`를 지정합니다.
 맵 참조는 소프트 참조이므로 DA를 읽어도 맵 자체가 로딩되지는 않습니다.
+`Ready Quiet Seconds`, `Minimum Preparation Seconds`, `Match Pawn Wait Seconds`에서 준비 안정화 시간,
+최소 준비 화면 시간, 매치 시작 후 폰 도착 최대 대기를 조정합니다. 기본값은 각각 0.2/0.5/3초입니다.
 `Core/Framework/BP_GameInstance`의 Class Defaults → Loading → `Loading Definition`에 사용할 DA를 연결합니다.
 게임이 사용하는 GameInstance는 이미 이 Blueprint로 연결되어 있습니다. 맵 전환 중에도 같은 DA를 유지합니다.
 로비의 게임 목적지도 DA의 `Default Game Map`을 사용합니다. C++이나 별도 프로젝트 설정에 맵 경로를 중복 지정하지 않습니다.

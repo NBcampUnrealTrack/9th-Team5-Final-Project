@@ -21,8 +21,6 @@ namespace
 {
 	// Read-ahead may use at most this share of the preparation timeout; the rest loads during travel instead of failing.
 	constexpr double PreloadBudgetRatio = 0.6;
-	// After the match starts, keep the screen until the local pawn has arrived, but no longer than this.
-	constexpr double MaxPawnWaitSeconds = 3.0;
 }
 
 void UASLoadingFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -273,6 +271,7 @@ void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
 {
 	const UWorld* World = GetWorld();
 	const bool bPersonalLobby = AASPrivateLobbyGameMode::IsPrivateLobby(World);
+	const auto* Definition = GetLoadingDefinition() ? GetLoadingDefinition() : GetDefault<UASLoadingDefinition>();
 	if (Now - AwaitStartedAt > Timeout)
 	{
 		if (bPersonalLobby)
@@ -297,7 +296,7 @@ void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
 		if (!bReady) MatchStartSeenAt = 0;
 		else if (MatchStartSeenAt == 0) MatchStartSeenAt = Now;
 		// Give newly applied components/animation and their PSOs a quiet frame interval.
-		if (bReady && Now - MatchStartSeenAt >= 0.2) EndAwaitMatchStart(TEXT("personal lobby appearance ready"));
+		if (bReady && Now - MatchStartSeenAt >= FMath::Max(0.f, Definition->ReadyQuietSeconds)) EndAwaitMatchStart(TEXT("personal lobby appearance ready"));
 		else Publish();
 		return;
 	}
@@ -305,7 +304,7 @@ void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
 	if (!GameState || !GameState->HasMatchStarted()) return;
 	if (MatchStartSeenAt == 0) MatchStartSeenAt = Now;
 	const APlayerController* LocalPlayer = GetGameInstance()->GetFirstLocalPlayerController();
-	if ((LocalPlayer && LocalPlayer->GetPawn()) || Now - MatchStartSeenAt >= MaxPawnWaitSeconds)
+	if ((LocalPlayer && LocalPlayer->GetPawn()) || Now - MatchStartSeenAt >= FMath::Max(0.f, Definition->MatchPawnWaitSeconds))
 		EndAwaitMatchStart(TEXT("match started"));
 }
 
@@ -435,11 +434,12 @@ bool UASLoadingFlowSubsystem::Tick(float DeltaSeconds)
 	if (!bReady) { ReadySince = 0; bPreparationReported = false; }
 	else if (ReadySince == 0) ReadySince = Now;
 	// Keep the overlay through a short quiet interval for component registration and PSO submission.
-	if (bReady && Now - ReadySince >= 0.2)
+	const auto* Definition = GetLoadingDefinition() ? GetLoadingDefinition() : GetDefault<UASLoadingDefinition>();
+	if (bReady && Now - ReadySince >= FMath::Max(0.f, Definition->ReadyQuietSeconds))
 	{
 		if (bPreparingInLoadingLevel)
 		{
-			bPreparationReported = Now - StartedAt >= 0.5;
+			bPreparationReported = Now - StartedAt >= FMath::Max(0.f, Definition->MinimumPreparationSeconds);
 			if (bPreparationReported)
 			{
 				Status.Phase = EASLoadingPhase::WaitingForPlayers;

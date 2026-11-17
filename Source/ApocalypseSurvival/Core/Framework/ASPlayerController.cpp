@@ -273,6 +273,16 @@ TArray<FKey> AASPlayerController::GetMappedActionKeys(const UInputAction* Action
 	return Keys;
 }
 
+FKey AASPlayerController::GetAbilityInputKey(FGameplayTag InputTag) const
+{
+	if (AbilityInputConfig)
+		for (const auto& Entry : AbilityInputConfig->AbilityInputActions)
+			if (Entry.InputTag == InputTag)
+				for (const FKey& Key : GetMappedActionKeys(Entry.InputAction))
+					if (Key.IsValid() && !Key.IsGamepadKey()) return Key;
+	return FKey();
+}
+
 bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
 {
 	return GetMappedActionKeys(ToggleInventoryAction).Contains(Key);

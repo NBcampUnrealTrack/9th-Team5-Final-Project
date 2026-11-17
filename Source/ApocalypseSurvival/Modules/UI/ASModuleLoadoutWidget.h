@@ -30,6 +30,7 @@ protected:
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UPanelWidget> SlotsPanel;
  UPROPERTY(BlueprintReadOnly,meta=(BindWidgetOptional)) TObjectPtr<UBorder> DetailsPanel;
  UPROPERTY(EditDefaultsOnly, Category="Modules|UI") TSoftClassPtr<UASModuleEntryWidget> EntryWidgetClass;
+ UPROPERTY(EditDefaultsOnly, Category="Modules|Layout") FMargin EntryPadding = FMargin(0,0,12,12);
  UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Modules|Layout") TEnumAsByte<EOrientation> LayoutOrientation=Orient_Horizontal;
 private:
  UFUNCTION() void Refresh();

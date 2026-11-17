@@ -90,7 +90,7 @@ void UASModuleLoadoutWidget::Refresh()
    if(auto* StackSlot=Cast<UStackBoxSlot>(SlotsPanel->AddChild(Widget)))
    {
     StackSlot->SetHorizontalAlignment(HAlign_Left);StackSlot->SetVerticalAlignment(VAlign_Top);
-    StackSlot->SetPadding(FMargin(0,0,12,12));
+    StackSlot->SetPadding(EntryPadding);
    }
   }
  }

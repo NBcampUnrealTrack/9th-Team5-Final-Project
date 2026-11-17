@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "Engine/LocalPlayer.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 
 namespace
 {
@@ -24,11 +26,16 @@ bool SameModuleType(const FASModuleInstanceData& Left,const FASModuleInstanceDat
 }
 void UASModuleMenuViewModel::Initialize(APlayerController* Player)
 {
- Shutdown(); OwnerController=Player; ObserveSources(); Refresh();
+ Shutdown(); OwnerController=Player;
+ InputSettings = Player && Player->GetLocalPlayer() ? Player->GetLocalPlayer()->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+ if (InputSettings.IsValid()) InputSettings->OnKeyMappingsChanged.AddUObject(this, &ThisClass::Refresh);
+ ObserveSources(); Refresh();
 }
 UWorld* UASModuleMenuViewModel::GetWorld() const { return OwnerController.IsValid()?OwnerController->GetWorld():nullptr; }
 void UASModuleMenuViewModel::Shutdown()
 {
+ if (InputSettings.IsValid()) InputSettings->OnKeyMappingsChanged.RemoveAll(this);
+ InputSettings.Reset();
  if (Collection.IsValid()) Collection->OnCollectionChanged.RemoveDynamic(this,&ThisClass::Refresh);
  if (Modules.IsValid()) Modules->OnLoadoutChanged.RemoveDynamic(this,&ThisClass::Refresh);
  if (Lobby.IsValid()) Lobby->OnLobbyStateChanged.RemoveDynamic(this,&ThisClass::Refresh);
@@ -71,15 +78,20 @@ void UASModuleMenuViewModel::Refresh()
  Presentation.EditVisibility=bCurrentEditable?ESlateVisibility::Visible:ESlateVisibility::Collapsed;
  const int32 TargetSlot=GetEquipTargetSlot();
  const bool bReplacing=CachedEquipped.IsValidIndex(TargetSlot) && !CachedEquipped[TargetSlot].IsEmpty();
+ const auto* Defaults = GetDefault<UASFrontendSettings>();
+ const FText ActionKey = (InputSettings.IsValid() ? InputSettings->GetMenuShortcutKey(EASMenuShortcut::ActivateModule) : Defaults->ModuleActionKey).GetDisplayName();
+ const FText MenuKey = (InputSettings.IsValid() ? InputSettings->GetMenuShortcutKey(EASMenuShortcut::ToggleModules) : Defaults->ModuleMenuKey).GetDisplayName();
  Presentation.EquipLabel=Presentation.bCanEquip?(IsInspectingEquippedSlot()
-  ? NSLOCTEXT("Modules","UnequipSelectedShortcut","[F] 장착 해제") : FText::Format(bReplacing
-  ? NSLOCTEXT("Modules","ReplaceTargetShortcut","[F] 슬롯 {0} 교체")
-  : NSLOCTEXT("Modules","EquipTargetShortcut","[F] 슬롯 {0}에 장착"),FText::AsNumber(TargetSlot+1))):Reason;
+  ? FText::Format(NSLOCTEXT("Modules","UnequipMappedShortcut","[{0}] 장착 해제"),ActionKey) : FText::Format(bReplacing
+  ? NSLOCTEXT("Modules","ReplaceMappedShortcut","[{0}] 슬롯 {1} 교체")
+  : NSLOCTEXT("Modules","EquipMappedShortcut","[{0}] 슬롯 {1}에 장착"),ActionKey,FText::AsNumber(TargetSlot+1))):Reason;
  Presentation.Subtitle=bCurrentEditable?NSLOCTEXT("Modules","LayoutSubtitle","장착 슬롯과 보유 모듈을 비교해 출격을 준비하세요."):NSLOCTEXT("Modules","LayoutLockedSubtitle","이번 출격에 적용된 모듈과 효과를 확인하세요.");
  Presentation.InventoryTitle=bCurrentEditable?NSLOCTEXT("Modules","OwnedGrid","보유 모듈"):NSLOCTEXT("Modules","RunGrid","이번 출격 모듈");
  Presentation.Count=FText::Format(NSLOCTEXT("Modules","OwnedCount","{0}개"),FText::AsNumber(InventoryEntries.Num()));
  Presentation.Status=!Error.IsEmpty()?Error:bCurrentEditable && Profile.IsValid()?Profile->GetModuleSyncMessage():FText::GetEmpty();
- Presentation.Controls=bCurrentEditable?NSLOCTEXT("Modules","SlotRuleControls","슬롯 선택 → 보유 모듈 선택 → F 장착 / 장착 슬롯의 모듈 선택 → F 해제       U / Esc · 닫기"):NSLOCTEXT("Modules","LayoutReadOnly","장착 변경은 로비에서만 가능합니다.       U / Esc · 닫기");
+ Presentation.Controls=bCurrentEditable
+  ? FText::Format(NSLOCTEXT("Modules","MappedControls","슬롯 선택 → 보유 모듈 선택 → {0} 장착 / 장착 슬롯의 모듈 선택 → {0} 해제       {1} / Esc · 닫기"),ActionKey,MenuKey)
+  : FText::Format(NSLOCTEXT("Modules","MappedReadOnly","장착 변경은 로비에서만 가능합니다.       {0} / Esc · 닫기"),MenuKey);
  UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Presentation);
  OnChanged.Broadcast();
 }

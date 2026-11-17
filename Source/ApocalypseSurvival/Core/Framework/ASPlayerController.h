@@ -96,6 +96,7 @@ public:
 	/** UI closes with the same remapped action key used to open it. */
 	bool IsInventoryToggleKey(FKey Key) const;
 	FKey GetQuickSlotKey(int32 SlotIndex) const;
+	UFUNCTION(BlueprintPure, Category="Input") FKey GetAbilityInputKey(FGameplayTag InputTag) const;
 
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	UASPlayerAttackMoveComponent* GetAttackMoveComponent() const { return AttackMoveComponent; }

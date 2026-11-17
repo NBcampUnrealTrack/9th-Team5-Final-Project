@@ -64,6 +64,8 @@ View Bindings에는 표시 데이터만 연결한다. C++이 런타임 모델을
 관련 자동화 테스트 소스와 전용 테스트 저장파일은 사용자 요청으로 정리했다.
 
 `BindWidget`로 연결된 위젯 이름은 기능 연결에 사용된다. 이름을 바꾸려면 C++ 선언도 함께 변경한다.
+공용 창 클래스·로스터·표시 순서는 Project Settings > Game > Frontend에서 설정한다.
+모듈 열기/닫기와 장착/해제는 키 바인딩 화면에서 변경할 수 있고 안내 문구도 실제 키를 따라 갱신된다.
 상위 레이아웃이나 자식 장식 위젯은 자유롭게 변경할 수 있다.
 동적 목록에서 사용할 항목 WBP는 Class Defaults의 Entry Widget Class에서 바꿀 수 있다.
 모듈 격자 열 수는 `WBP_ModuleMenu`의 Inventory Columns로, 빈 칸을 포함한 최소 표시 수는 Minimum Inventory Cells로 설정한다.

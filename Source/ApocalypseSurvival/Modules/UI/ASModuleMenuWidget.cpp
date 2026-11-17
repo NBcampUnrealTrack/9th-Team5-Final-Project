@@ -8,6 +8,7 @@
 #include "Components/Button.h"
 #include "Components/UniformGridPanel.h"
 #include "Engine/LocalPlayer.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 UASModuleMenuWidget::UASModuleMenuWidget(const FObjectInitializer& Initializer):Super(Initializer)
 {
  SetIsFocusable(true);
@@ -77,7 +78,9 @@ void UASModuleMenuWidget::Close() { if(auto* Local=GetOwningLocalPlayer()) Local
 FReply UASModuleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Event)
 {
  if (Event.GetKey()==EKeys::Escape && !Event.IsRepeat()) { Close(); return FReply::Handled(); }
- if(Event.GetKey()==EKeys::F && !Event.IsControlDown() && !Event.IsAltDown() && !Event.IsShiftDown() && !Event.IsCommandDown())
+ const auto* Settings = GetOwningLocalPlayer() ? GetOwningLocalPlayer()->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+ const FKey ActionKey = Settings ? Settings->GetMenuShortcutKey(EASMenuShortcut::ActivateModule) : GetDefault<UASFrontendSettings>()->ModuleActionKey;
+ if(Event.GetKey()==ActionKey && !Event.IsControlDown() && !Event.IsAltDown() && !Event.IsShiftDown() && !Event.IsCommandDown())
  { if(!Event.IsRepeat()) Equip(); return FReply::Handled(); }
  return Super::NativeOnPreviewKeyDown(Geometry,Event);
 }

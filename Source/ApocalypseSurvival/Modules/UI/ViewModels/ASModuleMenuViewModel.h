@@ -10,6 +10,7 @@ class UASModuleComponent;
 class UASModuleCollectionSubsystem;
 class UASPlayerProfileComponent;
 class UASModuleEntryViewModel;
+class UASLocalSettingsSubsystem;
 DECLARE_MULTICAST_DELEGATE(FASModuleMenuChanged);
 USTRUCT(BlueprintType)
 struct FASModuleMenuPresentation
@@ -62,6 +63,7 @@ private:
  TWeakObjectPtr<UASModuleComponent> Modules;
  TWeakObjectPtr<AASLobbyGameState> Lobby;
  TWeakObjectPtr<UASPlayerProfileComponent> Profile;
+ TWeakObjectPtr<UASLocalSettingsSubsystem> InputSettings;
  TArray<FASModuleInstanceData> CachedAvailable;
  TArray<FASModuleInstanceData> CachedEquipped;
  bool bCurrentEditable=false;

@@ -1,4 +1,8 @@
 #include "Core/UI/ASPrivateLobbyPanelWidget.h"
+#include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/WorldSettings.h"
 #include "Core/UI/ASLobbyCharacterEntryWidget.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
@@ -22,8 +26,6 @@
 
 UASPrivateLobbyPanelWidget::UASPrivateLobbyPanelWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
-	static ConstructorHelpers::FObjectFinder<UASCharacterRoster> Asset(TEXT("/Game/ApocalypseSurvival/Data/Player/Characters/DA_CharacterRoster.DA_CharacterRoster"));
-	if (Asset.Succeeded()) Roster = Asset.Object;
 	CharacterEntryClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_LobbyCharacterEntry.WBP_LobbyCharacterEntry_C"));
 }
 
@@ -37,7 +39,12 @@ void UASPrivateLobbyPanelWidget::NativeConstruct()
 	if (ApplyButton) ApplyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ApplyCharacter);
 	if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
 		Player->OnPrivateCharacterApplied.AddUObject(this, &ThisClass::HandleCharacterApplied);
+	if (const auto* Local = GetOwningLocalPlayer())
+		Local->GetSubsystem<UASLocalSettingsSubsystem>()->OnKeyMappingsChanged.AddUObject(this, &ThisClass::RefreshCharacter);
 	const AASPrivateLobbyGameMode* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>();
+	if (!Mode && GetWorld()->GetWorldSettings()->DefaultGameMode)
+		Mode = Cast<AASPrivateLobbyGameMode>(GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject());
+	Roster = GetDefault<UASFrontendSettings>()->CharacterRoster.LoadSynchronous();
 	if (Mode && Mode->GetCharacterRoster()) Roster = Mode->GetCharacterRoster();
 	if (Roster)
 	{
@@ -52,6 +59,7 @@ void UASPrivateLobbyPanelWidget::NativeConstruct()
 void UASPrivateLobbyPanelWidget::NativeDestruct()
 {
 	if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>()) Player->OnPrivateCharacterApplied.RemoveAll(this);
+	if (const auto* Local = GetOwningLocalPlayer()) Local->GetSubsystem<UASLocalSettingsSubsystem>()->OnKeyMappingsChanged.RemoveAll(this);
 	Super::NativeDestruct();
 }
 
@@ -66,7 +74,7 @@ void UASPrivateLobbyPanelWidget::BuildCharacterList()
 		const auto* Character = Roster->GetCharacterAt(Index);
 		if (!Character || !Character->CharacterClass) continue;
 		auto* Entry = CreateWidget<UASLobbyCharacterEntryWidget>(GetOwningPlayer(), Class);
-		CharacterList->AddChildToVerticalBox(Entry)->SetPadding(FMargin(0, 0, 0, 8));
+		CharacterList->AddChildToVerticalBox(Entry)->SetPadding(CharacterEntryPadding);
 		Entry->SetCharacter(Character, Index);
 		Entry->OnChosen.AddUObject(this, &ThisClass::SelectCharacter);
 		Entries.Add(Entry);
@@ -124,10 +132,21 @@ void UASPrivateLobbyPanelWidget::RefreshCharacter()
 	}
 	if (AbilityNameText) AbilityNameText->SetText(Character ? Character->AbilityName : FText::GetEmpty());
 	FString Skills;
+	const auto* InputPlayer = GetOwningPlayer<AASPlayerController>();
+	const auto KeyLabel = [InputPlayer](FGameplayTag Tag, const FText& LegacyLabel)
+	{
+		if (!Tag.IsValid() || !InputPlayer) return LegacyLabel.ToString();
+		const FKey Key = InputPlayer->GetAbilityInputKey(Tag);
+		return Key.IsValid() ? Key.GetDisplayName().ToString() : NSLOCTEXT("MenuInput", "Unbound", "미지정").ToString();
+	};
 	if (Character) for (const auto& Skill : Character->SkillDisplays)
 	{
 		if (!Skills.IsEmpty()) Skills += TEXT("\n\n");
-		Skills += Skill.Key.IsEmpty() ? Skill.Name.ToString() : Skill.Key.ToString() + TEXT("  ·  ") + Skill.Name.ToString();
+		// Old entries store Q/W/E/R as text. Resolve registered tags without changing existing assets.
+		const FGameplayTag Tag = Skill.InputTag.IsValid() ? Skill.InputTag
+			: FGameplayTag::RequestGameplayTag(FName(*(TEXT("InputTag.Skill.") + Skill.Key.ToString())), false);
+		const FString Key = KeyLabel(Tag, Skill.Key);
+		Skills += Key.IsEmpty() ? Skill.Name.ToString() : Key + TEXT("  ·  ") + Skill.Name.ToString();
 		if (!Skill.Description.IsEmpty()) Skills += TEXT("\n") + Skill.Description.ToString();
 	}
 	if (Character && Skills.IsEmpty() && Character->CharacterAbilitySet)
@@ -136,12 +155,9 @@ void UASPrivateLobbyPanelWidget::RefreshCharacter()
 			const auto* Ability = Entry.Ability ? Cast<UASSkillAbility>(Entry.Ability->GetDefaultObject()) : nullptr;
 			const auto* Data = Ability ? Ability->GetSkillData() : nullptr;
 			if (!Data || Data->DisplayName.IsEmpty()) continue;
-			const TCHAR* Key = Entry.InputTag == ASGameplayTags::InputTag_Skill_Q ? TEXT("Q")
-				: Entry.InputTag == ASGameplayTags::InputTag_Skill_W ? TEXT("W")
-				: Entry.InputTag == ASGameplayTags::InputTag_Skill_E ? TEXT("E")
-				: Entry.InputTag == ASGameplayTags::InputTag_Skill_R ? TEXT("R") : TEXT("");
+			const FString Key = KeyLabel(Entry.InputTag, FText::GetEmpty());
 			if (!Skills.IsEmpty()) Skills += TEXT("\n\n");
-			Skills += FString(Key).IsEmpty() ? Data->DisplayName.ToString() : FString(Key) + TEXT("  ·  ") + Data->DisplayName.ToString();
+			Skills += Key.IsEmpty() ? Data->DisplayName.ToString() : Key + TEXT("  ·  ") + Data->DisplayName.ToString();
 			if (!Data->Description.IsEmpty()) Skills += TEXT("\n") + Data->Description.ToString();
 		}
 	if (SkillDetailsText) SkillDetailsText->SetText(FText::FromString(Skills));

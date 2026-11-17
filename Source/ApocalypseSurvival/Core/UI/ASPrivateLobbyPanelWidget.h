@@ -46,6 +46,8 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UVerticalBox> CharacterList;
 	UPROPERTY(EditDefaultsOnly, Category = "PrivateLobby|UI")
 	TSoftClassPtr<UASLobbyCharacterEntryWidget> CharacterEntryClass;
+	UPROPERTY(EditDefaultsOnly, Category = "PrivateLobby|Layout")
+	FMargin CharacterEntryPadding = FMargin(0, 0, 0, 8);
 private:
 	UPROPERTY() TObjectPtr<const UASCharacterRoster> Roster;
 	void CycleCharacter(int32 Direction);

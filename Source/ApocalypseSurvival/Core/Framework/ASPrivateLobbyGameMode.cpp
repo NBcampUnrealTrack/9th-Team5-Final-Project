@@ -1,4 +1,5 @@
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
@@ -20,8 +21,7 @@ AASPrivateLobbyGameMode::AASPrivateLobbyGameMode()
 	bUseMatchCharacterSelection = false;
 	PlayerStateClass = AASPlayerState::StaticClass();
 	PlayerControllerClass = AASLobbyPlayerController::StaticClass();
-	static ConstructorHelpers::FObjectFinder<UASCharacterRoster> Roster(TEXT("/Game/ApocalypseSurvival/Data/Player/Characters/DA_CharacterRoster.DA_CharacterRoster"));
-	if (Roster.Succeeded()) CharacterRoster = Roster.Object;
+	CharacterRoster = GetDefault<UASFrontendSettings>()->CharacterRoster.LoadSynchronous();
 	DefaultPawnClass = nullptr;
 }
 
