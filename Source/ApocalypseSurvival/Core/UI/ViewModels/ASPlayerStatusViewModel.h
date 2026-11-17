@@ -9,6 +9,8 @@ class UTexture2D;
 class UAbilitySystemComponent;
 class UASProgressionComponent;
 struct FOnAttributeChangeData;
+struct FStreamableHandle;
+class AASPlayerState;
 
 /** 플레이어 초상화, 레벨, 체력, 마나 및 스태미나 표시용 MVVM 데이터 모델이다. */
 UCLASS(BlueprintType)
@@ -28,6 +30,7 @@ public:
 	/** 등록한 GAS 델리게이트를 해제한다. 위젯 또는 플레이어가 사라질 때 호출한다. */
 	UFUNCTION(BlueprintCallable, Category = "HUD|Player Status")
 	void Deinitialize();
+	virtual void BeginDestroy() override;
 
 	UFUNCTION(BlueprintCallable, Category = "HUD|Player Status")
 	void SetHealth(float InCurrentHealth, float InMaxHealth);
@@ -126,6 +129,10 @@ private:
 	void HandleExpChanged(int32 CurrentExp, int32 ExpToNextLevel);
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
+	void RefreshPortrait();
+	TWeakObjectPtr<AASPlayerState> PortraitPlayerState;
+	FDelegateHandle CharacterDefinitionChangedHandle;
+	TSharedPtr<FStreamableHandle> PortraitLoadHandle;
 	TWeakObjectPtr<UASProgressionComponent> ProgressionComponent;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;
