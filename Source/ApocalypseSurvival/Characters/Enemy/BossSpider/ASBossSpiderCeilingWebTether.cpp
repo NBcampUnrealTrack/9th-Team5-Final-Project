@@ -26,8 +26,8 @@ AASBossSpiderCeilingWebTether::AASBossSpiderCeilingWebTether()
     WebStrand->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     WebStrand->SetCanEverAffectNavigation(false);
     WebStrand->SetCastShadow(false);
-    WebStrand->SetStartScale(FVector2D(0.03f), false);
-    WebStrand->SetEndScale(FVector2D(0.03f), false);
+    WebStrand->SetStartScale(FVector2D(0.055f), false);
+    WebStrand->SetEndScale(FVector2D(0.045f), false);
     WebStrand->SetVisibility(false, true);
 
     static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -37,7 +37,7 @@ AASBossSpiderCeilingWebTether::AASBossSpiderCeilingWebTether()
     }
 
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> WebMaterial(
-        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/Web/M_BossSpider_WebStrand.M_BossSpider_WebStrand"));
+        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/Web/M_BossSpider_HangingWebStrand.M_BossSpider_HangingWebStrand"));
     if (WebMaterial.Succeeded())
     {
         WebStrand->SetMaterial(0, WebMaterial.Object);
@@ -105,9 +105,16 @@ void AASBossSpiderCeilingWebTether::UpdateWebStrand()
 
     const FVector LocalStart = TailLocation - TetherCenter;
     const FVector LocalEnd = CeilingAnchor - TetherCenter;
-    const FVector Direction = (LocalEnd - LocalStart).GetSafeNormal();
-    const float TangentLength = FMath::Max(100.0f, FVector::Distance(LocalStart, LocalEnd) * 0.5f);
-    const FVector Tangent = Direction * TangentLength;
+    const FVector Tangent = LocalEnd - LocalStart;
+    if (Tangent.IsNearlyZero())
+    {
+        WebStrand->SetVisibility(false, true);
+        return;
+    }
+
+    // Spline meshes build their cross-section from the tangent and up direction.
+    const bool bNearVertical = FMath::Abs(Tangent.GetSafeNormal().Z) > 0.9;
+    WebStrand->SetSplineUpDir(bNearVertical ? FVector::ForwardVector : FVector::UpVector, false);
     WebStrand->SetStartAndEnd(LocalStart, Tangent, LocalEnd, Tangent, true);
     WebStrand->SetVisibility(true, true);
 }
