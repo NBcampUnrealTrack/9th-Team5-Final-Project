@@ -165,7 +165,7 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
 	TSoftClassPtr<AASMonsterCharacter> BossClass = TSoftClassPtr<AASMonsterCharacter>(
-		FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Blueprints/BP_BossMonster.BP_BossMonster_C")));
+		FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/BP_BossSpider.BP_BossSpider_C")));
 
 	UPROPERTY(Transient)
 	TObjectPtr<AASMonsterCharacter> ActiveBoss;
