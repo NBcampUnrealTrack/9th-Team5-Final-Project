@@ -2,7 +2,7 @@
 
 이 시스템은 목적지 맵 말고는 에셋을 로딩하지 않습니다. 각 기능이 기존 비동기 로딩 코드를 그대로 사용하고,
 공용 화면에는 준비 작업의 시작·완료·실패만 알려줍니다. 에셋 참조와 로딩 핸들 수명도 호출자가 관리합니다.
-기본 실행 맵은 MainMenu_Proto이며, 로비의 게임 시작은 실제 Loading_Proto 레벨을 거칩니다.
+기본 실행 맵은 MainMenu_Hub_Proto이며, 메인메뉴→개인 로비 및 로비→게임 시작은 실제 Loading_Proto 레벨을 거칩니다.
 로딩 프로필이나 RequiredAssets 목록을 등록할 필요는 없습니다.
 
 ```text
@@ -85,7 +85,11 @@ OnLoadingStarted
 
 로비의 게임 시작은 설정에서 결정한 목적지로 `TravelThroughLoadingLevel(DestinationMap)`을 호출합니다.
 새로운 게임 진입 경로도 서버에서 이 API를 사용하면 로딩 레벨을 거칩니다.
-일반 OpenLevel / ServerTravel 및 메뉴·로비 진입에는 로딩 UI를 자동 표시하지 않습니다.
+일반 OpenLevel / ServerTravel에는 로딩 UI를 자동 표시하지 않습니다.
+허브 메인메뉴의 게임 시작은 `TravelThroughLoadingLevel(PrivateLobbyMap)`을 명시적으로 호출합니다.
+개인 로비 목적지는 매치 시작 대신 로컬 플레이어의 소유 캐릭터 외형 메시와 애니메이션 적용,
+현재 제출된 PSO 준비 완료를 기다립니다. 준비 상태가 0.2초간 유지되면 로딩 화면을 닫고,
+준비 제한 시간을 넘으면 실패 안내와 메뉴 복귀 버튼을 유지합니다. 온라인 방은 생성하지 않습니다.
 로딩 레벨의 GameState가 목적지와 여행 ID를 복제하고 소유 PlayerController가 로컬 준비 결과를 서버에 알립니다.
 서버 준비와 모든 참가자의 응답이 확인되기 전에는 목적지 ServerTravel을 실행하지 않습니다.
 실패·접속 종료·제한 시간 초과 시 게임으로 진행하지 않고 실패 화면을 유지합니다.

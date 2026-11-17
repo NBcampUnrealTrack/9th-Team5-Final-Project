@@ -9,6 +9,8 @@
 #include "ShaderPipelineCache.h"
 #include "Core/Loading/ASLoadingDefinition.h"
 #include "Core/Framework/ASGameInstance.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -269,14 +271,36 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 
 void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
 {
+	const UWorld* World = GetWorld();
+	const bool bPersonalLobby = AASPrivateLobbyGameMode::IsPrivateLobby(World);
 	if (Now - AwaitStartedAt > Timeout)
 	{
+		if (bPersonalLobby)
+		{
+			bAwaitingMatchStart = false;
+			Fail(NSLOCTEXT("ASLoading", "LobbyAppearanceTimeout", "캐릭터 준비 시간이 초과되었습니다. 메인메뉴로 돌아가 다시 시도해 주세요."));
+			return;
+		}
 		EndAwaitMatchStart(TEXT("timed out waiting for the match to start"));
 		return;
 	}
-	const UWorld* World = GetWorld();
 	// The transition world carries the loading level's game state; only the destination's state counts.
 	if (!World || World->IsInSeamlessTravel() || NormalizeMapName(World->GetOutermost()->GetName()) != AwaitDestination) return;
+	if (bPersonalLobby)
+	{
+		Status.Title = NSLOCTEXT("ASLoading", "PersonalLobby", "로비 준비 중");
+		Status.Message = NSLOCTEXT("ASLoading", "LobbyAppearance", "캐릭터를 준비하고 있습니다.");
+		Status.PendingPSOs = FShaderPipelineCache::NumPrecompilesRemaining();
+		const auto* Player = GetGameInstance()->GetFirstLocalPlayerController();
+		const auto* Character = Player ? Cast<AASPlayerCharacter>(Player->GetPawn()) : nullptr;
+		const bool bReady = World->HasBegunPlay() && Character && Character->IsVisualReady() && Status.PendingPSOs == 0;
+		if (!bReady) MatchStartSeenAt = 0;
+		else if (MatchStartSeenAt == 0) MatchStartSeenAt = Now;
+		// Give newly applied components/animation and their PSOs a quiet frame interval.
+		if (bReady && Now - MatchStartSeenAt >= 0.2) EndAwaitMatchStart(TEXT("personal lobby appearance ready"));
+		else Publish();
+		return;
+	}
 	const AGameStateBase* GameState = World->GetGameState();
 	if (!GameState || !GameState->HasMatchStarted()) return;
 	if (MatchStartSeenAt == 0) MatchStartSeenAt = Now;

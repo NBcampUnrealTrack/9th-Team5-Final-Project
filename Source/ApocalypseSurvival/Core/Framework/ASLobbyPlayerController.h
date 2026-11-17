@@ -56,7 +56,6 @@ protected:
 	TSubclassOf<UASCharacterSelectWidget> CharacterSelectWidgetClass;
 
 private:
-	friend class FASPrivateLobbyTest;
 	UFUNCTION(Server, Reliable)
 	void ServerChangePrivateCharacter(int32 Index, int32 RequestId);
 	UFUNCTION(Client, Reliable)
