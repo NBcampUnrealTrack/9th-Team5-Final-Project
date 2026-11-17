@@ -368,6 +368,20 @@ void FASMonsterRequestPatternByIdTask::ExitState(FStateTreeExecutionContext& Con
 	}
 }
 
+EStateTreeRunStatus FASEliteSelectPatternTask::EnterState(FStateTreeExecutionContext& Context,
+	const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	const UASMonsterCombatComponent* Combat = InstanceData.CombatComponent;
+	const UASMonsterTargetingComponent* Targeting = InstanceData.TargetingComponent;
+	InstanceData.SelectedPatternId = IsValid(Combat) && IsValid(Targeting)
+		? Combat->SelectElitePattern(Targeting->GetTargetActor())
+		: FGameplayTag();
+
+	// 같은 상태의 Request Task가 실행과 상태 완료를 맡는다.
+	return EStateTreeRunStatus::Running;
+}
+
 EStateTreeRunStatus FASBossSpiderSelectExecutablePatternTask::EnterState(
 	FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {

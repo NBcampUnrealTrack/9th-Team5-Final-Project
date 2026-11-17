@@ -5,6 +5,8 @@
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "GameFramework/Character.h"
 #include "GameplayEffectTypes.h"
+#include "Skills/ASSkillEventNotify.h"
+#include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
 UASMonsterPatternAbility::UASMonsterPatternAbility()
@@ -130,6 +132,48 @@ bool UASMonsterPatternAbility::PlayPresentationMontage(UAnimMontage* Montage, co
 	bPresentationMontageStarted = true;
 	ActivePresentationMontage = Montage;
 	return true;
+}
+
+bool UASMonsterPatternAbility::ResolvePresentationHitDelay(const UAnimMontage* Montage,
+	const FName StartSection, const float PlayRate, float& OutDelay)
+{
+	OutDelay = 0.0f;
+	if (!Montage)
+	{
+		return false;
+	}
+
+	float StartTime = 0.0f;
+	if (!StartSection.IsNone())
+	{
+		const int32 SectionIndex = Montage->GetSectionIndex(StartSection);
+		if (SectionIndex == INDEX_NONE)
+		{
+			return false;
+		}
+		float EndTime = 0.0f;
+		Montage->GetSectionStartAndEndTime(SectionIndex, StartTime, EndTime);
+	}
+
+	float HitTime = MAX_flt;
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		const UASSkillEventNotify* Notify = Cast<UASSkillEventNotify>(Event.Notify);
+		const float TriggerTime = Event.GetTriggerTime();
+		if (Notify && Notify->GetEventTag().MatchesTagExact(ASGameplayTags::Event_Skill_Hit)
+			&& TriggerTime + KINDA_SMALL_NUMBER >= StartTime)
+		{
+			HitTime = FMath::Min(HitTime, TriggerTime);
+		}
+	}
+
+	if (HitTime == MAX_flt)
+	{
+		return false;
+	}
+
+	OutDelay = (HitTime - StartTime) / FMath::Max(0.01f, FMath::Abs(PlayRate * Montage->RateScale));
+	return OutDelay > KINDA_SMALL_NUMBER;
 }
 
 bool UASMonsterPatternAbility::JumpPresentationMontageSection(const FName SectionName)

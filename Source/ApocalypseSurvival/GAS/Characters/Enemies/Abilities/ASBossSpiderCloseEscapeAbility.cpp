@@ -1,14 +1,22 @@
 #include "GAS/Characters/Enemies/Abilities/ASBossSpiderCloseEscapeAbility.h"
 
 #include "AIController.h"
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "AbilitySystemComponent.h"
+#include "Animation/AnimMontage.h"
+#include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Components/CapsuleComponent.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Engine/World.h"
+#include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/RootMotionSource.h"
 #include "GameplayAbilitySpec.h"
+#include "GameplayEffect.h"
+#include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
 UASBossSpiderCloseEscapeAbility::UASBossSpiderCloseEscapeAbility()
@@ -36,6 +44,18 @@ void UASBossSpiderCloseEscapeAbility::ActivateAbility(const FGameplayAbilitySpec
 		return;
 	}
 
+	if (ConfigSnapshot.CounterMontage)
+	{
+		const UCharacterMovementComponent* Movement = Monster->GetCharacterMovement();
+		float HitDelay = 0.0f;
+		if (!Movement || !Movement->IsMovingOnGround() || !ConfigSnapshot.CounterDamageEffectClass
+			|| !ResolvePresentationHitDelay(ConfigSnapshot.CounterMontage.Get(), NAME_None, 1.0f, HitDelay))
+		{
+			FinishComboStep(true);
+			return;
+		}
+	}
+
 	ActiveConfig = ConfigSnapshot;
 	EscapeTarget = Target;
 	if (!ResolveSafeTravel(*Monster, *Target)
@@ -53,6 +73,14 @@ void UASBossSpiderCloseEscapeAbility::ActivateAbility(const FGameplayAbilitySpec
 	{
 		CancelEscape();
 		return;
+	}
+
+	if (ActiveConfig.CounterMontage)
+	{
+		if (UASMonsterCombatComponent* Combat = Monster->GetCombatComponent())
+		{
+			Combat->ConsumeCloseEscapePressure(ActiveConfig.EscapeCooldown);
+		}
 	}
 
 	Monster->GetWorldTimerManager().SetTimer(FacingTimerHandle, this,
@@ -217,6 +245,13 @@ void UASBossSpiderCloseEscapeAbility::BeginRecovery()
 		}
 		Movement->StopMovementImmediately();
 	}
+	if (ActiveConfig.CounterMontage)
+	{
+		CounterLandingDeadline = Monster->GetWorld()->GetTimeSeconds() + 1.0;
+		TryStartLandingCounter();
+		return;
+	}
+
 	RestoreCharacterMovement();
 	if (ActiveConfig.RecoveryTime <= 0.0f)
 	{
@@ -226,6 +261,126 @@ void UASBossSpiderCloseEscapeAbility::BeginRecovery()
 
 	Monster->GetWorldTimerManager().SetTimer(RecoveryTimerHandle, this,
 		&ThisClass::FinishEscape, ActiveConfig.RecoveryTime, false);
+}
+
+void UASBossSpiderCloseEscapeAbility::TryStartLandingCounter()
+{
+	AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+	UCharacterMovementComponent* Movement = Monster ? Monster->GetCharacterMovement() : nullptr;
+	UWorld* World = Monster ? Monster->GetWorld() : nullptr;
+	if (!Movement || !World || Monster->IsDead() || !IsActive())
+	{
+		CancelEscape();
+		return;
+	}
+
+	if (!Movement->IsMovingOnGround())
+	{
+		if (World->GetTimeSeconds() >= CounterLandingDeadline)
+		{
+			CancelEscape();
+			return;
+		}
+		World->GetTimerManager().SetTimer(RecoveryTimerHandle, this,
+			&ThisClass::TryStartLandingCounter, 0.02f, false);
+		return;
+	}
+
+	RestoreCharacterMovement();
+	UAnimMontage* Montage = ActiveConfig.CounterMontage.Get();
+	float HitDelay = 0.0f;
+	if (!ResolvePresentationHitDelay(Montage, NAME_None, 1.0f, HitDelay))
+	{
+		CancelEscape();
+		return;
+	}
+	const float PlayRate = FMath::Clamp(HitDelay / 0.45f, 0.01f, 1.0f);
+	HitDelay /= PlayRate;
+
+	// 도약 중 유지한 정면을 그대로 예고한다. 이후 이동하는 플레이어를 다시 조준하지 않는다.
+	ApplyLockedFacing();
+	const FTransform IndicatorTransform(LockedFacing.Rotation(), Monster->GetActorLocation());
+	AASMonsterAttackIndicatorActor* Indicator = World->SpawnActorDeferred<AASMonsterAttackIndicatorActor>(
+		AASMonsterAttackIndicatorActor::StaticClass(), IndicatorTransform, Monster, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Indicator)
+	{
+		CancelEscape();
+		return;
+	}
+	CounterIndicator = Indicator;
+	Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Sector, ActiveConfig.CounterRadius,
+		0.0f, 0.0f, HitDelay, ActiveConfig.CounterAngleDegrees);
+	Indicator->FinishSpawning(IndicatorTransform);
+
+	CounterHitEventTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
+		this, ASGameplayTags::Event_Skill_Hit, nullptr, true, true);
+	if (!CounterHitEventTask)
+	{
+		CancelEscape();
+		return;
+	}
+	CounterHitEventTask->EventReceived.AddDynamic(this, &ThisClass::HandleCounterHit);
+	CounterHitEventTask->ReadyForActivation();
+
+	if (!PlayPresentationMontage(Montage, PlayRate))
+	{
+		CancelEscape();
+		return;
+	}
+
+	const float MontageDuration = Montage->GetPlayLength() / FMath::Max(0.01f, FMath::Abs(PlayRate * Montage->RateScale));
+	World->GetTimerManager().SetTimer(RecoveryTimerHandle, this, &ThisClass::FinishEscape,
+		MontageDuration + FMath::Max(0.0f, ActiveConfig.RecoveryTime), false);
+}
+
+void UASBossSpiderCloseEscapeAbility::HandleCounterHit(FGameplayEventData Payload)
+{
+	(void)Payload;
+	AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!IsActive() || !IsValid(Monster) || Monster->IsDead() || !ASC || !ASC->IsAnimatingAbility(this)
+		|| ASC->GetCurrentMontage() != ActiveConfig.CounterMontage.Get())
+	{
+		return;
+	}
+
+	ClearCounterIndicator();
+	UASCombatTargetSubsystem* CombatTargets = Monster->GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
+	const FGameplayEffectSpecHandle DamageSpec = MakeOutgoingGameplayEffectSpec(
+		ActiveConfig.CounterDamageEffectClass, GetAbilityLevel());
+	if (!CombatTargets || !DamageSpec.IsValid())
+	{
+		return;
+	}
+	const float AttackPower = ASC->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
+	DamageSpec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage,
+		-FMath::Max(0.0f, AttackPower * ActiveConfig.CounterAttackPowerScale));
+
+	FASCombatTargetQuery Query;
+	Query.Shape = EASCombatTargetShape::Cone;
+	Query.SearchOrigin = Monster->GetActorLocation();
+	Query.Direction = LockedFacing;
+	Query.SearchRadius = ActiveConfig.CounterRadius;
+	Query.AngleDegrees = ActiveConfig.CounterAngleDegrees;
+	Query.Instigator = Monster;
+	Query.Domain = EASCombatTargetDomain::ActorOnly;
+	Query.bCanHitPlayers = true;
+
+	FASCombatImpactContext ImpactContext;
+	ImpactContext.Preset = EASImpactPreset::Standard;
+	ImpactContext.HitLocation = Query.SearchOrigin;
+	ImpactContext.HitDirection = LockedFacing;
+	CombatTargets->ResolveAndApply(Query, MakeArrayView(&DamageSpec, 1), ImpactContext);
+}
+
+void UASBossSpiderCloseEscapeAbility::ClearCounterIndicator()
+{
+	if (AASMonsterAttackIndicatorActor* Indicator = CounterIndicator.Get())
+	{
+		Indicator->Destroy();
+	}
+	CounterIndicator.Reset();
 }
 
 void UASBossSpiderCloseEscapeAbility::FinishEscape()
@@ -251,6 +406,14 @@ void UASBossSpiderCloseEscapeAbility::CleanupEscape(const bool bWasCancelled)
 		return;
 	}
 	bCleanupComplete = true;
+
+	ClearCounterIndicator();
+	if (CounterHitEventTask)
+	{
+		CounterHitEventTask->EndTask();
+		CounterHitEventTask = nullptr;
+	}
+	CounterLandingDeadline = 0.0;
 
 	if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter()))
 	{
@@ -313,6 +476,10 @@ void UASBossSpiderCloseEscapeAbility::RestoreCharacterMovement()
 		return;
 	}
 
-	Movement->SetMovementMode(PreviousMovementMode, PreviousCustomMovementMode);
+	// 도약 반격이 공중에서 취소되면 중력이 계속 적용되어 자연스럽게 착지한다.
+	if (!ActiveConfig.CounterMontage || !Movement->IsFalling())
+	{
+		Movement->SetMovementMode(PreviousMovementMode, PreviousCustomMovementMode);
+	}
 	bMovementModeChanged = false;
 }

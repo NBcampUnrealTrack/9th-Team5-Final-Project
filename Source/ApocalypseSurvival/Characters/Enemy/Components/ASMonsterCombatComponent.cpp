@@ -5,6 +5,7 @@
 #include "Characters/Enemy/ASMonsterCharacter.h" // 추가됨: 체력 조회를 위한 몬스터 캐릭터 헤더
 #include "GAS/Attributes/ASHealthAttributeSet.h" // 추가됨: 체력 AttributeSet 헤더
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Abilities/GameplayAbilityTypes.h"
@@ -60,6 +61,11 @@ void UASMonsterCombatComponent::ConfigurePatterns(const TArray<FASMonsterPattern
 	bPatternFacingPreparationActive = false;
 	ResetTacticalMovementHistory();
 	ResetCloseEscapePressure();
+	CloseCounterPatternIndex = AttackPatterns.IndexOfByPredicate([](const FASMonsterPatternEntry& Pattern)
+	{
+		const FASBossSpiderCloseEscapeConfig* Config = Pattern.RuntimeConfig.GetPtr<FASBossSpiderCloseEscapeConfig>();
+		return Pattern.bEnabled && Pattern.AbilityClass && Config && Config->CounterMontage;
+	});
 	EnsureAbilityEndedBinding();
 
     for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
@@ -142,6 +148,17 @@ void UASMonsterCombatComponent::UpdateCloseEscapePressure(AActor* Target,
 		&& CurrentTime - ClosePressureStartTime >= FMath::Max(0.0f, RequiredDuration))
 	{
 		bCloseEscapeReady = true;
+	}
+}
+
+void UASMonsterCombatComponent::UpdateConfiguredCloseCounterPressure(AActor* Target)
+{
+	if (AttackPatterns.IsValidIndex(CloseCounterPatternIndex))
+	{
+		const FASBossSpiderCloseEscapeConfig& Config =
+			AttackPatterns[CloseCounterPatternIndex].RuntimeConfig.Get<FASBossSpiderCloseEscapeConfig>();
+		UpdateCloseEscapePressure(Target, Config.PressureEnterDistance, Config.PressureExitDistance,
+			Config.RequiredPressureDuration);
 	}
 }
 
@@ -240,7 +257,7 @@ bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutR
         }
 
         const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
-        if (!Pattern.bEnabled || Pattern.SelectionWeight <= 0.0f
+        if (!Pattern.bEnabled || !Pattern.bUseForAutonomousApproach || Pattern.SelectionWeight <= 0.0f
             || !PatternRuntime[PatternIndex].AbilityHandle.IsValid())
         {
             continue;
@@ -350,6 +367,56 @@ bool UASMonsterCombatComponent::CanRequestPatternById(FGameplayTag PatternId, co
     }
 
     return CanRequestPatternAtIndex(FindPatternIndexById(PatternId), Target, false);
+}
+
+FGameplayTag UASMonsterCombatComponent::SelectElitePattern(const AActor* Target) const
+{
+	FGameplayTag SelectedPatternId;
+	int32 BestPriority = 0;
+	for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
+	{
+		const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
+		if (Pattern.EliteSelectionPriority > BestPriority && CanRequestPatternAtIndex(PatternIndex, Target, false))
+		{
+			BestPriority = Pattern.EliteSelectionPriority;
+			SelectedPatternId = Pattern.PatternId;
+		}
+	}
+	return SelectedPatternId;
+}
+
+bool UASMonsterCombatComponent::ShouldApproachForElitePattern(const AActor* Target) const
+{
+	const AActor* Owner = GetOwner();
+	if (!IsValid(Owner) || !Owner->HasAuthority() || !IsValid(Target))
+	{
+		return false;
+	}
+
+	const float SurfaceDistance = FVector::Dist2D(Owner->GetActorLocation(), Target->GetActorLocation())
+		- GetCapsuleRadius(Owner) - GetCapsuleRadius(Target);
+	bool bHasApproachPattern = false;
+	for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
+	{
+		const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
+		if (Pattern.EliteSelectionPriority <= 0 || !Pattern.bUseForAutonomousApproach
+			|| !PatternRuntime.IsValidIndex(PatternIndex) || !PatternRuntime[PatternIndex].AbilityHandle.IsValid())
+		{
+			continue;
+		}
+
+		float MinRange = 0.0f;
+		float MaxRange = 0.0f;
+		if (TryGetPatternRangeById(Pattern.PatternId, MinRange, MaxRange))
+		{
+			if (SurfaceDistance <= MaxRange)
+			{
+				return false;
+			}
+			bHasApproachPattern = true;
+		}
+	}
+	return bHasApproachPattern && !SelectElitePattern(Target).IsValid();
 }
 
 bool UASMonsterCombatComponent::SelectWeightedExecutablePattern(const AActor* Target,
@@ -563,6 +630,13 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
        return false;
     }
 
+    if (AttackPatterns.IsValidIndex(CloseCounterPatternIndex)
+        && Pattern.PatternId == AttackPatterns[CloseCounterPatternIndex].PatternId
+        && (!bCloseEscapeReady || ClosePressureTarget.Get() != Target))
+    {
+        return false;
+    }
+
     const float SurfaceDistance = FVector::Dist2D(Owner->GetActorLocation(), Target->GetActorLocation())
        - GetCapsuleRadius(Owner) - GetCapsuleRadius(Target);
     const float MinRange = FMath::Max(0.0f, Pattern.MinRange);
@@ -648,6 +722,7 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
 
     const double CurrentTime = GetWorldTimeSeconds();
     FPatternRuntime& Runtime = PatternRuntime[PatternIndex];
+	const double PreviousNextAttackAllowedTime = NextAttackAllowedTime;
 	TGuardValue<TWeakObjectPtr<AActor>> RequestedTargetGuard(RequestedPatternTarget, Target);
 	EnsureAbilityEndedBinding();
 	ActivePatternAbilityHandle = Runtime.AbilityHandle;
@@ -661,6 +736,15 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
 		}
        return false;
     }
+
+	// 도약할 공간이 없으면 압박 반격이 동기적으로 취소된다. 이때 평타 후보를 계속 검사한다.
+	if (PatternIndex == CloseCounterPatternIndex && !IsPatternAttackActive())
+	{
+		FinishPatternAttackLifecycle();
+		NextAttackAllowedTime = PreviousNextAttackAllowedTime;
+		Runtime.CooldownEndTime = CurrentTime + 0.5;
+		return false;
+	}
 
 	// 패턴 선택이나 방향 정렬은 아직 커밋이 아니다. 움직이는 타깃을 추격하는 중
 	// 여기서 미리 정지하면 Facing 실패와 재선택마다 Walk/Idle이 반복된다.
@@ -731,12 +815,19 @@ bool UASMonsterCombatComponent::TryRequestPatternAttack(AActor* Target)
        return false;
     }
 
+    if (CloseCounterPatternIndex != INDEX_NONE
+        && TryRequestPatternAttackAtIndex(CloseCounterPatternIndex, Target, true))
+    {
+        return true;
+    }
+
     const double CurrentTime = GetWorldTimeSeconds();
     TArray<int32> CandidateIndices;
     float TotalWeight = 0.0f;
     for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
     {
-       if (IsPatternReady(PatternIndex, CurrentTime) && IsPatternInRange(AttackPatterns[PatternIndex], Target))
+       if (PatternIndex != CloseCounterPatternIndex && IsPatternReady(PatternIndex, CurrentTime)
+           && IsPatternInRange(AttackPatterns[PatternIndex], Target))
        {
           CandidateIndices.Add(PatternIndex);
           TotalWeight += AttackPatterns[PatternIndex].SelectionWeight;

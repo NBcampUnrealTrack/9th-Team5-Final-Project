@@ -5,6 +5,29 @@
 #include "GameFramework/Actor.h"
 #include "StateTreeExecutionContext.h"
 
+bool FASEliteCanSelectPatternCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	const UASMonsterCombatComponent* Combat = InstanceData.CombatComponent;
+	const UASMonsterTargetingComponent* Targeting = InstanceData.TargetingComponent;
+	return IsValid(Combat) && IsValid(Targeting)
+		&& Combat->SelectElitePattern(Targeting->GetTargetActor()).IsValid();
+}
+
+bool FASEliteShouldApproachCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	const UASMonsterCombatComponent* Combat = InstanceData.CombatComponent;
+	const UASMonsterTargetingComponent* Targeting = InstanceData.TargetingComponent;
+	const AActor* Target = IsValid(Targeting) ? Targeting->GetTargetActor() : nullptr;
+	if (!IsValid(Combat) || !IsValid(Combat->GetOwner()) || !Combat->GetOwner()->HasAuthority() || !IsValid(Target))
+	{
+		return false;
+	}
+
+	return Combat->ShouldApproachForElitePattern(Target) != InstanceData.bInvert;
+}
+
 bool FASMonsterHasValidTargetCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
