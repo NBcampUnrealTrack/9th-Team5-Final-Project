@@ -71,7 +71,6 @@ class APOCALYPSESURVIVAL_API UASAnimNotifyState_BossSpiderMeleeSlash : public UA
 	GENERATED_BODY()
 
 public:
-	UASAnimNotifyState_BossSpiderMeleeSlash();
 	virtual FString GetNotifyName_Implementation() const override;
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
