@@ -57,6 +57,10 @@ EStateTreeRunStatus FASMonsterContextGlobalTask::Tick(FStateTreeExecutionContext
 
 void FASMonsterContextGlobalTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
+	if (UASMonsterCombatComponent* Combat = Context.GetInstanceData(*this).CombatComponent; IsValid(Combat))
+	{
+		Combat->UpdateConfiguredCloseCounterPressure(nullptr);
+	}
 	// 죽은 몬스터나 파괴된 컴포넌트를 가리키지 않도록 비운다.
 	Context.GetInstanceData(*this) = FInstanceDataType();
 }
@@ -83,6 +87,11 @@ bool FASMonsterContextGlobalTask::UpdateTargetOutputs(FInstanceDataType& Instanc
 		InstanceData.TargetActor = Target;
 		InstanceData.DistanceToTarget = FVector::Dist2D(Monster->GetActorLocation(), Target->GetActorLocation());
 		InstanceData.bHasValidTarget = true;
+	}
+
+	if (UASMonsterCombatComponent* Combat = InstanceData.CombatComponent; IsValid(Combat))
+	{
+		Combat->UpdateConfiguredCloseCounterPressure(InstanceData.TargetActor);
 	}
 
 	return true;
