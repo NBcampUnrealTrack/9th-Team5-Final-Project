@@ -2,6 +2,7 @@
 
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
@@ -109,7 +110,10 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 			ImpactContext.Preset = Config.AttackImpactPreset;
 			ImpactContext.HitLocation = TargetSnapshot.Location;
 			ImpactContext.HitDirection = (TargetSnapshot.Location - SourceLocation).GetSafeNormal();
-			ASMassMonsterDamage::ApplyToActor(TargetSnapshot.Actor.Get(), EffectiveAttackPower,
+			ImpactContext.Element = Config.Element;
+			const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
+				Context, Context.GetEntity(EntityIt), CurrentTime);
+			ASMassMonsterDamage::ApplyToActor(TargetSnapshot.Actor.Get(), EffectiveAttackPower * DealtMultiplier,
 				SourceLocation, TargetSnapshot.Location, nullptr, ImpactContext);
 			Combat.NextAttackTimeSeconds = CurrentTime + EffectiveCooldown;
 			Combat.AttackState = EASMassMonsterAttackState::Recovering;

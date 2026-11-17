@@ -67,6 +67,7 @@ private:
 	void SpawnCurrentRingIndicator();
 	void DestroyCurrentRingIndicator();
 	void ApplyCurrentRingDamage();
+	void PlayCurrentRingPresentation(ACharacter& Character, float RingRadius);
 	FGameplayEffectSpecHandle MakeScaledDamageSpec() const;
 	float GetCurrentRingRadius() const;
 

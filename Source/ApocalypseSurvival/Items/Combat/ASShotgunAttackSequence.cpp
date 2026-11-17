@@ -192,6 +192,9 @@ FASCombatImpactContext AASShotgunAttackSequence::MakeBaseImpactContext(
 {
 	FASCombatImpactContext Result;
 	Result.Preset = EASImpactPreset::None;
+	const UASItemInstance* ElementWeapon = Weapon.Get();
+	const UASItemDefinition* ElementDefinition = ElementWeapon ? ElementWeapon->GetItemDefinition() : nullptr;
+	Result.Element = ElementDefinition ? ElementDefinition->Element : EASElement::None;
 	Result.AttackInstanceId = static_cast<int32>((GetUniqueID() & 0x0fffffff) * 16 + PelletIndex);
 	Result.HitLocation = SpawnLocation;
 	Result.HitDirection = Direction;

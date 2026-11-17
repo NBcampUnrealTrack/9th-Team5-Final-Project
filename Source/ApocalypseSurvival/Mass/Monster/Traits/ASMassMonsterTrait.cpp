@@ -6,6 +6,7 @@
 #include "MassEntityUtils.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
+#include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterTrait)
 
@@ -32,6 +33,7 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 		}
 		Config.AttackRange = MonsterDefinition->AttackRange;
 		Config.StaggerResistance = MonsterDefinition->StaggerResistance;
+		Config.Element = MonsterDefinition->Element;
 		Config.DetectionRadius = MonsterDefinition->DetectionRadius;
 		Config.LoseTargetRadius = MonsterDefinition->LoseTargetRadius;
 		Config.AssistAggroRadius = MonsterDefinition->AssistAggroRadius;
@@ -74,6 +76,7 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	BuildContext.AddFragment<FASMassMonsterNavigationFragment>();
 	// 로컬 전장의 안개 표현 상태이며 Mass Replication 대상에 포함하지 않는다.
 	BuildContext.AddFragment<FASMassMonsterFogVisibilityFragment>();
+	BuildContext.AddFragment<FASMassElementStatusFragment>();
 
 	FASMassMonsterHomeFragment& Home = BuildContext.AddFragment_GetRef<FASMassMonsterHomeFragment>();
 	Home.LeashRadius = FMath::Max(0.0f, DefaultLeashRadius);

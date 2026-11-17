@@ -2,6 +2,7 @@
 
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterProjectile.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
@@ -125,7 +126,10 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 			ImpactContext.Preset = Config.AttackImpactPreset;
 			ImpactContext.HitLocation = SpawnLocation;
 			ImpactContext.HitDirection = Direction;
-			Projectile->InitializeProjectile(RuntimeStats[EntityIt].AttackPower, EntityLocation, Direction,
+			ImpactContext.Element = Config.Element;
+			const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
+				Context, Context.GetEntity(EntityIt), CurrentTime);
+			Projectile->InitializeProjectile(RuntimeStats[EntityIt].AttackPower * DealtMultiplier, EntityLocation, Direction,
 				Config.RangedProjectileSpeed, Config.RangedProjectileMaxRange, ImpactContext);
 			Projectile->FinishSpawning(SpawnTransform);
 			Combat.NextAttackTimeSeconds = CurrentTime + Config.AttackCooldown;
