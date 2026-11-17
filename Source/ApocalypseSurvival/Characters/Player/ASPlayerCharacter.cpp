@@ -1410,6 +1410,13 @@ void AASPlayerCharacter::Revive()
 
 void AASPlayerCharacter::OnRep_BeingRevived()
 {
+	if (HasAuthority())
+	{
+		if (AASPlayerState* State = GetPlayerState<AASPlayerState>())
+		{
+			State->SetTeamBeingRevived(bBeingRevived);
+		}
+	}
 	OnBeingRevivedChanged(bBeingRevived);
 }
 

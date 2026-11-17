@@ -3,20 +3,33 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilityTags.h"
+#include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
     constexpr float EggHealthBarRevealDelay = 0.35f;
+    constexpr float LandingWebHoldTime = 0.20f;
+    constexpr float LandingWebRetractTime = 0.30f;
+    constexpr float LandingWebTickInterval = 1.0f / 60.0f;
+    constexpr float LandingEffectsMaxDelay = 0.50f;
 }
 
 AASBossSpiderEgg::AASBossSpiderEgg()
 {
     bReplicates = true;
     SetReplicateMovement(true);
+
+    static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DustFinder(
+        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/CeilingSlam/NS_BossSpider_StoneRuptureDust.NS_BossSpider_StoneRuptureDust"));
+    LandingDustSystem = DustFinder.Object;
 }
 
 void AASBossSpiderEgg::InitializeEgg(AASMonsterCharacter* InBossMonster,
@@ -86,6 +99,7 @@ void AASBossSpiderEgg::BeginPlay()
 
 void AASBossSpiderEgg::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    GetWorldTimerManager().ClearTimer(LandingWebTimerHandle);
     if (HasAuthority())
     {
         GetWorldTimerManager().ClearTimer(LandingTimerHandle);
@@ -118,13 +132,32 @@ void AASBossSpiderEgg::OnRep_EggState()
     GetWorldTimerManager().ClearTimer(HealthBarRevealTimerHandle);
     if (!bShowHealthBar)
     {
+        GetWorldTimerManager().ClearTimer(LandingWebTimerHandle);
         SetHealthBarVisible(false);
     }
 
+    if (EggState == EASBossSpiderEggState::Descending && LandingEndServerTime > 0.0f)
+    {
+        ObservedDescentEndServerTime = LandingEndServerTime;
+    }
+
+    USplineMeshComponent* WebStrand = nullptr;
+    FVector WebAnchor = FVector::ZeroVector;
+    if (bShowHealthBar && ObservedDescentEndServerTime > 0.0f && GetNetMode() != NM_DedicatedServer)
+    {
+        WebStrand = FindObjectFast<USplineMeshComponent>(this, TEXT("EggWebStrand"));
+        if (WebStrand)
+        {
+            WebAnchor = WebStrand->GetComponentTransform().TransformPosition(WebStrand->GetStartPosition());
+        }
+    }
+
+    // Blueprint snaps the shell to its resting location and hides the strand.
     OnEggStateChanged(EggState);
 
     if (bShowHealthBar)
     {
+        PlayLandingEffects(WebStrand, WebAnchor);
         GetWorldTimerManager().SetTimer(HealthBarRevealTimerHandle, this,
             &ThisClass::ShowHealthBarAfterLanding, EggHealthBarRevealDelay, false);
     }
@@ -142,8 +175,81 @@ void AASBossSpiderEgg::OnRep_LandingEndServerTime()
 {
     if (LandingEndServerTime > 0.0f && EggState == EASBossSpiderEggState::Descending)
     {
+        ObservedDescentEndServerTime = LandingEndServerTime;
         OnEggStateChanged(EggState);
     }
+}
+
+void AASBossSpiderEgg::PlayLandingEffects(USplineMeshComponent* WebStrand, const FVector& WebAnchor)
+{
+    const float DescentEndTime = ObservedDescentEndServerTime;
+    ObservedDescentEndServerTime = 0.0f;
+    if (DescentEndTime <= 0.0f || GetNetMode() == NM_DedicatedServer)
+    {
+        return;
+    }
+
+    UWorld* World = GetWorld();
+    const AGameStateBase* GameState = World->GetGameState();
+    const double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
+    if (ServerTime - DescentEndTime > LandingEffectsMaxDelay)
+    {
+        return;
+    }
+
+    if (LandingDustSystem)
+    {
+        const FVector Location = GetActorLocation();
+        FHitResult FloorHit;
+        const FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(BossSpiderEggLanding), false, this);
+        const bool bHitFloor = World->LineTraceSingleByChannel(FloorHit, Location + FVector(0, 0, 30),
+            Location - FVector(0, 0, 150), ECC_WorldStatic, FloorQuery);
+        const FVector GroundNormal = bHitFloor ? FVector(FloorHit.ImpactNormal) : FVector::UpVector;
+        const FVector DustLocation = (bHitFloor ? FVector(FloorHit.ImpactPoint) : Location) + GroundNormal * 5.0f;
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, LandingDustSystem, DustLocation,
+            FRotationMatrix::MakeFromZ(GroundNormal).Rotator(), FVector(0.55f), true, true, ENCPoolMethod::AutoRelease);
+    }
+
+    if (!IsValid(WebStrand))
+    {
+        return;
+    }
+
+    const FVector Top = WebStrand->GetComponentTransform().InverseTransformPosition(WebAnchor);
+    const FVector Bottom = WebStrand->GetEndPosition();
+    const FVector Tangent = Bottom - Top;
+    if (Tangent.IsNearlyZero())
+    {
+        return;
+    }
+    WebStrand->SetStartAndEnd(Top, Tangent, Bottom, Tangent);
+    WebStrand->SetVisibility(true);
+
+    const double RetractStartTime = World->GetTimeSeconds() + LandingWebHoldTime;
+    FTimerDelegate RetractWeb = FTimerDelegate::CreateWeakLambda(this,
+        [this, WeakStrand = TWeakObjectPtr<USplineMeshComponent>(WebStrand), Top, Bottom, RetractStartTime]()
+        {
+            USplineMeshComponent* Strand = WeakStrand.Get();
+            if (!Strand)
+            {
+                GetWorldTimerManager().ClearTimer(LandingWebTimerHandle);
+                return;
+            }
+
+            const double Alpha = (GetWorld()->GetTimeSeconds() - RetractStartTime) / LandingWebRetractTime;
+            if (Alpha >= 1.0)
+            {
+                Strand->SetVisibility(false);
+                GetWorldTimerManager().ClearTimer(LandingWebTimerHandle);
+                return;
+            }
+
+            const FVector End = FMath::Lerp(Bottom, Top, FMath::Square(FMath::Max(0.0, Alpha)));
+            const FVector RetractTangent = End - Top;
+            Strand->SetStartAndEnd(Top, RetractTangent, End, RetractTangent);
+        });
+    GetWorldTimerManager().SetTimer(LandingWebTimerHandle, RetractWeb, LandingWebTickInterval, true,
+        LandingWebHoldTime);
 }
 
 void AASBossSpiderEgg::LandEgg()

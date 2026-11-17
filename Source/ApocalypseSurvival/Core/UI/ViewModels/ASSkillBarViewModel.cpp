@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "GameplayEffect.h"
 #include "Skills/ASSkillAbility.h"
+#include "GAS/ASAbilityTags.h"
+#include "Core/Framework/ASGameState.h"
 #include "TimerManager.h"
 
 namespace ASSkillBarViewModelPrivate
@@ -74,6 +76,11 @@ void UASSkillBarViewModel::Initialize(UAbilitySystemComponent* InAbilitySystemCo
 	SlotBindings[4].InputTag = ASGameplayTags::InputTag_Dodge;
 
 	RefreshSkillSlots();
+	RefreshAvailability();
+	if (UWorld* World = CachedWorld.Get())
+	{
+		World->GetTimerManager().SetTimer(AvailabilityTimerHandle, this, &ThisClass::RefreshAvailability, 0.1f, true);
+	}
 }
 
 void UASSkillBarViewModel::InitializeFromActor(AActor* InAbilitySystemOwner)
@@ -88,6 +95,7 @@ void UASSkillBarViewModel::Deinitialize()
 	if (UWorld* World = CachedWorld.Get())
 	{
 		World->GetTimerManager().ClearTimer(RebindTimerHandle);
+		World->GetTimerManager().ClearTimer(AvailabilityTimerHandle);
 	}
 
 	for (int32 SlotIndex = 0; SlotIndex < SlotBindings.Num(); ++SlotIndex)
@@ -98,6 +106,42 @@ void UASSkillBarViewModel::Deinitialize()
 	SlotBindings.Reset();
 	AbilitySystemComponent.Reset();
 	CachedWorld.Reset();
+}
+
+void UASSkillBarViewModel::BeginDestroy()
+{
+	Deinitialize();
+	Super::BeginDestroy();
+}
+
+void UASSkillBarViewModel::RefreshAvailability()
+{
+	UAbilitySystemComponent* ASC = AbilitySystemComponent.Get();
+	const AASGameState* State = CachedWorld.IsValid() ? CachedWorld->GetGameState<AASGameState>() : nullptr;
+	const bool bBlocked = !ASC || (State && State->IsGameEnded())
+		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
+		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
+		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
+		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_WebBound)
+		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked);
+	for (int32 Index = 0; Index < 5; ++Index)
+	{
+		UASSkillSlotViewModel* Slot = GetSlotByIndex(Index);
+		if (!Slot) continue;
+		bool bEnabled = false;
+		if (!bBlocked && SlotBindings.IsValidIndex(Index))
+		{
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				if (!Spec.Ability || !ASSkillBarViewModelPrivate::DoesSpecMatchInputTag(Spec, SlotBindings[Index].InputTag)) continue;
+				const UGameplayAbility* Ability = Spec.GetPrimaryInstance() ? Spec.GetPrimaryInstance() : Spec.Ability.Get();
+				// Active abilities receive repeated input through AbilitySpecInputPressed.
+				bEnabled = Spec.IsActive() || Ability->CanActivateAbility(Spec.Handle, ASC->AbilityActorInfo.Get());
+				break;
+			}
+		}
+		Slot->SetEnabled(bEnabled);
+	}
 }
 
 void UASSkillBarViewModel::RefreshSkillSlots()
@@ -235,6 +279,7 @@ void UASSkillBarViewModel::UnbindSlot(int32 SlotIndex)
 		SlotViewModel->SetHasSkill(false);
 		SlotViewModel->SetOnCooldown(false);
 		SlotViewModel->SetCooldownPercent(0.0f);
+		SlotViewModel->SetEnabled(false);
 	}
 }
 

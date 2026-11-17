@@ -18,7 +18,6 @@
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectTypes.h"
-#include "Skills/ASSkillEventNotify.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -62,12 +61,14 @@ void UASBossSpiderMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 		return;
 	}
 
+	UAnimMontage* Montage = ConfigSnapshot.MontageOverride ? ConfigSnapshot.MontageOverride.Get() : AnimMontage.Get();
+	const FName StartSection = ConfigSnapshot.MontageOverride ? NAME_None : MontageStartSection;
 	float HitNotifyDelay = 0.0f;
-	if (!ResolveHitNotifyDelay(ConfigSnapshot.MontagePlayRate, HitNotifyDelay))
+	if (!ResolvePresentationHitDelay(Montage, StartSection, ConfigSnapshot.MontagePlayRate, HitNotifyDelay))
 	{
 		UE_LOG(LogTemp, Error,
 			TEXT("[BossSpiderMelee] Montage %s has no AS Skill Event Notify for %s."),
-			*GetNameSafe(AnimMontage), *ASGameplayTags::Event_Skill_Hit.GetTag().ToString());
+			*GetNameSafe(Montage), *ASGameplayTags::Event_Skill_Hit.GetTag().ToString());
 		FinishComboStep(true);
 		return;
 	}
@@ -85,7 +86,7 @@ void UASBossSpiderMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 	{
 		UE_LOG(LogTemp, Warning,
 			TEXT("[BossSpiderMelee] Clamped unsafe facing tracking time. Montage=%s Configured=%.3f Resolved=%.3f HitDelay=%.3f MinimumLead=%.3f."),
-			*GetNameSafe(AnimMontage), ConfigSnapshot.FacingTrackingDuration,
+			*GetNameSafe(Montage), ConfigSnapshot.FacingTrackingDuration,
 			MaximumSafeTrackingDuration, HitNotifyDelay, MinimumLockLeadTime);
 		ConfigSnapshot.FacingTrackingDuration = MaximumSafeTrackingDuration;
 	}
@@ -125,8 +126,7 @@ void UASBossSpiderMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 		CancelMelee();
 		return;
 	}
-	if (!PlayPresentationMontage(AnimMontage,
-		FMath::Max(0.01f, ActiveConfig.MontagePlayRate), MontageStartSection))
+	if (!PlayPresentationMontage(Montage, FMath::Max(0.01f, ActiveConfig.MontagePlayRate), StartSection))
 	{
 		CancelMelee();
 		return;
@@ -189,56 +189,6 @@ bool UASBossSpiderMeleeAbility::ResolveMeleeConfig(FASBossSpiderMeleeConfig& Out
 	}
 
 	return false;
-}
-
-bool UASBossSpiderMeleeAbility::ResolveHitNotifyDelay(const float PlayRate,
-	float& OutHitNotifyDelay) const
-{
-	OutHitNotifyDelay = 0.0f;
-	if (!AnimMontage)
-	{
-		return false;
-	}
-
-	float MontageStartTime = 0.0f;
-	if (!MontageStartSection.IsNone())
-	{
-		const int32 SectionIndex = AnimMontage->GetSectionIndex(MontageStartSection);
-		if (SectionIndex == INDEX_NONE)
-		{
-			return false;
-		}
-
-		float MontageEndTime = 0.0f;
-		AnimMontage->GetSectionStartAndEndTime(SectionIndex, MontageStartTime, MontageEndTime);
-	}
-
-	float EarliestHitNotifyTime = MAX_flt;
-	for (const FAnimNotifyEvent& NotifyEvent : AnimMontage->Notifies)
-	{
-		const UASSkillEventNotify* SkillEventNotify = Cast<UASSkillEventNotify>(NotifyEvent.Notify);
-		if (!SkillEventNotify
-			|| !SkillEventNotify->GetEventTag().MatchesTagExact(ASGameplayTags::Event_Skill_Hit))
-		{
-			continue;
-		}
-
-		const float NotifyTime = NotifyEvent.GetTriggerTime();
-		if (NotifyTime + KINDA_SMALL_NUMBER >= MontageStartTime)
-		{
-			EarliestHitNotifyTime = FMath::Min(EarliestHitNotifyTime, NotifyTime);
-		}
-	}
-
-	if (EarliestHitNotifyTime == MAX_flt)
-	{
-		return false;
-	}
-
-	const float EffectivePlayRate = FMath::Abs(PlayRate * AnimMontage->RateScale);
-	OutHitNotifyDelay = (EarliestHitNotifyTime - MontageStartTime)
-		/ FMath::Max(0.01f, EffectivePlayRate);
-	return OutHitNotifyDelay > KINDA_SMALL_NUMBER;
 }
 
 bool UASBossSpiderMeleeAbility::IsTargetInActivationRange(const AASMonsterCharacter& Monster,

@@ -55,7 +55,6 @@ protected:
 
 private:
 	bool ResolveMeleeConfig(FASBossSpiderMeleeConfig& OutConfig, FASMonsterPatternEntry& OutPattern) const;
-	bool ResolveHitNotifyDelay(float PlayRate, float& OutHitNotifyDelay) const;
 	bool IsTargetInActivationRange(const AASMonsterCharacter& Monster, const AActor& Target,
 		const FASMonsterPatternEntry& Pattern) const;
 	void UpdateTrackingFacing();

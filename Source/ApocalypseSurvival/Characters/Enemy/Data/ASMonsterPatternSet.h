@@ -66,8 +66,16 @@ struct FASMonsterPatternEntry
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern|Range", meta = (ClampMin = "0.0", Units = "cm"))
     float MaxGuaranteedTargetSurfaceDistance = 0.0f;
 
+    /** 이동 중에도 쓸 수 있지만 접근을 멈출 기준 거리로 쓰지 않는 패턴에서만 끈다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern|Range")
+    bool bUseForAutonomousApproach = true;
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern|Selection", meta = (ClampMin = "0.0"))
     float SelectionWeight = 1.0f;
+
+    /** 실행 가능한 엘리트 패턴 중 큰 값이 우선이며 0은 선택 후보에서 제외한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern|Selection", meta = (ClampMin = "0"))
+    int32 EliteSelectionPriority = 0;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern|Selection", meta = (ClampMin = "0.0", Units = "s"))
     float Cooldown = 1.0f;
