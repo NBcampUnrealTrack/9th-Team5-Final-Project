@@ -3,6 +3,9 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
@@ -70,10 +73,54 @@ void UASPlayerStatusViewModel::InitializeFromActor(AActor* InAbilitySystemOwner)
 	}
 	
 	BindProgression(PlayerState ? PlayerState->GetProgressionComponent() : nullptr);
+	PortraitPlayerState = const_cast<AASPlayerState*>(PlayerState);
+	if (AASPlayerState* State = PortraitPlayerState.Get())
+	{
+		CharacterDefinitionChangedHandle = State->OnCharacterDefinitionChanged.AddUObject(this, &ThisClass::RefreshPortrait);
+	}
+	RefreshPortrait();
+}
+
+void UASPlayerStatusViewModel::RefreshPortrait()
+{
+	if (PortraitLoadHandle) PortraitLoadHandle->CancelHandle();
+	PortraitLoadHandle.Reset();
+	SetPortraitTexture(nullptr);
+	const AASPlayerState* State = PortraitPlayerState.Get();
+	const UASCharacterDefinition* Definition = State ? State->GetCharacterDefinition() : nullptr;
+	if (!Definition || Definition->Icon.IsNull()) return;
+	if (UTexture2D* Texture = Definition->Icon.Get())
+	{
+		SetPortraitTexture(Texture);
+		return;
+	}
+	const TSoftObjectPtr<UTexture2D> Icon = Definition->Icon;
+	PortraitLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Icon.ToSoftObjectPath(),
+		FStreamableDelegate::CreateWeakLambda(this, [this, Icon]()
+		{
+			const AASPlayerState* CurrentState = PortraitPlayerState.Get();
+			const UASCharacterDefinition* Current = CurrentState ? CurrentState->GetCharacterDefinition() : nullptr;
+			if (Current && Current->Icon == Icon) SetPortraitTexture(Icon.Get());
+		}));
+}
+
+void UASPlayerStatusViewModel::BeginDestroy()
+{
+	Deinitialize();
+	Super::BeginDestroy();
 }
 
 void UASPlayerStatusViewModel::Deinitialize()
 {
+	if (AASPlayerState* State = PortraitPlayerState.Get())
+	{
+		State->OnCharacterDefinitionChanged.Remove(CharacterDefinitionChangedHandle);
+	}
+	CharacterDefinitionChangedHandle.Reset();
+	PortraitPlayerState.Reset();
+	if (PortraitLoadHandle) PortraitLoadHandle->CancelHandle();
+	PortraitLoadHandle.Reset();
+	SetPortraitTexture(nullptr);
 	if (ProgressionComponent.IsValid())
 	{
 		ProgressionComponent->OnLevelChanged.RemoveDynamic(this, &ThisClass::HandleLevelChanged);

@@ -52,6 +52,8 @@ public:
 	//구독한 태그 이벤트와 타이머를 해제하고 슬롯을 비움
 	UFUNCTION(BlueprintCallable, Category = "HUD|Skill Bar")
 	void Deinitialize();
+	virtual void BeginDestroy() override;
+	void RefreshAvailability();
 
 	//아직 스킬을 못 찾은 슬롯을 다시 찾음
 	UFUNCTION(BlueprintCallable, Category = "HUD|Skill Bar")
@@ -118,4 +120,5 @@ private:
 
 	FTimerHandle CooldownTimerHandle;
 	FTimerHandle RebindTimerHandle;
+	FTimerHandle AvailabilityTimerHandle;
 };
