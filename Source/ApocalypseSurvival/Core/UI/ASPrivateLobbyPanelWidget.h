@@ -29,6 +29,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> CloseButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> NextButton;
@@ -48,6 +49,8 @@ protected:
 	TSoftClassPtr<UASLobbyCharacterEntryWidget> CharacterEntryClass;
 	UPROPERTY(EditDefaultsOnly, Category = "PrivateLobby|Layout")
 	FMargin CharacterEntryPadding = FMargin(0, 0, 0, 8);
+	UPROPERTY(EditDefaultsOnly, Category = "PrivateLobby|Input")
+	FKey ApplyCharacterKey = EKeys::F;
 private:
 	UPROPERTY() TObjectPtr<const UASCharacterRoster> Roster;
 	void CycleCharacter(int32 Direction);

@@ -8,6 +8,20 @@
 namespace ASCombatEvents
 {
 UE_DEFINE_GAMEPLAY_TAG(EnemyKilled, "GameplayEvent.EnemyKilled");
+UE_DEFINE_GAMEPLAY_TAG(DamageDealt, "GameplayEvent.DamageDealt");
+
+void ReportDamageDealt(AActor* Instigator, AActor* Target, float Damage)
+{
+	if (!IsValid(Instigator) || Instigator == Target || !Instigator->HasAuthority() || Damage <= 0.0f) return;
+	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Instigator);
+	if (!ASC) return;
+	FGameplayEventData Payload;
+	Payload.EventTag = DamageDealt;
+	Payload.Instigator = Instigator;
+	Payload.Target = Target;
+	Payload.EventMagnitude = Damage;
+	ASC->HandleGameplayEvent(DamageDealt, &Payload);
+}
 
 void ReportEnemyKilled(AController* Killer)
 {

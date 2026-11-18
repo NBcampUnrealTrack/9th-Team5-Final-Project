@@ -127,8 +127,8 @@ bool UASPlayerProfileComponent::ResolveUnlockedModules(const TArray<FName>& Ids,
 	for (FName Id : Ids)
 	{
 		FString LookupError;
-		// Retired or currently unconfigured modules stay in the save, but cannot drop.
-		if (!Id.IsNone() && Settings->FindModule(Id, LookupError)) OutIds.AddUnique(Id);
+		// Known retired IDs resolve to the canonical drop; unconfigured IDs remain only in the save.
+		if (!Id.IsNone() && Settings->FindModule(Id, LookupError)) OutIds.AddUnique(Settings->ResolveModuleId(Id));
 	}
 	return true;
 }
@@ -252,7 +252,7 @@ void UASPlayerProfileComponent::ApplyLobbyLoadoutRequest(int32 RequestId,
 	if (!ResolveUnlockedModules(Unlocked, ResolvedUnlocked, Error) || !Settings->ResolveInstanceLoadout(Equipped, Error)) { Respond(false); return; }
 	for (const FASModuleInstanceData& Instance : Equipped)
 	{
-		if (!Instance.IsEmpty() && !ResolvedUnlocked.Contains(Instance.ModuleId))
+		if (!Instance.IsEmpty() && !ResolvedUnlocked.Contains(Settings->ResolveModuleId(Instance.ModuleId)))
 		{
 			Error = TEXT("해금하지 않은 모듈은 장착할 수 없습니다.");
 			Respond(false);
@@ -260,6 +260,8 @@ void UASPlayerProfileComponent::ApplyLobbyLoadoutRequest(int32 RequestId,
 		}
 	}
 	TArray<FASModuleInstanceData> Normalized = Equipped;
+	for (FASModuleInstanceData& Instance : Normalized)
+		if (!Instance.IsEmpty()) Instance.ModuleId = Settings->ResolveModuleId(Instance.ModuleId);
 	Normalized.SetNum(Settings->GetSlotCount());
 	const bool bChanged = Normalized != Modules->GetEquippedModules();
 	if (!Modules->ConfigureLoadout(Equipped, Error)) { Respond(false); return; }

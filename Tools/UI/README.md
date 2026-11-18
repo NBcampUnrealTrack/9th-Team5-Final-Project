@@ -39,12 +39,14 @@ View Bindings에는 표시 데이터만 연결한다. C++이 런타임 모델을
 
 모듈 목록과 장착칸은 이미지로 표시한다. 클릭하면 모듈창 아래의 상세 영역에 이름·종류·기본 효과·추가 옵션이 표시된다.
 인벤토리의 모듈 탭에서도 장착 이미지를 클릭하면 아래 설명이 바뀌며, 출격 후에도 효과 열람은 가능하다.
-이미지 원본 7종과 편집 프롬프트는 `Content/Resources/Modules/Source`에 보관하며, Unreal 텍스처는 `/Game/Resources/Modules/Icons`에 있다.
-아이콘은 발광과 복잡한 금속 장식을 줄인 무광 카트리지·단순 표식으로 통일했다. 이전 원본은 `Source/Legacy`에 보관한다.
+게임에서 사용하는 아이콘 7종은 `/Game/Resources/Modules/Icons`의 Unreal 텍스처다.
+아이콘은 발광과 복잡한 금속 장식을 줄인 무광 카트리지·단순 표식으로 통일했다.
 `DT_Modules.Icon`에서 각 모듈의 이미지를 지정한다. 같은 공격력·체력 계열은 이미지를 공유하고 특수 효과는 별도 이미지를 사용한다.
-`Tools/UI/import_module_art.py`는 기존 텍스처를 Resources로 옮기고 원본을 다시 가져온 뒤 효과별 Icon을 연결한다. 나머지 모듈 데이터 보존을 검사한다.
-이동 후 `ASUIAuthoringCommandlet -FixModuleArtRedirectors`로 참조를 정리한다.
+새 아이콘은 Unreal에서 텍스처로 가져온 뒤 `DT_Modules.Icon`에 지정한다.
 이번 이미지 전용 WBP 이관은 `ASUIAuthoringCommandlet -ModuleArtwork`로 재현한다. 완료된 에셋은 재실행해도 덮어쓰지 않는다.
+
+모듈의 수치·발동 조건·설명은 `/Game/ApocalypseSurvival/Modules/Balance/DT_Modules`에서 편집한다.
+랜덤 옵션의 종류·범위·가중치는 같은 폴더의 `DT_ModuleOptions`에서 편집한다. 게임은 저장된 두 DataTable을 사용한다.
 
 장착할 슬롯을 먼저 선택하고 보유 모듈을 선택한다. 같은 종류는 기존 서버 중복 제한과 같은 `GetCoreEffectIdentity()`로 판정한다.
 `AttackPowerModule`(공격력 모듈)과 `OutputAmplifier`(출력 증폭기)는 `CoreEffectId=AttackPower`를 공유하는 같은 종류다.

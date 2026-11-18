@@ -9,6 +9,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Skills/ASSkillTags.h"
+#include "Modules/GAS/ASModuleStatEffect.h"
 
 UASItemInstance* UASItemAbilityLibrary::GetItemFromSourceObject(UObject* SourceObject)
 {
@@ -61,7 +62,7 @@ TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpec
 	FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(DamageClass, 1.0f, Context);
 	if (!Spec.IsValid()) return Result;
 	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage,
-		-FMath::Max(0.0f, Definition->BaseDamage + AdditionalDamage));
+		-FMath::Max(0.0f, Definition->BaseDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage));
 	Result.Add(Spec);
 	return Result;
 }

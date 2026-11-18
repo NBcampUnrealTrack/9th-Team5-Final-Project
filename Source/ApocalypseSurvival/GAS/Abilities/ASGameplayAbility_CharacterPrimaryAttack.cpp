@@ -655,6 +655,9 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 
 	bAttackStarted = true;
 	bHitPerformed = false;
+	// Weapon executions pay their own cost instead of calling CommitAbility.
+	// Publish the same success signal only after server validation and payment.
+	if (CurrentActorInfo->IsNetAuthority()) Context.AbilitySystem->NotifyAbilityCommit(this);
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(CurrentActorInfo->PlayerController.Get()))
 	{
 		PlayerController->StartPrimaryAttackCooldown(Context.Definition->AttackInterval);

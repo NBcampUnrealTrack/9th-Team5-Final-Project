@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
 #include "Modules/Data/ASModuleTypes.h"
+#include "Modules/Data/ASModuleReaction.h"
 #include "ASModuleBalanceRows.generated.h"
 
 class UASAbilitySet;
@@ -32,7 +33,10 @@ struct APOCALYPSESURVIVAL_API FASModuleBalanceRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Core")
 	float CoreValue = 1.0f;
 
-	/** Shared identity prevents equipping the same core twice. Empty uses CoreStat. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Core")
+	EASModuleValueMode ValueMode = EASModuleValueMode::Flat;
+
+	/** Special ability identity. Stat-only and reaction rows derive identity from their mechanics. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Core")
 	FName CoreEffectId;
 
@@ -43,6 +47,10 @@ struct APOCALYPSESURVIVAL_API FASModuleBalanceRow : public FTableRowBase
 	/** Only special modules need a set. Simple stat modules need no PDA or individual GE. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Special")
 	TSoftObjectPtr<UASAbilitySet> AbilitySet;
+
+	/** Shared server runtime handles conditional stats, confirmed combat events, and regeneration. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Special")
+	FASModuleReaction Reaction;
 
 	FName GetCoreEffectIdentity() const;
 	bool Validate(FString& OutError) const;
@@ -72,6 +80,9 @@ struct APOCALYPSESURVIVAL_API FASModuleOptionBalanceRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option")
 	float MaxValue = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option")
+	EASModuleValueMode ValueMode = EASModuleValueMode::Flat;
 
 	/** Zero disables new rolls of this option. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option", meta = (ClampMin = "0"))
