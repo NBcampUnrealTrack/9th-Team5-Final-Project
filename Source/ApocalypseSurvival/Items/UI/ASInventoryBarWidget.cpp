@@ -3,6 +3,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
+#include "Components/TextBlock.h"
 #include "GameFramework/PlayerController.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
@@ -59,6 +61,12 @@ void UASInventoryBarWidget::BuildSlotWidgets()
 			UASInventorySlotWidget* Entry = CreateSlotWidget(Index < 0 ? UASInventoryComponent::WeaponSlotIndex : Index);
 			if (!Entry) continue;
 			SlotsPanel->AddChildToUniformGrid(Entry, Index < 0 ? 0 : Index / FMath::Max(1, QuickSlotsPerRow), Index < 0 ? 0 : Index % FMath::Max(1, QuickSlotsPerRow) + 1);
+		}
+		if (AmmoPanel)
+		{
+			auto* AmmoSlot = SlotsPanel->AddChildToUniformGrid(AmmoPanel, 1, 0);
+			AmmoSlot->SetHorizontalAlignment(HAlign_Center);
+			AmmoSlot->SetVerticalAlignment(VAlign_Top);
 		}
 	}
 }
@@ -122,6 +130,14 @@ void UASInventoryBarWidget::SetInventory(UASInventoryComponent* InInventory)
 void UASInventoryBarWidget::RefreshSlots()
 {
 	for (UASInventorySlotWidget* Entry : Slots) if (IsValid(Entry)) Entry->RefreshSlot();
+	if (!AmmoPanel) return;
+	const FASInventoryPresentation Value = ViewModel ? ViewModel->Presentation : FASInventoryPresentation();
+	AmmoPanel->SetVisibility(Value.bShowWeaponAmmo ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	const FLinearColor Color = Value.bInsufficientWeaponAmmo ? AmmoEmptyColor : Value.bLowWeaponAmmo ? AmmoLowColor : AmmoNormalColor;
+	if (AmmoCountText) { AmmoCountText->SetText(Value.WeaponAmmoText); AmmoCountText->SetColorAndOpacity(Color); }
+	if (AmmoStatusText) { AmmoStatusText->SetText(Value.WeaponAmmoStatus); AmmoStatusText->SetColorAndOpacity(Color); }
+	for (UBorder* Bullet : {AmmoBulletOne.Get(), AmmoBulletTwo.Get(), AmmoBulletThree.Get()})
+		if (Bullet) Bullet->SetBrushColor(Color);
 }
 
 void UASInventoryBarWidget::ActivateSlot(const int32 SlotIndex, const FGuid ExpectedItem)
