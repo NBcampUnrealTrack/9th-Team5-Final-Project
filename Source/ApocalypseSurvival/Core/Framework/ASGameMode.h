@@ -29,7 +29,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	bool ReturnToLobby();
 	UPROPERTY(EditDefaultsOnly, Category = "Lobby")
-	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/Lobby_Proto");
+	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto");
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 		const FString& Options, const FString& Portal = TEXT("")) override;
@@ -164,8 +164,7 @@ protected:
 	TArray<int32> BossDays = {3, 5};
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
-	TSoftClassPtr<AASMonsterCharacter> BossClass = TSoftClassPtr<AASMonsterCharacter>(
-		FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Blueprints/BP_BossMonster.BP_BossMonster_C")));
+	TSoftClassPtr<AASMonsterCharacter> BossClass;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AASMonsterCharacter> ActiveBoss;

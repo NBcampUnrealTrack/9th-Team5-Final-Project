@@ -14,6 +14,50 @@
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 
+namespace
+{
+ FString MenuShortcutId(EASMenuShortcut Shortcut)
+ {
+  return Shortcut == EASMenuShortcut::ToggleModules ? TEXT("Menu.ToggleModules") : TEXT("Menu.ActivateModule");
+ }
+}
+
+FKey UASLocalSettingsSubsystem::GetMenuShortcutKey(EASMenuShortcut Shortcut) const
+{
+ if (Settings)
+  if (const FKey* Key = Settings->KeyOverrides.Find(MenuShortcutId(Shortcut)); Key && Key->IsValid()) return *Key;
+ return GetDefault<UASFrontendSettings>()->GetShortcutDefault(Shortcut);
+}
+
+bool UASLocalSettingsSubsystem::SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error)
+{
+ Error = FText::GetEmpty();
+ if (!Settings || !Key.IsValid() || Key.IsGamepadKey() || Key.IsMouseButton() || Key.IsAnalog() || Key.IsModifierKey() || Key == EKeys::Escape)
+ {
+  Error = NSLOCTEXT("MenuInput", "KeyboardOnly", "Esc와 보조키를 제외한 키보드 키를 선택해 주세요.");
+  return false;
+ }
+ const auto Other = Shortcut == EASMenuShortcut::ToggleModules ? EASMenuShortcut::ActivateModule : EASMenuShortcut::ToggleModules;
+ if (GetMenuShortcutKey(Other) == Key)
+ {
+  Error = NSLOCTEXT("MenuInput", "Duplicate", "모듈창 열기와 장착에는 서로 다른 키를 지정해 주세요.");
+  return false;
+ }
+ Settings->KeyOverrides.Add(MenuShortcutId(Shortcut), Key);
+ SaveSettings();
+ OnKeyMappingsChanged.Broadcast();
+ return true;
+}
+
+void UASLocalSettingsSubsystem::ResetMenuShortcutKeys()
+{
+ if (!Settings) return;
+ Settings->KeyOverrides.Remove(MenuShortcutId(EASMenuShortcut::ToggleModules));
+ Settings->KeyOverrides.Remove(MenuShortcutId(EASMenuShortcut::ActivateModule));
+ SaveSettings();
+ OnKeyMappingsChanged.Broadcast();
+}
+
 void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);

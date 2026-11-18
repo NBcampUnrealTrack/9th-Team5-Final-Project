@@ -164,3 +164,22 @@ TArray<int32> ASSpawnRules::AllocateWholeUnits(TConstArrayView<double> Accumulat
 	}
 	return Counts;
 }
+
+double ASSpawnRules::EstimateCampRespawnTime(double SpawnAt, double Now, bool bDay, double PhaseEnd,
+	double DayDuration, double NightDuration)
+{
+	double Start = Now;
+	double End = FMath::Max(PhaseEnd, Now);
+	// 낮/밤을 몇 번 넘기는 재등장 대기만 다루므로 단계 수를 제한한다.
+	for (int32 Step = 0; Step < 8; ++Step)
+	{
+		if (bDay && SpawnAt <= End)
+		{
+			return FMath::Max(SpawnAt, Start);
+		}
+		Start = End;
+		bDay = !bDay;
+		End = Start + FMath::Max(0.0, bDay ? DayDuration : NightDuration);
+	}
+	return FMath::Max(SpawnAt, Start);
+}

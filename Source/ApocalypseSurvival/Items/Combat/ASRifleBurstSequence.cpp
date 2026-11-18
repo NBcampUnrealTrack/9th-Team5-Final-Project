@@ -258,6 +258,9 @@ FASCombatImpactContext AASRifleBurstSequence::MakeBaseImpactContext(
 {
 	FASCombatImpactContext Result;
 	Result.Preset = Profile.IsValid() ? Profile->ImpactPreset : EASImpactPreset::Rapid;
+	const UASItemInstance* ElementWeapon = Weapon.Get();
+	const UASItemDefinition* ElementDefinition = ElementWeapon ? ElementWeapon->GetItemDefinition() : nullptr;
+	Result.Element = ElementDefinition ? ElementDefinition->Element : EASElement::None;
 	Result.AttackInstanceId = static_cast<int32>((GetUniqueID() & 0x0fffffff) * 4 + ShotIndex);
 	Result.HitLocation = SpawnLocation;
 	Result.HitDirection = Direction;

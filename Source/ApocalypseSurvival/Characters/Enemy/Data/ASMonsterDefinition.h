@@ -152,6 +152,10 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reaction")
     EASStaggerResistance StaggerResistance = EASStaggerResistance::Normal;
 
+    /** 몬스터 속성. 약점은 상성표로 정해진다 (불 몬스터 → 대지 약점). Mass도 이 값을 복사해 쓴다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Element")
+    EASElement Element = EASElement::None;
+
     /**
      * Actor와 Mass가 공유하는 스탯 원본. 비어 있으면 InitialAttributes를 사용해 기존 에셋을 호환한다.
      * 새 몬스터는 이 자산을 지정해 라운드 성장과 공통 계산 규칙을 사용한다.

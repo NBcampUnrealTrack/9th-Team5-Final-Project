@@ -1,7 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/PlayerController.h"
+#include "Core/Framework/ASPlayerController.h"
+#include "Interaction/ASLobbyServiceNpc.h"
 #include "ASLobbyPlayerController.generated.h"
 
 class UUserWidget;
@@ -9,13 +10,24 @@ class UASCharacterSelectWidget;
 class AASLobbyGameState;
 class AGameStateBase;
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FASPrivateCharacterApplied, int32, bool);
+
 UCLASS()
-class APOCALYPSESURVIVAL_API AASLobbyPlayerController : public APlayerController
+class APOCALYPSESURVIVAL_API AASLobbyPlayerController : public AASPlayerController
 {
 	GENERATED_BODY()
 
 public:
 	AASLobbyPlayerController();
+	UFUNCTION(BlueprintCallable, Category = "Lobby|UI")
+	void OpenMatchmaking();
+	UFUNCTION(BlueprintCallable, Category = "Lobby|UI")
+	void CloseMatchmaking();
+	UFUNCTION(Client, Reliable)
+	void ClientOpenLobbyService(EASLobbyService Service, TSubclassOf<UUserWidget> WindowClass);
+	bool RequestPrivateCharacterChange(int32 Index);
+	bool IsPrivateCharacterChangePending() const { return PendingPrivateCharacterRequestId != 0; }
+	FASPrivateCharacterApplied OnPrivateCharacterApplied;
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	void SetReady(bool bReady);
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
@@ -32,6 +44,7 @@ public:
 	void SetCharacterSelectionOnServer(int32 Index, bool bReady);
 
 protected:
+	virtual void OnRep_Pawn() override;
 	virtual void BeginPlay() override;
 	virtual void ReceivedPlayer() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -43,6 +56,15 @@ protected:
 	TSubclassOf<UASCharacterSelectWidget> CharacterSelectWidgetClass;
 
 private:
+	UFUNCTION(Server, Reliable)
+	void ServerChangePrivateCharacter(int32 Index, int32 RequestId);
+	UFUNCTION(Client, Reliable)
+	void ClientPrivateCharacterApplied(int32 Index, bool bSuccess, int32 RequestId);
+	int32 LastPrivateCharacterRequestId = 0;
+	int32 PendingPrivateCharacterRequestId = 0;
+	int32 PendingPrivateCharacterIndex = INDEX_NONE;
+	bool bSubmittedPrivateCharacter = false;
+	void ShowMatchmakingWindow(TSubclassOf<UUserWidget> ContentClass);
 	void InitializeLobbyUI();
 	UFUNCTION(Server, Reliable)
 	void ServerSetReady(bool bReady);

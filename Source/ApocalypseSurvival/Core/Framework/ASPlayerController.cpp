@@ -16,6 +16,7 @@
 #include "Core/Input/ASInputConfig.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "InputCoreTypes.h"
@@ -41,6 +42,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
+#include "Interaction/ASInteractable.h"
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
@@ -271,6 +273,16 @@ TArray<FKey> AASPlayerController::GetMappedActionKeys(const UInputAction* Action
 	return Keys;
 }
 
+FKey AASPlayerController::GetAbilityInputKey(FGameplayTag InputTag) const
+{
+	if (AbilityInputConfig)
+		for (const auto& Entry : AbilityInputConfig->AbilityInputActions)
+			if (Entry.InputTag == InputTag)
+				for (const FKey& Key : GetMappedActionKeys(Entry.InputAction))
+					if (Key.IsValid() && !Key.IsGamepadKey()) return Key;
+	return FKey();
+}
+
 bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
 {
 	return GetMappedActionKeys(ToggleInventoryAction).Contains(Key);
@@ -299,6 +311,7 @@ void AASPlayerController::OnToggleItemNames()
 
 void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 {
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) return;
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (bBossIntroInputBlocked || IsResultPhase()) return;
 	if (IsInGameMenuOpen()) return;
@@ -585,6 +598,8 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
 	if (IsResultPhase())
 	{
 		ItemInteractionComponent->CloseInventory();
@@ -753,6 +768,21 @@ void AASPlayerController::SetBossIntroInputBlocked(bool bBlocked)
 	bBossIntroInputBlocked = bBlocked;
 }
 
+bool AASPlayerController::RequestNpcInteraction(AActor* Npc)
+{
+	if (!IsLocalController() || !IsValid(Npc) || Npc->GetWorld() != GetWorld()
+		|| !Npc->Implements<UASInteractable>() || !IsValid(GetPawn())
+		|| bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked()
+		|| CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()
+		|| ItemInteractionComponent->IsLootOpen()) return false;
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return false;
+	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent();
+		Abilities && Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
+	AttackMoveComponent->NotifyExternalMoveRequested();
+	return ItemInteractionComponent->TryInteractWith(Npc);
+}
+
 void AASPlayerController::OnMoveStarted()
 {
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
@@ -790,7 +820,8 @@ void AASPlayerController::OnMoveStarted()
 			bRightClickAttackEnabled = LocalSettings->IsRightClickAttackEnabled();
 		}
 	}
-	if (bRightClickAttackEnabled && AttackMoveComponent->StartTargetAttack(Destination))
+	if (bRightClickAttackEnabled && !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())
+		&& AttackMoveComponent->StartTargetAttack(Destination))
 	{
 		return;
 	}

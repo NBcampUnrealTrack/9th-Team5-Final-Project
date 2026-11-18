@@ -3,6 +3,7 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
@@ -212,7 +213,10 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					ImpactContext.Preset = Config.AttackImpactPreset;
 					ImpactContext.HitLocation = Snapshot.Location;
 					ImpactContext.HitDirection = Combat.LockedDirection;
-					ASMassMonsterDamage::ApplyToActor(Snapshot.Actor.Get(), RuntimeStats[EntityIt].AttackPower,
+					ImpactContext.Element = Config.Element;
+					const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
+						Context, Entity, CurrentTime);
+					ASMassMonsterDamage::ApplyToActor(Snapshot.Actor.Get(), RuntimeStats[EntityIt].AttackPower * DealtMultiplier,
 						Start, Snapshot.Location, nullptr, ImpactContext);
 					HitTargets.Add(Snapshot.Handle);
 					Combat.bPrimaryEffectApplied = true;

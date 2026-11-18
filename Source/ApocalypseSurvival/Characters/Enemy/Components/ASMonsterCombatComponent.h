@@ -83,6 +83,12 @@ public:
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     bool CanRequestPatternById(FGameplayTag PatternId, const AActor* Target) const;
 
+	/** 현재 실행 가능한 패턴 중 엘리트 우선순위가 가장 높은 ID를 반환한다. */
+	FGameplayTag SelectElitePattern(const AActor* Target) const;
+
+	/** 실행 가능한 패턴이 없고 타깃이 접근 기준 거리 밖에 있으면 true. */
+	bool ShouldApproachForElitePattern(const AActor* Target) const;
+
     /**
      * 현재 즉시 실행 가능한 AllowedPatternIds 중 하나를 서버 가중 선택한다.
      * 이동이나 패턴 예약은 수행하지 않으며, 선택 결과는 Ability 활성화 전까지 임시 후보일 뿐이다.
@@ -145,6 +151,7 @@ public:
 	 */
 	void UpdateCloseEscapePressure(AActor* Target, float EnterDistance, float ExitDistance,
 		float RequiredDuration);
+	void UpdateConfiguredCloseCounterPressure(AActor* Target);
 
 	bool IsCloseEscapeReady() const { return bCloseEscapeReady; }
 
@@ -235,6 +242,7 @@ private:
 	double NextCloseEscapeAllowedTime = 0.0;
 	bool bClosePressureActive = false;
 	bool bCloseEscapeReady = false;
+	int32 CloseCounterPatternIndex = INDEX_NONE;
 	bool bPatternFacingPreparationActive = false;
 
     // --- 장판 인디케이터 관리용 변수 ---

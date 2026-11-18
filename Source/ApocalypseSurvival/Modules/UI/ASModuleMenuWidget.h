@@ -26,12 +26,13 @@ protected:
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UASModuleLoadoutWidget> LoadoutWidget;
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UUniformGridPanel> InventoryGrid;
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> EquipButton;
- UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> UnequipButton;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidgetOptional)) TObjectPtr<UButton> UnequipButton;
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> CloseButton;
  UPROPERTY(EditDefaultsOnly,Category="Modules|UI") TSoftClassPtr<UASModuleEntryWidget> EntryWidgetClass;
  UPROPERTY(EditDefaultsOnly,Category="Modules|UI",meta=(ClampMin="1")) int32 InventoryColumns=8;
  UPROPERTY(EditDefaultsOnly,Category="Modules|UI",meta=(ClampMin="0")) int32 MinimumInventoryCells=32;
 private:
+ bool bInventoryRendered=false;
  void Refresh();
  UFUNCTION() void Equip();
  UFUNCTION() void Unequip();
