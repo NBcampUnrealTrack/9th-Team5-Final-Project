@@ -5,6 +5,7 @@
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
+#include "Engine/AssetManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
@@ -67,6 +68,7 @@ bool UASZoneSpawnSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UASZoneSpawnSubsystem::Deinitialize()
 {
 	StopAll();
+	WavePreloadHandle.Reset();
 	Camps.Reset();
 	WavePack.Members.Reset();
 	SpawnDefinition = nullptr;
@@ -112,6 +114,7 @@ void UASZoneSpawnSubsystem::Activate()
 
 	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
 	GatherCamps();
+	PreloadNightWaves();
 }
 
 void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
@@ -133,6 +136,35 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 		Camp.bDataWarningLogged = false;
 	}
 	SpawnDueCamps();
+}
+
+void UASZoneSpawnSubsystem::PreloadNightWaves()
+{
+	const UDataTable* Table = SpawnDefinition->NightWaveTable;
+	if (!Table)
+	{
+		return;
+	}
+	TArray<FASZoneNightWaveRow*> Rows;
+	Table->GetAllRows(TEXT("PreloadNightWaves"), Rows);
+	TArray<FSoftObjectPath> Paths;
+	for (const FASZoneNightWaveRow* Row : Rows)
+	{
+		for (const FASMonsterSpawnGroupUnitEntry& Unit : Row->Units)
+		{
+			const FSoftObjectPath Path = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass
+				? Unit.MassEntityConfig.ToSoftObjectPath() : Unit.MonsterClass.ToSoftObjectPath();
+			if (Unit.Count > 0 && !Path.IsNull())
+			{
+				Paths.AddUnique(Path);
+			}
+		}
+	}
+	// 로드가 덜 끝난 채 밤이 오면 BuildWaveUnits의 LoadSynchronous가 남은 부분만 기다린다.
+	if (!Paths.IsEmpty())
+	{
+		WavePreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
+	}
 }
 
 void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
