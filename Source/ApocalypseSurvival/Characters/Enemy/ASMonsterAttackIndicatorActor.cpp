@@ -2,6 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -298,39 +299,9 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
 
 bool AASMonsterAttackIndicatorActor::PositionIndicatorOnGround()
 {
-    UWorld* World = GetWorld();
-    if (!World || !IsValid(IndicatorDecal))
-    {
-        return false;
-    }
-
-    const FVector ActorLocation = GetActorLocation();
-    const FVector TraceStart = ActorLocation + FVector::UpVector * GroundTraceStartHeight;
-    const FVector TraceEnd = ActorLocation - FVector::UpVector * GroundTraceDepth;
-
-    FHitResult GroundHit;
-    FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MonsterIndicatorGround), false, this);
-    if (const AActor* IndicatorOwner = GetOwner())
-    {
-        QueryParams.AddIgnoredActor(IndicatorOwner);
-    }
-
-    FCollisionObjectQueryParams ObjectQueryParams;
-    ObjectQueryParams.AddObjectTypesToQuery(ECC_WorldStatic);
-    ObjectQueryParams.AddObjectTypesToQuery(ECC_WorldDynamic);
-    if (!World->LineTraceSingleByObjectType(GroundHit, TraceStart, TraceEnd, ObjectQueryParams, QueryParams))
-    {
-        return false;
-    }
-
-    // DecalSize.X is the half depth of the projection box. The projector must stay
-    // just above the receiving surface and face down; placing it below the floor
-    // makes the one-way decal projection miss the floor entirely. A shallow box
-    // prevents it from reaching character meshes above the surface.
-    const float SurfaceAllowance = FMath::Clamp(GroundSurfaceAllowance, 0.0f, ProjectionDepth);
-    const FVector ProjectionCenter = GroundHit.ImpactPoint + FVector::UpVector * SurfaceAllowance;
-    IndicatorDecal->SetWorldLocation(ProjectionCenter);
-    return true;
+    return IsValid(IndicatorDecal)
+        && FASMonsterIndicatorGroundProjection::PositionDecal(*this, *IndicatorDecal, GetActorLocation(),
+            ProjectionDepth, GroundTraceStartHeight, GroundTraceDepth, GroundSurfaceAllowance);
 }
 
 void AASMonsterAttackIndicatorActor::UpdateCommonIndicatorProgress(float Progress)

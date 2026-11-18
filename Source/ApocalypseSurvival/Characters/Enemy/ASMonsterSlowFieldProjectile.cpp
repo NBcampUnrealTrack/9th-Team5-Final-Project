@@ -36,7 +36,8 @@ void AASMonsterSlowFieldProjectile::Tick(const float DeltaSeconds)
 	Location.Z += 4.0f * ArcHeight * Alpha * (1.0f - Alpha);
 	SetActorLocation(Location);
 
-	const FVector Tangent = (ImpactLocation - StartLocation).GetSafeNormal();
+	const FVector Tangent = ((ImpactLocation - StartLocation)
+		+ FVector::UpVector * (4.0f * ArcHeight * (1.0f - 2.0f * Alpha))).GetSafeNormal();
 	if (!Tangent.IsNearlyZero())
 	{
 		SetActorRotation(Tangent.Rotation());
