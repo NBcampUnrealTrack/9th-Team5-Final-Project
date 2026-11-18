@@ -327,6 +327,7 @@ UASMapWidget::FZoneAreaCache& UASMapWidget::GetCachedZoneArea(const AASMapZone* 
 	{
 		const TArray<TArray<FVector2D>>& Outlines = Zone->GetAreaOutlines();
 		Cache.WorldTriangles.Reset(Outlines.Num());
+		TArray<TArray<FVector2D>> ValidOutlines;
 		for (const TArray<FVector2D>& Outline : Outlines)
 		{
 			TArray<FVector2D>& Triangles = Cache.WorldTriangles.AddDefaulted_GetRef();
@@ -334,6 +335,20 @@ UASMapWidget::FZoneAreaCache& UASMapWidget::GetCachedZoneArea(const AASMapZone* 
 			if (ASMapShapeUtils::ValidatePolygon(Outline, Error))
 			{
 				ASMapShapeUtils::TriangulatePolygon(Outline, Triangles);
+				ValidOutlines.Add(Outline);
+			}
+		}
+		// 월드의 경계 리본과 같이 도형 합집합의 바깥 구간만 경계선으로 쓴다.
+		Cache.WorldBorderSegments.Reset();
+		for (int32 OutlineIndex = 0; OutlineIndex < ValidOutlines.Num(); ++OutlineIndex)
+		{
+			const TArray<FVector2D>& Outline = ValidOutlines[OutlineIndex];
+			for (const ASMapShapeUtils::FBoundarySegment& Segment : ASMapShapeUtils::CollectUnionBoundarySegments(ValidOutlines, OutlineIndex))
+			{
+				const FVector2D& EdgeStart = Outline[Segment.EdgeIndex];
+				const FVector2D& EdgeEnd = Outline[(Segment.EdgeIndex + 1) % Outline.Num()];
+				Cache.WorldBorderSegments.Add(FMath::Lerp(EdgeStart, EdgeEnd, Segment.StartAlpha));
+				Cache.WorldBorderSegments.Add(FMath::Lerp(EdgeStart, EdgeEnd, Segment.EndAlpha));
 			}
 		}
 	}
@@ -415,10 +430,11 @@ int32 UASMapWidget::NativePaint(
 		DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &FogBrush, MapTopLeft, MapSize, FLinearColor(0, 0, 0, 1) * ColorAndOpacityTint);
 	}
 
-	// 3. 구역: 공유 위험도 채우기와 구역 액터의 이름.
+	// 3. 구역: 공유 위험도 채우기, 경계선, 구역 액터의 이름.
 	const int32 FillLayer = ++Layer;
+	const int32 BorderLayer = ++Layer;
 	const int32 LabelLayer = ++Layer;
-	DrawZones(Context, *MapState, *Subsystem, FillLayer, LabelLayer);
+	DrawZones(Context, *MapState, *Subsystem, FillLayer, BorderLayer, LabelLayer);
 
 	// 4. 모든 요소 위에 마커를 표시한다. 적은 안개 텍스처가 아닌 팀 시야로 필터링한다.
 	const UASMapViewModelSubsystem::FMarkerData EmptyMarkerData;
@@ -436,7 +452,7 @@ int32 UASMapWidget::NativePaint(
 }
 
 void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
-	int32 FillLayer, int32 LabelLayer) const
+	int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const
 {
 	using namespace ASMapWidgetPrivate;
 
@@ -482,6 +498,20 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 				}
 				FSlateDrawElement::MakeCustomVerts(Context.Out, FillLayer, Context.SolidResource,
 					Vertices, Indices, nullptr, 0, 0);
+			}
+		}
+
+		if (ZoneBorderThickness > 0.0f && ZoneBorderOpacity > 0.0f)
+		{
+			FLinearColor Border = Context.Definition.GetDangerColor(Danger);
+			Border.A = ZoneBorderOpacity;
+			for (int32 Index = 0; Index + 1 < Area.WorldBorderSegments.Num(); Index += 2)
+			{
+				const TArray<FVector2f> Points = {
+					FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index], 0.0))),
+					FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index + 1], 0.0))) };
+				FSlateDrawElement::MakeLines(Context.Out, BorderLayer, Context.Geometry.ToPaintGeometry(), Points,
+					ESlateDrawEffect::None, Border * Context.ColorAndOpacityTint, true, ZoneBorderThickness);
 			}
 		}
 
