@@ -574,6 +574,13 @@ void AASPlayerController::ServerDebugGiveItem_Implementation(FName ItemName, int
 #endif
 }
 
+void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName RelicId, int32 Value)
+{
+#if !UE_BUILD_SHIPPING
+	UASCheatManager::HandleRelicCommand(this, Action, RelicId, Value);
+#endif
+}
+
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	if (bBossIntroInputBlocked) return;
