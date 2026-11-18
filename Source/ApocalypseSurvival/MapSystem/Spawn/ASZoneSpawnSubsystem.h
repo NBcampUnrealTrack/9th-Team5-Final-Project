@@ -92,6 +92,8 @@ private:
 	void GatherCamps();
 	void SettleCampDeathsInternal(bool bNight);
 	void SpawnDueCamps();
+	/** 캠프별 위치와 재등장 예상 시각(밤 대기 포함)을 MapState에 기록해 클라이언트 맵에 복제한다. */
+	void PublishCampMarkers();
 	/** 기존 몬스터를 밤 웨이브로 이월하고 Mass 행동을 전환한다. */
 	void CarryOverExistingMonsters();
 	/** 모든 밤 웨이브 몬스터 에셋을 매치 시작에 비동기로 불러와 밤 시작의 동기 로드 끊김을 막는다. */
@@ -136,6 +138,8 @@ private:
 
 	bool bActivationAttempted = false;
 	bool bRunning = false;
+	/** 캠프 전멸·재등장·단계 변경 뒤 다음 Tick에서 캠프 상태를 다시 기록한다. */
+	bool bCampMarkersDirty = false;
 	FRandomStream Random;
 	FTimerHandle WaveSpawnTimer;
 	/** 밤 웨이브 에셋을 매치 동안 붙잡아 두는 비동기 로드 핸들. */
