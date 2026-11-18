@@ -24,6 +24,7 @@
 #include "Mass/Monster/Targeting/ASMonsterTargetable.h"
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Skills/ASSkillTags.h"
+#include "Relics/ASRelicComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASCombatTargetSubsystem)
 
@@ -997,8 +998,31 @@ float UASCombatTargetSubsystem::CalculateDamageMagnitude(
 	{
 		if (EffectSpec.IsValid())
 		{
-			Damage += FMath::Max(0.0f,
+			float SpecDamage = FMath::Max(0.0f,
 				-EffectSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f));
+			// Mass 대상은 GE 를 거치지 않으므로 공격자 유물의 상태 배율을 여기서 적용한다.
+			// 거리 배율(8·9번)은 대상마다 다르므로 UASMassMonsterSubsystem 의 루프에서 적용한다.
+			if (SpecDamage > 0.0f)
+			{
+				const UAbilitySystemComponent* SourceASC =
+					EffectSpec.Data->GetEffectContext().GetOriginalInstigatorAbilitySystemComponent();
+				if (const UASRelicComponent* Relics = SourceASC
+					? UASRelicComponent::FindRelicComponent(SourceASC->GetOwnerActor()) : nullptr)
+				{
+					const bool bSkill = UASRelicComponent::IsSkillDamageSpec(*EffectSpec.Data.Get());
+					FString Breakdown;
+					const int32 DebugLevel = UASRelicComponent::GetDebugLevel();
+					const float Multiplier = Relics->GetOutgoingStateMultiplier(bSkill, DebugLevel > 0 ? &Breakdown : nullptr);
+					if (DebugLevel >= 2 || (DebugLevel >= 1 && !FMath::IsNearlyEqual(Multiplier, 1.0f)))
+					{
+						Relics->RelicLog(FString::Printf(TEXT("[피해-Mass] %s 기본 %.1f -> %.1f (x%.2f) [%s] (거리 보정은 대상별로 별도)"),
+							bSkill ? TEXT("스킬") : TEXT("일반"), SpecDamage, SpecDamage * Multiplier, Multiplier,
+							Breakdown.IsEmpty() ? TEXT("보정 없음") : *Breakdown), FColor::Yellow);
+					}
+					SpecDamage *= Multiplier;
+				}
+			}
+			Damage += SpecDamage;
 		}
 	}
 	return Damage;

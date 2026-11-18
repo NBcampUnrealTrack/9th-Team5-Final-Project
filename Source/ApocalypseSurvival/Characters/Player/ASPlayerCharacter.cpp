@@ -14,6 +14,7 @@
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Relics/ASRelicComponent.h"
 #include "Core/Team/ASTeamTypes.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
 #include "Core/Framework/ASGameState.h"
@@ -671,7 +672,15 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 		return;
 	}
 	LastHitReactTime = Now;
-
+	
+	if (AASPlayerState* PS = GetPlayerState<AASPlayerState>())
+	{
+		if (UASRelicComponent* RelicComp = PS->GetRelicComponent())
+		{
+			RelicComp->OnRelicEvent_TakeDamage(Damage);
+		}
+	}
+	
 	OnHitReact(Damage);
 }
 
