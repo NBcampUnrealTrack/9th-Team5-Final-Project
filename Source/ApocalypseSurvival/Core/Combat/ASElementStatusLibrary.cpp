@@ -39,6 +39,33 @@ namespace ASElementStatusPrivate
 			return;
 		}
 		Spec.Data->SetDuration(Duration, true);
+		
+		// 상태 태그는 Spec에 직접 붙인다. C++ GE 생성자의 InheritableOwnedTagsContainer는 UE5.3 이후 반영되지 않는다.
+		FGameplayTag StatusTag;
+		if (EffectClass == UASElementBurnEffect::StaticClass())
+		{
+			StatusTag = ASGameplayTags::Debuff_Element_Burn;
+		}
+		else if (EffectClass == UASElementFrozenEffect::StaticClass())
+		{
+			StatusTag = ASGameplayTags::Debuff_Element_Frozen;
+		}
+		else if (EffectClass == UASElementMarkedEffect::StaticClass())
+		{
+			StatusTag = ASGameplayTags::Debuff_Element_Marked;
+		}
+		else if (EffectClass == UASElementWeakenedEffect::StaticClass())
+		{
+			StatusTag = ASGameplayTags::Debuff_Element_Weakened;
+		}
+		else if (EffectClass == UASElementFreezeCooldownEffect::StaticClass())
+		{
+			StatusTag = ASGameplayTags::Cooldown_Element_Freeze;
+		}
+		if (StatusTag.IsValid())
+		{
+			Spec.Data->DynamicGrantedTags.AddTag(StatusTag);
+		}
 		if (!FMath::IsNearlyZero(DamagePerTick))
 		{
 			Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -FMath::Abs(DamagePerTick));

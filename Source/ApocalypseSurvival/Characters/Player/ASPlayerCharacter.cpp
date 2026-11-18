@@ -497,6 +497,20 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	FrozenTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::Debuff_Element_Frozen, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleFrozenTagChanged);
+		
+	
+	// 속성 상태이상 아이콘: 화상·빙결·표식·약화 태그를 감시한다.
+	const FGameplayTag ElementStatusTags[] = {
+		ASGameplayTags::Debuff_Element_Burn,
+		ASGameplayTags::Debuff_Element_Frozen,
+		ASGameplayTags::Debuff_Element_Marked,
+		ASGameplayTags::Debuff_Element_Weakened };
+	for (const FGameplayTag& StatusTag : ElementStatusTags)
+	{
+		ElementStatusTagHandles.Add(StatusTag, ASC
+			->RegisterGameplayTagEvent(StatusTag, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AASPlayerCharacter::HandleElementStatusTagChanged));
+	}
 
 	// 늦게 접속한 클라이언트는 이미 죽어 있는 플레이어를 받을 수 있다. 태그 알림은 그때 오지 않는다.
 	if (IsDead())
@@ -526,6 +540,17 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	if (IsWebBound())
 	{
 		HandleWebBoundTagChanged(ASGameplayTags::State_WebBound, 1);
+	}
+	
+	
+	// 늦게 접속하거나 리스폰한 경우, 이미 붙어 있는 상태이상 아이콘을 맞춘다.
+	for (const TPair<FGameplayTag, FDelegateHandle>& Pair : ElementStatusTagHandles)
+	{
+		const int32 StatusCount = ASC->GetTagCount(Pair.Key);
+		if (StatusCount > 0)
+		{
+			HandleElementStatusTagChanged(Pair.Key, StatusCount);
+		}
 	}
 
 	// 늦은 ASC 초기화나 리스폰 뒤에도 서버 Registry가 현재 상태와 일치해야 한다.
@@ -615,6 +640,11 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::Debuff_Element_Frozen, EGameplayTagEventType::NewOrRemoved)
 				.Remove(FrozenTagChangedHandle);
 		}
+		
+		for (const TPair<FGameplayTag, FDelegateHandle>& Pair : ElementStatusTagHandles)
+		{
+			ASC->RegisterGameplayTagEvent(Pair.Key, EGameplayTagEventType::NewOrRemoved).Remove(Pair.Value);
+		}
 	}
 
 	HealthChangedHandle.Reset();
@@ -625,6 +655,7 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 	InvulnerableTagChangedHandle.Reset();
 	WebBoundTagChangedHandle.Reset();
 	FrozenTagChangedHandle.Reset();
+	ElementStatusTagHandles.Reset();
 }
 
 void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
@@ -1029,6 +1060,13 @@ void AASPlayerCharacter::HandleFrozenTagChanged(const FGameplayTag Tag, int32 Ne
 			MeshComp->GlobalAnimRateScale = 1.0f;
 		}
 	}
+}
+
+
+void AASPlayerCharacter::HandleElementStatusTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	// 머리 위 상태 아이콘 표시용. 태그는 GE로 복제되므로 모든 머신에서 불린다.
+	OnElementStatusChanged(Tag, NewCount > 0);
 }
 
 void AASPlayerCharacter::HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount)
