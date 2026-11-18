@@ -11,7 +11,6 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -26,10 +25,6 @@ AASBossSpiderEgg::AASBossSpiderEgg()
 {
     bReplicates = true;
     SetReplicateMovement(true);
-
-    static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DustFinder(
-        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/CeilingSlam/NS_BossSpider_StoneRuptureDust.NS_BossSpider_StoneRuptureDust"));
-    LandingDustSystem = DustFinder.Object;
 }
 
 void AASBossSpiderEgg::InitializeEgg(AASMonsterCharacter* InBossMonster,

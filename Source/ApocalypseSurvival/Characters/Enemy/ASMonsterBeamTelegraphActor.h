@@ -5,6 +5,8 @@
 #include "ASMonsterBeamTelegraphActor.generated.h"
 
 class USceneComponent;
+class UNiagaraSystem;
+class UDecalComponent;
 
 /** 저격 빔 텔레그래프의 시각 단계. 피해 판정은 Ability 서버 코드가 담당한다. */
 UENUM(BlueprintType)
@@ -34,7 +36,8 @@ public:
 		float InWidth, float InTotalDuration, float InTrackingDuration);
 	void UpdateTrackingTransform(const FVector& InStartLocation, const FVector& InDirection, float InLength);
 	void SetPhase(EASMonsterBeamTelegraphPhase InPhase);
-	void NotifyBeamFired();
+	void UpdateFiringTransform(const FVector& InStartLocation, const FVector& InDirection, float InLength);
+	void NotifyBeamFired(UNiagaraSystem* BeamVFX = nullptr, float Duration = 0.0f);
 	void ReleaseAfterFeedback();
 
 	UFUNCTION(BlueprintPure, Category = "Enemy|SniperBeam")
@@ -61,12 +64,14 @@ protected:
 
 private:
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastBeamFired(FVector_NetQuantize Location, FRotator Rotation);
+	void MulticastBeamFired(FVector_NetQuantize Location, FRotator Rotation,
+		float FinalLength, float FinalWidth, UNiagaraSystem* BeamVFX, float Duration);
 
 	UFUNCTION()
 	void OnRep_BeamConfig();
 
 	void NotifyBeamInitialized();
+	void UpdateGroundProjection();
 	float GetSynchronizedWorldTime() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
@@ -92,4 +97,6 @@ private:
 
 	bool bInitialized = false;
 	bool bFiredFeedbackPlayed = false;
+	bool bKeepCompletedWarning = false;
+	TWeakObjectPtr<UDecalComponent> GroundDecal;
 };
