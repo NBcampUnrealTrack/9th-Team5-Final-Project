@@ -43,12 +43,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	UASMapDefinition* GetMapDefinition() const { return MapDefinition; }
 
+	/** 모든 캠프의 위치와 재등장 예상 시각. UI가 주기적으로 읽으므로 이벤트는 없다. */
+	const TArray<FASCampMarkerState>& GetCampMarkers() const { return CampMarkers; }
+
 	// 서버 측 기록. 맵 매니저만 호출하는 것을 전제로 한다.
 
 	void ServerSetMapDefinition(UASMapDefinition* InMapDefinition);
 
 	/** 스냅샷을 교체하고 차이를 로컬에 브로드캐스트한다. 서버 전용. */
 	void ServerWriteSnapshot(const FASMapStateSnapshot& NewSnapshot);
+
+	/** 캠프 상태를 교체한다. 서버 전용(구역 스폰이 기록). */
+	void ServerWriteCampMarkers(const TArray<FASCampMarkerState>& NewCampMarkers);
 
 	/** 스냅샷이 변경되면 발생한다. */
 	UPROPERTY(BlueprintAssignable, Category = "AS|Map")
@@ -69,4 +75,7 @@ private:
 
 	UPROPERTY(Replicated)
 	TObjectPtr<UASMapDefinition> MapDefinition;
+
+	UPROPERTY(Replicated)
+	TArray<FASCampMarkerState> CampMarkers;
 };

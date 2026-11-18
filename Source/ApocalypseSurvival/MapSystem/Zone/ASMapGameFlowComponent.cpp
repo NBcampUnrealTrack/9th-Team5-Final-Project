@@ -20,7 +20,7 @@ UASMapGameFlowComponent::UASMapGameFlowComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(false);
 	static ConstructorHelpers::FObjectFinder<UASMapDefinition> MapDefinitionFinder(
-		TEXT("/Game/ApocalypseSurvival/MapSystem/Data/DA_MapDefinition.DA_MapDefinition"));
+		TEXT("/Game/ApocalypseSurvival/Data/Map/DA_MapDefinition.DA_MapDefinition"));
 	MapDefinition = MapDefinitionFinder.Object;
 }
 

@@ -96,6 +96,32 @@ struct APOCALYPSESURVIVAL_API FASMapStateSnapshot
 	bool operator!=(const FASMapStateSnapshot& Other) const { return !(*this == Other); }
 };
 
+/** 맵에 표시할 캠프 하나의 상태. 서버가 쓰고 클라이언트는 발견한 캠프만 그린다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASCampMarkerState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	FName ZoneId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	int32 CampId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	FVector Location = FVector::ZeroVector;
+
+	/** 전멸한 캠프가 다시 나올 예상 서버 시각(GameState 서버 월드 시간, 밤 대기 포함). 0이면 캠프가 살아 있다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	float RespawnServerTime = 0.0f;
+
+	bool operator==(const FASCampMarkerState& Other) const
+	{
+		return ZoneId == Other.ZoneId && CampId == Other.CampId && Location == Other.Location
+			&& RespawnServerTime == Other.RespawnServerTime;
+	}
+};
+
 /** HUD 위젯을 위한 특정 위치의 간편 정보. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneHudInfo
