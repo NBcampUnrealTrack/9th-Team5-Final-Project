@@ -89,9 +89,6 @@ void FASMassMonsterConfigFragment::Validate()
 	AttackPower = FMath::Max(0.0f, AttackPower);
 	AttackRange = FMath::Max(0.0f, AttackRange);
 	AttackCooldown = FMath::Max(0.01f, AttackCooldown);
-	FallbackMeleeAttackRange = FMath::Max(0.0f, FallbackMeleeAttackRange);
-	FallbackMeleeAttackPower = FMath::Max(0.0f, FallbackMeleeAttackPower);
-	FallbackMeleeAttackCooldown = FMath::Max(0.01f, FallbackMeleeAttackCooldown);
 	RangedProjectileSpeed = FMath::Max(1.0f, RangedProjectileSpeed);
 	RangedProjectileMaxRange = FMath::Max(AttackRange, RangedProjectileMaxRange);
 	RangedProjectileSpawnHeight = FMath::Max(0.0f, RangedProjectileSpawnHeight);

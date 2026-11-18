@@ -130,13 +130,6 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterCombatFragment : public FMassFragmen
 	double NextAttackTimeSeconds = 0.0;
 	double PhaseEndTimeSeconds = 0.0;
 	EASMassMonsterAttackState AttackState = EASMassMonsterAttackState::Ready;
-	FVector LockedTargetLocation = FVector::ZeroVector;
-	FVector LockedDirection = FVector::ForwardVector;
-	FASTargetHandle LockedTarget;
-	float ChargeDistanceTraveled = 0.0f;
-	uint8 PatternActivationCount = 0;
-	bool bPrimaryEffectApplied = false;
-	bool bUseFallbackMelee = false;
 };
 
 /**
@@ -295,16 +288,6 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	/** 몬스터 속성. Actor 몬스터 Definition을 쓰면 그 값을 우선한다. */
 	UPROPERTY(EditAnywhere, Category = "Combat|Element")
 	EASElement Element = EASElement::None;
-
-	/** 소환 횟수를 모두 쓴 사이렌이 사용할 약한 근접 공격 설정. */
-	UPROPERTY(EditAnywhere, Category = "Combat|Fallback", meta = (ClampMin = "0.0", Units = "cm"))
-	float FallbackMeleeAttackRange = 180.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Combat|Fallback", meta = (ClampMin = "0.0"))
-	float FallbackMeleeAttackPower = 5.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Combat|Fallback", meta = (ClampMin = "0.01", Units = "s"))
-	float FallbackMeleeAttackCooldown = 1.2f;
 
 	UPROPERTY(EditAnywhere, Category = "Combat|Ranged", meta = (ClampMin = "1.0", Units = "cm/s"))
 	float RangedProjectileSpeed = 1200.0f;

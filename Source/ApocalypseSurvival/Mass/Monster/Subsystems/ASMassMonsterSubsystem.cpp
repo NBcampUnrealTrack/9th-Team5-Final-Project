@@ -14,6 +14,9 @@
 #include "MassSpawnerSubsystem.h"
 #include "MassSpawnerTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Core/Framework/ASGameMode.h"
@@ -788,7 +791,21 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 	// 진행 중인 패턴은 즉시 끝내고, 반응 종료 뒤에 AI가 현재 상황을 다시 판단하게 한다.
 	Combat->AttackState = EASMassMonsterAttackState::Ready;
 	Combat->PhaseEndTimeSeconds = 0.0;
-	Combat->bPrimaryEffectApplied = false;
+	if (FASMassMonsterMeleeRuntimeFragment* MeleeRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterMeleeRuntimeFragment>(Entity))
+	{
+		MeleeRuntime->LockedTarget = FASTargetHandle();
+	}
+	if (FASMassMonsterChargeRuntimeFragment* ChargeRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterChargeRuntimeFragment>(Entity))
+	{
+		ChargeRuntime->DistanceTraveled = 0.0f;
+	}
+	if (FASMassMonsterSummonRuntimeFragment* SummonRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterSummonRuntimeFragment>(Entity))
+	{
+		SummonRuntime->LockedTarget = FASTargetHandle();
+	}
 }
 
 int32 UASMassMonsterSubsystem::ApplyDamageInRadius(

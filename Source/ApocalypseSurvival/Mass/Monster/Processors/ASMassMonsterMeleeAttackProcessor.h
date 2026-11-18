@@ -4,7 +4,7 @@
 #include "MassProcessor.h"
 #include "ASMassMonsterMeleeAttackProcessor.generated.h"
 
-/** Attack 상태인 근접 일반 몬스터의 서버 피해와 개체별 쿨다운을 처리한다. */
+/** 근접 일반 몬스터의 선딜, 방향 고정, 서버 Cone 판정과 개체별 회복을 처리한다. */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASMassMonsterMeleeAttackProcessor : public UMassProcessor
 {

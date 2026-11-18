@@ -130,7 +130,6 @@ void UASMassMonsterSuicideAttackProcessor::Execute(FMassEntityManager& EntityMan
 				}
 
 				Combat.PhaseEndTimeSeconds = CurrentTime + Config.SuicideWindupDuration;
-				Combat.bPrimaryEffectApplied = false;
 				Combat.AttackState = EASMassMonsterAttackState::Windup;
 				ASMassMonsterSuicide::SpawnIndicator(*World, Config,
 					Transforms[EntityIt].GetTransform().GetLocation());
@@ -159,7 +158,6 @@ void UASMassMonsterSuicideAttackProcessor::Execute(FMassEntityManager& EntityMan
 					ExplosionOrigin, Snapshot.Location, nullptr, ImpactContext);
 			}
 
-			Combat.bPrimaryEffectApplied = true;
 			Combat.NextAttackTimeSeconds = TNumericLimits<double>::Max();
 			Combat.AttackState = EASMassMonsterAttackState::Recovering;
 			Health.CurrentHealth = 0.0f;

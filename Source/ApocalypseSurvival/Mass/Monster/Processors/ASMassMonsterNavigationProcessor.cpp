@@ -2,6 +2,8 @@
 
 #include "ApocalypseSurvival.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
@@ -290,7 +292,10 @@ void UASMassMonsterNavigationProcessor::ConfigureQueries(const TSharedRef<FMassE
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHomeFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterNavigationFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterSummonRuntimeFragment>(
+		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterMeleeConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::All);
 }
 
@@ -328,7 +333,11 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 		const TArrayView<FMassNavMeshCachedPathFragment> CachedPaths = Context.GetMutableFragmentView<FMassNavMeshCachedPathFragment>();
 		const TArrayView<FMassNavMeshShortPathFragment> ShortPaths = Context.GetMutableFragmentView<FMassNavMeshShortPathFragment>();
 		const TArrayView<FASMassMonsterNavigationFragment> NavigationStates = Context.GetMutableFragmentView<FASMassMonsterNavigationFragment>();
+		const TConstArrayView<FASMassMonsterSummonRuntimeFragment> SummonRuntimes =
+			Context.GetFragmentView<FASMassMonsterSummonRuntimeFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
+		const FASMassMonsterMeleeConfigFragment* MeleeConfig =
+			Context.GetConstSharedFragmentPtr<FASMassMonsterMeleeConfigFragment>();
 		const FMassMovementParameters& MovementParameters = Context.GetConstSharedFragment<FMassMovementParameters>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -339,6 +348,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			FASMassMonsterNavigationFragment& NavigationState = NavigationStates[EntityIt];
 			const FASMassMonsterBehaviorFragment& Behavior = Behaviors[EntityIt];
 			const FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
+			const bool bUseFallbackMelee = !SummonRuntimes.IsEmpty()
+				&& SummonRuntimes[EntityIt].bUseFallbackMelee;
 			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				ASMassMonsterNavigation::Stop(*World, MoveTarget, CachedPath, ShortPath);
@@ -348,9 +359,14 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				continue;
 			}
 
-			// 돌진 준비/실행과 자폭 시전 중에는 행동 상태가 Chase로 바뀌어도 이동을 재개하지 않는다.
+			// 방향을 잠그는 공격 준비/실행 중에는 행동 상태가 Chase로 바뀌어도 이동을 재개하지 않는다.
+			const bool bUsesMelee = Config.AttackPattern == EASMassMonsterAttackPattern::Melee
+				|| bUseFallbackMelee;
 			const bool bLocksMovementForPattern =
-				(Config.AttackPattern == EASMassMonsterAttackPattern::Charge
+				(bUsesMelee
+					&& (Combat.AttackState == EASMassMonsterAttackState::Windup
+						|| Combat.AttackState == EASMassMonsterAttackState::Executing))
+				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Charge
 					&& (Combat.AttackState == EASMassMonsterAttackState::Windup
 						|| Combat.AttackState == EASMassMonsterAttackState::Executing))
 				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide
@@ -374,8 +390,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				Goal = Target.GetActiveTargetLocation();
 				// BehaviorProcessor와 동일한 접근 거리 규칙을 사용해야 원거리 유닛이
 				// HitRadius만큼 이른 Attack 상태로 전환되어 멈추는 일이 없다.
-				const float EffectiveAttackRange = Combats[EntityIt].bUseFallbackMelee
-					? Config.FallbackMeleeAttackRange
+				const float EffectiveAttackRange = bUseFallbackMelee && MeleeConfig
+					? MeleeConfig->FallbackAttackRange
 					: Config.AttackPattern == EASMassMonsterAttackPattern::Melee
 						? Config.AttackRange + Config.HitRadius
 						: Config.AttackRange;

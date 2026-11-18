@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MassEntityTraitBase.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "ASMassMonsterTrait.generated.h"
 
@@ -31,6 +32,10 @@ protected:
 	/** Mass 전용 공격 패턴·쿨다운·갱신 주기와 Definition이 없을 때 사용할 기본값. */
 	UPROPERTY(EditAnywhere, Category = "Monster")
 	FASMassMonsterConfigFragment Parameters;
+
+	/** Melee 종류와 Summon의 fallback 근접 공격에만 Archetype Fragment로 추가한다. */
+	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Melee")
+	FASMassMonsterMeleeConfigFragment MeleeParameters;
 
 	/** 낮 스폰 Entity의 기본 귀환 반경. 실제 스폰 지점 설정으로 덮어쓸 수 있다. */
 	UPROPERTY(EditAnywhere, Category = "Monster|Home", meta = (ClampMin = "0.0", Units = "cm"))

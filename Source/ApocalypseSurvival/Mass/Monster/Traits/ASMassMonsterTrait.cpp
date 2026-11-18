@@ -4,6 +4,8 @@
 #include "MassCommonFragments.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
@@ -70,6 +72,24 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	BuildContext.AddFragment<FASMassMonsterTargetFragment>();
 	BuildContext.AddFragment<FASMassMonsterThreatFragment>();
 	BuildContext.AddFragment<FASMassMonsterCombatFragment>();
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::Melee
+		|| Config.AttackPattern == EASMassMonsterAttackPattern::Summon)
+	{
+		FASMassMonsterMeleeConfigFragment MeleeConfig = MeleeParameters;
+		MeleeConfig.Validate();
+		const FConstSharedStruct MeleeConfigFragment =
+			EntityManager.GetOrCreateConstSharedFragment(MeleeConfig);
+		BuildContext.AddConstSharedFragment(MeleeConfigFragment);
+		BuildContext.AddFragment<FASMassMonsterMeleeRuntimeFragment>();
+	}
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::Charge)
+	{
+		BuildContext.AddFragment<FASMassMonsterChargeRuntimeFragment>();
+	}
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::Summon)
+	{
+		BuildContext.AddFragment<FASMassMonsterSummonRuntimeFragment>();
+	}
 	BuildContext.AddFragment<FASMassMonsterHitReactionFragment>();
 	BuildContext.AddFragment<FASMassMonsterModifierFragment>();
 	BuildContext.AddFragment<FASMassMonsterRuntimeStatsFragment>();

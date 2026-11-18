@@ -1,6 +1,7 @@
 #include "Mass/Monster/Processors/ASMassMonsterSummonProcessor.h"
 
 #include "Engine/World.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterMeleeAttackProcessor.h"
@@ -67,6 +68,7 @@ void UASMassMonsterSummonProcessor::ConfigureQueries(const TSharedRef<FMassEntit
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterSummonRuntimeFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::None);
@@ -91,6 +93,8 @@ void UASMassMonsterSummonProcessor::Execute(FMassEntityManager& EntityManager, F
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterTargetFragment> Targets = Context.GetFragmentView<FASMassMonsterTargetFragment>();
 		const TArrayView<FASMassMonsterCombatFragment> Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
+		const TArrayView<FASMassMonsterSummonRuntimeFragment> SummonRuntimes =
+			Context.GetMutableFragmentView<FASMassMonsterSummonRuntimeFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 
@@ -102,12 +106,13 @@ void UASMassMonsterSummonProcessor::Execute(FMassEntityManager& EntityManager, F
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
+			FASMassMonsterSummonRuntimeFragment& SummonRuntime = SummonRuntimes[EntityIt];
 			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				Combat.AttackState = EASMassMonsterAttackState::Ready;
 				continue;
 			}
-			if (Combat.bUseFallbackMelee)
+			if (SummonRuntime.bUseFallbackMelee)
 			{
 				continue;
 			}
@@ -123,9 +128,9 @@ void UASMassMonsterSummonProcessor::Execute(FMassEntityManager& EntityManager, F
 
 			if (Combat.AttackState == EASMassMonsterAttackState::Ready)
 			{
-				if (Combat.PatternActivationCount >= Config.MaxSummonActivations)
+				if (SummonRuntime.ActivationCount >= Config.MaxSummonActivations)
 				{
-					Combat.bUseFallbackMelee = true;
+					SummonRuntime.bUseFallbackMelee = true;
 					continue;
 				}
 				if (CurrentTime < Combat.NextAttackTimeSeconds
@@ -135,8 +140,8 @@ void UASMassMonsterSummonProcessor::Execute(FMassEntityManager& EntityManager, F
 					continue;
 				}
 
-				Combat.LockedTarget = Targets[EntityIt].PrimaryTarget;
-				Combat.LockedTargetLocation = Targets[EntityIt].CachedPrimaryTargetLocation;
+				SummonRuntime.LockedTarget = Targets[EntityIt].PrimaryTarget;
+				SummonRuntime.LockedTargetLocation = Targets[EntityIt].CachedPrimaryTargetLocation;
 				Combat.PhaseEndTimeSeconds = CurrentTime + Config.SummonWindupDuration;
 				Combat.AttackState = EASMassMonsterAttackState::Windup;
 				continue;
@@ -153,11 +158,11 @@ void UASMassMonsterSummonProcessor::Execute(FMassEntityManager& EntityManager, F
 				Config.SummonMaxRadius, GetTypeHash(Entity.Index));
 			const bool bQueued = !SpawnTransforms.IsEmpty() && MonsterSubsystem->QueueMonsterSpawns(
 				Config.SummonedEntityConfig, SpawnTransforms, Behaviors[EntityIt].WorldBehavior,
-				Combat.LockedTarget, Combat.LockedTargetLocation, true);
+				SummonRuntime.LockedTarget, SummonRuntime.LockedTargetLocation, true);
 
 			if (bQueued)
 			{
-				++Combat.PatternActivationCount;
+				++SummonRuntime.ActivationCount;
 			}
 
 			Combat.NextAttackTimeSeconds = CurrentTime + (bQueued ? Config.AttackCooldown : 1.0f);
