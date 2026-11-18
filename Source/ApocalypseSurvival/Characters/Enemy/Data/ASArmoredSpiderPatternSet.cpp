@@ -1,11 +1,8 @@
 #include "Characters/Enemy/Data/ASArmoredSpiderPatternSet.h"
 
-#include "Animation/AnimMontage.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
-#include "GameplayEffect.h"
 #include "NativeGameplayTags.h"
-#include "UObject/ConstructorHelpers.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ArmoredSpiderMelee, "Ability.Monster.Attack.Spider.ArmoredSpider.Melee");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ArmoredSpiderCharge, "Ability.Monster.Attack.Spider.ArmoredSpider.Charge");
@@ -13,19 +10,6 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ArmoredSpiderRetreatCounter, "Ability.Monster.
 
 UASArmoredSpiderPatternSet::UASArmoredSpiderPatternSet()
 {
-	static const ConstructorHelpers::FClassFinder<UGameplayAbility> MeleeAbility(
-		TEXT("/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/BossSpider/GA_Spider_BasicMelee1_Native"));
-	static const ConstructorHelpers::FClassFinder<UGameplayAbility> ChargeAbility(
-		TEXT("/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/BossSpider/GA_Spider_Charge_Native"));
-	static const ConstructorHelpers::FClassFinder<UGameplayAbility> RetreatAbility(
-		TEXT("/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/BossSpider/GA_Spider_CloseEscape_Native"));
-	static const ConstructorHelpers::FClassFinder<UGameplayEffect> DamageEffect(
-		TEXT("/Game/ApocalypseSurvival/Skills/Effect/GE_Damage"));
-	static const ConstructorHelpers::FObjectFinder<UAnimMontage> MeleeMontage(
-		TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/Animations/AM_BossSpider_BasicMelee1.AM_BossSpider_BasicMelee1"));
-	static const ConstructorHelpers::FObjectFinder<UAnimMontage> CounterMontage(
-		TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/Animations/AM_BossSpider_BasicMelee2.AM_BossSpider_BasicMelee2"));
-
 	bOverrideInterPatternDelay = true;
 	InterPatternDelay = 0.4f;
 	bOverrideSelectionPolicy = true;
@@ -35,12 +19,9 @@ UASArmoredSpiderPatternSet::UASArmoredSpiderPatternSet()
 	FASMonsterPatternEntry& Melee = PatternEntries.AddDefaulted_GetRef();
 	Melee.PatternId = TAG_ArmoredSpiderMelee;
 	Melee.EliteSelectionPriority = 100;
-	Melee.AbilityClass = MeleeAbility.Class;
 	Melee.MaxRange = 145.0f;
 	Melee.Cooldown = 1.2f;
 	FASBossSpiderMeleeConfig& MeleeConfig = Melee.RuntimeConfig.InitializeAs<FASBossSpiderMeleeConfig>();
-	MeleeConfig.MontageOverride = MeleeMontage.Object;
-	MeleeConfig.DamageEffectClass = DamageEffect.Class;
 	MeleeConfig.FacingTrackingDuration = 0.10f;
 	MeleeConfig.MinimumFacingLockLeadTime = 0.10f;
 	MeleeConfig.AttackOriginForwardOffset = 35.0f;
@@ -51,13 +32,11 @@ UASArmoredSpiderPatternSet::UASArmoredSpiderPatternSet()
 	FASMonsterPatternEntry& Charge = PatternEntries.AddDefaulted_GetRef();
 	Charge.PatternId = TAG_ArmoredSpiderCharge;
 	Charge.EliteSelectionPriority = 200;
-	Charge.AbilityClass = ChargeAbility.Class;
 	Charge.MinRange = 165.0f;
 	Charge.MaxRange = 425.0f;
 	Charge.Cooldown = 7.0f;
 	Charge.bUseForAutonomousApproach = false;
 	FASBossSpiderChargeConfig& ChargeConfig = Charge.RuntimeConfig.InitializeAs<FASBossSpiderChargeConfig>();
-	ChargeConfig.DamageEffectClass = DamageEffect.Class;
 	ChargeConfig.IndicatorClass = AASMonsterAttackIndicatorActor::StaticClass();
 	ChargeConfig.WindupTime = 0.95f;
 	ChargeConfig.MinTravelDistance = 400.0f;
@@ -73,7 +52,6 @@ UASArmoredSpiderPatternSet::UASArmoredSpiderPatternSet()
 	FASMonsterPatternEntry& Retreat = PatternEntries.AddDefaulted_GetRef();
 	Retreat.PatternId = TAG_ArmoredSpiderRetreatCounter;
 	Retreat.EliteSelectionPriority = 300;
-	Retreat.AbilityClass = RetreatAbility.Class;
 	Retreat.MaxRange = 165.0f;
 	Retreat.Cooldown = 8.0f;
 	Retreat.bUseForAutonomousApproach = false;
@@ -85,6 +63,4 @@ UASArmoredSpiderPatternSet::UASArmoredSpiderPatternSet()
 	RetreatConfig.TravelDistance = 150.0f;
 	RetreatConfig.MinimumTravelDistance = 75.0f;
 	RetreatConfig.ArcHeight = 55.0f;
-	RetreatConfig.CounterMontage = CounterMontage.Object;
-	RetreatConfig.CounterDamageEffectClass = DamageEffect.Class;
 }

@@ -5,6 +5,7 @@
 #include "ASMonsterConcentricBurstAbility.generated.h"
 
 class AASMonsterAttackIndicatorActor;
+class AASBossSpiderStoneRupture;
 
 /** Reusable outward-moving annulus burst. The origin may be supplied by a Combo completion payload. */
 UCLASS(Blueprintable)
@@ -57,6 +58,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Monster|Concentric Burst", meta = (Categories = "GameplayCue"))
 	FGameplayTag BurstCueTag;
+
+	/** Optional replicated eruption actor. When empty, the ability uses the configured burst cue. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Monster|Concentric Burst")
+	TSubclassOf<AASBossSpiderStoneRupture> StoneRuptureClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Monster|Telegraph")
 	TSubclassOf<AASMonsterAttackIndicatorActor> IndicatorClass;

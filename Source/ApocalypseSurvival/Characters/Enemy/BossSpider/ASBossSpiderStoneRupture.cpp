@@ -10,10 +10,10 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -138,25 +138,20 @@ AASBossSpiderStoneRupture::AASBossSpiderStoneRupture()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(
-		TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/CeilingSlam/M_BossSpider_StoneRupture.M_BossSpider_StoneRupture"));
-	StoneMaterial = MaterialFinder.Object;
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DustFinder(
-		TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/CeilingSlam/NS_BossSpider_StoneRuptureDust.NS_BossSpider_StoneRuptureDust"));
-	DustSystem = DustFinder.Object;
 }
 
-void AASBossSpiderStoneRupture::Spawn(AActor& Source, const FVector& Origin, float InRadius, float InWidth, bool bIsLanding)
+void AASBossSpiderStoneRupture::Spawn(TSubclassOf<AASBossSpiderStoneRupture> PresentationClass, AActor& Source,
+	const FVector& Origin, float InRadius, float InWidth, bool bIsLanding)
 {
 	UWorld* World = Source.GetWorld();
-	if (!Source.HasAuthority() || !World || Origin.ContainsNaN() || InRadius <= 0.0f || InWidth <= 0.0f)
+	if (!PresentationClass || !Source.HasAuthority() || !World || Origin.ContainsNaN() || InRadius <= 0.0f || InWidth <= 0.0f)
 	{
 		return;
 	}
 
 	const FTransform Transform(FRotator::ZeroRotator, Origin);
 	if (AASBossSpiderStoneRupture* Effect = World->SpawnActorDeferred<AASBossSpiderStoneRupture>(
-		StaticClass(), Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		PresentationClass, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
 		Effect->RingRadius = InRadius;
 		Effect->RingWidth = InWidth;
@@ -201,7 +196,10 @@ void AASBossSpiderStoneRupture::BeginPlay()
 	const float TangentialScale = FMath::Lerp(1.0f, 1.30f, OuterRingAlpha);
 	const float HeightScale = FMath::Lerp(1.0f, 1.16f, OuterRingAlpha);
 	constexpr float MainHeightScale = 1.25f;
-	ActiveMaterial = UMaterialInstanceDynamic::Create(StoneMaterial, this);
+	if (StoneMaterial)
+	{
+		ActiveMaterial = UMaterialInstanceDynamic::Create(StoneMaterial, this);
+	}
 	FDynamicMesh3 Fissures;
 	Fissures.EnableAttributes();
 	Fissures.Attributes()->EnablePrimaryColors();

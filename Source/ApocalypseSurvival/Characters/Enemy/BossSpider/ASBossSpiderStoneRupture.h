@@ -10,20 +10,27 @@ class UMaterialInterface;
 class UNiagaraSystem;
 
 /** Short-lived, collision-free presentation. Each client builds the geometry from the same seed. */
-UCLASS(NotBlueprintable)
-class AASBossSpiderStoneRupture final : public AActor
+UCLASS(Blueprintable)
+class AASBossSpiderStoneRupture : public AActor
 {
 	GENERATED_BODY()
 
 public:
 	AASBossSpiderStoneRupture();
-	static void Spawn(AActor& Source, const FVector& Origin, float RingRadius, float RingWidth, bool bLanding);
+	static void Spawn(TSubclassOf<AASBossSpiderStoneRupture> PresentationClass, AActor& Source,
+		const FVector& Origin, float RingRadius, float RingWidth, bool bLanding);
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	virtual void BeginPlay() override;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Stone Rupture|Presentation")
+	TObjectPtr<UMaterialInterface> StoneMaterial;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Stone Rupture|Presentation")
+	TObjectPtr<UNiagaraSystem> DustSystem;
 
 private:
 	struct FStone
@@ -50,10 +57,6 @@ private:
 	UPROPERTY(Replicated)
 	bool bLanding = false;
 
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> StoneMaterial;
-	UPROPERTY()
-	TObjectPtr<UNiagaraSystem> DustSystem;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ActiveMaterial;
 	UPROPERTY(Transient)
