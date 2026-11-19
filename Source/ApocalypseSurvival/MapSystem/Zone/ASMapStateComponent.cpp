@@ -17,6 +17,7 @@ void UASMapStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(UASMapStateComponent, Snapshot);
 	DOREPLIFETIME(UASMapStateComponent, MapDefinition);
 	DOREPLIFETIME(UASMapStateComponent, CampMarkers);
+	DOREPLIFETIME(UASMapStateComponent, LootChestMarkers);
 }
 
 bool UASMapStateComponent::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
@@ -57,6 +58,14 @@ void UASMapStateComponent::ServerWriteCampMarkers(const TArray<FASCampMarkerStat
 	if (GetOwner() && GetOwner()->HasAuthority() && CampMarkers != NewCampMarkers)
 	{
 		CampMarkers = NewCampMarkers;
+	}
+}
+
+void UASMapStateComponent::ServerWriteLootChestMarkers(const TArray<FASLootChestMarkerState>& NewLootChestMarkers)
+{
+	if (GetOwner() && GetOwner()->HasAuthority() && LootChestMarkers != NewLootChestMarkers)
+	{
+		LootChestMarkers = NewLootChestMarkers;
 	}
 }
 
