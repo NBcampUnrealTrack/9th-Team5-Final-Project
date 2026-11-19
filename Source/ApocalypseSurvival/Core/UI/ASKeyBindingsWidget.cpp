@@ -58,12 +58,8 @@ void UASKeyBindingRowWidget::SetMenuShortcut(EASMenuShortcut Shortcut)
 {
 	bMenuShortcut = true;
 	MenuShortcut = Shortcut;
-	switch (Shortcut)
-	{
-	case EASMenuShortcut::ToggleModules: ActionLabel->SetText(NSLOCTEXT("MenuInput", "ToggleModules", "모듈창 열기 / 닫기")); break;
-	case EASMenuShortcut::ActivateModule: ActionLabel->SetText(NSLOCTEXT("MenuInput", "ActivateModule", "모듈 장착 / 해제")); break;
-	case EASMenuShortcut::ToggleCrafting: ActionLabel->SetText(NSLOCTEXT("MenuInput", "ToggleCrafting", "제작창 열기 / 닫기")); break;
-	}
+	for (const auto& Definition : UASFrontendSettings::GetMenuShortcuts())
+		if (Definition.Shortcut == Shortcut) { ActionLabel->SetText(Definition.Label); break; }
 	if (const auto* Player = GetOwningLocalPlayer())
 		if (const auto* Settings = Player->GetSubsystem<UASLocalSettingsSubsystem>())
 		{
@@ -158,11 +154,11 @@ void UASKeyBindingsWidget::RebuildRows()
 		Row->SetMapping(MappingContext, Index);
 		Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 6.0f));
 	}
-	for (const auto Shortcut : {EASMenuShortcut::ToggleModules, EASMenuShortcut::ActivateModule, EASMenuShortcut::ToggleCrafting})
+	for (const auto& Definition : UASFrontendSettings::GetMenuShortcuts())
 	{
 		if (auto* Row = CreateWidget<UASKeyBindingRowWidget>(GetOwningPlayer()))
 		{
-			Row->SetMenuShortcut(Shortcut);
+			Row->SetMenuShortcut(Definition.Shortcut);
 			Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 6.0f));
 		}
 	}

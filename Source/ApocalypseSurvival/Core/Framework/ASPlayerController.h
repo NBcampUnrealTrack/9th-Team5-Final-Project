@@ -6,6 +6,7 @@
 #include "ASPlayerController.generated.h"
 
 class STextBlock;
+enum class EASMenuShortcut : uint8;
 class SWidget;
 class AASPlayerCameraManager;
 class AASBossEncounter;
@@ -101,6 +102,7 @@ public:
 	/** UI closes with the same remapped action key used to open it. */
 	bool IsInventoryToggleKey(FKey Key) const;
 	bool IsCraftingToggleKey(FKey Key) const;
+	bool IsMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key) const;
 	FKey GetQuickSlotKey(int32 SlotIndex) const;
 	UFUNCTION(BlueprintPure, Category="Input") FKey GetAbilityInputKey(FGameplayTag InputTag) const;
 

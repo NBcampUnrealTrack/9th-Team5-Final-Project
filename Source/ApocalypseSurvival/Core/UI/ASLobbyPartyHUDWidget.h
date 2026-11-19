@@ -19,6 +19,10 @@ class APOCALYPSESURVIVAL_API UASLobbyPartyMemberWidget : public UUserWidget
 public:
 	void SetMember(const FASLobbyPartyMember& Member);
 protected:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor LocalNameColor = FLinearColor(.66f,.53f,.28f);
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor OtherNameColor = FLinearColor(.83f,.82f,.75f);
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor ReadyTextColor = FLinearColor(.66f,.53f,.28f);
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor WaitingTextColor = FLinearColor(.43f,.46f,.42f);
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> ProfileImage;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ProfileFallback;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> PlayerNameText;

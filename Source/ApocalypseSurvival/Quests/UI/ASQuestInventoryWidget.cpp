@@ -1,4 +1,5 @@
 #include "Quests/UI/ASQuestInventoryWidget.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Quests/UI/ASQuestEntryWidget.h"
 #include "Quests/UI/ViewModels/ASQuestEntryViewModel.h"
 #include "Components/PanelWidget.h"
@@ -8,7 +9,7 @@
 #include "Components/TextBlock.h"
 #include "Components/ScrollBox.h"
 UASQuestInventoryWidget::UASQuestInventoryWidget(const FObjectInitializer& Initializer):Super(Initializer)
-{ EntryWidgetClass=FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Quests/UI/WBP_QuestEntry.WBP_QuestEntry_C")); }
+{}
 void UASQuestInventoryWidget::NativeConstruct()
 {
  if(!ViewModel) ViewModel=NewObject<UASQuestInventoryViewModel>(this);
@@ -33,16 +34,16 @@ void UASQuestInventoryWidget::Refresh()
  if(!EntriesPanel || !ViewModel) return;
  const auto& Presentation=ViewModel->Presentation;
  const bool bCompleted=Presentation.SelectedTab==EASQuestJournalTab::Completed;
- if(InProgressTabButton) InProgressTabButton->SetBackgroundColor(bCompleted?FLinearColor(.55f,.55f,.55f):FLinearColor::White);
- if(CompletedTabButton) CompletedTabButton->SetBackgroundColor(bCompleted?FLinearColor::White:FLinearColor(.55f,.55f,.55f));
- if(InProgressTabText) InProgressTabText->SetColorAndOpacity(bCompleted?ASMenuStyle::Muted:ASMenuStyle::Accent);
- if(CompletedTabText) CompletedTabText->SetColorAndOpacity(bCompleted?ASMenuStyle::Accent:ASMenuStyle::Muted);
+ if(InProgressTabButton) InProgressTabButton->SetBackgroundColor(bCompleted?InactiveTabTint:ActiveTabTint);
+ if(CompletedTabButton) CompletedTabButton->SetBackgroundColor(bCompleted?ActiveTabTint:InactiveTabTint);
+ if(InProgressTabText) InProgressTabText->SetColorAndOpacity(bCompleted?InactiveTabTextColor:ActiveTabTextColor);
+ if(CompletedTabText) CompletedTabText->SetColorAndOpacity(bCompleted?ActiveTabTextColor:InactiveTabTextColor);
  if(InProgressTabText) InProgressTabText->SetText(FText::Format(NSLOCTEXT("QuestUI","ActiveTabCount","진행 중 ({0})"),FText::AsNumber(Presentation.InProgressCount)));
  if(CompletedTabText) CompletedTabText->SetText(FText::Format(NSLOCTEXT("QuestUI","CompletedTabCount","완료 ({0})"),FText::AsNumber(Presentation.CompletedCount)));
  const auto& Data=ViewModel->Presentation.Entries;
  if(Widgets.Num()!=Data.Num())
  {
-  const auto Class=EntryWidgetClass.LoadSynchronous(); if(!Class) return;
+  const auto Class=(EntryWidgetClass.IsNull() ? GetDefault<UASFrontendSettings>()->QuestEntryWidgetClass : EntryWidgetClass).LoadSynchronous(); if(!Class) return;
   EntriesPanel->ClearChildren(); Widgets.Reset(); Entries.Reset();
   for(int32 Index=0;Index<Data.Num();++Index)
   {

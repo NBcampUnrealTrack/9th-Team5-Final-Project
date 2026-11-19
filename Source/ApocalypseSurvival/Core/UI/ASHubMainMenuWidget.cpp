@@ -1,4 +1,5 @@
 #include "Core/UI/ASHubMainMenuWidget.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/UI/ASSettingsWidget.h"
@@ -16,8 +17,6 @@
 UASHubMainMenuWidget::UASHubMainMenuWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
 	SetIsFocusable(true);
-	PrivateLobbyMap = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto.PrivateLobby_Proto"));
-	SettingsWidgetClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Core/UI/MainMenu/WBP_SettingsPanel.WBP_SettingsPanel_C"));
 }
 
 void UASHubMainMenuWidget::NativeConstruct()
@@ -53,7 +52,7 @@ void UASHubMainMenuWidget::NativeDestruct()
 
 void UASHubMainMenuWidget::OpenSettings()
 {
-	if (!bEnteringLobby && SettingsHost) SettingsHost->Open(SettingsWidgetClass.LoadSynchronous());
+	if (!bEnteringLobby && SettingsHost) SettingsHost->Open((SettingsWidgetClass.IsNull() ? GetDefault<UASFrontendSettings>()->SettingsWidgetClass : SettingsWidgetClass).LoadSynchronous());
 }
 
 void UASHubMainMenuWidget::CloseSettings()
@@ -77,7 +76,8 @@ bool UASHubMainMenuWidget::StartGame()
 {
 	const APlayerController* Player = GetOwningPlayer();
 	if (bEnteringLobby || !Player || !Player->IsLocalController()) return false;
-	const FString Destination = PrivateLobbyMap.ToSoftObjectPath().GetLongPackageName();
+	const auto& Map = PrivateLobbyMap.IsNull() ? GetDefault<UASFrontendSettings>()->PrivateLobbyMap : PrivateLobbyMap;
+	const FString Destination = Map.ToSoftObjectPath().GetLongPackageName();
 	if (Destination.IsEmpty() || !FPackageName::DoesPackageExist(Destination))
 	{
 		if (StatusText) StatusText->SetText(NSLOCTEXT("HubMainMenu", "MissingLobby", "개인 로비 맵 설정을 확인해 주세요."));

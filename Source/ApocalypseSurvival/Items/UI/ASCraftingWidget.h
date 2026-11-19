@@ -40,8 +40,9 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UASCraftingEntryViewModel>> RenderedMaterials;
 	UPROPERTY(EditDefaultsOnly, Category="Crafting|UI") TSubclassOf<UASCraftingEntryWidget> RecipeEntryClass;
 	UPROPERTY(EditDefaultsOnly, Category="Crafting|UI") TSubclassOf<UASCraftingEntryWidget> MaterialEntryClass;
-	UPROPERTY() TSoftClassPtr<UASCraftingEntryWidget> DefaultRecipeEntryClass;
-	UPROPERTY() TSoftClassPtr<UASCraftingEntryWidget> DefaultMaterialEntryClass;
+	// Retain legacy serialized fields; runtime defaults now come from Frontend settings.
+	UPROPERTY(meta=(DeprecatedProperty)) TSoftClassPtr<UASCraftingEntryWidget> DefaultRecipeEntryClass;
+	UPROPERTY(meta=(DeprecatedProperty)) TSoftClassPtr<UASCraftingEntryWidget> DefaultMaterialEntryClass;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UPanelWidget> RecipeList;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UPanelWidget> MaterialList;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UImage> ResultIcon;

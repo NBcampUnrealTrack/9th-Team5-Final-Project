@@ -275,7 +275,7 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 #endif
 	if (bBossIntroInputBlocked) return true;
-	if (IsLocalController() && Params.Key == EKeys::L)
+	if (IsLocalController() && IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Params.Key))
 	{
 		if (Params.Event == IE_Pressed) ToggleQuestJournal();
 		return true;
@@ -334,10 +334,15 @@ bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
 
 bool AASPlayerController::IsCraftingToggleKey(FKey Key) const
 {
+	return IsMenuShortcutKey(EASMenuShortcut::ToggleCrafting, Key);
+}
+
+bool AASPlayerController::IsMenuShortcutKey(EASMenuShortcut ShortcutId, FKey Key) const
+{
 	const auto* Local = GetLocalPlayer();
 	const auto* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
-	const FKey Shortcut = Settings ? Settings->GetMenuShortcutKey(EASMenuShortcut::ToggleCrafting)
-		: GetDefault<UASFrontendSettings>()->GetShortcutDefault(EASMenuShortcut::ToggleCrafting);
+	const FKey Shortcut = Settings ? Settings->GetMenuShortcutKey(ShortcutId)
+		: GetDefault<UASFrontendSettings>()->GetShortcutDefault(ShortcutId);
 	return Key.IsValid() && Key == Shortcut;
 }
 

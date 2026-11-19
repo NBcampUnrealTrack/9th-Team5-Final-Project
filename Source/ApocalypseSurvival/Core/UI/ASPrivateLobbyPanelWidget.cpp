@@ -1,5 +1,6 @@
 #include "Core/UI/ASPrivateLobbyPanelWidget.h"
 #include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/WorldSettings.h"
@@ -26,7 +27,6 @@
 
 UASPrivateLobbyPanelWidget::UASPrivateLobbyPanelWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
-	CharacterEntryClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_LobbyCharacterEntry.WBP_LobbyCharacterEntry_C"));
 }
 
 void UASPrivateLobbyPanelWidget::NativeConstruct()
@@ -67,7 +67,7 @@ void UASPrivateLobbyPanelWidget::BuildCharacterList()
 {
 	if (!CharacterList || !Roster) return;
 	CharacterList->ClearChildren(); Entries.Reset(); EntryIndices.Reset();
-	const auto Class = CharacterEntryClass.LoadSynchronous();
+	const auto Class = (CharacterEntryClass.IsNull() ? GetDefault<UASFrontendSettings>()->CharacterEntryWidgetClass : CharacterEntryClass).LoadSynchronous();
 	if (!Class) return;
 	for (int32 Index = 0; Index < Roster->Characters.Num(); ++Index)
 	{

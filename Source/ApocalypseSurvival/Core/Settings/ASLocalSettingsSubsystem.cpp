@@ -18,13 +18,9 @@ namespace
 {
  FString MenuShortcutId(EASMenuShortcut Shortcut)
  {
-  switch (Shortcut)
-  {
-   case EASMenuShortcut::ToggleModules: return TEXT("Menu.ToggleModules");
-   case EASMenuShortcut::ActivateModule: return TEXT("Menu.ActivateModule");
-   case EASMenuShortcut::ToggleCrafting: return TEXT("Menu.ToggleCrafting");
-   default: return FString();
-  }
+  for (const auto& Definition : UASFrontendSettings::GetMenuShortcuts())
+   if (Definition.Shortcut == Shortcut) return Definition.SaveId;
+  return FString();
  }
 }
 
@@ -43,10 +39,10 @@ bool UASLocalSettingsSubsystem::SetMenuShortcutKey(EASMenuShortcut Shortcut, FKe
   Error = NSLOCTEXT("MenuInput", "KeyboardOnly", "Esc와 보조키를 제외한 키보드 키를 선택해 주세요.");
   return false;
  }
- for (const auto Other : {EASMenuShortcut::ToggleModules, EASMenuShortcut::ActivateModule, EASMenuShortcut::ToggleCrafting})
-  if (Other != Shortcut && GetMenuShortcutKey(Other) == Key)
+ for (const auto& Other : UASFrontendSettings::GetMenuShortcuts())
+  if (UASFrontendSettings::ShortcutsConflict(Other.Shortcut, Shortcut) && GetMenuShortcutKey(Other.Shortcut) == Key)
   {
-   Error = NSLOCTEXT("MenuInput", "DuplicateShortcut", "모듈창, 모듈 장착, 제작창에는 서로 다른 키를 지정해 주세요.");
+   Error = FText::Format(NSLOCTEXT("MenuInput", "ConflictingShortcut", "{0}에 사용 중인 키입니다. 다른 키를 지정해 주세요."), Other.Label);
    return false;
   }
  Settings->KeyOverrides.Add(MenuShortcutId(Shortcut), Key);
@@ -58,9 +54,7 @@ bool UASLocalSettingsSubsystem::SetMenuShortcutKey(EASMenuShortcut Shortcut, FKe
 void UASLocalSettingsSubsystem::ResetMenuShortcutKeys()
 {
  if (!Settings) return;
- Settings->KeyOverrides.Remove(MenuShortcutId(EASMenuShortcut::ToggleModules));
- Settings->KeyOverrides.Remove(MenuShortcutId(EASMenuShortcut::ActivateModule));
- Settings->KeyOverrides.Remove(MenuShortcutId(EASMenuShortcut::ToggleCrafting));
+ for (const auto& Definition : UASFrontendSettings::GetMenuShortcuts()) Settings->KeyOverrides.Remove(Definition.SaveId);
  SaveSettings();
  OnKeyMappingsChanged.Broadcast();
 }

@@ -21,6 +21,7 @@
 #include "Items/UI/ASMenuStyle.h"
 #include "Items/UI/ViewModels/ASPlayerMenuViewModel.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "InputCoreTypes.h"
 
 TSharedRef<SWidget> UASCraftingWidget::RebuildWidget()
@@ -36,7 +37,7 @@ void UASCraftingWidget::SelectMenuTab(EASPlayerMenuTab Tab)
 FReply UASCraftingWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
-	if (Event.GetKey() == EKeys::L && PC)
+	if (PC && PC->IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Event.GetKey()))
 	{
 		if (!Event.IsRepeat()) PC->ToggleQuestJournal();
 		return FReply::Handled();
@@ -46,7 +47,7 @@ FReply UASCraftingWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, cons
 		if (!Event.IsRepeat()) Close();
 		return FReply::Handled();
 	}
-	if (Event.GetKey() == EKeys::F)
+	if (PC && PC->IsMenuShortcutKey(EASMenuShortcut::CraftSelectedRecipe, Event.GetKey()))
 	{
 		if (!Event.IsRepeat()) Craft();
 		return FReply::Handled();
@@ -56,8 +57,6 @@ FReply UASCraftingWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, cons
 
 UASCraftingWidget::UASCraftingWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
-	DefaultRecipeEntryClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_CraftingRecipeEntry.WBP_CraftingRecipeEntry_C"));
-	DefaultMaterialEntryClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_CraftingMaterialEntry.WBP_CraftingMaterialEntry_C"));
 }
 
 void UASCraftingWidget::Populate(UPanelWidget* Panel, const TArray<TObjectPtr<UASCraftingEntryViewModel>>& Entries, TSubclassOf<UASCraftingEntryWidget> Class)
@@ -97,8 +96,8 @@ void UASCraftingWidget::NativePreConstruct()
 			Entry->Initialize(nullptr, nullptr, NAME_None, NSLOCTEXT("ASCrafting", "PreviewMaterial", "재료 이름"));
 			Entry->Update(FText::FromString(TEXT("2 / 5")), false, true); Materials.Add(Entry);
 		}
-		Populate(RecipeList, Recipes, RecipeEntryClass ? RecipeEntryClass.Get() : DefaultRecipeEntryClass.LoadSynchronous());
-		Populate(MaterialList, Materials, MaterialEntryClass ? MaterialEntryClass.Get() : DefaultMaterialEntryClass.LoadSynchronous());
+		Populate(RecipeList, Recipes, RecipeEntryClass ? RecipeEntryClass.Get() : GetDefault<UASFrontendSettings>()->CraftingRecipeEntryClass.LoadSynchronous());
+		Populate(MaterialList, Materials, MaterialEntryClass ? MaterialEntryClass.Get() : GetDefault<UASFrontendSettings>()->CraftingMaterialEntryClass.LoadSynchronous());
 		if (ResultIcon) ResultIcon->SetVisibility(ESlateVisibility::Collapsed);
 		if (ResultFallback) ResultFallback->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
@@ -139,12 +138,12 @@ void UASCraftingWidget::Refresh()
 	if (!ViewModel) return;
 	if (RenderedRecipes != ViewModel->RecipeEntries)
 	{
-		Populate(RecipeList, ViewModel->RecipeEntries, RecipeEntryClass ? RecipeEntryClass.Get() : DefaultRecipeEntryClass.LoadSynchronous());
+		Populate(RecipeList, ViewModel->RecipeEntries, RecipeEntryClass ? RecipeEntryClass.Get() : GetDefault<UASFrontendSettings>()->CraftingRecipeEntryClass.LoadSynchronous());
 		RenderedRecipes = ViewModel->RecipeEntries;
 	}
 	if (RenderedMaterials != ViewModel->MaterialEntries)
 	{
-		Populate(MaterialList, ViewModel->MaterialEntries, MaterialEntryClass ? MaterialEntryClass.Get() : DefaultMaterialEntryClass.LoadSynchronous());
+		Populate(MaterialList, ViewModel->MaterialEntries, MaterialEntryClass ? MaterialEntryClass.Get() : GetDefault<UASFrontendSettings>()->CraftingMaterialEntryClass.LoadSynchronous());
 		RenderedMaterials = ViewModel->MaterialEntries;
 	}
 	if (EmptyRecipesText) EmptyRecipesText->SetVisibility(ViewModel->RecipeEntries.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

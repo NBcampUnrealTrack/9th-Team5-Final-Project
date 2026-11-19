@@ -72,8 +72,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory")
 	TSubclassOf<UASInventorySlotWidget> SlotWidgetClass;
 
-	/** Serialized soft reference keeps the default template cookable without loading it during CDO construction. */
-	UPROPERTY()
+	/** Legacy serialized field; runtime fallback is configured in Frontend settings. */
+	UPROPERTY(meta=(DeprecatedProperty))
 	TSoftClassPtr<UASInventorySlotWidget> DefaultSlotWidgetClass;
 
 	UPROPERTY(EditDefaultsOnly, Category="Inventory|Layout", meta=(ClampMin="1", ClampMax="10"))

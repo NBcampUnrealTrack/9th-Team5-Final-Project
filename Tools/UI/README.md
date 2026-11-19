@@ -25,6 +25,26 @@
 Designer에서 폰트·색·패딩·크기·정렬을 수정하고 Compile/Save한다. 상태에 따라 변하는 장착/선택/재료 충족 색상은
 기존 항목 WBP의 Class Defaults > Appearance 속성에서 설정한다. 모듈의 강조 테두리는 별도 위젯이므로 Designer에서 직접 수정한다.
 
+퀘스트 진행/완료 탭의 상태 색상은 `WBP_QuestInventory`의 Class Defaults > Quest > Appearance에서,
+파티원 이름과 준비 상태의 색상은 `WBP_LobbyPartyMember`의 Class Defaults > Lobby > Appearance에서 수정한다.
+글꼴·배치와 준비 완료 음영·체크 표시는 기존 Designer 설정을 사용한다.
+
+## 단축키와 메뉴 연결
+
+Project Settings > Game > Frontend > Input에서 기본 단축키를 설정한다. 게임의 키 바인딩에서는 모듈창,
+모듈 장착, 제작창, 퀘스트창, 선택한 아이템 제작을 각각 변경·초기화할 수 있다. 기존 사용자 저장 키는 유지한다.
+제작 실행과 모듈 장착은 서로 다른 화면에서 처리되므로 같은 키를 허용한다. 창 열기/닫기 등 서로 겹치는 명령은 중복을 거부한다.
+
+Frontend > Navigation > Player Menu Tabs가 메뉴의 탭 목록·표시 이름·위젯 이름·콘텐츠 연결을 관리한다.
+`WBP_PlayerMenuTabs`의 Class Defaults > UI > Navigation > Tab Definitions를 지정하면 해당 BP만 재정의한다.
+Button Name, Label Name, Indicator Name은 Designer의 위젯 이름과 연결하며 Content Index는 인벤토리의
+`TabContent` WidgetSwitcher 안의 페이지 위치를 뜻한다. 별도 화면인 제작은 -1을 사용한다.
+탭의 배치 순서는 Designer에서 편집하고, 페이지를 재배치하면 Content Index를 함께 수정한다. enum의 숫자나 탭 개수에 의존하지 않는다.
+새로운 종류의 화면은 해당 화면을 여는 동작과 탭 enum을 구현해야 한다.
+
+Frontend > Widgets 및 Maps에서 공용 UI 클래스와 로비 맵을 지정한다. 개별 BP의 클래스/맵 재정의가 있으면 우선 사용한다.
+기본 UI 에셋을 옮길 때는 이 설정도 갱신한다. 목록·제작·퀘스트·파티 위젯을 찾기 위한 `/Game/...` 경로를 런타임 생성자에 넣지 않는다.
+
 ## 데이터와 바인딩
 
 메인메뉴의 설정 버튼은 `ASHubMainMenuWidget.SettingsWidgetClass`에 지정한 기존 `WBP_SettingsPanel`을 연다. 뒤로가기 또는 Esc를 누르면 메인메뉴로 복귀한다. `ASLobbyAuthoring -CreateMainMenu` 실행 시 기존 메인메뉴의 배치를 보존하면서 설정 버튼과 화면 전환 위젯을 추가한다.
