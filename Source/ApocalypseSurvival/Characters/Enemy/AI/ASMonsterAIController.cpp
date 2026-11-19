@@ -287,6 +287,13 @@ void AASMonsterAIController::UpdateAggroAndMovement()
        return;
     }
 
+    // Once engaged, humanoid bosses retain pursuit even if their pattern configuration changes.
+    if (Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>() && Targeting->HasValidTarget())
+    {
+       bContinueTrackingNightTarget = true;
+       bReturningToSpawn = false;
+    }
+
     // 보스는 배치 스폰이나 준비·낮 시간에도 살아 있는 플레이어를 거리 제한 없이 찾는다.
     const bool bIgnoreTargetingDistance = bNightAggressive || bContinueTrackingNightTarget
        || UsesUnrestrictedBossTargeting(*Monster);

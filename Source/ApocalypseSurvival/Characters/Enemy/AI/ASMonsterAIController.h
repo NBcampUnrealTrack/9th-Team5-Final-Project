@@ -56,6 +56,7 @@ protected:
     virtual void OnUnPossess() override;
 
 private:
+    friend class FASHumanoidBossBasicTempoTest;
     /** 조건이 갖춰졌을 때만 StateTree 를 시작한다. 여러 번 불려도 안전하다. */
     void TryStartAI();
     void StartStateTree();
