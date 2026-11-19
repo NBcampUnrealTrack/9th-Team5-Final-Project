@@ -8,6 +8,7 @@
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "Core/Combat/ASCombatEvents.h"
 #include "Modules/ASModuleComponent.h"
+#include "Relics/ASRelicComponent.h"
 
 namespace
 {
@@ -64,6 +65,19 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 		if (Data.Target.HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable))
 		{
 			return false;
+		}
+
+		// 공격자 유물 보정 (Actor 대상 피해의 단일 진입점). 자해성 피해는 제외한다.
+		if (const UAbilitySystemComponent* SourceASC = Data.EffectSpec.GetEffectContext().GetOriginalInstigatorAbilitySystemComponent())
+		{
+			if (SourceASC != &Data.Target)
+			{
+				if (const UASRelicComponent* Relics = UASRelicComponent::FindRelicComponent(SourceASC->GetOwnerActor()))
+				{
+					Data.EvaluatedData.Magnitude = -Relics->ModifyOutgoingDamage(
+						-Data.EvaluatedData.Magnitude, Data.EffectSpec, Data.Target.GetAvatarActor());
+				}
+			}
 		}
 
 		const float Reduction = FMath::Clamp(GetDamageReduction(), 0.0f, MaxDamageReduction);

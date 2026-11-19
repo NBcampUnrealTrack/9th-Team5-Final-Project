@@ -2,10 +2,13 @@
 
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/ASMonsterSlowFieldActor.h"
 #include "Characters/Enemy/ASMonsterSlowFieldProjectile.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GAS/Effects/ASMonsterSlowGameplayEffect.h"
@@ -13,6 +16,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameplayEffect.h"
+#include "GameplayAbilitySpec.h"
+#include "TimerManager.h"
 
 UASMonsterSlowFieldAbility::UASMonsterSlowFieldAbility()
 {
@@ -37,7 +42,68 @@ void UASMonsterSlowFieldAbility::ActivateAbility(const FGameplayAbilitySpecHandl
 	LockedTarget.Reset();
 	LandingLocation = FVector::ZeroVector;
 	bHasLandingLocation = false;
+	ActiveRecoveryDuration = 0.0f;
+	ActiveProjectileSocketName = ProjectileSocketName;
+	bUsesPatternConfig = ApplyPatternConfigFromCurrentSpec();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+}
+
+void UASMonsterSlowFieldAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+	const bool bReplicatedEndAbility, const bool bWasCancelled)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RecoveryTimerHandle);
+	}
+	ActiveRecoveryDuration = 0.0f;
+	bUsesPatternConfig = false;
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicatedEndAbility, bWasCancelled);
+}
+
+bool UASMonsterSlowFieldAbility::ApplyPatternConfigFromCurrentSpec()
+{
+	const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+	const UASMonsterDefinition* Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	const FGameplayAbilitySpec* CurrentSpec = GetCurrentAbilitySpec();
+	if (!Definition || !Definition->PatternSet || !CurrentSpec)
+	{
+		return false;
+	}
+
+	for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+	{
+		FASMonsterPatternEntry Pattern;
+		if (!Definition->PatternSet->ResolvePatternConfig(PatternId, Pattern))
+		{
+			continue;
+		}
+
+		const FASMonsterSlowFieldPatternConfig* Config =
+			Pattern.RuntimeConfig.GetPtr<FASMonsterSlowFieldPatternConfig>();
+		if (!Config)
+		{
+			continue;
+		}
+
+		AnimMontage = Config->Montage;
+		if (!Config->ProjectileSocketName.IsNone()) ActiveProjectileSocketName = Config->ProjectileSocketName;
+		ProjectileClass = Config->ProjectileClass;
+		SlowFieldClass = Config->SlowFieldClass;
+		LandingIndicatorClass = Config->LandingIndicatorClass;
+		SlowEffectClass = Config->SlowEffectClass;
+		WindupDuration = Config->WindupTime;
+		ActiveRecoveryDuration = Config->RecoveryTime;
+		PredictionLeadTime = Config->PredictionLeadTime;
+		MaxThrowDistance = Config->MaxThrowDistance;
+		ProjectileTravelDuration = Config->ProjectileTravelDuration;
+		ProjectileArcHeight = Config->ProjectileArcHeight;
+		FieldRadius = Config->FieldRadius;
+		FieldDuration = Config->FieldDuration;
+		return true;
+	}
+
+	return false;
 }
 
 void UASMonsterSlowFieldAbility::BeginPatternWindup()
@@ -54,6 +120,10 @@ void UASMonsterSlowFieldAbility::BeginPatternWindup()
 	}
 
 	SpawnLandingIndicator();
+	if (bUsesPatternConfig)
+	{
+		PlayPresentationMontage();
+	}
 }
 
 bool UASMonsterSlowFieldAbility::ExecutePatternEffect()
@@ -66,7 +136,19 @@ bool UASMonsterSlowFieldAbility::ExecutePatternEffect()
 	}
 
 	const FVector ToLanding = (LandingLocation - Avatar->GetActorLocation()).GetSafeNormal2D();
-	const FVector SpawnLocation = Avatar->GetActorLocation() + ToLanding * 75.0f + FVector(0.0f, 0.0f, 70.0f);
+	FVector SpawnLocation = Avatar->GetActorLocation() + ToLanding * 75.0f + FVector(0.0f, 0.0f, 70.0f);
+	if (!ActiveProjectileSocketName.IsNone())
+	{
+		const ACharacter* Character = Cast<ACharacter>(Avatar);
+		const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+		if (!Mesh || !Mesh->DoesSocketExist(ActiveProjectileSocketName))
+		{
+			UE_LOG(LogTemp, Error, TEXT("[SlowField] Missing launch bone/socket %s on %s."),
+				*ActiveProjectileSocketName.ToString(), *GetNameSafe(Avatar));
+			return true;
+		}
+		SpawnLocation = Mesh->GetSocketLocation(ActiveProjectileSocketName);
+	}
 	const FTransform SpawnTransform(ToLanding.IsNearlyZero() ? Avatar->GetActorRotation() : ToLanding.Rotation(), SpawnLocation);
 	UClass* ClassToSpawn = ProjectileClass ? ProjectileClass.Get() : AASMonsterSlowFieldProjectile::StaticClass();
 
@@ -82,7 +164,19 @@ bool UASMonsterSlowFieldAbility::ExecutePatternEffect()
 		Projectile->FinishSpawning(SpawnTransform);
 	}
 
-	return true;
+	if (ActiveRecoveryDuration <= 0.0f)
+	{
+		return true;
+	}
+
+	World->GetTimerManager().SetTimer(RecoveryTimerHandle, this,
+		&ThisClass::FinishRecovery, ActiveRecoveryDuration, false);
+	return false;
+}
+
+void UASMonsterSlowFieldAbility::FinishRecovery()
+{
+	FinishPattern(false);
 }
 
 void UASMonsterSlowFieldAbility::EndPattern(const bool bWasCancelled)
@@ -115,6 +209,16 @@ bool UASMonsterSlowFieldAbility::LockTargetAndPredictLandingLocation()
 	}
 
 	LandingLocation = ClampLandingLocationToThrowRange(CandidateLocation);
+	if (bUsesPatternConfig)
+	{
+		// 예측 타깃의 캡슐 중심이 아니라 바닥을 착탄/장판의 단일 원점으로 사용한다.
+		FHitResult Ground;
+		if (!FASMonsterIndicatorGroundProjection::FindGround(*Monster, LandingLocation, Ground))
+		{
+			return false;
+		}
+		LandingLocation = Ground.ImpactPoint;
+	}
 	bHasLandingLocation = true;
 	return true;
 }

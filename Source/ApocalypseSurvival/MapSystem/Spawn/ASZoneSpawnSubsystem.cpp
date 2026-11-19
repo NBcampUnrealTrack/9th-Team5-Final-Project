@@ -5,6 +5,7 @@
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
+#include "Engine/AssetManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
@@ -67,6 +68,7 @@ bool UASZoneSpawnSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UASZoneSpawnSubsystem::Deinitialize()
 {
 	StopAll();
+	WavePreloadHandle.Reset();
 	Camps.Reset();
 	WavePack.Members.Reset();
 	SpawnDefinition = nullptr;
@@ -112,6 +114,7 @@ void UASZoneSpawnSubsystem::Activate()
 
 	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
 	GatherCamps();
+	PreloadNightWaves();
 }
 
 void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
@@ -133,6 +136,37 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 		Camp.bDataWarningLogged = false;
 	}
 	SpawnDueCamps();
+	// 낮 길이가 정해졌으므로 남은 재등장 예상 시각을 다시 계산한다.
+	bCampMarkersDirty = true;
+}
+
+void UASZoneSpawnSubsystem::PreloadNightWaves()
+{
+	const UDataTable* Table = SpawnDefinition->NightWaveTable;
+	if (!Table)
+	{
+		return;
+	}
+	TArray<FASZoneNightWaveRow*> Rows;
+	Table->GetAllRows(TEXT("PreloadNightWaves"), Rows);
+	TArray<FSoftObjectPath> Paths;
+	for (const FASZoneNightWaveRow* Row : Rows)
+	{
+		for (const FASMonsterSpawnGroupUnitEntry& Unit : Row->Units)
+		{
+			const FSoftObjectPath Path = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass
+				? Unit.MassEntityConfig.ToSoftObjectPath() : Unit.MonsterClass.ToSoftObjectPath();
+			if (Unit.Count > 0 && !Path.IsNull())
+			{
+				Paths.AddUnique(Path);
+			}
+		}
+	}
+	// 로드가 덜 끝난 채 밤이 오면 BuildWaveUnits의 LoadSynchronous가 남은 부분만 기다린다.
+	if (!Paths.IsEmpty())
+	{
+		WavePreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
+	}
 }
 
 void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
@@ -145,6 +179,8 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	}
 	StopWave();
 	bRunning = true;
+	// 밤 길이가 정해졌으므로 밤에 걸린 재등장 예상 시각을 다시 계산한다.
+	bCampMarkersDirty = true;
 	if (const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>())
 	{
 		WavePlayerCount = GameState->PlayerArray.Num();
@@ -254,6 +290,7 @@ void UASZoneSpawnSubsystem::HandleNightEnded()
 {
 	StopWave();
 	SettleCampDeaths();
+	bCampMarkersDirty = true;
 }
 
 bool UASZoneSpawnSubsystem::IsNightSpawnFinished() const
@@ -408,6 +445,8 @@ void UASZoneSpawnSubsystem::StopAll()
 	{
 		Camp.SpawnAt = -1.0;
 	}
+	// 취소된 재등장 시각이 지도에 남지 않게 한다.
+	bCampMarkersDirty = true;
 }
 
 void UASZoneSpawnSubsystem::Tick(float DeltaTime)
@@ -418,6 +457,52 @@ void UASZoneSpawnSubsystem::Tick(float DeltaTime)
 	}
 	SettleCampDeaths();
 	SpawnDueCamps();
+	if (bCampMarkersDirty)
+	{
+		PublishCampMarkers();
+	}
+}
+
+void UASZoneSpawnSubsystem::PublishCampMarkers()
+{
+	bCampMarkersDirty = false;
+	UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
+	const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+	if (!State || !GameState)
+	{
+		return;
+	}
+	const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
+	const double Now = GameState->GetServerWorldTimeSeconds();
+	const double PhaseEnd = Now + GameState->GetPhaseRemainingTime();
+	const bool bDay = IsDay();
+	const int32 Day = GameState->GetCurrentDay();
+	// 다음 낮은 항상 다음 날짜이고, 다음 밤은 지금이 낮이면 같은 날짜, 밤이면 다음 날짜의 밤이다.
+	const double DayDuration = GameMode ? GameMode->GetDayDuration(Day + 1) : 0.0;
+	const double NightDuration = GameMode ? GameMode->GetNightDuration(bDay ? Day : Day + 1) : 0.0;
+	TArray<FASCampMarkerState> Markers;
+	Markers.Reserve(Camps.Num());
+	for (const FCamp& Camp : Camps)
+	{
+		const AASMapZone* Zone = Camp.Zone.Get();
+		if (!Zone)
+		{
+			continue;
+		}
+		FASCampMarkerState& Marker = Markers.AddDefaulted_GetRef();
+		Marker.ZoneId = Zone->GetZoneId();
+		Marker.CampId = Camp.CampId;
+		Marker.Location = Camp.Anchor.GetLocation();
+		if (Camp.SpawnAt >= 0.0 && !HasLivingMembers(Camp.Pack))
+		{
+			// 낮/밤이 아닌 단계(준비, 종료)에서는 예정 시각을 그대로 보여 준다.
+			const double At = bDay || IsNight()
+				? ASSpawnRules::EstimateCampRespawnTime(Camp.SpawnAt, Now, bDay, PhaseEnd, DayDuration, NightDuration)
+				: Camp.SpawnAt;
+			Marker.RespawnServerTime = FMath::Max(static_cast<float>(At), UE_KINDA_SMALL_NUMBER);
+		}
+	}
+	State->ServerWriteCampMarkers(Markers);
 }
 
 bool UASZoneSpawnSubsystem::IsDay() const
@@ -856,6 +941,7 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 			Zone->GetSpawnSettings(), EPackRole::Camp);
 		// 배치 실패 시 같은 주기로 재시도한다. 성공한 캠프는 전멸 시점부터 시간을 센다.
 		Camp.SpawnAt = Camp.Pack.Members.IsEmpty() ? Now + Camp.RespawnSeconds : -1.0;
+		bCampMarkersDirty = true;
 	}
 }
 
@@ -877,6 +963,7 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 		if (!Camp.Pack.Members.IsEmpty() && !HasLivingMembers(Camp.Pack) && Camp.SpawnAt < 0.0 && bRunning)
 		{
 			Camp.SpawnAt = GetWorld()->GetTimeSeconds() + Camp.RespawnSeconds;
+			bCampMarkersDirty = true;
 		}
 		for (FPackMember& Member : Camp.Pack.Members)
 		{

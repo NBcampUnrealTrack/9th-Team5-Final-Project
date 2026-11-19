@@ -7,7 +7,9 @@
 #include "ASBossSpiderPatternSet.generated.h"
 
 class AASMonsterAttackIndicatorActor;
+class AASBossSpiderCeilingWebTether;
 class AASBossSpiderEgg;
+class AASBossSpiderStoneRupture;
 class AASBossSpiderWebTrap;
 class UAnimMontage;
 class UGameplayEffect;
@@ -677,6 +679,12 @@ struct FASBossSpiderCeilingSlamConfig : public FASMonsterPatternRuntimeConfig
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Telegraph")
     TSubclassOf<AASMonsterAttackIndicatorActor> IndicatorClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Presentation")
+    TSubclassOf<AASBossSpiderCeilingWebTether> CeilingWebTetherClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Presentation")
+    TSubclassOf<AASBossSpiderStoneRupture> StoneRuptureClass;
 };
 
 /**

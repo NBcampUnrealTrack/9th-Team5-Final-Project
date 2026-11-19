@@ -49,6 +49,9 @@ protected:
     UFUNCTION(BlueprintImplementableEvent, Category = "Boss Spider|Egg|Cosmetic")
     void OnEggStateChanged(EASBossSpiderEggState NewState);
 
+    UPROPERTY(EditDefaultsOnly, Category = "Boss Spider|Egg|Cosmetic")
+    TObjectPtr<UNiagaraSystem> LandingDustSystem;
+
 private:
     UFUNCTION()
     void OnRep_EggState();
@@ -75,9 +78,6 @@ private:
 
     UPROPERTY(Replicated)
     float HatchEndServerTime = 0.0f;
-
-    UPROPERTY()
-    TObjectPtr<UNiagaraSystem> LandingDustSystem;
 
     FASBossSpiderEggSummonConfig ActiveConfig;
     TWeakObjectPtr<AASMonsterCharacter> BossMonster;
