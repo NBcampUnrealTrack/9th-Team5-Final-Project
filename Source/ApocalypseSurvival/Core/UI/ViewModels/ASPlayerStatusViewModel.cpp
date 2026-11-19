@@ -16,10 +16,12 @@ namespace ASPlayerStatusViewModelPrivate
 {
 	FText MakeResourceText(float CurrentValue, float MaxValue)
 	{
+		FNumberFormattingOptions Format;
+		Format.SetMaximumFractionalDigits(2);
 		return FText::Format(
 			NSLOCTEXT("PlayerStatusViewModel", "ResourceText", "{0} / {1}"),
-			FText::AsNumber(FMath::RoundToInt(CurrentValue)),
-			FText::AsNumber(FMath::RoundToInt(MaxValue)));
+			FText::AsNumber(CurrentValue, &Format),
+			FText::AsNumber(MaxValue, &Format));
 	}
 }
 

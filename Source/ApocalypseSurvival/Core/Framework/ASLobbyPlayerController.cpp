@@ -14,6 +14,7 @@
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Core/UI/ASMatchmakingWindowWidget.h"
+#include "Core/UI/ASLobbyPartyHUDWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Characters/Player/UI/ASCharacterSelectWidget.h"
@@ -50,6 +51,11 @@ void AASLobbyPlayerController::InitializeLobbyUI()
 	ULocalPlayer* Local = GetLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	const bool bPrivateLobby = AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld());
+	if (bPrivateLobby && UI)
+	{
+		if (const auto Class = GetDefault<UASFrontendSettings>()->PartyHUDWidgetClass.LoadSynchronous())
+			UI->OpenHUD(TEXT("LobbyParty"), Class, 10);
+	}
 	if (!bPrivateLobby && LobbyWidgetClass && UI && !CharacterSelectWidget)
 	{
 		// Reuse the screen if an existing BP BeginPlay already created it.
@@ -92,13 +98,25 @@ void AASLobbyPlayerController::ShowMatchmakingWindow(TSubclassOf<UUserWidget> Co
 	const auto Class = Settings->MatchmakingWindowClass.LoadSynchronous();
 	if (!Class) return;
 	auto* Window = Cast<UASMatchmakingWindowWidget>(UI->OpenScreen(TEXT("Matchmaking"), Class, Settings->LobbyWindowZOrder));
-	if (Window && !Window->SetContentClass(ContentClass)) UI->CloseScreen(TEXT("Matchmaking"));
+	if (Window && Window->SetContentClass(ContentClass))
+	{
+		if (auto* Party = Cast<UASLobbyPartyHUDWidget>(UI->GetHUD(TEXT("LobbyParty")))) Party->SetMatchmakingMinimized(false);
+	}
+	else if (Window) UI->CloseScreen(TEXT("Matchmaking"));
 }
 
 void AASLobbyPlayerController::CloseMatchmaking()
 {
 	if (ULocalPlayer* Local = GetLocalPlayer())
-		if (auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>()) UI->CloseScreen(TEXT("Matchmaking"));
+		if (auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
+		{
+			const bool bWasOpen = UI->GetScreen(TEXT("Matchmaking")) != nullptr;
+			const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+			UI->CloseScreen(TEXT("Matchmaking"));
+			if (bWasOpen)
+				if (auto* Party = Cast<UASLobbyPartyHUDWidget>(UI->GetHUD(TEXT("LobbyParty"))))
+					Party->SetMatchmakingMinimized(Sessions && Sessions->HasActiveRoom() && !Sessions->IsLeavingRoom());
+		}
 }
 
 void AASLobbyPlayerController::ClientOpenLobbyService_Implementation(const EASLobbyService Service, TSubclassOf<UUserWidget> WindowClass)
@@ -215,6 +233,8 @@ void AASLobbyPlayerController::ClearLobbyScreens()
 	{
 		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
 		{
+			if (const UUserWidget* Party = UI->GetHUD(TEXT("LobbyParty")); Party && Party->GetOwningPlayer() == this)
+				UI->CloseHUD(TEXT("LobbyParty"));
 			for (const FName Name : { FName(TEXT("Lobby")), FName(TEXT("Matchmaking")), FName(TEXT("CharacterSelection")), FName(TEXT("PrivateCharacterSelection")) })
 			{
 				if (UUserWidget* Screen = UI->GetScreen(Name); Screen && Screen->GetOwningPlayer() == this)

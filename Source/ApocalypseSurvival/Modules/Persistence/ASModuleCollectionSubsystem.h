@@ -20,7 +20,7 @@ public:
 	static UASModuleCollectionSubsystem* Get(const APlayerController* PlayerController);
 
 	UFUNCTION(BlueprintPure, Category = "Modules")
-	TArray<FASModuleInstanceData> GetOwnedModules() const { return OwnedModules; }
+	TArray<FASModuleInstanceData> GetOwnedModules() const;
 
 	UFUNCTION(BlueprintPure, Category = "Modules")
 	TArray<FASModuleInstanceData> GetEquippedModules() const;
@@ -29,7 +29,7 @@ public:
 	TArray<FName> GetUnlockedModuleIds() const { return UnlockedModuleIds; }
 
 	UFUNCTION(BlueprintPure, Category = "Modules")
-	bool IsModuleUnlocked(FName ModuleId) const { return !ModuleId.IsNone() && UnlockedModuleIds.Contains(ModuleId); }
+	bool IsModuleUnlocked(FName ModuleId) const;
 	bool OwnsModuleInstance(FGuid InstanceId) const;
 
 	/** Unlocks the module type for future rewards. */

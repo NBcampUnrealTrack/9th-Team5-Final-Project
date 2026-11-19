@@ -44,6 +44,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map")
 	TArray<FVector> GetLootChestMarkerLocations() const;
 
+	UFUNCTION(BlueprintPure, Category = "Map")
+	TArray<FVector> GetQuestMarkerLocations() const;
+
 	/** 발견한 캠프 위치. GetCampMarkerRespawnSeconds와 같은 순서다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
 	TArray<FVector> GetCampMarkerLocations() const;
@@ -121,6 +124,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float MarkerSize = 7.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor QuestMarkerColor = FLinearColor(1.0f, 0.85f, 0.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
+	float QuestMarkerSize = 6.0f;
+
 	/** 비워 두면 엔진 기본 폰트를 사용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FSlateFontInfo LabelFont;
@@ -182,6 +191,7 @@ private:
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, const FLinearColor& Color, int32 Layer) const;
 	/** 캠프 마름모와 남은 재등장 시간(밤에는 숨김). Layer부터 세 레이어(테두리, 채우기, 글자)를 쓴다. */
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
+	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
 	/** 사망 Layer, 아군 Layer + 1, 로컬 Layer + 2를 사용한다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
 

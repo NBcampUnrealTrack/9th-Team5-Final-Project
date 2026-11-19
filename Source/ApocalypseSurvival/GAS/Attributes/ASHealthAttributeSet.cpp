@@ -6,6 +6,8 @@
 #include "Core/Framework/ASGameState.h"
 #include "AbilitySystemComponent.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
+#include "Core/Combat/ASCombatEvents.h"
+#include "Modules/ASModuleComponent.h"
 #include "Relics/ASRelicComponent.h"
 
 namespace
@@ -85,6 +87,9 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 		Data.EvaluatedData.Magnitude *= UASElementStatusLibrary::GetDamageTakenMultiplier(&Data.Target)
 			* UASElementStatusLibrary::GetDamageDealtMultiplier(
 				Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent());
+		if (AActor* Owner = Data.Target.GetOwnerActor())
+			if (UASModuleComponent* Modules = Owner->FindComponentByClass<UASModuleComponent>())
+				Data.EvaluatedData.Magnitude = -Modules->AbsorbDamage(-Data.EvaluatedData.Magnitude);
 	}
 
 	return true;
@@ -105,6 +110,8 @@ void UASHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute() && Data.EvaluatedData.Magnitude < 0.0f)
 	{
 		UASElementStatusLibrary::HandleDamageEffectExecuted(Data.EffectSpec, Data.Target.GetAvatarActor());
+		if (UAbilitySystemComponent* Source = Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent())
+			ASCombatEvents::ReportDamageDealt(Source->GetAvatarActor(), Data.Target.GetAvatarActor(), -Data.EvaluatedData.Magnitude);
 	}
 }
 

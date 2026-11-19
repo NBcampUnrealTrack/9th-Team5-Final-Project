@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerState.h"
 #include "Engine/LocalPlayer.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
+#include "AbilitySystemGlobals.h"
 
 namespace
 {
@@ -66,10 +67,12 @@ void UASModuleMenuViewModel::Refresh()
  if(!EmptySelection) EmptySelection=NewObject<UASModuleEntryViewModel>(this);
  EmptySelection->SetModule(FASModuleInstanceData(),false,false,false);
  SelectedEntry=EmptySelection;
+ UAbilitySystemComponent* OptionASC=OwnerController.IsValid()?UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(OwnerController->PlayerState):nullptr;
  for (int32 Index=0;Index<InventoryEntries.Num();++Index)
  {
   const auto& Item=CachedAvailable[Index];
   const bool bEquipped=CachedEquipped.ContainsByPredicate([&Item](const auto& Equipped){return Item.InstanceId==Equipped.InstanceId;});
+  InventoryEntries[Index]->SetOptionAbilitySystem(OptionASC);
   InventoryEntries[Index]->SetModule(Item,Item.InstanceId==SelectedModuleId,bEquipped,true);
   if (Item.InstanceId==SelectedModuleId) SelectedEntry=InventoryEntries[Index];
  }
@@ -142,7 +145,7 @@ TArray<FASModuleInstanceData> UASModuleMenuViewModel::GetDisplayedLoadout() cons
 			return Profile->GetLobbyDisplayModules();
 		return Collection->GetEquippedModules();
 	}
-	return Modules.IsValid() ? Modules->GetEquippedModules() : TArray<FASModuleInstanceData>();
+	return Modules.IsValid() ? Modules->GetDisplayModules() : TArray<FASModuleInstanceData>();
 }
 
 void UASModuleMenuViewModel::SelectModule(FGuid InstanceId)

@@ -30,10 +30,19 @@ enum class EASModuleStat : uint8
 	MaxHealth,
 	MaxMana,
 	MaxStamina,
-	MoveSpeed
+	MoveSpeed,
+	DamageReduction
 };
 
-/** One rolled option on an owned module. The value is saved so balance edits never reroll loot. */
+/** Flat is the backwards-compatible save default; percentage values use fractions (0.075 = 7.5%). */
+UENUM(BlueprintType)
+enum class EASModuleValueMode : uint8
+{
+	Flat,
+	PercentOfBase
+};
+
+/** One rolled option on an owned module. The raw roll and its units survive balance edits. */
 USTRUCT(BlueprintType)
 struct FASModuleOptionRoll
 {
@@ -49,7 +58,11 @@ struct FASModuleOptionRoll
 	UPROPERTY(SaveGame, BlueprintReadOnly)
 	float Value = 0.0f;
 
-	bool operator==(const FASModuleOptionRoll& Other) const { return OptionId == Other.OptionId && Stat == Other.Stat && Value == Other.Value; }
+	/** Missing in old saves: Flat remains readable and is subject to the current option budget. */
+	UPROPERTY(SaveGame, BlueprintReadOnly)
+	EASModuleValueMode ValueMode = EASModuleValueMode::Flat;
+
+	bool operator==(const FASModuleOptionRoll& Other) const { return OptionId == Other.OptionId && Stat == Other.Stat && Value == Other.Value && ValueMode == Other.ValueMode; }
 };
 
 /** An owned, individually rolled module. */

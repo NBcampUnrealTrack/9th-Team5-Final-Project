@@ -4,9 +4,11 @@
 #include "Components/ActorComponent.h"
 #include "GAS/ASAbilitySet.h"
 #include "Modules/Data/ASModuleTypes.h"
+#include "Modules/Data/ASModuleReaction.h"
 #include "ASModuleComponent.generated.h"
 
 class UASAbilitySystemComponent;
+class UASModuleReactionRuntime;
 
 USTRUCT()
 struct FASAppliedModule
@@ -18,6 +20,12 @@ struct FASAppliedModule
 
 	UPROPERTY()
 	float CoreValue = 0.0f;
+
+	UPROPERTY()
+	EASModuleValueMode ValueMode = EASModuleValueMode::Flat;
+
+	UPROPERTY()
+	FASModuleReaction Reaction;
 
 	UPROPERTY()
 	FASAbilitySet_GrantedHandles Handles;
@@ -46,6 +54,8 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Modules")
 	void InitializeForAvatar();
 	void SuspendForAvatar(AActor* Avatar);
+	/** Remaining health damage after this loadout's active barriers are consumed. */
+	float AbsorbDamage(float Damage);
 
 	/** Game flow may clear the previous run before configuring the next one. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Modules")
@@ -53,6 +63,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Modules")
 	TArray<FASModuleInstanceData> GetEquippedModules() const { return EquippedModules; }
+	/** In-run option ratios are captured once, so growing base stats cannot change tooltip units. */
+	TArray<FASModuleInstanceData> GetDisplayModules() const { return bEffectsApplied ? AppliedOptionModules : EquippedModules; }
 
 	UFUNCTION(BlueprintPure, Category = "Modules")
 	bool AreEffectsApplied() const { return bEffectsApplied; }
@@ -83,12 +95,17 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Loadout)
 	TArray<FASModuleInstanceData> EquippedModules;
+	UPROPERTY(ReplicatedUsing = OnRep_Loadout)
+	TArray<FASModuleInstanceData> AppliedOptionModules;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Loadout)
 	bool bEffectsApplied = false;
 
 	UPROPERTY(Transient)
 	TArray<FASAppliedModule> AppliedModules;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASModuleReactionRuntime> Reactions;
 
 	bool bLoadoutConfigured = false;
 	TWeakObjectPtr<AActor> InitializedAvatar;

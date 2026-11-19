@@ -50,6 +50,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
+#include "Items/UI/ViewModels/ASPlayerMenuTypes.h"
 #include "Interaction/ASInteractable.h"
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -147,6 +148,16 @@ void AASPlayerController::ToggleInventory()
 	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
 	OnMoveCompleted();
 	ItemInteractionComponent->ToggleInventory();
+}
+
+void AASPlayerController::ToggleQuestJournal()
+{
+	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
+	OnMoveCompleted();
+	if (ItemInteractionComponent->IsQuestJournalOpen()) ItemInteractionComponent->CloseInventory();
+	else ItemInteractionComponent->OpenInventoryMenuTab(EASPlayerMenuTab::Quest);
 }
 
 void AASPlayerController::PostInitializeComponents()
@@ -259,6 +270,11 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 #endif
 	if (bBossIntroInputBlocked) return true;
+	if (IsLocalController() && Params.Key == EKeys::L)
+	{
+		if (Params.Event == IE_Pressed) ToggleQuestJournal();
+		return true;
+	}
 	if (IsLocalController() && Params.Key == EKeys::Escape && Params.Event == IE_Pressed && !IsResultPhase())
 	{
 		if (ItemInteractionComponent->IsInventoryOpen())

@@ -21,6 +21,7 @@
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
+#include "Core/Combat/ASCombatEvents.h"
 #include "Relics/ASRelicComponent.h"
 #include "StructUtils/StructView.h"
 #include "TimerManager.h"
@@ -31,6 +32,17 @@ namespace
 {
 	constexpr int32 MaxMassMonsterSpawnBatchSize = 10000;
 	constexpr float TemporaryVisualHitFlashDuration = 0.12f;
+
+	void QueueModuleHitEvents(UWorld* World, AActor* Instigator, int32 Count, float Damage)
+	{
+		if (!World || !Instigator || Count <= 0) return;
+		World->GetTimerManager().SetTimerForNextTick([WeakInstigator = TWeakObjectPtr<AActor>(Instigator), Count, Damage]()
+		{
+			if (!WeakInstigator.IsValid()) return;
+			for (int32 Index = 0; Index < Count; ++Index)
+				ASCombatEvents::ReportDamageDealt(WeakInstigator.Get(), nullptr, Damage);
+		});
+	}
 
 	float GetPlayerDamageRevealSeconds(UWorld* World)
 	{
@@ -1137,6 +1149,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		InOutHitEntityIndices.Add(Candidate.Entity.Index);
 		++DamagedCount;
 	}
+	QueueModuleHitEvents(GetWorld(), DamageInstigator, DamagedCount, Damage);
 	if (RelicBoostedHits > 0)
 	{
 		InstigatorRelics->RelicLog(FString::Printf(TEXT("[피해-Mass 거리] 적중 %d마리 중 %d마리 거리 보정 x%.2f~x%.2f (기본 %.1f)"),
@@ -1270,6 +1283,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			break;
 		}
 	}
+	QueueModuleHitEvents(GetWorld(), DamageInstigator, DamagedCount, Damage);
 	if (RelicBoostedHits > 0)
 	{
 		InstigatorRelics->RelicLog(FString::Printf(TEXT("[피해-Mass 거리] 적중 %d마리 중 %d마리 거리 보정 x%.2f~x%.2f (기본 %.1f)"),

@@ -74,6 +74,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Quest")
 	bool GetQuestProgress(FName QuestId, FASQuestProgress& OutProgress) const;
 
+	/** Server-resolved objective regions, sent only to this player's map UI. */
+	UFUNCTION(BlueprintPure, Category = "Quest|Map")
+	TArray<FVector> GetQuestMapMarkerLocations() const { return QuestMapMarkerLocations; }
+	void RefreshQuestMapMarkers();
+
 	UFUNCTION(BlueprintPure, Category = "Quest|Save")
 	FASQuestSaveData ExportSaveData() const;
 
@@ -91,6 +96,7 @@ public:
 protected:
 	virtual void InitializeComponent() override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** Serialized legacy data only; no longer used to register or accept quests. */
 	UPROPERTY()
@@ -133,6 +139,11 @@ private:
 	/** Personal quest state is sent only to the owning client. */
 	UPROPERTY(ReplicatedUsing = OnRep_Quests)
 	TArray<FASQuestProgress> Quests;
+
+	/** Locations must arrive even when distant chests/NPCs are not network relevant to this client. */
+	UPROPERTY(Replicated)
+	TArray<FVector> QuestMapMarkerLocations;
+	FTimerHandle QuestMapMarkerTimer;
 
 	/** Start closed, including before BeginPlay, until an authoritative restore succeeds. */
 	UPROPERTY(Replicated)

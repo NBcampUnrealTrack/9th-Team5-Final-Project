@@ -6,6 +6,7 @@
 #include "Modules/Data/ASModuleTypes.h"
 #include "ASModuleEntryViewModel.generated.h"
 class UTexture2D;
+class UAbilitySystemComponent;
 DECLARE_DELEGATE(FASModuleEntryAction);
 USTRUCT(BlueprintType)
 struct FASModuleEntryPresentation
@@ -31,12 +32,14 @@ class APOCALYPSESURVIVAL_API UASModuleEntryViewModel : public UMVVMViewModelBase
  GENERATED_BODY()
 public:
  void SetModule(const FASModuleInstanceData& Module, bool bSelected, bool bEquipped, bool bCanSelect, int32 Slot = INDEX_NONE);
+ void SetOptionAbilitySystem(UAbilitySystemComponent* ASC);
  UFUNCTION(BlueprintCallable) void Select() { if (Presentation.bCanSelect) OnSelect.ExecuteIfBound(); }
  UPROPERTY(BlueprintReadOnly, FieldNotify) FASModuleEntryPresentation Presentation;
  FASModuleEntryAction OnSelect;
  FGuid InstanceId;
 private:
  FASModuleInstanceData CachedModule;
+ TWeakObjectPtr<UAbilitySystemComponent> OptionAbilitySystem;
  bool bHasData=false;
  int32 CachedSlot=INDEX_NONE;
 };

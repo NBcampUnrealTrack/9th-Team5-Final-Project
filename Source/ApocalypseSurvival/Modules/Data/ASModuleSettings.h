@@ -11,6 +11,17 @@ struct FASResolvedModuleOption
 	FASModuleOptionBalanceRow Data;
 };
 
+/** Retired catalogue IDs remain readable in saves and authored rewards. */
+USTRUCT(BlueprintType)
+struct FASModuleIdRedirect
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FName OldId;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FName NewId;
+};
+
 /** Two equipment tables, lobby slot count, and reward generation rules. */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Modules"))
 class APOCALYPSESURVIVAL_API UASModuleSettings : public UDeveloperSettings
@@ -27,6 +38,17 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Data", meta = (RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASModuleOptionBalanceRow"))
 	TSoftObjectPtr<UDataTable> OptionBalanceTable;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Data")
+	TArray<FASModuleIdRedirect> ModuleIdRedirects;
+
+	/** Retired definitions are excluded from acquisition/equipment; old owned records remain in saves. */
+	UPROPERTY(Config, EditAnywhere, Category = "Data")
+	TArray<FName> RetiredModuleIds;
+
+	/** Per-option fraction of an unmodified stat, including legacy flat rolls. */
+	UPROPERTY(Config, EditAnywhere, Category = "Balance", meta = (ClampMin = "0", ClampMax = "0.1"))
+	float MaxOptionRatio = 0.01f;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Save")
 	FString SaveSlotPrefix = TEXT("ModuleProgression");
 
@@ -35,6 +57,10 @@ public:
 	TArray<float> OptionCountWeights;
 
 	int32 GetSlotCount() const { return FMath::Max(1, SlotCount); }
+	/** Unknown IDs are preserved; invalid/cyclic redirects return None. */
+	UFUNCTION(BlueprintPure, Category = "Modules")
+	FName ResolveModuleId(FName ModuleId) const;
+	bool IsModuleRetired(FName ModuleId) const { return RetiredModuleIds.Contains(ResolveModuleId(ModuleId)); }
 	const FASModuleBalanceRow* FindModule(FName ModuleId, FString& OutError) const;
 	const FASModuleOptionBalanceRow* FindOption(FName OptionId, FString& OutError) const;
 	bool ResolveOptionPool(FName ModuleId, TArray<FASResolvedModuleOption>& OutPool, FString& OutError) const;
