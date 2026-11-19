@@ -1,4 +1,5 @@
 #include "Core/UI/ASLobbyPartyHUDWidget.h"
+#include "Core/Settings/ASFrontendSettings.h"
 
 #include "Components/Button.h"
 #include "Components/Image.h"
@@ -34,12 +35,12 @@ void UASLobbyPartyMemberWidget::SetMember(const FASLobbyPartyMember& Member)
 		const FString Suffix = (Member.bHost ? TEXT("  · 방장") : TEXT("")) + FString(Member.bLocal ? TEXT("  (나)") : TEXT(""));
 		PlayerNameText->SetText(FText::FromString(Member.Name.ToString() + Suffix));
 		PlayerNameText->SetToolTipText(Member.Name);
-		PlayerNameText->SetColorAndOpacity(Member.bLocal ? ASMenuStyle::Accent : ASMenuStyle::Text);
+		PlayerNameText->SetColorAndOpacity(Member.bLocal ? LocalNameColor : OtherNameColor);
 	}
 	if (ReadyStateText)
 	{
 		ReadyStateText->SetText(Member.bReady ? NSLOCTEXT("PartyHUD", "MemberReady", "준비 완료") : NSLOCTEXT("PartyHUD", "MemberWaiting", "준비 전"));
-		ReadyStateText->SetColorAndOpacity(Member.bReady ? ASMenuStyle::Accent : ASMenuStyle::Muted);
+		ReadyStateText->SetColorAndOpacity(Member.bReady ? ReadyTextColor : WaitingTextColor);
 	}
 	// Shade only the portrait (including its fallback), keeping the check above it at full brightness.
 	if (ReadyShade) ReadyShade->SetVisibility(Member.bReady ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -48,7 +49,6 @@ void UASLobbyPartyMemberWidget::SetMember(const FASLobbyPartyMember& Member)
 
 UASLobbyPartyHUDWidget::UASLobbyPartyHUDWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
-	MemberWidgetClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_LobbyPartyMember.WBP_LobbyPartyMember_C"));
 }
 
 void UASLobbyPartyHUDWidget::NativeConstruct()
@@ -128,7 +128,7 @@ void UASLobbyPartyHUDWidget::RefreshParty()
 	if (!MembersPanel) return;
 	if (Rows.Num() != Data.Members.Num())
 	{
-		const auto Class = MemberWidgetClass.LoadSynchronous();
+	const auto Class = (MemberWidgetClass.IsNull() ? GetDefault<UASFrontendSettings>()->PartyMemberWidgetClass : MemberWidgetClass).LoadSynchronous();
 		if (!Class) return;
 		MembersPanel->ClearChildren(); Rows.Reset();
 		for (int32 Index = 0; Index < Data.Members.Num(); ++Index)

@@ -10,7 +10,7 @@
 #include "Quests/Data/ASQuestCatalog.h"
 #include "Quests/Data/ASQuestSettings.h"
 #include "Quests/Data/ASQuestTags.h"
-#include "TimerManager.h"
+#include "Quests/World/ASQuestTargetRegistry.h"
 
 UASQuestComponent::UASQuestComponent()
 {
@@ -22,6 +22,14 @@ UASQuestComponent::UASQuestComponent()
 void UASQuestComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
+	if (HasQuestAuthority() && GetWorld())
+	{
+		if (auto* Targets = GetWorld()->GetSubsystem<UASQuestTargetRegistry>())
+		{
+			Targets->EnsureInitialized();
+			Targets->OnTargetsChanged.AddUObject(this, &ThisClass::RefreshQuestMapMarkers);
+		}
+	}
 	QuestCatalog.Reset();
 	CatalogLoadError.Reset();
 	const TSoftObjectPtr<UASQuestCatalog>& CatalogAsset = GetDefault<UASQuestSettings>()->Catalog;
@@ -50,7 +58,6 @@ void UASQuestComponent::BeginPlay()
 	Super::BeginPlay();
 	if (HasQuestAuthority())
 	{
-		GetWorld()->GetTimerManager().SetTimer(QuestMapMarkerTimer, this, &ThisClass::RefreshQuestMapMarkers, 0.5f, true);
 		RefreshQuestMapMarkers();
 	}
 	// A standalone quest actor can initialize itself; PlayerState uses its profile bridge.
@@ -66,7 +73,10 @@ void UASQuestComponent::BeginPlay()
 
 void UASQuestComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(QuestMapMarkerTimer);
+	if (GetWorld())
+	{
+		if (auto* Targets = GetWorld()->GetSubsystem<UASQuestTargetRegistry>()) Targets->OnTargetsChanged.RemoveAll(this);
+	}
 	Super::EndPlay(EndPlayReason);
 }
 

@@ -53,13 +53,11 @@
 - 기존 몬스터 데이터: `DA_VenomSpider`(4챕터 1마리), `DA_ArmoredSpider`(5챕터 2마리). 둘 다 SharedRun 개인 처치 인정이다. 몬스터나 드롭 테이블을 복제하지 않는다.
 - 경험치 보상은 기존 1·2챕터와 동일하게 0이다. 보상 밸런스는 각 퀘스트 에셋에서 편집할 수 있다.
 
-기존 `Map_Quest_Test`를 바탕으로 새 `Map_MainQuest_Story_Test`를 만들고, `MainQuest/Chapters03To05` 폴더에 중계소·봉쇄구역 트리거, 보관함 2개와 2·4·5챕터 퀘스트 스포너를 배치한다. 몬스터는 방장의 해당 처치 목표가 활성화될 때만 생성된다. 각 참가자의 개인 퀘스트 진행은 별도로 판정한다. 기존 테스트맵은 유지한다. 테스트 배치는 `(900, 1800)` 중계소, `(-900, 1800)` 봉쇄구역, `(-900, 1200)` 시제품 보관함이다. 실제 중계소/실험실 건축물을 새로 만드는 작업은 포함하지 않는다.
-
-실제 플레이맵의 세부 지형에 맞춘 위치 선정은 별도다. 위 지역 BP와 상자 BP를 중계소 및 실험실에 배치하고 `BP_QuestSpawner_Chapter02_ArmoredSpider`, `BP_QuestSpawner_Chapter04_VenomSpider`, `BP_QuestSpawner_Chapter05_ArmoredSpiders`를 처치 장소에 배치한다. 현재 추가 배치는 퀘스트 테스트맵에 적용한다.
+실제 플레이맵의 지형에 맞춰 지역 BP와 상자 BP를 중계소 및 실험실에 배치하고 `BP_QuestSpawner_Chapter02_ArmoredSpider`, `BP_QuestSpawner_Chapter04_VenomSpider`, `BP_QuestSpawner_Chapter05_ArmoredSpiders`를 처치 장소에 배치한다. 몬스터는 방장의 해당 처치 목표가 활성화될 때만 생성된다. 각 참가자의 개인 퀘스트 진행은 별도로 판정한다.
 
 ## 편집 및 검증
 
-`Tools/Quests/author_main_story.py`는 스토리·대사·에셋·테스트 배치를 작성한다. 재실행 시 3~5챕터의 편집 내용을 스크립트 내용으로 다시 적용하므로 수동 수정 후 무심코 실행하지 않는다. 1·2챕터는 수정하지 않고 기존 카탈로그의 다른 의뢰도 보존한다.
+`Tools/Quests/author_main_story.py`는 스토리·대사·에셋을 작성한다. 재실행 시 3~5챕터의 편집 내용을 스크립트 내용으로 다시 적용하므로 수동 수정 후 무심코 실행하지 않는다. 1·2챕터는 수정하지 않고 기존 카탈로그의 다른 의뢰도 보존한다. 맵을 생성하거나 수정하지 않는다.
 
 ```powershell
 & 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' `

@@ -1,9 +1,11 @@
 #include "Core/UI/ViewModels/ASLobbyViewModel.h"
 
 #include "Core/Framework/ASLobbyGameState.h"
+#include "Core/UI/ViewModels/ASLobbyActionState.h"
 
-void UASLobbyViewModel::Refresh(const AASLobbyGameState* State, const bool bIsLocalHost)
+void UASLobbyViewModel::Refresh(const AASLobbyGameState* State, const APlayerState* LocalPlayer, bool bInRoom, bool bProfileReady)
 {
+	const auto Actions = FASLobbyActionState::Evaluate(State, LocalPlayer, bInRoom, bProfileReady);
 	FString List;
 	if (State)
 	{
@@ -15,12 +17,9 @@ void UASLobbyViewModel::Refresh(const AASLobbyGameState* State, const bool bIsLo
 	}
 	const FText NewPlayerListText = FText::FromString(List);
 	if (!PlayerListText.EqualTo(NewPlayerListText)) UE_MVVM_SET_PROPERTY_VALUE(PlayerListText, NewPlayerListText);
-	const FText NewStatusText = FText::FromString(State && State->bGameStarting ? TEXT("게임으로 이동 중입니다.")
-		: State && State->bCanStartGame ? TEXT("전원 준비 완료. 방장이 게임을 시작할 수 있습니다.")
-		: TEXT("참가 인원과 전원의 준비 완료를 기다리고 있습니다."));
-	if (!LobbyStatusText.EqualTo(NewStatusText)) UE_MVVM_SET_PROPERTY_VALUE(LobbyStatusText, NewStatusText);
-	UE_MVVM_SET_PROPERTY_VALUE(bReadyEnabled, State && !State->bGameStarting);
-	UE_MVVM_SET_PROPERTY_VALUE(bStartEnabled, State && bIsLocalHost && State->bCanStartGame);
-	UE_MVVM_SET_PROPERTY_VALUE(bHost, bIsLocalHost);
-	UE_MVVM_SET_PROPERTY_VALUE(StartVisibility, bIsLocalHost ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (!LobbyStatusText.EqualTo(Actions.Status)) UE_MVVM_SET_PROPERTY_VALUE(LobbyStatusText, Actions.Status);
+	UE_MVVM_SET_PROPERTY_VALUE(bReadyEnabled, Actions.bReadyEnabled);
+	UE_MVVM_SET_PROPERTY_VALUE(bStartEnabled, Actions.bStartEnabled);
+	UE_MVVM_SET_PROPERTY_VALUE(bHost, Actions.bHost);
+	UE_MVVM_SET_PROPERTY_VALUE(StartVisibility, Actions.bHost ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 }

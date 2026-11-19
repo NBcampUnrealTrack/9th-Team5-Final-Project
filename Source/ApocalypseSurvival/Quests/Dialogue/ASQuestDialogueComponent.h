@@ -40,7 +40,8 @@ protected:
 	TSubclassOf<UASQuestDialogueWidget> DialogueWidgetClass;
 
 private:
-	UPROPERTY() TSoftClassPtr<class UASQuestDialogueWidget> DefaultDialogueWidgetClass;
+	/** Legacy serialized field; runtime fallback is configured in Frontend settings. */
+	UPROPERTY(meta=(DeprecatedProperty)) TSoftClassPtr<class UASQuestDialogueWidget> DefaultDialogueWidgetClass;
 
 	UASQuestComponent* GetQuests() const;
 	bool IsDialogueValid() const;

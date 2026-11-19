@@ -126,6 +126,13 @@ void AASPlayerController::ToggleCrafting()
 bool AASPlayerController::PrepareForModuleMenu()
 {
 	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return false;
+	ResetGameplayInputForMenu();
+	FlushPressedKeys();
+	return true;
+}
+
+void AASPlayerController::ResetGameplayInputForMenu()
+{
 	ItemInteractionComponent->CloseInventory();
 	CraftingComponent->CloseCrafting();
 	ItemInteractionComponent->CloseLoot();
@@ -140,8 +147,6 @@ bool AASPlayerController::PrepareForModuleMenu()
 			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
 				Abilities->AbilityInputTagReleased(Entry.InputTag);
 	}
-	FlushPressedKeys();
-	return true;
 }
 
 void AASPlayerController::ToggleInventory()
@@ -271,9 +276,14 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 #endif
 	if (bBossIntroInputBlocked) return true;
-	if (IsLocalController() && Params.Key == EKeys::L)
+	if (IsLocalController() && IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Params.Key))
 	{
 		if (Params.Event == IE_Pressed) ToggleQuestJournal();
+		return true;
+	}
+	if (IsLocalController() && IsCraftingToggleKey(Params.Key))
+	{
+		if (Params.Event == IE_Pressed) ToggleCrafting();
 		return true;
 	}
 	if (IsLocalController() && Params.Key == EKeys::Escape && Params.Event == IE_Pressed && !IsResultPhase())
@@ -321,6 +331,20 @@ FKey AASPlayerController::GetAbilityInputKey(FGameplayTag InputTag) const
 bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
 {
 	return GetMappedActionKeys(ToggleInventoryAction).Contains(Key);
+}
+
+bool AASPlayerController::IsCraftingToggleKey(FKey Key) const
+{
+	return IsMenuShortcutKey(EASMenuShortcut::ToggleCrafting, Key);
+}
+
+bool AASPlayerController::IsMenuShortcutKey(EASMenuShortcut ShortcutId, FKey Key) const
+{
+	const auto* Local = GetLocalPlayer();
+	const auto* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+	const FKey Shortcut = Settings ? Settings->GetMenuShortcutKey(ShortcutId)
+		: GetDefault<UASFrontendSettings>()->GetShortcutDefault(ShortcutId);
+	return Key.IsValid() && Key == Shortcut;
 }
 
 FKey AASPlayerController::GetQuickSlotKey(int32 SlotIndex) const
@@ -684,24 +708,7 @@ void AASPlayerController::ToggleInGameMenu()
 	ULocalPlayer* Local = GetLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
-	ItemInteractionComponent->CloseInventory();
-	CraftingComponent->CloseCrafting();
-	OnMoveCompleted();
-	OnStop();
-	bHasPendingAttackMoveRequest = false;
-	OnCameraCenterCompleted();
-	ItemInteractionComponent->CloseLoot();
-	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent())
-	{
-		if (Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
-		if (AbilityInputConfig)
-		{
-			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
-			{
-				Abilities->AbilityInputTagReleased(Entry.InputTag);
-			}
-		}
-	}
+	ResetGameplayInputForMenu();
 	UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20);
 }
 

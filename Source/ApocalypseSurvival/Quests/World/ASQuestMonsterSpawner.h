@@ -68,4 +68,5 @@ private:
 	TArray<TWeakObjectPtr<AASMonsterCharacter>> SpawnedMonsters;
 	FTimerHandle RefreshTimer;
 	double NextSpawnTime = 0.0;
+	int32 LastPublishedAliveCount = 0;
 };

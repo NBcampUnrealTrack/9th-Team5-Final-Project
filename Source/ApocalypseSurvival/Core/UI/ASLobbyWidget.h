@@ -8,6 +8,7 @@ class UButton;
 class UTextBlock;
 class UASLeaveRoomConfirmationWidget;
 class UASLobbyViewModel;
+class UASPlayerProfileComponent;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASLobbyWidget : public UUserWidget
@@ -60,6 +61,8 @@ private:
 	UFUNCTION()
 	void HandleLobbyUpdated();
 	void HandleGameStateSet(AGameStateBase* State);
+	void BindLocalProfile();
+	UPROPERTY(Transient) TObjectPtr<UASPlayerProfileComponent> BoundProfile;
 	UPROPERTY(Transient)
 	TObjectPtr<AASLobbyGameState> BoundState;
 };

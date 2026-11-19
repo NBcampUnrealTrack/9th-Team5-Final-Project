@@ -11,8 +11,6 @@ import unreal
 
 ROOT = '/Game/ApocalypseSurvival/Quests'
 ENEMIES = '/Game/ApocalypseSurvival/Data/Enemy/Definitions'
-SOURCE_MAP = '/Game/ApocalypseSurvival/Maps/Test/Map_Quest_Test'
-MAP = '/Game/ApocalypseSurvival/Maps/Test/Map_MainQuest_Story_Test'
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 CHAPTERS = [
     dict(number=3, title='끊어진 교신',
@@ -134,19 +132,6 @@ def blueprint(source, name, **props):
     return result
 
 
-def place(world_class, label, position):
-    subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    found = [a for a in subsystem.get_all_level_actors() if a.get_actor_label() == label]
-    assert len(found) <= 1, label
-    if found:
-        return found[0]
-    result = subsystem.spawn_actor_from_class(world_class, unreal.Vector(*position))
-    assert result, label
-    result.set_actor_label(label)
-    result.set_folder_path('MainQuest/Chapters03To05')
-    return result
-
-
 def author():
     # Fail on missing prerequisites before creating content.
     original = [asset(ROOT + '/DA_MainQuest_Chapter%02d' % n) for n in [1, 2]]
@@ -194,21 +179,9 @@ def author():
     set_props(unreal.get_default_object(game_mode.generated_class()), boss_days=[3, 5], boss_class=boss.generated_class())
     unreal.BlueprintEditorLibrary.compile_blueprint(game_mode)
     save(game_mode)
-    duplicate(SOURCE_MAP, MAP)
-    assert unreal.EditorLoadingAndSavingUtils.load_map(MAP)
-    relay = place(relay_area.generated_class(), 'MQ03_RelayStation', (900, 1800, 120))
-    containment = place(containment_area.generated_class(), 'MQ04_ContainmentSite', (-900, 1800, 120))
-    for area in [relay, containment]:
-        area.get_component_by_class(unreal.BoxComponent).set_box_extent(unreal.Vector(350, 350, 200))
-    laboratory = place(asset(area_source).generated_class(), 'MQ02_Laboratory', (-900, 1000, 120))
-    laboratory.get_component_by_class(unreal.BoxComponent).set_box_extent(unreal.Vector(350, 350, 200))
-    place(blackbox_chest.generated_class(), 'MQ03_BlackBoxChest', (900, 1800, 0))
-    place(prototype_chest.generated_class(), 'MQ05_PrototypeChest', (-900, 1200, 0))
-    assert unreal.EditorLoadingAndSavingUtils.save_current_level()
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from author_quest_spawners import main as author_spawners, install_test_spawners
+    from author_quest_spawners import main as author_spawners
     author_spawners()
-    install_test_spawners()
     assert [str(q.get_editor_property('quest_id')) for q in original] == ['Main.Chapter01', 'Main.Chapter02']
     validate()
 
@@ -243,22 +216,6 @@ def validate():
     count, results = unreal.get_editor_subsystem(unreal.EditorValidatorSubsystem).validate_assets_with_settings(data, settings)
     assert count == 0 and results.get_editor_property('num_checked') == len(data), str(results)
     print('QUEST_STORY_VALIDATION_OK', len(data), 'assets')
-    assert unreal.EditorLoadingAndSavingUtils.load_map(MAP)
-    actors = {a.get_actor_label(): a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()}
-    for label in ['MQ03_RelayStation', 'MQ04_ContainmentSite', 'MQ03_BlackBoxChest', 'MQ05_PrototypeChest', 'MQ02_QuestSpawner', 'MQ04_QuestSpawner', 'MQ05_QuestSpawner']:
-        assert label in actors, label
-    for label, expected in [('MQ03_RelayStation', 'Quest.Target.RelayStation'), ('MQ04_ContainmentSite', 'Quest.Target.ContainmentSite')]:
-        assert expected in actors[label].get_editor_property('target_tag').export_text()
-    for label, expected in [('MQ03_BlackBoxChest', 'RelayBlackBox'), ('MQ05_PrototypeChest', 'InhibitorPrototype')]:
-        assert expected in str(actors[label].get_editor_property('quest_item'))
-    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-    game_mode = world.get_world_settings().get_editor_property('default_game_mode')
-    if game_mode:
-        defaults = unreal.get_default_object(game_mode)
-        assert list(defaults.get_editor_property('boss_days')) == [3, 5]
-        assert defaults.get_editor_property('boss_class') is not None
-        print('QUEST_STORY_GAME_MODE', game_mode.get_path_name(), defaults.get_editor_property('boss_days'), defaults.get_editor_property('boss_class'))
-    print('QUEST_STORY_MAP_OK', MAP)
 
 
 if __name__ == '__main__':

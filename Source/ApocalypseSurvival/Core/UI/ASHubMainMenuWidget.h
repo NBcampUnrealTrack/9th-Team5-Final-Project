@@ -7,6 +7,7 @@ class UButton;
 class UTextBlock;
 class UWidgetSwitcher;
 class UASSettingsWidget;
+class UASSettingsPageHost;
 
 /** New entry menu, independent of the legacy room creation/join screens. */
 UCLASS(Abstract)
@@ -39,5 +40,5 @@ protected:
 private:
 	UFUNCTION() void HandleStartGame();
 	bool bEnteringLobby = false;
-	UPROPERTY(Transient) TObjectPtr<UASSettingsWidget> SettingsPanel;
+	UPROPERTY(Transient) TObjectPtr<UASSettingsPageHost> SettingsHost;
 };
