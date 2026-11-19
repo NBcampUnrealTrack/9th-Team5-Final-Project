@@ -286,6 +286,7 @@ void UASHumanoidBossComboAbility::ApplyHit(const FVector& Start, const FVector& 
 	Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -((Step.Damage + Power) * StepDamageScale));
 	FASCombatTargetQuery Query;
 	Query.Instigator = GetOwnerCharacter(); Query.bCanHitPlayers = true; Query.Domain = EASCombatTargetDomain::ActorOnly;
+	Query.bBroadphaseFromInstigatorFeet = true;
 	Query.SearchOrigin = Start; Query.EndLocation = End; Query.Direction = Facing; Query.SearchRadius = Step.Radius; Query.AngleDegrees = Step.Angle;
 	Query.Shape = bMoving ? EASCombatTargetShape::Segment : Step.Angle >= 360 ? EASCombatTargetShape::Radius : EASCombatTargetShape::Cone;
 	if (!bMoving && Step.BoxLength > 0 && Step.BoxWidth > 0)

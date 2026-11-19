@@ -329,7 +329,7 @@ void UASBossSpiderChargeAbility::BeginRecovery()
     StopCueParameters.Location = GetCharacterGroundLocation(*Monster);
     StopCueParameters.Normal = FVector::UpVector;
     StopCueParameters.RawMagnitude = 220.0f;
-    ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Stop, StopCueParameters);
+    ExecutePresentationCue(GetChargeStopCueTag(), StopCueParameters);
 
     ResolveEndOverlap(*Config, *Monster);
     Monster->ForceNetUpdate();
@@ -656,7 +656,7 @@ void UASBossSpiderChargeAbility::EmitChargeFootstepDust(const FASBossSpiderCharg
     DustCueParameters.Location = CandidateLocation;
     DustCueParameters.Normal = FVector::UpVector;
     DustCueParameters.RawMagnitude = 1.0f;
-    ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Move, DustCueParameters);
+    ExecutePresentationCue(GetChargeMoveCueTag(), DustCueParameters);
 }
 
 void UASBossSpiderChargeAbility::SpawnChargeIndicator(const FASBossSpiderChargeConfig& Config,
@@ -789,6 +789,16 @@ void UASBossSpiderChargeAbility::ExecuteChargeImpactPresentation(
     const FGameplayCueParameters& CueParameters)
 {
     ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Impact, CueParameters);
+}
+
+FGameplayTag UASBossSpiderChargeAbility::GetChargeMoveCueTag() const
+{
+    return ASBossSpiderPresentationTags::Charge_Move;
+}
+
+FGameplayTag UASBossSpiderChargeAbility::GetChargeStopCueTag() const
+{
+    return ASBossSpiderPresentationTags::Charge_Stop;
 }
 
 void UASBossSpiderChargeAbility::ApplyPlayerKnockback(AActor& Target,

@@ -102,6 +102,7 @@
 - 13번 모션을 준비 45%와 돌진 55%로 나눈 몽타주를 사용한다. 돌진 중 몸은 플레이어를 바라보지만 이동 경로는 시작할 때 정한 직선이다.
 - 접촉한 플레이어가 있을 때만 06번 올려베기를 재생한다. 올려베기는 별도 부채꼴 예고 후 적중한 대상에게 피해와 띄우기를 시도하며, 대상이 범위를 벗어나면 맞지 않는다.
 - 거미 원본에는 적중 알림·회복 시간·바라보기의 재정의 지점만 추가했다. 거미는 기존 동작과 회복 시간을 사용한다.
+- 돌진 발먼지·정지 GameplayCue도 재정의 지점이다. 거인은 더 이상 거미 Cue(`GameplayCue.BossSpider.Charge.Move/Stop`)를 실행하지 않고, 각 Charge의 `HumanoidBossChargeConfig → Move Cue Tag`, `Stop Cue Tag`를 사용한다. 비어 있으면 재생하지 않는다(2026-11-20 기준 비어 있음). 거인 전용 Cue를 만들거나 기존 거미 Cue를 다시 쓰려면 이 두 값에 지정한다.
 - 기존 생성 에셋을 교체하는 명시적 도구: `ASHumanoidBoss -SpiderChargePreset`. 이미 전환된 Charge는 건너뛴다.
 - 빌드·에셋 저장·자동 검사 로그: `Saved/Logs/HumanoidSpiderChargeBuild.log`, `HumanoidSpiderChargeAuthor.log`, `HumanoidSpiderChargeTests.log`. 화면상 모션 연결 및 두 클라이언트 플레이는 별도 확인이 필요하다.
 

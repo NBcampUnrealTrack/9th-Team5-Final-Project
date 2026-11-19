@@ -9,6 +9,8 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Data/ASHumanoidBossPatternSet.h"
+#include "Characters/Enemy/Data/ASMonsterTags.h"
+#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Enemy/Animation/ASHumanoidBossAnimInstance.h"
@@ -46,6 +48,7 @@
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "BrainComponent.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossChargeAbility.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UObject/UnrealType.h"
 
@@ -339,9 +342,17 @@ bool FASHumanoidBossPhaseTest::RunTest(const FString& Parameters)
 	const float MaxHealth = ASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute());
 	const auto Advance = [&]() { Phase->TickComponent(0.1f, LEVELTICK_All, nullptr); };
 	Advance();
-	TestEqual(TEXT("Authored walk speed is doubled"), Phase->WalkSpeed, 360.0f);
-	TestTrue(TEXT("Run speed is 1.8 times walk speed"), FMath::IsNearlyEqual(Phase->RunSpeed, Phase->WalkSpeed * 1.8f));
-	TestEqual(TEXT("Walking speed at spawn"), ASC->GetNumericAttribute(UASCombatAttributeSet::GetMoveSpeedAttribute()), Phase->WalkSpeed);
+	TestTrue(TEXT("Combat component receives the humanoid behavior"), Boss->GetCombatComponent()->GetPatternBehavior().bMeasureRangeFromCenter);
+	TestTrue(TEXT("Combat component finds the phase component as its pattern policy"),
+		Boss->GetCombatComponent()->GetPatternPolicy() == static_cast<IASMonsterPatternPolicy*>(Phase));
+	const float DefinitionMoveSpeed = Boss->GetMonsterDefinition()->InitialAttributes.MoveSpeed;
+	const auto MoveSpeed = [&]() { return ASC->GetNumericAttribute(UASCombatAttributeSet::GetMoveSpeedAttribute()); };
+	TestTrue(TEXT("Run multiplier is 1.8 times walk multiplier"), FMath::IsNearlyEqual(Phase->RunSpeedMultiplier, Phase->WalkSpeedMultiplier * 1.8f));
+	TestEqual(TEXT("Stage speed leaves the definition Move Speed as the attribute base"),
+		ASC->GetNumericAttributeBase(UASCombatAttributeSet::GetMoveSpeedAttribute()), DefinitionMoveSpeed);
+	TestTrue(TEXT("Walking speed is the definition speed times the walk multiplier"), FMath::IsNearlyEqual(MoveSpeed(), DefinitionMoveSpeed * Phase->WalkSpeedMultiplier));
+	TestTrue(TEXT("Authored walking speed stays 360"), FMath::IsNearlyEqual(MoveSpeed(), 360.0f));
+	TestTrue(TEXT("Movement component follows the walking speed"), FMath::IsNearlyEqual(Boss->GetCharacterMovement()->MaxWalkSpeed, MoveSpeed()));
 	auto* RangeTarget = World->SpawnActor<AStaticMeshActor>();
 	RangeTarget->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
 	FASResolvedMonsterPatternSet Patterns; Boss->GetMonsterDefinition()->PatternSet->ResolvePatternSet(Patterns);
@@ -385,22 +396,87 @@ bool FASHumanoidBossPhaseTest::RunTest(const FString& Parameters)
 	ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), MaxHealth * 0.7f);
 	Advance();
 	TestTrue(TEXT("70 percent enters aggressive one-hand stage"), Phase->GetStage() == EASHumanoidBossStage::OneHandEnraged);
-	TestEqual(TEXT("Running speed at 70 percent"), ASC->GetNumericAttribute(UASCombatAttributeSet::GetMoveSpeedAttribute()), Phase->RunSpeed);
+	TestTrue(TEXT("Running speed at 70 percent uses the run multiplier"), FMath::IsNearlyEqual(MoveSpeed(), DefinitionMoveSpeed * Phase->RunSpeedMultiplier));
+	TestTrue(TEXT("Authored running speed stays 648"), FMath::IsNearlyEqual(MoveSpeed(), 648.0f));
 	TestEqual(TEXT("Enraged preparation is 20 percent shorter"), Phase->GetAttackWindupScale(), 0.8f);
 	ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), MaxHealth * 0.5f);
 	TestFalse(TEXT("No extra one-hand attack before phase tick at 50"), Phase->AllowsPattern(One));
 	Advance();
 	TestTrue(TEXT("50 percent starts transition"), Phase->GetStage() == EASHumanoidBossStage::Transition);
+	TestEqual(TEXT("Transition holds the boss in place"), MoveSpeed(), 0.0f);
 	TestFalse(TEXT("Transition blocks one-hand attack"), Phase->AllowsPattern(One));
 	TestFalse(TEXT("Transition blocks two-hand attack"), Phase->AllowsPattern(Two));
+	if (!TestNotNull(TEXT("Authored boss has a transition montage"), Phase->TransitionMontage.Get()))
+	{
+		EndHumanoidFixtureActors(World); Instance->Shutdown(); GEngine->DestroyWorldContext(World); World->DestroyWorld(false); return false;
+	}
+	// FaceTarget interpolates with the world delta, which a manually driven test world leaves at zero.
+	World->DeltaTimeSeconds = 0.1f;
+	auto* SideTarget = World->SpawnActor<AStaticMeshActor>(); SideTarget->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	SideTarget->SetActorLocation(Boss->GetActorLocation() + Boss->GetActorRightVector() * 500);
+	Phase->FacingTarget = SideTarget;
+	const FRotator TransitionRotation = Boss->GetActorRotation();
+	Advance();
+	TestTrue(TEXT("Transition stays in progress while the world clock is unchanged"), Phase->GetStage() == EASHumanoidBossStage::Transition);
+	TestTrue(TEXT("Transition presentation does not rotate toward the target"), Boss->GetActorRotation().Equals(TransitionRotation, 0.1f));
 	Phase->State.StartServerTime -= Phase->TransitionMontage->GetPlayLength() + 0.1f;
 	Advance();
 	TestTrue(TEXT("Transition finishes in two-hand stage"), Phase->IsTwoHanded());
+	Advance();
+	TestFalse(TEXT("Facing resumes after the transition"), Boss->GetActorRotation().Equals(TransitionRotation, 0.1f));
+	SideTarget->Destroy();
 	TestFalse(TEXT("One-hand patterns excluded after transition"), Phase->AllowsPattern(One));
 	TestTrue(TEXT("Two-hand patterns enabled after transition"), Phase->AllowsPattern(Two));
 	ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), MaxHealth);
 	Advance();
 	TestTrue(TEXT("Healing cannot replay grip transition"), Phase->IsTwoHanded());
+	TestTrue(TEXT("Two-hand stage runs"), FMath::IsNearlyEqual(MoveSpeed(), DefinitionMoveSpeed * Phase->RunSpeedMultiplier));
+	// A day/difficulty-scaled definition speed must flow through the stage multiplier instead of being overwritten.
+	ASC->SetNumericAttributeBase(UASCombatAttributeSet::GetMoveSpeedAttribute(), DefinitionMoveSpeed * 1.5f);
+	TestTrue(TEXT("Scaled definition speed keeps the stage multiplier"), FMath::IsNearlyEqual(MoveSpeed(), DefinitionMoveSpeed * 1.5f * Phase->RunSpeedMultiplier));
+	{
+		// Guard/slow factors use the summed Multiplicitive channel; they must multiply with the stage speed.
+		auto* Slow = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("HumanoidPhaseTestSlow"));
+		Slow->DurationPolicy = EGameplayEffectDurationType::Infinite;
+		auto& Modifier = Slow->Modifiers.AddDefaulted_GetRef();
+		Modifier.Attribute = UASCombatAttributeSet::GetMoveSpeedAttribute();
+		Modifier.ModifierOp = EGameplayModOp::Multiplicitive;
+		Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(0.5f));
+		const FActiveGameplayEffectHandle SlowHandle = ASC->ApplyGameplayEffectToSelf(Slow, 1.0f, ASC->MakeEffectContext());
+		TestTrue(TEXT("Half-speed effect halves the stage speed"), FMath::IsNearlyEqual(MoveSpeed(), DefinitionMoveSpeed * 1.5f * Phase->RunSpeedMultiplier * 0.5f));
+		ASC->RemoveActiveGameplayEffect(SlowHandle);
+	}
+	ASC->SetNumericAttributeBase(UASCombatAttributeSet::GetMoveSpeedAttribute(), DefinitionMoveSpeed);
+
+	FActorSpawnParameters SpawnParams; SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto* Unauthored = World->SpawnActor<AASMonsterCharacter>(Class, Boss->GetActorLocation() + FVector(3000, 0, 0), FRotator::ZeroRotator, SpawnParams);
+	auto* UnauthoredPhase = Unauthored ? Unauthored->FindComponentByClass<UASHumanoidBossPhaseComponent>() : nullptr;
+	if (TestNotNull(TEXT("Second boss for missing transition montage"), UnauthoredPhase))
+	{
+		UnauthoredPhase->TransitionMontage = nullptr;
+		UnauthoredPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		auto* UnauthoredASC = Unauthored->GetAbilitySystemComponent();
+		UnauthoredASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(),
+			UnauthoredASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute()) * 0.5f);
+		AddExpectedMessagePlain(TEXT("TransitionMontage is not set"), ELogVerbosity::Warning);
+		UnauthoredPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		TestTrue(TEXT("Missing transition montage switches directly to two hands"), UnauthoredPhase->IsTwoHanded());
+		TestFalse(TEXT("Missing transition montage still excludes one-hand attacks"), UnauthoredPhase->AllowsPattern(One));
+		TestTrue(TEXT("Missing transition montage keeps two-hand attacks available"), UnauthoredPhase->AllowsPattern(Two));
+	}
+
+	auto* DeathTurnTarget = World->SpawnActor<AStaticMeshActor>(); DeathTurnTarget->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	DeathTurnTarget->SetActorLocation(Boss->GetActorLocation() + Boss->GetActorRightVector() * 500);
+	Phase->BeginRecoveryTurn(DeathTurnTarget);
+	TestTrue(TEXT("Two-hand recovery turn starts before death"), Phase->bRecoveryTurning);
+	// Mirrors HandleDeath: the dead tag is added before movement is disabled.
+	ASC->AddLooseGameplayTag(ASGameplayTags::State_Monster_Dead);
+	Boss->GetCharacterMovement()->DisableMovement();
+	Advance();
+	TestFalse(TEXT("Death stops the recovery turn"), Phase->bRecoveryTurning);
+	TestEqual(TEXT("Death keeps movement disabled after the turn stops"), static_cast<int32>(Boss->GetCharacterMovement()->MovementMode.GetValue()), static_cast<int32>(MOVE_None));
+	TestTrue(TEXT("Death enters the dead stage"), Phase->GetStage() == EASHumanoidBossStage::Dead);
+	DeathTurnTarget->Destroy();
 	EndHumanoidFixtureActors(World); Instance->Shutdown(); GEngine->DestroyWorldContext(World); World->DestroyWorld(false);
 	return true;
 }
@@ -750,6 +826,12 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 				const float SideBefore = SideASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
 				const float Before = PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
 				float BeforeUppercut = -1;
+				int32 ContactReports = 0;
+				auto* ContactSource = World->GetSubsystem<UASCombatTargetSubsystem>();
+				const FDelegateHandle ContactHandle = ContactSource->OnPlayerDamageContact.AddLambda([&](AActor* Instigator, AActor* Target, bool)
+				{
+					if (Instigator == Owner && Target == Player) ++ContactReports;
+				});
 				bool bRecovery = false; bool bUppercut = false; float Furthest = 0; FVector FollowupOrigin = FVector::ZeroVector; uint64 Frame = GFrameCounter;
 				for (int32 Index = 0; Index < 150 && Charge->IsActive(); ++Index)
 				{
@@ -778,6 +860,8 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 						TestTrue(TEXT("Charge montage remains active throughout travel"), Owner->GetMesh()->GetAnimInstance()->Montage_IsActive(Charge->Config.ActionMontage));
 					}
 				}
+				ContactSource->OnPlayerDamageContact.Remove(ContactHandle);
+				TestEqual(TEXT("Shared contact event reports the body hit and the uppercut, and nothing on a miss"), ContactReports, bContact ? 2 : 0);
 				TestTrue(TEXT("Charge actually moves"), Furthest > 100);
 				if (bContact) TestTrue(TEXT("Contact stops charge before passing the player"), Furthest < 400);
 				else TestTrue(TEXT("Miss travels to the end"), Furthest > 750);
@@ -839,6 +923,9 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Enraged charge preparation is 20 percent shorter"), FMath::IsNearlyEqual(Charge->Config.WindupTime, 0.12f));
 		TestEqual(TEXT("Preparation buff does not double charge travel speed"), Charge->Config.MoveSpeed, 3600.0f);
+		TestFalse(TEXT("Giant charge does not inherit the Spider dust Cue"), Charge->GetChargeMoveCueTag() == ASBossSpiderPresentationTags::Charge_Move);
+		TestFalse(TEXT("Giant charge does not inherit the Spider stop Cue"), Charge->GetChargeStopCueTag() == ASBossSpiderPresentationTags::Charge_Stop);
+		TestEqual(TEXT("Giant charge Cues come from its pattern config"), Charge->GetChargeMoveCueTag(), Charge->Config.MoveCueTag);
 		TestTrue(TEXT("Charge preparation uses Attack Charge Begin"), Charge->Config.WindupMontage->GetName().Contains(TEXT("Attack_Charge_Begin")));
 		Cleanup(Charge);
 	}
@@ -1223,6 +1310,47 @@ bool FASHumanoidMechatitanFingersTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Both hands are covered by the finger checks"), Checked >= 30);
 		TestTrue(TEXT("Original finger animation is not replaced by the open reference pose"), AnimatedFingerSamples > 0);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASBossSharedBehaviorFlagsTest, "ApocalypseSurvival.Boss.Humanoid.SharedBehaviorFlags", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASBossSharedBehaviorFlagsTest::RunTest(const FString& Parameters)
+{
+	// Shared AI/combat code reads these flags; they must reproduce the former hard-coded boss checks.
+	const FASMonsterPatternBehavior& Generic = GetDefault<UASMonsterPatternSet>()->Behavior;
+	TestFalse(TEXT("Generic monsters keep distance-limited targeting"), Generic.bIgnoreTargetingDistance);
+	TestFalse(TEXT("Generic monsters do not retain pursuit"), Generic.bRetainPursuitOnceEngaged);
+	TestFalse(TEXT("Generic monsters stop path following on commit"), Generic.bAbilityOwnsPatternMovement);
+	TestFalse(TEXT("Generic monsters measure surface range"), Generic.bMeasureRangeFromCenter);
+	TestFalse(TEXT("Generic monsters approach with every pattern"), Generic.bApproachUsingReadyPatternsOnly);
+	TestEqual(TEXT("Generic monsters keep their speed"), Generic.MoveSpeedMultiplier, 1.0f);
+
+	const FASMonsterPatternBehavior& Spider = GetDefault<UASBossSpiderPatternSet>()->Behavior;
+	TestTrue(TEXT("Boss Spider ignores targeting distance"), Spider.bIgnoreTargetingDistance);
+	TestFalse(TEXT("Boss Spider keeps its pursuit rules"), Spider.bRetainPursuitOnceEngaged);
+	TestFalse(TEXT("Boss Spider AI still stops path following"), Spider.bAbilityOwnsPatternMovement);
+	TestFalse(TEXT("Boss Spider keeps surface range"), Spider.bMeasureRangeFromCenter);
+	TestEqual(TEXT("Boss Spider keeps its 1.3x move speed"), Spider.MoveSpeedMultiplier, 1.3f);
+
+	for (const TCHAR* Path : {TEXT("/Game/ApocalypseSurvival/Data/Enemy/PatternSets/DA_PatternSet_HumanoidBoss.DA_PatternSet_HumanoidBoss")})
+	{
+		const auto* Asset = LoadObject<UASMonsterPatternSet>(nullptr, Path);
+		if (!TestNotNull(TEXT("Humanoid pattern set asset"), Asset)) continue;
+		const FASMonsterPatternBehavior& Humanoid = Asset->Behavior;
+		TestTrue(TEXT("Humanoid ignores targeting distance"), Humanoid.bIgnoreTargetingDistance);
+		TestTrue(TEXT("Humanoid retains pursuit"), Humanoid.bRetainPursuitOnceEngaged);
+		TestTrue(TEXT("Humanoid abilities own movement"), Humanoid.bAbilityOwnsPatternMovement);
+		TestTrue(TEXT("Humanoid measures center range"), Humanoid.bMeasureRangeFromCenter);
+		TestTrue(TEXT("Humanoid approaches with ready patterns only"), Humanoid.bApproachUsingReadyPatternsOnly);
+		TestEqual(TEXT("Humanoid speed comes from its phase multipliers"), Humanoid.MoveSpeedMultiplier, 1.0f);
+	}
+	if (const auto* SpiderAsset = LoadObject<UASMonsterPatternSet>(nullptr, TEXT("/Game/ApocalypseSurvival/Data/Enemy/PatternSets/DA_PatternSet_BossSpider.DA_PatternSet_BossSpider")))
+	{
+		TestTrue(TEXT("Boss Spider asset ignores targeting distance"), SpiderAsset->Behavior.bIgnoreTargetingDistance);
+		TestEqual(TEXT("Boss Spider asset keeps 1.3x move speed"), SpiderAsset->Behavior.MoveSpeedMultiplier, 1.3f);
+	}
+	else AddError(TEXT("Boss Spider pattern set asset is missing"));
 	return true;
 }
 

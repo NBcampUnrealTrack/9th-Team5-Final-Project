@@ -43,7 +43,15 @@ Steam 설정과 플러그인 활성화는 Git에 포함되어 있습니다. 엔�
 
 `Config/DefaultEngine.ini`의 `SteamDevAppId=480`은 개발용 공용 테스트 ID입니다. 실제 Steam App ID가 제공되지 않아 이 값으로 구성했습니다. 출시 시 자체 App ID로 바꾸고 Steamworks의 실행 파일·런치 옵션·빌드를 등록해야 합니다. 공용 ID의 다른 프로젝트가 검색되지 않도록 `ASGame` 프로토콜 값을 생성/검색/참가에 적용합니다. 엔진의 빌드 호환성 검사도 유지합니다.
 
-Development 빌드는 엔진이 App ID 파일을 관리합니다. 외부 실행에서 Steam 초기화가 안 되면 실제 게임 실행 파일이 있는 `ApocalypseSurvival/Binaries/Win64` 폴더에 `steam_appid.txt`를 만들어 `480`만 한 줄로 넣고 다시 실행합니다. Steam으로 배포할 이미지에는 이 파일을 포함하지 않습니다.
+Development 빌드는 엔진이 실행 시 `steam_appid.txt`를 직접 만들지만, **Shipping 빌드는 만들지 않습니다.** 파일이 없으면 Steam 밖에서 실행한 패키지가 Steam에 연결되지 않습니다. Shipping 패키지로 시험했을 때는 실행 후 약 10초 만에 게임이 스스로 꺼졌습니다. 그래서 `ApocalypseSurvival.Build.cs`가 `SteamDevAppId`가 공용 테스트 ID `480`인 동안 Win64 게임 패키지(Development·Shipping)에 `ApocalypseSurvival/Binaries/Win64/steam_appid.txt`를 자동으로 넣습니다. 파일은 빌드 중 `Intermediate/Steam/steam_appid.txt`로 생성됩니다. 별도로 파일을 만들 필요가 없으며, 이 변경 이전에 만든 패키지라면 다시 패키징합니다.
+
+수동으로 만들어야 할 때는 패키지 루트에서 아래 명령을 실행합니다. 메모장 등에서 이름이 `steam_appid.txt.txt`가 되거나, Windows PowerShell의 `echo 480 > steam_appid.txt`처럼 UTF-16으로 저장되면 Steam이 읽지 못합니다.
+
+```powershell
+"480" | Set-Content -Encoding ascii ApocalypseSurvival\Binaries\Win64\steam_appid.txt
+```
+
+실제 App ID로 바꾸면 자동 포함이 꺼집니다. Steam으로 배포할 이미지에는 이 파일을 포함하지 않습니다.
 
 게임이 꺼진 상태의 초대는 Steamworks에 실행 경로와 앱이 등록되어 있어야 Steam이 게임을 실행할 수 있습니다. 공용 ID 480으로 만든 로컬 패키지는 **두 사람 모두 게임을 먼저 실행한 상태**에서 초대 수락을 검증하세요. 코드에서는 시작 시 전달되는 Steam 초대도 플레이어 컨트롤러가 준비될 때까지 보관합니다.
 
