@@ -100,6 +100,7 @@ public:
 
 	/** UI closes with the same remapped action key used to open it. */
 	bool IsInventoryToggleKey(FKey Key) const;
+	bool IsCraftingToggleKey(FKey Key) const;
 	FKey GetQuickSlotKey(int32 SlotIndex) const;
 	UFUNCTION(BlueprintPure, Category="Input") FKey GetAbilityInputKey(FGameplayTag InputTag) const;
 

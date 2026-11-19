@@ -12,7 +12,7 @@ class UASCharacterRoster;
 class UASLobbyPartyHUDWidget;
 
 UENUM(BlueprintType)
-enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule };
+enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting };
 
 /** Project Settings > Game > Frontend. Asset defaults are configured in DefaultGame.ini. */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Frontend"))
@@ -28,7 +28,17 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Characters") TSoftObjectPtr<UASCharacterRoster> CharacterRoster;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey ModuleMenuKey = EKeys::U;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey ModuleActionKey = EKeys::F;
+ UPROPERTY(Config, EditAnywhere, Category="Input") FKey CraftingMenuKey = EKeys::C;
  UPROPERTY(Config, EditAnywhere, Category="Layers") int32 LobbyWindowZOrder = 40;
  UPROPERTY(Config, EditAnywhere, Category="Layers") int32 ModuleWindowZOrder = 60;
- FKey GetShortcutDefault(EASMenuShortcut Shortcut) const { return Shortcut == EASMenuShortcut::ToggleModules ? ModuleMenuKey : ModuleActionKey; }
+ FKey GetShortcutDefault(EASMenuShortcut Shortcut) const
+ {
+  switch (Shortcut)
+  {
+   case EASMenuShortcut::ToggleModules: return ModuleMenuKey;
+   case EASMenuShortcut::ActivateModule: return ModuleActionKey;
+   case EASMenuShortcut::ToggleCrafting: return CraftingMenuKey;
+   default: return FKey();
+  }
+ }
 };

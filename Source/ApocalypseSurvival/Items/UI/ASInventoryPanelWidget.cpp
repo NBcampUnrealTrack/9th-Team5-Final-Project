@@ -91,6 +91,11 @@ void UASInventoryPanelWidget::NativeDestruct()
 FReply UASInventoryPanelWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
+	if (PC && PC->IsCraftingToggleKey(Event.GetKey()))
+	{
+		if (!Event.IsRepeat()) PC->ToggleCrafting();
+		return FReply::Handled();
+	}
 	if (Event.GetKey() == EKeys::L && PC)
 	{
 		if (!Event.IsRepeat()) PC->ToggleQuestJournal();

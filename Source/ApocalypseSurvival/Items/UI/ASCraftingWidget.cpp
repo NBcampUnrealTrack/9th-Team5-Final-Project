@@ -41,7 +41,7 @@ FReply UASCraftingWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, cons
 		if (!Event.IsRepeat()) PC->ToggleQuestJournal();
 		return FReply::Handled();
 	}
-	if (Event.GetKey() == EKeys::Escape || (PC && PC->IsInventoryToggleKey(Event.GetKey())))
+	if (Event.GetKey() == EKeys::Escape || (PC && (PC->IsInventoryToggleKey(Event.GetKey()) || PC->IsCraftingToggleKey(Event.GetKey()))))
 	{
 		if (!Event.IsRepeat()) Close();
 		return FReply::Handled();

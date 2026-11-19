@@ -280,6 +280,11 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		if (Params.Event == IE_Pressed) ToggleQuestJournal();
 		return true;
 	}
+	if (IsLocalController() && IsCraftingToggleKey(Params.Key))
+	{
+		if (Params.Event == IE_Pressed) ToggleCrafting();
+		return true;
+	}
 	if (IsLocalController() && Params.Key == EKeys::Escape && Params.Event == IE_Pressed && !IsResultPhase())
 	{
 		if (ItemInteractionComponent->IsInventoryOpen())
@@ -325,6 +330,15 @@ FKey AASPlayerController::GetAbilityInputKey(FGameplayTag InputTag) const
 bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
 {
 	return GetMappedActionKeys(ToggleInventoryAction).Contains(Key);
+}
+
+bool AASPlayerController::IsCraftingToggleKey(FKey Key) const
+{
+	const auto* Local = GetLocalPlayer();
+	const auto* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+	const FKey Shortcut = Settings ? Settings->GetMenuShortcutKey(EASMenuShortcut::ToggleCrafting)
+		: GetDefault<UASFrontendSettings>()->GetShortcutDefault(EASMenuShortcut::ToggleCrafting);
+	return Key.IsValid() && Key == Shortcut;
 }
 
 FKey AASPlayerController::GetQuickSlotKey(int32 SlotIndex) const
