@@ -1,5 +1,6 @@
 #include "Core/Framework/ASPlayerState.h"
 #include "Quests/ASQuestComponent.h"
+#include "Core/Rewards/ASRunResultComponent.h"
 #include "Quests/Dialogue/ASQuestDialogueComponent.h"
 #include "Modules/Persistence/ASPlayerProfileComponent.h"
 
@@ -27,6 +28,7 @@
 
 AASPlayerState::AASPlayerState()
 {
+	RunResult = CreateDefaultSubobject<UASRunResultComponent>(TEXT("RunResult"));
 	QuestComponent = CreateDefaultSubobject<UASQuestComponent>(TEXT("QuestComponent"));
 	QuestDialogueComponent = CreateDefaultSubobject<UASQuestDialogueComponent>(TEXT("QuestDialogueComponent"));
 	PlayerProfileComponent = CreateDefaultSubobject<UASPlayerProfileComponent>(TEXT("PlayerProfileComponent"));

@@ -1,5 +1,6 @@
 ﻿#include "Core/Framework/ASGameState.h"
 #include "Net/UnrealNetwork.h"
+#include "Core/Rewards/ASRunRewardComponent.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
@@ -18,6 +19,7 @@
 
 AASGameState::AASGameState()
 {
+	RunRewards = CreateDefaultSubobject<UASRunRewardComponent>(TEXT("RunRewards"));
 	MapState = CreateDefaultSubobject<UASMapStateComponent>(TEXT("MapState"));
 }
 

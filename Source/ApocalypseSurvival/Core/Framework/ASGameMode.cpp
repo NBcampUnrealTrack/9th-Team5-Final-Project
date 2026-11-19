@@ -1,5 +1,6 @@
 #include "Core/Framework/ASGameMode.h"
 #include "Quests/ASQuestComponent.h"
+#include "Core/Rewards/ASRunRewardComponent.h"
 #include "Quests/Data/ASQuestTags.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASBossEncounter.h"
@@ -48,6 +49,9 @@ AASGameMode::AASGameMode()
 bool AASGameMode::ReturnToLobby()
 {
 	if (!HasAuthority() || !IsGameEnded() || LobbyMapPath.IsEmpty()) return false;
+	const auto* ResultState = GetASGameState();
+	if (!ResultState) return false;
+	if (const auto* Rewards = ResultState->FindComponentByClass<UASRunRewardComponent>(); Rewards && !Rewards->CanReturnToLobby()) return false;
 	const bool bPreviousSeamlessTravel = bUseSeamlessTravel;
 	bUseSeamlessTravel = true;
 	const FString Destination = LobbyMapPath == TEXT("/Game/ApocalypseSurvival/Maps/Lobby_Proto")
@@ -172,6 +176,7 @@ void AASGameMode::StartDay(int32 Day)
 	AASGameState* GS = GetASGameState();
 	if (!GS) return;
 	
+	if (Day == 1) if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->StartRun();
 	const float Duration = GetDayDuration(Day);
 	GS->SetCurrentDay(Day);
 	GS->SetPhase(EGamePhase::Day, Duration);
@@ -356,6 +361,7 @@ void AASGameMode::EndGame(bool bVictory)
 	
 	if (AASGameState* GS = GetASGameState())
 	{
+		if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->FinishRun(bVictory);
 		GS->SetPhase(bVictory ? EGamePhase::Victory : EGamePhase::Defeat, 0.f);
 		GS->ForceNetUpdate();
 	}
@@ -829,6 +835,8 @@ void AASGameMode::Logout(AController* Exiting)
 	}
 
 	Super::Logout(Exiting);
+	if (const auto* State = GetASGameState())
+		if (auto* Rewards = State->FindComponentByClass<UASRunRewardComponent>()) Rewards->RefreshReturnReadiness(Exiting);
 }
 
 void AASGameMode::OnPlayerDowned(AController* DownedController)

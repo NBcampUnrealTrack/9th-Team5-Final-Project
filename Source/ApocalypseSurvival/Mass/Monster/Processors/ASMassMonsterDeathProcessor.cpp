@@ -4,6 +4,7 @@
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Core/Framework/ASGameMode.h"
+#include "Core/Rewards/ASRunRewardComponent.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
@@ -80,7 +81,7 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 	const UASMonsterTargetSubsystem* MonsterTargets = GetWorld()
 		? GetWorld()->GetSubsystem<UASMonsterTargetSubsystem>()
 		: nullptr;
-	NewlyDeadQuery.ForEachEntityChunk(Context, [&NewlyDeadCount, &ExperienceByController, &PendingDrops, &PendingQuestKills, MonsterTargets](FMassExecutionContext& Context)
+	NewlyDeadQuery.ForEachEntityChunk(Context, [&NewlyDeadCount, &ExperienceByController, &PendingDrops, &PendingQuestKills, MonsterTargets, ScoreWorld = GetWorld()](FMassExecutionContext& Context)
 	{
 		const TArrayView<FASMassMonsterHealthFragment> Healths = Context.GetMutableFragmentView<FASMassMonsterHealthFragment>();
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
@@ -101,6 +102,8 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 			Health.bDeathTimerStarted = true;
 			FASPendingQuestKill& QuestKill = PendingQuestKills.AddDefaulted_GetRef();
 			QuestKill.Definition = Config.SourceMonsterDefinition.Get();
+			// Score changes no entities or delegates inside the Mass query.
+			UASRunRewardComponent::ReportMonsterDefeated(ScoreWorld, Config.SourceMonsterDefinition.Get());
 			if (MonsterTargets)
 			{
 				FASTargetSnapshot KillerSnapshot;

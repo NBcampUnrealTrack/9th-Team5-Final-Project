@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Rewards/ASRunRewardTypes.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "Characters/Enemy/Data/ASMonsterVisualTypes.h"
 #include "Engine/DataAsset.h"
@@ -139,6 +140,9 @@ public:
     /** 플레이어가 이 몬스터를 처치했을 때 지급할 기본 경험치. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rewards", meta = (ClampMin = "0"))
     int32 ExperienceReward = 10;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rewards")
+    EASMonsterRewardTier RunRewardTier = EASMonsterRewardTier::Normal;
 
     /** 몬스터 처치 시 추첨할 드랍 그룹 행. 비어 있으면 아이템을 드랍하지 않는다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rewards",

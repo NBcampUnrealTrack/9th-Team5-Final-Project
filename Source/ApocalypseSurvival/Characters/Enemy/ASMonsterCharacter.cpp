@@ -14,6 +14,7 @@
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASGameMode.h"
+#include "Core/Rewards/ASRunRewardComponent.h"
 #include "Core/Team/ASTeamTypes.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -777,6 +778,8 @@ void AASMonsterCharacter::HandleDeath()
 
     OwnedAbilitySystemComponent->AddMinimalReplicationGameplayTag(ASGameplayTags::State_Monster_Dead);
     // Record quest progress before the final boss can end the run and save the profile.
+    const auto* RewardMode = GetWorld()->GetAuthGameMode<AASGameMode>();
+    UASRunRewardComponent::ReportMonsterDefeated(GetWorld(), MonsterDefinition, RewardMode && RewardMode->IsActiveBoss(this));
     FASQuestEventLibrary::ReportMonsterDefeated(GetWorld(), MonsterDefinition, LastDamageKillerController.Get());
 	ASCombatEvents::ReportEnemyKilled(LastDamageKillerController.Get());
     OnMonsterDied.Broadcast();
