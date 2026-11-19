@@ -803,6 +803,31 @@ void SimplifyModuleFooter()
  BP->GetOutermost()->GetMetaData().SetValue(BP,RepairVersion,TEXT("1"));
  Save(BP);
 }
+void RepairQuestJournalTabs()
+{
+ auto* BP=LoadObject<UWidgetBlueprint>(nullptr,*(Quests+TEXT("WBP_QuestInventory")));
+ if(!BP){bFailed=true;return;}
+ if(BP->WidgetTree->FindWidget(TEXT("InProgressTabButton")) && BP->WidgetTree->FindWidget(TEXT("CompletedTabButton"))) return;
+ auto* Root=Cast<UVerticalBox>(BP->WidgetTree->RootWidget);
+ if(!Root){bFailed=true;UE_LOG(LogTemp,Error,TEXT("Quest journal root must be a vertical box."));return;}
+ FAuthor A(BP);
+ auto* Tabs=A.Node<UHorizontalBox>(TEXT("QuestStatusTabs"));
+ const FName ButtonNames[]={TEXT("InProgressTabButton"),TEXT("CompletedTabButton")};
+ const FName LabelNames[]={TEXT("InProgressTabText"),TEXT("CompletedTabText")};
+ const TCHAR* Labels[]={TEXT("진행 중 (0)"),TEXT("완료 (0)")};
+ for(int32 Index=0;Index<2;++Index)
+ {
+  auto* Button=A.Button(ButtonNames[Index],TEXT(""));
+  Button->SetContent(A.Text(LabelNames[Index],Labels[Index],16));
+  auto* Slot=Tabs->AddChildToHorizontalBox(Button);
+  Slot->SetPadding(FMargin(0,0,12,0));
+ }
+ Root->InsertChildAt(FMath::Min(1,Root->GetChildrenCount()),Tabs);
+ if(auto* Slot=Cast<UVerticalBoxSlot>(Tabs->Slot)) Slot->SetPadding(FMargin(0,12,0,16));
+ if(auto* Title=Cast<UTextBlock>(BP->WidgetTree->FindWidget(TEXT("Title")))) Title->SetText(FText::FromString(TEXT("퀘스트  [L]")));
+ Save(BP);
+}
+
 void FixModuleArtRedirectors()
 {
  TArray<UObjectRedirector*> Redirectors;
@@ -822,6 +847,7 @@ void FixModuleArtRedirectors()
 UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
+ if(FParse::Param(*Params,TEXT("QuestJournalTabs"))){RepairQuestJournalTabs();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("SimplifyModuleFooter"))){SimplifyModuleFooter();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("RepairModuleLayout"))){RepairModuleMenuLayout();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("RepairCrafting"))){RepairCraftingLayout();return bFailed?1:0;}
@@ -830,6 +856,6 @@ int32 UASUIAuthoringCommandlet::Main(const FString& Params)
  if(FParse::Param(*Params,TEXT("FixModuleArtRedirectors"))){FixModuleArtRedirectors();AuthorModuleArtwork();return bFailed?1:0;}
  ModuleEntry(TEXT("WBP_ModuleInventoryEntry"),0);ModuleEntry(TEXT("WBP_ModuleLoadoutEntry"),1);
  Loadout(TEXT("WBP_ModuleLoadout"),false);
- QuestEntry();QuestPage();Dialogue();Tabs();ModuleMenu();Inventory();Crafting();ExistingEntryTemplates();RepairInitialAuthoringFonts();RepairInitialAuthoringLayout();ConsolidateModuleWidgets();RepairCraftingLayout();
+ QuestEntry();QuestPage();RepairQuestJournalTabs();Dialogue();Tabs();ModuleMenu();Inventory();Crafting();ExistingEntryTemplates();RepairInitialAuthoringFonts();RepairInitialAuthoringLayout();ConsolidateModuleWidgets();RepairCraftingLayout();
  return bFailed?1:0;
 }

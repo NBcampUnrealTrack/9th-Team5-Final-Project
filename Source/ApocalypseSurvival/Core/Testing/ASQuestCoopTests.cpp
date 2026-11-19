@@ -22,6 +22,9 @@
 #include "Quests/World/ASQuestMonsterSpawner.h"
 #include "Quests/World/ASQuestArea.h"
 #include "Quests/Dialogue/ASQuestNpc.h"
+#include "Quests/UI/ASQuestInventoryWidget.h"
+#include "Quests/UI/ViewModels/ASQuestInventoryViewModel.h"
+#include "Components/Button.h"
 
 namespace
 {
@@ -233,6 +236,66 @@ bool FASQuestMapMarkersTest::RunTest(const FString& Parameters)
 	Ready.Quests[0].Status = EASQuestStatus::RewardClaimed;
 	Host->RestoreSaveData(Ready, Error);
 	TestEqual(TEXT("Claimed quest removes all markers"), Host->GetQuestMapMarkerLocations().Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASQuestJournalTabsTest,
+	"ApocalypseSurvival.Quests.JournalSeparatesOngoingAndCompleted",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASQuestJournalTabsTest::RunTest(const FString& Parameters)
+{
+	FQuestWorld Fixture;
+	APlayerController* Controller;
+	UASQuestComponent* Quests = Fixture.MakePlayer(Controller);
+	Controller->Player = NewObject<ULocalPlayer>(GEngine);
+	FASQuestSaveData Save = ChapterSave(1, 1);
+	Save.Quests[0].Status = EASQuestStatus::RewardClaimed;
+	Save.Quests.Append(ChapterSave(2, 1, 1).Quests);
+	Save.Quests[1].Status = EASQuestStatus::ReadyToTurnIn;
+	FString Error;
+	if (!TestTrue(TEXT("Restore mixed quest history"), Quests->RestoreSaveData(Save, Error))) return false;
+	auto* Model = NewObject<UASQuestInventoryViewModel>();
+	Model->Initialize(Controller);
+	TestEqual(TEXT("Default tab is ongoing"), Model->Presentation.SelectedTab, EASQuestJournalTab::InProgress);
+	TestEqual(TEXT("Ongoing count includes ready-to-report quest"), Model->Presentation.InProgressCount, 1);
+	TestEqual(TEXT("Completed count includes only reported quest"), Model->Presentation.CompletedCount, 1);
+	if (TestEqual(TEXT("Only one ongoing entry"), Model->Presentation.Entries.Num(), 1))
+	{
+		TestEqual(TEXT("Ready quest stays in ongoing tab"), Model->Presentation.Entries[0].QuestId, FName(TEXT("Main.Chapter02")));
+		TestTrue(TEXT("Ready quest retains report prompt"), Model->Presentation.Entries[0].bReadyToReport);
+	}
+	Model->SelectTab(EASQuestJournalTab::Completed);
+	if (TestEqual(TEXT("Only one completed entry"), Model->Presentation.Entries.Num(), 1))
+		TestEqual(TEXT("Completed tab shows reported chapter"), Model->Presentation.Entries[0].QuestId, FName(TEXT("Main.Chapter01")));
+	Save.Quests[1].Status = EASQuestStatus::RewardClaimed;
+	TestTrue(TEXT("Report another quest while journal is open"), Quests->RestoreSaveData(Save, Error));
+	TestEqual(TEXT("Completed list updates without reopening"), Model->Presentation.Entries.Num(), 2);
+	TestEqual(TEXT("Completed count updates"), Model->Presentation.CompletedCount, 2);
+	Model->SelectTab(EASQuestJournalTab::InProgress);
+	TestTrue(TEXT("Ongoing tab is empty after reporting"), Model->Presentation.Entries.IsEmpty());
+	TestFalse(TEXT("Empty ongoing tab has explanatory text"), Model->Presentation.EmptyMessage.IsEmpty());
+	Model->Shutdown();
+
+	UClass* JournalClass = LoadClass<UASQuestInventoryWidget>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Quests/UI/WBP_QuestInventory.WBP_QuestInventory_C"));
+	if (!TestNotNull(TEXT("Authored journal widget"), JournalClass)) return false;
+	UASQuestInventoryWidget* Journal = CreateWidget<UASQuestInventoryWidget>(Controller, JournalClass);
+	if (!TestNotNull(TEXT("Journal widget can be constructed"), Journal)) return false;
+	TSharedRef<SWidget> Slate = Journal->TakeWidget();
+	auto* CompletedButton = Cast<UButton>(Journal->GetWidgetFromName(TEXT("CompletedTabButton")));
+	auto* ActiveButton = Cast<UButton>(Journal->GetWidgetFromName(TEXT("InProgressTabButton")));
+	if (TestNotNull(TEXT("Completed tab button exists"), CompletedButton) && TestNotNull(TEXT("Ongoing tab button exists"), ActiveButton)
+		&& TestNotNull(TEXT("Widget viewmodel exists"), Journal->GetViewModel()))
+	{
+		CompletedButton->OnClicked.Broadcast();
+		TestEqual(TEXT("Clicking completed selects completed tab"), Journal->GetViewModel()->Presentation.SelectedTab, EASQuestJournalTab::Completed);
+		TestEqual(TEXT("Widget lists completed quests"), Journal->GetViewModel()->Presentation.Entries.Num(), 2);
+		ActiveButton->OnClicked.Broadcast();
+		TestEqual(TEXT("Clicking ongoing selects ongoing tab"), Journal->GetViewModel()->Presentation.SelectedTab, EASQuestJournalTab::InProgress);
+		Journal->GetViewModel()->Shutdown();
+	}
+	Journal->ReleaseSlateResources(true);
 	return true;
 }
 

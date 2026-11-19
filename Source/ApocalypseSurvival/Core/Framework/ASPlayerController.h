@@ -93,6 +93,9 @@ public:
 	UFUNCTION(BlueprintCallable, Exec, Category = "Inventory")
 	void ToggleInventory();
 
+	UFUNCTION(BlueprintCallable, Exec, Category = "Quest")
+	void ToggleQuestJournal();
+
 	/** UI closes with the same remapped action key used to open it. */
 	bool IsInventoryToggleKey(FKey Key) const;
 	FKey GetQuickSlotKey(int32 SlotIndex) const;
