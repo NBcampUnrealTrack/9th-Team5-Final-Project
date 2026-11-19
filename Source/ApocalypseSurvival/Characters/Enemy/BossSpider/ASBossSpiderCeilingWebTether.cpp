@@ -3,11 +3,8 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
-#include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
-#include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
-#include "UObject/ConstructorHelpers.h"
 
 AASBossSpiderCeilingWebTether::AASBossSpiderCeilingWebTether()
 {
@@ -29,19 +26,6 @@ AASBossSpiderCeilingWebTether::AASBossSpiderCeilingWebTether()
     WebStrand->SetStartScale(FVector2D(0.055f), false);
     WebStrand->SetEndScale(FVector2D(0.045f), false);
     WebStrand->SetVisibility(false, true);
-
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    if (CylinderMesh.Succeeded())
-    {
-        WebStrand->SetStaticMesh(CylinderMesh.Object);
-    }
-
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> WebMaterial(
-        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/Web/M_BossSpider_HangingWebStrand.M_BossSpider_HangingWebStrand"));
-    if (WebMaterial.Succeeded())
-    {
-        WebStrand->SetMaterial(0, WebMaterial.Object);
-    }
 }
 
 void AASBossSpiderCeilingWebTether::InitializeTether(ACharacter* InBossCharacter, const FVector& InCeilingAnchor)
@@ -82,7 +66,7 @@ void AASBossSpiderCeilingWebTether::OnRep_TetherData()
 
 void AASBossSpiderCeilingWebTether::UpdateWebStrand()
 {
-    if (!WebStrand)
+    if (!WebStrand || !WebStrand->GetStaticMesh())
     {
         return;
     }

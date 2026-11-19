@@ -1,9 +1,14 @@
 #include "Characters/Enemy/ASMonsterBeamTelegraphActor.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/DecalComponent.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "TimerManager.h"
 
 AASMonsterBeamTelegraphActor::AASMonsterBeamTelegraphActor()
 {
@@ -27,6 +32,7 @@ void AASMonsterBeamTelegraphActor::Tick(const float DeltaSeconds)
 	if (bInitialized)
 	{
 		BP_OnBeamProgress(GetProgress());
+		UpdateGroundProjection();
 	}
 }
 
@@ -84,20 +90,57 @@ void AASMonsterBeamTelegraphActor::SetPhase(const EASMonsterBeamTelegraphPhase I
 	ForceNetUpdate();
 }
 
-void AASMonsterBeamTelegraphActor::NotifyBeamFired()
+void AASMonsterBeamTelegraphActor::UpdateFiringTransform(const FVector& InStartLocation,
+	const FVector& InDirection, const float InLength)
 {
-	if (!HasAuthority() || bFiredFeedbackPlayed) return;
-	MulticastBeamFired(GetActorLocation(), GetActorRotation());
+	if (!HasAuthority()) return;
+	Length = FMath::Max(1.0f, InLength);
+	SetActorLocationAndRotation(InStartLocation, InDirection.GetSafeNormal2D().Rotation());
 }
 
-void AASMonsterBeamTelegraphActor::MulticastBeamFired_Implementation(const FVector_NetQuantize Location, const FRotator Rotation)
+void AASMonsterBeamTelegraphActor::NotifyBeamFired(UNiagaraSystem* BeamVFX, const float Duration)
+{
+	if (!HasAuthority() || bFiredFeedbackPlayed) return;
+	MulticastBeamFired(GetActorLocation(), GetActorRotation(), Length, Width, BeamVFX, Duration);
+}
+
+void AASMonsterBeamTelegraphActor::MulticastBeamFired_Implementation(const FVector_NetQuantize Location,
+	const FRotator Rotation, const float FinalLength, const float FinalWidth,
+	UNiagaraSystem* BeamVFX, const float Duration)
 {
 	if (bFiredFeedbackPlayed) return;
 	bFiredFeedbackPlayed = true;
+	bKeepCompletedWarning = BeamVFX != nullptr;
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// The final tracking movement may not have replicated before this event.
 	SetActorLocationAndRotation(Location, Rotation);
-	BP_OnBeamFired();
+	Length = FinalLength;
+	Width = FinalWidth;
+	// 마지막 Tick이 100% 미만이어도 발사 프레임은 반드시 완료 상태로 표시한다.
+	BP_OnBeamProgress(1.0f);
+	UpdateGroundProjection();
+	if (BeamVFX)
+	{
+		// 예고 Actor가 숨겨져도 발사 이펙트는 정해진 시간 동안 독립적으로 남는다.
+		UNiagaraComponent* Beam = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(),
+			BeamVFX, Location, Rotation, FVector::OneVector, true, false);
+		if (Beam)
+		{
+			// BeamEmitterSetup이 시스템 Transform으로 변환한다. 월드 위치를 Vec3로 넣지 않는다.
+			Beam->SetVariableVec3(TEXT("User.BeamStart"), FVector::ZeroVector);
+			Beam->SetVariableVec3(TEXT("User.BeamEnd"), FVector(Length, 0.0f, 0.0f));
+			Beam->SetVariableFloat(TEXT("User.BeamWidth"), Width);
+			// 구체와 물기둥의 종료 수축이 같은 표시 시간을 사용한다.
+			Beam->SetVariableFloat(TEXT("User.BeamDisplayDuration"), FMath::Max(0.02f, Duration));
+			Beam->Activate(true);
+			FTimerHandle Cleanup;
+			GetWorldTimerManager().SetTimer(Cleanup, [WeakBeam = TWeakObjectPtr<UNiagaraComponent>(Beam)]
+			{
+				if (UNiagaraComponent* Component = WeakBeam.Get()) Component->DestroyComponent();
+			}, FMath::Max(0.02f, Duration), false);
+		}
+	}
+	else BP_OnBeamFired();
 }
 
 void AASMonsterBeamTelegraphActor::ReleaseAfterFeedback()
@@ -106,6 +149,13 @@ void AASMonsterBeamTelegraphActor::ReleaseAfterFeedback()
 	if (bFiredFeedbackPlayed)
 	{
 		SetActorTickEnabled(false);
+		if (bKeepCompletedWarning)
+		{
+			// 피해/발사 시점은 유지하고, 완전히 찬 예고선만 발사 첫 프레임에 남긴다.
+			SetLifeSpan(0.05f);
+			ForceNetUpdate();
+			return;
+		}
 		SetActorHiddenInGame(true);
 		ForceNetUpdate();
 		SetLifeSpan(0.2f);
@@ -118,6 +168,7 @@ void AASMonsterBeamTelegraphActor::ReleaseAfterFeedback()
 
 float AASMonsterBeamTelegraphActor::GetProgress() const
 {
+	if (bFiredFeedbackPlayed) return 1.0f;
 	return TotalDuration > 0.0f
 		? FMath::Clamp((GetSynchronizedWorldTime() - StartServerTime) / TotalDuration, 0.0f, 1.0f)
 		: 1.0f;
@@ -138,6 +189,20 @@ void AASMonsterBeamTelegraphActor::NotifyBeamInitialized()
 	bInitialized = true;
 	BP_OnBeamInitialized();
 	BP_OnBeamProgress(GetProgress());
+	UpdateGroundProjection();
+}
+
+void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	if (!GroundDecal.IsValid()) GroundDecal = FindComponentByClass<UDecalComponent>();
+	if (UDecalComponent* Decal = GroundDecal.Get())
+	{
+		// BP의 매 프레임 갱신 후 투영 위치만 보정한다. 폭·색·진행률은 유지한다.
+		const FVector Center = GetActorLocation() + GetActorForwardVector() * (Length * 0.5f);
+		const bool bGrounded = FASMonsterIndicatorGroundProjection::PositionDecal(*this, *Decal, Center);
+		Decal->SetVisibility(bGrounded);
+	}
 }
 
 float AASMonsterBeamTelegraphActor::GetSynchronizedWorldTime() const

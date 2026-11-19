@@ -164,8 +164,7 @@ protected:
 	TArray<int32> BossDays = {3, 5};
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
-	TSoftClassPtr<AASMonsterCharacter> BossClass = TSoftClassPtr<AASMonsterCharacter>(
-		FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/BP_BossSpider.BP_BossSpider_C")));
+	TSoftClassPtr<AASMonsterCharacter> BossClass;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AASMonsterCharacter> ActiveBoss;

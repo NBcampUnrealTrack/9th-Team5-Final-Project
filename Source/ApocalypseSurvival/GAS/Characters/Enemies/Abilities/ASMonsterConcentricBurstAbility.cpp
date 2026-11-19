@@ -230,11 +230,9 @@ void UASMonsterConcentricBurstAbility::ApplyCurrentRingDamage()
 
 void UASMonsterConcentricBurstAbility::PlayCurrentRingPresentation(ACharacter& Character, float RingRadius)
 {
-	static const FGameplayTag StoneRuptureTag = FGameplayTag::RequestGameplayTag(
-		FName(TEXT("GameplayCue.Monster.GroundBurst.Concentric")), false);
-	if (BurstCueTag.MatchesTagExact(StoneRuptureTag))
+	if (StoneRuptureClass)
 	{
-		AASBossSpiderStoneRupture::Spawn(Character, BurstOrigin, RingRadius, RingWidth, false);
+		AASBossSpiderStoneRupture::Spawn(StoneRuptureClass, Character, BurstOrigin, RingRadius, RingWidth, false);
 		return;
 	}
 

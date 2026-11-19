@@ -350,7 +350,7 @@ void UASBossSpiderCeilingSlamAbility::LandAndApplyImpact()
     StartActionPresentation();
     OnCeilingSlamLanded(LockedLandingLocation);
 
-    AASBossSpiderStoneRupture::Spawn(*Monster, LockedLandingLocation,
+    AASBossSpiderStoneRupture::Spawn(ActiveConfig.StoneRuptureClass, *Monster, LockedLandingLocation,
         ActiveConfig.LandingRadius * 0.68f, ActiveConfig.LandingRadius * 0.33f, true);
 
     ApplyRadialDamage(ActiveConfig.LandingRadius, 1.0f, true);
@@ -543,7 +543,7 @@ void UASBossSpiderCeilingSlamAbility::RestoreElevatedMeshShadow()
 
 void UASBossSpiderCeilingSlamAbility::SpawnCeilingWebTether()
 {
-    if (ActiveWebTether.IsValid())
+    if (ActiveWebTether.IsValid() || !ActiveConfig.CeilingWebTetherClass)
     {
         return;
     }
@@ -558,7 +558,7 @@ void UASBossSpiderCeilingSlamAbility::SpawnCeilingWebTether()
     const FVector CeilingAnchor = RiseOrigin + FVector::UpVector * ActiveConfig.RiseHeight;
     const FTransform SpawnTransform(FRotator::ZeroRotator, RiseOrigin);
     AASBossSpiderCeilingWebTether* Tether = World->SpawnActorDeferred<AASBossSpiderCeilingWebTether>(
-        AASBossSpiderCeilingWebTether::StaticClass(), SpawnTransform, Monster, Monster,
+        ActiveConfig.CeilingWebTetherClass, SpawnTransform, Monster, Monster,
         ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
     if (!Tether)
     {

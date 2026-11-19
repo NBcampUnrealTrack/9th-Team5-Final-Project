@@ -35,6 +35,8 @@ void UASMonsterPatternAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 
 	BeginPatternWindup();
+	// 바닥/타깃 검사에서 취소했다면 종료된 Ability의 실행 타이머를 다시 예약하지 않는다.
+	if (!IsActive()) return;
 	if (WindupDuration <= 0.0f)
 	{
 		BeginPatternEffect();

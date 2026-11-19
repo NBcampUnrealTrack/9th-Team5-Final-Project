@@ -14,7 +14,6 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBossSpiderMeleeSlash, Log, All);
 
@@ -65,13 +64,6 @@ namespace
 		}
 		return nullptr;
 	}
-}
-
-UASAnimNotifyState_BossSpiderMeleeSlash::UASAnimNotifyState_BossSpiderMeleeSlash()
-{
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-		TEXT("/Game/ApocalypseSurvival/Characters/Enemy/BossSpider/VFX/Melee/M_BossSpider_MeleeSlashPath.M_BossSpider_MeleeSlashPath"));
-	SlashMaterial = Material.Object;
 }
 
 FString UASAnimNotifyState_BossSpiderMeleeSlash::GetNotifyName_Implementation() const

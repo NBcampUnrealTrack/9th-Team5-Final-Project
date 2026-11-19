@@ -36,4 +36,29 @@ public:
 
 	/** PlayerController의 RPC가 호출하는 서버 전용 지급 처리. */
 	static void GiveWeaponToPlayer(AASPlayerController* PlayerController, FName WeaponName);
+
+	// ───────── 유물 ─────────
+
+	/** 유물 장착. 예) DebugRelicEquip ThirdHitBonus / DebugRelicEquip All (슬롯 제한 무시) */
+	UFUNCTION(Exec)
+	void DebugRelicEquip(FName RelicId = NAME_None);
+
+	/** 유물 해제. 예) DebugRelicUnequip ThirdHitBonus / DebugRelicUnequip All */
+	UFUNCTION(Exec)
+	void DebugRelicUnequip(FName RelicId = NAME_None);
+
+	/** 유물 슬롯 수 변경 (2~3). 예) DebugRelicSlots 3 */
+	UFUNCTION(Exec)
+	void DebugRelicSlots(int32 SlotCount = 3);
+
+	/** 사용 가능한 RelicId 목록과 현재 장착 상태를 출력한다. */
+	UFUNCTION(Exec)
+	void DebugRelicList();
+
+	/** 장착 유물의 런타임 상태(스택, 타이머, 배율)를 출력한다. */
+	UFUNCTION(Exec)
+	void DebugRelicStatus();
+
+	/** ServerDebugRelic RPC 가 호출하는 서버 전용 처리. */
+	static void HandleRelicCommand(AASPlayerController* PlayerController, FName Action, FName RelicId, int32 Value);
 };

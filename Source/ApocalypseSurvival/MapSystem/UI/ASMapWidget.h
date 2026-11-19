@@ -44,6 +44,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map")
 	TArray<FVector> GetLootChestMarkerLocations() const;
 
+	/** 발견한 캠프 위치. GetCampMarkerRespawnSeconds와 같은 순서다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	TArray<FVector> GetCampMarkerLocations() const;
+
+	/** 발견한 캠프의 남은 재등장 시간(초). 살아 있는 캠프는 음수다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	TArray<float> GetCampMarkerRespawnSeconds() const;
+
 	/** MinimapViewRadius를 MinimapZoomRadii의 다음 작은 값으로 옮기며, 한계에서는 false를 반환한다. */
 	bool ZoomMinimapIn();
 
@@ -70,6 +78,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ZoneFillOpacity = 0.35f;
 
+	/** 구역 경계선(위험도 색). 0이면 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float ZoneBorderThickness = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ZoneBorderOpacity = 0.9f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
 
@@ -94,6 +109,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor InteractableColor = FLinearColor(0.6f, 1.0f, 0.6f, 1.0f);
+
+	/** 발견한 캠프(몬스터가 있음). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor CampColor = FLinearColor(1.0f, 0.55f, 0.1f, 1.0f);
+
+	/** 전멸해 재등장을 기다리는 캠프. 낮에는 남은 시간을 함께 표시한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor ClearedCampColor = FLinearColor(0.55f, 0.55f, 0.55f, 0.9f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float MarkerSize = 7.0f;
@@ -136,6 +159,8 @@ private:
 	struct FZoneAreaCache
 	{
 		TArray<TArray<FVector2D>> WorldTriangles;
+		/** 도형 합집합의 바깥 경계 구간. 시작·끝 점을 짝으로 담는다. */
+		TArray<FVector2D> WorldBorderSegments;
 		int32 DangerLevel = INDEX_NONE;
 		FText DisplayName;
 		FText Label;
@@ -152,9 +177,11 @@ private:
 	/** 한 번의 그리기에서 레이어 함수들이 공유하는 값. */
 	struct FPaintContext;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
-		int32 FillLayer, int32 LabelLayer) const;
+		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, const FLinearColor& Color, int32 Layer) const;
+	/** 캠프 마름모와 남은 재등장 시간(밤에는 숨김). Layer부터 세 레이어(테두리, 채우기, 글자)를 쓴다. */
+	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	/** 사망 Layer, 아군 Layer + 1, 로컬 Layer + 2를 사용한다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
 

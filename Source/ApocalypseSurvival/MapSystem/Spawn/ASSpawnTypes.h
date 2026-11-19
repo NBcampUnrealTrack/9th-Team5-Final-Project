@@ -119,4 +119,10 @@ namespace ASSpawnRules
 	APOCALYPSESURVIVAL_API int32 WholeUnitsDue(double Accumulator);
 	/** 지정 수량을 누적 몫이 큰 지점부터 한 마리씩 배정한다. 동률이면 앞쪽 지점을 쓴다. */
 	APOCALYPSESURVIVAL_API TArray<int32> AllocateWholeUnits(TConstArrayView<double> Accumulators, int32 UnitCount);
+	/**
+	 * 예정 시각 SpawnAt의 캠프가 실제로 나올 시각. 캠프는 낮에만 생성되므로 예정 시각이 밤이면 그 밤이 끝나는 시각이다.
+	 * PhaseEnd는 지금 단계(bDay)가 끝나는 시각이고, 이후 단계는 주어진 낮/밤 길이로 이어진다고 본다.
+	 */
+	APOCALYPSESURVIVAL_API double EstimateCampRespawnTime(double SpawnAt, double Now, bool bDay, double PhaseEnd,
+		double DayDuration, double NightDuration);
 }
