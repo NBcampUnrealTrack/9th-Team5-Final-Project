@@ -11,11 +11,15 @@
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
+#include "Items/Combat/ASWeaponAttackProfile.h"
 
 bool FASInventoryPresentation::operator==(const FASInventoryPresentation& O) const
 {
 	return StorageSlotCount == O.StorageSlotCount && ItemCount == O.ItemCount && Capacity.EqualTo(O.Capacity)
-		&& Feedback.EqualTo(O.Feedback) && Title.EqualTo(O.Title) && TitleColor == O.TitleColor;
+		&& Feedback.EqualTo(O.Feedback) && Title.EqualTo(O.Title) && TitleColor == O.TitleColor
+		&& bShowWeaponAmmo == O.bShowWeaponAmmo && bLowWeaponAmmo == O.bLowWeaponAmmo
+		&& bInsufficientWeaponAmmo == O.bInsufficientWeaponAmmo && WeaponAmmoCount == O.WeaponAmmoCount
+		&& WeaponAmmoText.EqualTo(O.WeaponAmmoText) && WeaponAmmoStatus.EqualTo(O.WeaponAmmoStatus);
 }
 
 void UASInventoryViewModel::Initialize(UASInventoryComponent* Source, APlayerController* Controller)
@@ -106,6 +110,7 @@ void UASInventoryViewModel::Refresh()
 			FText::AsNumber(Value.StorageSlotCount), FText::AsNumber(Inventory->GetUsedSlotCount()));
 		if (IsPlayerSource())
 		{
+			UpdateWeaponAmmo(Value);
 			for (int32 I = 0; I < UASInventoryComponent::QuickSlotCount; ++I) Quick.Add(GetSlot(I));
 			for (int32 I = 0; I < Value.StorageSlotCount; ++I) Storage.Add(GetSlot(UASInventoryComponent::QuickSlotCount + I));
 			GetSlot(UASInventoryComponent::WeaponSlotIndex); GetSlot(UASInventoryComponent::BagSlotIndex);
@@ -139,6 +144,26 @@ void UASInventoryViewModel::Refresh()
 	UE_MVVM_SET_PROPERTY_VALUE(StorageSlots, Storage);
 	UE_MVVM_SET_PROPERTY_VALUE(ContainerSlots, Container);
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
+}
+
+void UASInventoryViewModel::UpdateWeaponAmmo(FASInventoryPresentation& Value) const
+{
+	const UASItemInstance* Item = Inventory->GetItemAtSlot(UASInventoryComponent::WeaponSlotIndex);
+	const UASItemDefinition* Weapon = Item ? Item->GetItemDefinition() : nullptr;
+	if (!Weapon || Weapon->ItemType != EASItemType::Weapon || Weapon->WeaponType != EASWeaponType::Ranged) return;
+	// Inventory preloading publishes another change when soft dependencies finish loading.
+	const auto* Profile = Cast<UASRangedAttackProfile>(Weapon->AttackProfile.Get());
+	const UASItemDefinition* Ammo = Profile ? Profile->AmmoDefinition.Get() : nullptr;
+	if (!Ammo || Ammo->ItemType != EASItemType::Ammo || Profile->AmmoPerShot <= 0) return;
+	Value.bShowWeaponAmmo = true;
+	Value.WeaponAmmoCount = Inventory->GetItemCount(Ammo);
+	Value.bInsufficientWeaponAmmo = Value.WeaponAmmoCount < Profile->AmmoPerShot;
+	Value.bLowWeaponAmmo = int64(Value.WeaponAmmoCount) <= int64(Profile->AmmoPerShot) * 3;
+	Value.WeaponAmmoText = Value.WeaponAmmoCount > 999
+		? NSLOCTEXT("ASInventory", "WeaponAmmoOverflow", "999+") : FText::AsNumber(Value.WeaponAmmoCount);
+	Value.WeaponAmmoStatus = Value.WeaponAmmoCount == 0 ? NSLOCTEXT("ASInventory", "NoWeaponAmmo", "탄약 없음")
+		: Value.bLowWeaponAmmo ? NSLOCTEXT("ASInventory", "LowWeaponAmmo", "탄약 부족")
+		: NSLOCTEXT("ASInventory", "WeaponAmmo", "탄약");
 }
 
 bool UASInventoryViewModel::MatchesSlot(int32 Slot, FGuid Expected) const

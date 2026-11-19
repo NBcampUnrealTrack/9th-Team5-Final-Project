@@ -35,7 +35,12 @@ void UASCraftingWidget::SelectMenuTab(EASPlayerMenuTab Tab)
 
 FReply UASCraftingWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	const AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
+	AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
+	if (Event.GetKey() == EKeys::L && PC)
+	{
+		if (!Event.IsRepeat()) PC->ToggleQuestJournal();
+		return FReply::Handled();
+	}
 	if (Event.GetKey() == EKeys::Escape || (PC && PC->IsInventoryToggleKey(Event.GetKey())))
 	{
 		if (!Event.IsRepeat()) Close();

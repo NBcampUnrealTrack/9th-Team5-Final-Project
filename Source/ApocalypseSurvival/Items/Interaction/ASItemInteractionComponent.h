@@ -42,6 +42,7 @@ public:
 	void CloseInventory();
 	UFUNCTION(BlueprintPure, Category = "Item|Inventory")
 	bool IsInventoryOpen() const;
+	bool IsQuestJournalOpen() const;
 	UPROPERTY(BlueprintAssignable, Category = "Item|Inventory")
 	FASInventoryActionFailedSignature OnInventoryActionFailed;
 	/** Only the nameplate can select a dropped item as a local hover target. */

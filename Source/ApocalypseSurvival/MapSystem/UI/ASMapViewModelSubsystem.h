@@ -33,6 +33,8 @@ public:
 	{
 		TArray<FVector> MassEnemyMarkerLocations;
 		TArray<FVector> LootChestMarkerLocations;
+		/** Personal active objective regions, visible through fog for navigation. */
+		TArray<FVector> QuestMarkerLocations;
 		/** 로컬 팀 시야에 한 번이라도 들어온 캠프. */
 		TArray<FCampMarker> CampMarkers;
 	};

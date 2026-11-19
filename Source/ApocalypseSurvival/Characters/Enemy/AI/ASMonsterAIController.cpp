@@ -3,6 +3,7 @@
 #include "Characters/Enemy/AI/StateTree/ASMonsterStateTreeTags.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
@@ -314,7 +315,7 @@ void AASMonsterAIController::UpdateAggroAndMovement()
     // StopMovement는 PathFollowing만 중단하며, 돌진 Ability의 Root Motion 이동은 Ability 쪽에서 계속 제어한다.
     if (const UASMonsterCombatComponent* Combat = Monster->GetCombatComponent(); Combat && Combat->IsPatternAttackActive())
     {
-       StopMovement();
+       if (!Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>()) StopMovement();
        MoveTarget.Reset();
        return;
     }
@@ -417,7 +418,7 @@ void AASMonsterAIController::UpdateAggroAndMovement()
        const UASMonsterCombatComponent* Combat = Monster->GetCombatComponent();
        float PatternApproachRange = 0.0f;
        const bool bUsesAutonomousPatternApproach = Combat
-          && Combat->TryGetAutonomousPatternApproachRange(PatternApproachRange);
+          && Combat->TryGetAutonomousPatternApproachRange(PatternApproachRange, Target);
        const float DefaultAcceptanceRadius = bUsesAutonomousPatternApproach
           ? FMath::Max(PatternApproachRange, 1.0f)
           : (Combat ? FMath::Max(Combat->GetAttackRange(), 1.0f) : 100.0f);

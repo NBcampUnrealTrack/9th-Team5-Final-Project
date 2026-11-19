@@ -1,0 +1,285 @@
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
+
+#include "AbilitySystemComponent.h"
+#include "Engine/Engine.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossMeleeAbility.h"
+#include "AIController.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
+#include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Characters/Enemy/Data/ASHumanoidBossPatternSet.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/GameStateBase.h"
+#include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "Net/UnrealNetwork.h"
+#include "Characters/Enemy/Data/ASHumanoidBossComboConfig.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossLeapAbility.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossChargeAbility.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossComboAbility.h"
+
+UASHumanoidBossPhaseComponent::UASHumanoidBossPhaseComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickInterval = 0.0f;
+	SetIsReplicatedByDefault(true);
+}
+
+EASHumanoidBossStage UASHumanoidBossPhaseComponent::DesiredStage(float HealthPercent)
+{
+	if (HealthPercent <= 0.0f) return EASHumanoidBossStage::Dead;
+	if (HealthPercent <= 0.5f) return EASHumanoidBossStage::TwoHand;
+	return HealthPercent <= 0.7f ? EASHumanoidBossStage::OneHandEnraged : EASHumanoidBossStage::OneHand;
+}
+
+float UASHumanoidBossPhaseComponent::ServerTime() const
+{
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	return GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+}
+
+void UASHumanoidBossPhaseComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UASHumanoidBossPhaseComponent, State);
+	DOREPLIFETIME(UASHumanoidBossPhaseComponent, bGuarding);
+}
+
+void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	if (!Monster || !Monster->HasAuthority() || !Monster->IsMonsterInitialized()) return;
+	if (Monster->IsDead())
+	{
+		StopRecoveryTurn();
+		if (State.Stage != EASHumanoidBossStage::Dead) SetStage(EASHumanoidBossStage::Dead);
+		return;
+	}
+	if (!bAppliedInitialSpeed)
+	{
+		SetStage(State.Stage);
+		bAppliedInitialSpeed = true;
+	}
+	const bool bAttacking = Monster->GetCombatComponent()->IsPatternAttackActive();
+	if (bAttacking) bWasAttacking = true;
+	else
+	{
+		AActor* Target = Monster->GetTargetingComponent()->GetTargetActor();
+		if (!IsValid(Target)) Target = FacingTarget.Get();
+		if (bWasAttacking) { bWasAttacking = false; BeginRecoveryTurn(Target); }
+		if (bRecoveryTurning)
+		{
+			TurnElapsed += DeltaTime;
+			const float Alpha = FMath::Clamp(TurnElapsed / TurnDuration, 0.0f, 1.0f);
+			Monster->SetActorRotation(FRotator(0, TurnStartYaw + FMath::FindDeltaAngleDegrees(TurnStartYaw, TurnEndYaw) * Alpha, 0));
+			if (Alpha >= 1) StopRecoveryTurn();
+		}
+		else FaceTarget(Target);
+	}
+
+	if (State.Stage == EASHumanoidBossStage::Transition)
+	{
+		if (ServerTime() - State.StartServerTime >= TransitionMontage->GetPlayLength()) SetStage(EASHumanoidBossStage::TwoHand);
+		return;
+	}
+	const auto Desired = DesiredStage(Monster->GetCombatComponent()->GetHealthPercent());
+	if (State.Stage == EASHumanoidBossStage::TwoHand) return;
+	if (Desired == EASHumanoidBossStage::TwoHand)
+	{
+		// Finish the committed attack before changing grip or playing the transition.
+		if (Monster->GetCombatComponent()->IsPatternAttackActive()) return;
+		if (!TransitionMontage) return;
+		SetStage(EASHumanoidBossStage::Transition);
+	}
+	else if (Desired == EASHumanoidBossStage::OneHandEnraged && State.Stage == EASHumanoidBossStage::OneHand)
+	{
+		SetStage(Desired);
+	}
+}
+
+void UASHumanoidBossPhaseComponent::SetStage(EASHumanoidBossStage Stage)
+{
+	State.Stage = Stage;
+	State.StartServerTime = ServerTime();
+	auto* Monster = CastChecked<AASMonsterCharacter>(GetOwner());
+	if (Stage == EASHumanoidBossStage::Transition || Stage == EASHumanoidBossStage::Dead)
+	{
+		StopRecoveryTurn();
+		if (auto* AI = Cast<AAIController>(Monster->GetController())) AI->StopMovement();
+	}
+	if (auto* ASC = Monster->GetAbilitySystemComponent())
+	{
+		const float Speed = Stage == EASHumanoidBossStage::Transition ? 0.0f
+			: Stage == EASHumanoidBossStage::OneHand ? WalkSpeed : Stage == EASHumanoidBossStage::OneHandEnraged ? RunSpeed * 2 : RunSpeed;
+		if (Stage != EASHumanoidBossStage::Dead) ASC->SetNumericAttributeBase(UASCombatAttributeSet::GetMoveSpeedAttribute(), Speed);
+	}
+	OnRep_State();
+	Monster->ForceNetUpdate();
+}
+
+void UASHumanoidBossPhaseComponent::OnRep_State()
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	auto* Anim = Monster && Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || !TransitionMontage) return;
+	if (State.Stage == EASHumanoidBossStage::Transition)
+	{
+		const float Elapsed = FMath::Max(0.0f, ServerTime() - State.StartServerTime);
+		if (Elapsed < TransitionMontage->GetPlayLength()) Anim->Montage_Play(TransitionMontage, 1.0f, EMontagePlayReturnType::MontageLength, Elapsed, false);
+	}
+	else if (Anim->Montage_IsPlaying(TransitionMontage)) Anim->Montage_Stop(0.1f, TransitionMontage);
+}
+
+bool UASHumanoidBossPhaseComponent::AllowsPattern(const FASMonsterPatternEntry& Pattern) const
+{
+	if (bRecoveryTurning || State.Stage == EASHumanoidBossStage::Transition || State.Stage == EASHumanoidBossStage::Dead) return false;
+	const auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	if (!IsTwoHanded() && Monster && Monster->GetCombatComponent()->GetHealthPercent() <= 0.5f) return false;
+	if (const auto* Leap = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>())
+		return !IsTwoHanded() && Leap->RequiredPhase == 1;
+	if (const auto* Charge = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>())
+		return Charge->RequiredPhase == (IsTwoHanded() ? 2 : 1);
+	const auto* Config = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossMeleeConfig>();
+	if (const auto* Combo = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossComboConfig>())
+		return Combo->RequiredPhase == (IsTwoHanded() ? 2 : 1)
+			&& (!Combo->bEnragedOnly || State.Stage == EASHumanoidBossStage::OneHandEnraged);
+	return !Config || Config->RequiredPhase == 0 || Config->RequiredPhase == (IsTwoHanded() ? 2 : 1);
+}
+
+void UASHumanoidBossPhaseComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()); Monster && Monster->HasAuthority()) Monster->SetManagedCombatFacingEnabled(true);
+	if (GetOwner()->HasAuthority())
+		if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>())
+			ThreatDelegate = Combat->OnNonTargetedSkillCommitted.AddUObject(this, &ThisClass::OnSkillThreat);
+}
+
+void UASHumanoidBossPhaseComponent::SetGuarding(bool bValue)
+{
+	if (!GetOwner()->HasAuthority()) return;
+	bGuarding = bValue; GetOwner()->ForceNetUpdate();
+}
+
+void UASHumanoidBossPhaseComponent::StopForAttackWindup()
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	if (!Monster || !Monster->HasAuthority()) return;
+	if (auto* AI = Cast<AAIController>(Monster->GetController())) AI->StopMovement();
+	Monster->GetCharacterMovement()->StopMovementImmediately();
+}
+
+void UASHumanoidBossPhaseComponent::FaceTarget(AActor* Target)
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	if (!Monster || !Monster->HasAuthority() || Monster->IsDead() || !IsValid(Target)) return;
+	FacingTarget = Target;
+	auto* Movement = Monster->GetCharacterMovement();
+	Movement->bOrientRotationToMovement = false;
+	Movement->bUseControllerDesiredRotation = false;
+	const FVector Direction = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+	if (!Direction.IsNearlyZero()) Monster->SetActorRotation(FMath::RInterpConstantTo(Monster->GetActorRotation(), Direction.Rotation(), GetWorld()->GetDeltaSeconds(), 360));
+}
+
+void UASHumanoidBossPhaseComponent::OnSkillThreat(const FASCombatTargetQuery& Threat)
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	if (!Monster || Monster->IsDead() || !Monster->IsMonsterInitialized() || State.Stage != EASHumanoidBossStage::OneHandEnraged
+		|| Monster->GetCombatComponent()->IsPatternAttackActive() || FMath::FRand() >= DodgeChance) return;
+	auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
+	if (Combat && Combat->FindActorTargets(Threat).Contains(Monster))
+		Monster->GetCombatComponent()->TryRequestPatternAttackById(ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Dodge1H")), const_cast<AActor*>(Threat.Instigator));
+}
+
+void UASHumanoidBossPhaseComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (ThreatDelegate.IsValid())
+		if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>()) Combat->OnNonTargetedSkillCommitted.Remove(ThreatDelegate);
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()))
+		if (auto* Anim = Monster->GetMesh()->GetAnimInstance(); Anim && TransitionMontage && Anim->Montage_IsPlaying(TransitionMontage)) Anim->Montage_Stop(0.0f, TransitionMontage);
+	Super::EndPlay(Reason);
+}
+
+
+bool UASHumanoidBossPhaseComponent::IsBasicMelee(FGameplayTag Id)
+{
+	for (int32 Variant = 1; Variant <= 3; ++Variant)
+		if (Id == ASHumanoidBossTags::GetPhaseMeleeTag(false, Variant)) return true;
+	return Id == ASHumanoidBossTags::GetPhaseMeleeTag(true, 1) || Id == ASHumanoidBossTags::GetPhaseMeleeTag(true, 2);
+}
+
+void UASHumanoidBossPhaseComponent::OnPatternStarted(FGameplayTag Id)
+{
+	if (const auto* Monster = Cast<AASMonsterCharacter>(GetOwner()))
+		if (auto* Target = Monster->GetCombatComponent()->GetRequestedPatternTarget()) FacingTarget = Target;
+	ConsecutiveBasicAttacks = IsBasicMelee(Id) ? FMath::Min(2, ConsecutiveBasicAttacks + 1) : 0;
+#if !UE_BUILD_SHIPPING
+	const FString Message = FString::Printf(TEXT("[HumanoidBossUse] %s Boss=%s"), *Id.ToString(), *GetOwner()->GetName());
+	UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
+	MulticastDebugMessage(Message, false);
+#endif
+}
+
+float UASHumanoidBossPhaseComponent::GetSelectionWeight(const FASMonsterPatternEntry& Pattern) const
+{
+	return Pattern.SelectionWeight * (ConsecutiveBasicAttacks >= 2 && Pattern.PatternId == ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Approach1H")) ? 3.0f : 1.0f);
+}
+
+void UASHumanoidBossPhaseComponent::ReportHit(AActor* Player, bool bInvulnerable)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* Monster = CastChecked<AASMonsterCharacter>(GetOwner());
+	const FString Message = FString::Printf(TEXT("[HumanoidBossHit] Hit=1 Pattern=%s Player=%s Invulnerable=%d"),
+		*Monster->GetCombatComponent()->GetLastStartedPatternId().ToString(), *GetNameSafe(Player), bInvulnerable);
+	UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
+	MulticastDebugMessage(Message, true);
+#endif
+}
+
+void UASHumanoidBossPhaseComponent::MulticastDebugMessage_Implementation(const FString& Message, bool bHit)
+{
+#if !UE_BUILD_SHIPPING
+	if (GEngine && GetNetMode() != NM_DedicatedServer) GEngine->AddOnScreenDebugMessage(-1, 3, bHit ? FColor::Orange : FColor::Cyan, Message);
+#endif
+}
+
+
+void UASHumanoidBossPhaseComponent::BeginRecoveryTurn(AActor* Target)
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	if (!Monster || !IsValid(Target) || State.Stage == EASHumanoidBossStage::Transition) return;
+	const FVector Direction = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+	if (Direction.IsNearlyZero()) return;
+	const float Delta = FMath::FindDeltaAngleDegrees(Monster->GetActorRotation().Yaw, Direction.Rotation().Yaw);
+	if (FMath::Abs(Delta) < 5) return;
+	auto* Montage = IsTwoHanded() ? (Delta < 0 ? TurnTwoHandLeft.Get() : TurnTwoHandRight.Get()) : (Delta < 0 ? TurnOneHandLeft.Get() : TurnOneHandRight.Get());
+	if (!Montage) return;
+	TurnStartYaw = Monster->GetActorRotation().Yaw; TurnEndYaw = Direction.Rotation().Yaw;
+	TurnElapsed = 0; TurnDuration = FMath::Clamp(FMath::Abs(Delta) / 360, 0.15f, 0.5f); bRecoveryTurning = true;
+	StopForAttackWindup();
+	auto* Movement = Monster->GetCharacterMovement(); TurnSavedMode = Movement->MovementMode; TurnSavedCustomMode = Movement->CustomMovementMode;
+	Movement->DisableMovement();
+	MulticastRecoveryTurn(Montage, Montage->GetPlayLength() / TurnDuration);
+}
+
+void UASHumanoidBossPhaseComponent::StopRecoveryTurn()
+{
+	if (!bRecoveryTurning) return;
+	bRecoveryTurning = false;
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner())) Monster->GetCharacterMovement()->SetMovementMode(static_cast<EMovementMode>(TurnSavedMode), TurnSavedCustomMode);
+	MulticastRecoveryTurn(nullptr, 1);
+}
+
+void UASHumanoidBossPhaseComponent::MulticastRecoveryTurn_Implementation(UAnimMontage* Montage, float PlayRate)
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	auto* Anim = Monster && Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim) return;
+	if (PlayingTurn) Anim->Montage_Stop(0.05f, PlayingTurn);
+	PlayingTurn = Montage;
+	if (Montage) Anim->Montage_Play(Montage, PlayRate);
+}

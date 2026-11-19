@@ -1,0 +1,555 @@
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossComboAbility.h"
+
+#include "AbilitySystemComponent.h"
+#include "AIController.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Components/CapsuleComponent.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
+#include "Curves/CurveVector.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
+#include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "GAS/Attributes/ASHealthAttributeSet.h"
+#include "NativeGameplayTags.h"
+#include "Skills/ASSkillTags.h"
+#include "TimerManager.h"
+
+namespace ASHumanoidBossTags
+{
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Charge1H, "Ability.Monster.Attack.HumanoidBoss.Charge1H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Charge2H, "Ability.Monster.Attack.HumanoidBoss.Charge2H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Approach1H, "Ability.Monster.Attack.HumanoidBoss.Approach1H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Slam1H, "Ability.Monster.Attack.HumanoidBoss.Slam1H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Spin1H, "Ability.Monster.Attack.HumanoidBoss.Spin1H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Kick2H, "Ability.Monster.Attack.HumanoidBoss.Kick2H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Combo2H, "Ability.Monster.Attack.HumanoidBoss.Combo2H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Slam2H, "Ability.Monster.Attack.HumanoidBoss.Slam2H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Guard2H, "Ability.Monster.Attack.HumanoidBoss.Guard2H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Dodge1H, "Ability.Monster.Attack.HumanoidBoss.Dodge1H");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(GuardReduction, "Data.HumanoidBoss.GuardReduction");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(GuardSpeed, "Data.HumanoidBoss.GuardSpeed");
+	FGameplayTag GetSpecialPatternTag(FName Name)
+	{
+		return FGameplayTag::RequestGameplayTag(FName(*(TEXT("Ability.Monster.Attack.HumanoidBoss.") + Name.ToString())), false);
+	}
+}
+
+bool FASHumanoidBossComboStep::IsValid() const
+{
+	return Montage && FMath::IsFinite(Duration) && Duration > 0 && FMath::IsFinite(Windup) && Windup > 0 && Windup < Duration
+		&& FMath::IsFinite(RecoveryTimeScale) && RecoveryTimeScale > 0 && FMath::IsFinite(WindupTimeScale) && WindupTimeScale > 0
+		&& FMath::IsFinite(Radius) && Radius > 0 && FMath::IsFinite(Angle) && Angle > 0 && Angle <= 360
+		&& FMath::IsFinite(Damage) && Damage >= 0 && FMath::IsFinite(TravelDistance) && TravelDistance >= 0
+		&& FMath::IsFinite(LaunchHeight) && LaunchHeight >= 0;
+}
+
+bool FASHumanoidBossComboConfig::IsValid() const
+{
+	if (RequiredPhase < 1 || RequiredPhase > 2) return false;
+	if (Mode == EASHumanoidBossComboMode::Dodge)
+		return DodgeMontages.Num() == 4 && !DodgeMontages.Contains(nullptr)
+			&& FMath::IsFinite(DodgeDuration) && DodgeDuration > 0 && FMath::IsFinite(DodgeDistance) && DodgeDistance > 0;
+	if (!DamageEffectClass || Steps.IsEmpty()) return false;
+	for (const auto& Item : Steps) if (!Item.IsValid()) return false;
+	if (Mode == EASHumanoidBossComboMode::Guard)
+		return GuardBegin && GuardEnd && GuardBreak && StunLoop && StunEnd && JumpBegin && JumpLoop
+			&& FMath::IsFinite(GuardDuration) && GuardDuration > 0 && FMath::IsFinite(GuardReduction) && GuardReduction >= 0 && GuardReduction <= 0.9f
+			&& FMath::IsFinite(GuardBreakHealthFraction) && GuardBreakHealthFraction > 0 && GuardBreakHealthFraction <= 1
+			&& FMath::IsFinite(StunDuration) && StunDuration > 0 && FMath::IsFinite(JumpDuration) && JumpDuration > 0.5f
+			&& FMath::IsFinite(GuardWalkSpeedMultiplier) && GuardWalkSpeedMultiplier > 0
+			&& FMath::IsFinite(GuardJogSpeedMultiplier) && GuardJogSpeedMultiplier >= GuardWalkSpeedMultiplier
+			&& FMath::IsFinite(GuardJogExitDistance) && GuardJogExitDistance > 0 && FMath::IsFinite(GuardJogEnterDistance) && GuardJogEnterDistance > GuardJogExitDistance
+			&& FMath::IsFinite(GuardFlinchHealthFraction) && GuardFlinchHealthFraction > 0 && GuardFlinchHealthFraction <= 1
+			&& FMath::IsFinite(GuardFlinchCooldown) && GuardFlinchCooldown >= 0
+			&& FMath::IsFinite(JumpTrackFraction) && JumpTrackFraction > 0 && JumpTrackFraction < 1 && FMath::IsFinite(JumpMaxDistance) && JumpMaxDistance > 0
+			&& JumpPathCurve;
+	return true;
+}
+
+UASHumanoidBossGuardEffect::UASHumanoidBossGuardEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	auto& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UASHealthAttributeSet::GetDamageReductionAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Value; Value.DataTag = ASHumanoidBossTags::GuardReduction;
+	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(Value);
+}
+
+UASHumanoidBossGuardSpeedEffect::UASHumanoidBossGuardSpeedEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	auto& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UASCombatAttributeSet::GetMoveSpeedAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Multiplicitive;
+	FSetByCallerFloat Value; Value.DataTag = ASHumanoidBossTags::GuardSpeed;
+	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(Value);
+}
+
+float UASHumanoidBossComboAbility::Now() const { return GetWorld()->GetTimeSeconds(); }
+
+bool UASHumanoidBossComboAbility::ResolveConfig()
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+	const auto* Spec = GetCurrentAbilitySpec();
+	const auto* Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	if (!Definition || !Definition->PatternSet || !Spec) return false;
+	for (const auto& Tag : Spec->GetDynamicSpecSourceTags())
+	{
+		FASMonsterPatternEntry Entry;
+		if (!Definition->PatternSet->ResolvePatternConfig(Tag, Entry)) continue;
+		if (const auto* Value = Entry.RuntimeConfig.GetPtr<FASHumanoidBossComboConfig>(); Value && Value->IsValid())
+		{
+			if (const auto* Phase = Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>(); !Phase || !Phase->AllowsPattern(Entry)) return false;
+			Config = *Value; return true;
+		}
+	}
+	return false;
+}
+
+void UASHumanoidBossComboAbility::ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* Event)
+{
+	SetCurrentActorInfo(Handle, ActorInfo);
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+	if (!HasSkillAuthority() || !Monster || !ResolveConfig()) { EndAbility(Handle, ActorInfo, ActivationInfo, true, true); return; }
+	Target = Monster->GetCombatComponent()->GetRequestedPatternTarget();
+	if (!Target.IsValid()) { EndAbility(Handle, ActorInfo, ActivationInfo, true, true); return; }
+	Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>()->FaceTarget(Target.Get());
+	Facing = Monster->GetActorForwardVector();
+	WindupScale = Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>()->GetAttackWindupScale();
+	if (auto* AI = Cast<AAIController>(Monster->GetController())) AI->StopMovement();
+	StepIndex = 0; bPreviousHit = false; GuardDamage = 0; bJogging = false; bJumpLoop = false; bLandingLocked = false;
+	bInitialEffectStarted = false; Step = FASHumanoidBossComboStep();
+	Execution = Config.Mode == EASHumanoidBossComboMode::Guard ? EExecution::Guard : Config.Mode == EASHumanoidBossComboMode::Dodge ? EExecution::Dodge : EExecution::Steps;
+	if (Config.Mode == EASHumanoidBossComboMode::Attacks)
+	{
+		if (!StartStep(0, true)) { EndAbility(Handle, ActorInfo, ActivationInfo, true, true); return; }
+		WindupDuration = Step.Windup;
+	}
+	else WindupDuration = 0.1f * WindupScale;
+	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, Event);
+}
+
+bool UASHumanoidBossComboAbility::NeedsInitialDamageTelegraph() const { return Config.Mode == EASHumanoidBossComboMode::Attacks; }
+
+bool UASHumanoidBossComboAbility::GetWindupTelegraph(FASHumanoidBossTelegraph& Out) const
+{
+	const ACharacter* Owner = GetOwnerCharacter();
+	if (!Owner) return false;
+	Out.Origin = LockedStepOrigin; Out.Direction = Facing;
+	Out.Radius = Step.Radius; Out.AngleDegrees = Step.Angle;
+	Out.Shape = Step.Angle >= 360 ? EASMonsterAttackIndicatorShape::Circle : EASMonsterAttackIndicatorShape::Sector;
+	if (Step.BoxLength > 0 && Step.BoxWidth > 0)
+	{
+		Out.Shape = EASMonsterAttackIndicatorShape::Rectangle; Out.Length = Step.BoxLength; Out.Width = Step.BoxWidth;
+		Out.Origin += Facing * Step.BoxLength * 0.5f;
+	}
+	return true;
+}
+
+bool UASHumanoidBossComboAbility::StartStep(int32 Index, bool bFirst)
+{
+	if (!Config.Steps.IsValidIndex(Index) || !Target.IsValid()) return false;
+	if (Config.Steps[Index].bRequirePreviousHit && !bPreviousHit) return false;
+	GetWorld()->GetTimerManager().ClearTimer(SecondHitTimer);
+	StepIndex = Index; Step = Config.Steps[Index]; StepDamageScale = 1;
+	if (const auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>(); Phase
+		&& Phase->GetStage() == EASHumanoidBossStage::OneHandEnraged && Step.EnragedMontage)
+	{
+		Step.Montage = Step.EnragedMontage;
+		if (Step.EnragedWindup > 0) Step.Windup = Step.EnragedWindup;
+		if (Step.EnragedDuration > 0) Step.Duration = Step.EnragedDuration;
+	}
+	OriginalStepDuration = Step.Duration;
+	Step.Duration = (Step.Duration - Step.Windup) * Step.RecoveryTimeScale + Step.Windup * WindupScale * Step.WindupTimeScale;
+	Step.Windup *= WindupScale * Step.WindupTimeScale;
+	if (const auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>(); Phase && Phase->GetStage() == EASHumanoidBossStage::OneHandEnraged)
+	{
+		if (Step.EnragedBoxLength > 0) Step.BoxLength = Step.EnragedBoxLength;
+		if (Step.EnragedBoxWidth > 0) Step.BoxWidth = Step.EnragedBoxWidth;
+		StepDamageScale = Step.EnragedDamageMultiplier;
+	}
+	LockedStepOrigin = GetOwnerCharacter()->GetActorLocation();
+	GetOwnerCharacter()->SetActorRotation(Facing.Rotation());
+	HitActors.Reset(); bStepHit = false; bPreviousHit = false; Execution = EExecution::Steps;
+	if (!bFirst)
+	{
+		FASHumanoidBossTelegraph Area;
+		if (!GetWindupTelegraph(Area) || !ShowTelegraph(Area, Step.Windup)) return false;
+		StartWindupPresentation();
+	}
+	return true;
+}
+
+void UASHumanoidBossComboAbility::StartWindupPresentation()
+{
+	GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()->StopForAttackWindup();
+	if (Config.Mode != EASHumanoidBossComboMode::Attacks && Execution != EExecution::Steps) return;
+	if (Config.Mode == EASHumanoidBossComboMode::Attacks || (Config.Mode == EASHumanoidBossComboMode::Guard && Execution == EExecution::Steps && Step.Montage))
+	{
+		StartTime = Now();
+		if (!PlayPresentationMontage(Step.Montage, Step.Montage->GetPlayLength() / OriginalStepDuration / WindupScale / Step.WindupTimeScale)) { FinishPattern(true); return; }
+		PreviousLocation = GetOwnerCharacter()->GetActorLocation();
+		if (Step.bMoveUntilHit && Step.TravelDistance > 0)
+		{
+			// Root motion starts on the next movement tick; finish before the hit timer can remove it.
+			const float MoveTime = FMath::Max(0.005f, Step.Windup - GetWorld()->GetDeltaSeconds());
+			StartMove(Facing, Step.TravelDistance, MoveTime);
+		}
+		GetWorld()->GetTimerManager().SetTimer(ExecutionTimer, this, &ThisClass::TickExecution, 0.03f, true);
+	}
+}
+
+bool UASHumanoidBossComboAbility::ExecuteTelegraphedPattern()
+{
+	if (!IsActive()) return false;
+	bInitialEffectStarted = true;
+	if (Config.Mode == EASHumanoidBossComboMode::Guard)
+	{
+		StartGuard(); return false;
+	}
+	if (Config.Mode == EASHumanoidBossComboMode::Dodge)
+	{
+		const FVector Forward = Facing;
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+		const FVector Directions[] = {-Right, Right, (-Forward - Right).GetSafeNormal(), (-Forward + Right).GetSafeNormal()};
+		const int32 First = FMath::RandRange(0, 3);
+		bool bMoved = false;
+		for (int32 Offset = 0; Offset < 4; ++Offset)
+		{
+			const int32 Index = (First + Offset) % 4;
+			if (!StartMove(Directions[Index], Config.DodgeDistance, Config.DodgeDuration)) continue;
+			bMoved = PlayPresentationMontage(Config.DodgeMontages[Index], Config.DodgeMontages[Index]->GetPlayLength() / Config.DodgeDuration);
+			break;
+		}
+		if (!bMoved) { FinishPattern(true); return false; }
+		Execution = EExecution::Dodge; StartTime = Now();
+		GetWorld()->GetTimerManager().SetTimer(ExecutionTimer, this, &ThisClass::TickExecution, 0.03f, true);
+		return false;
+	}
+	if (!bStepHit) HitStep();
+	return false;
+}
+
+void UASHumanoidBossComboAbility::HitStep()
+{
+	bStepHit = true; DestroyWindupIndicator(); StopMove();
+	GetAbilitySystemComponentFromActorInfo()->CurrentMontageSetPlayRate(Step.Montage->GetPlayLength() / OriginalStepDuration / Step.RecoveryTimeScale);
+	PreviousLocation = GetOwnerCharacter()->GetActorLocation();
+	if (Step.bMovingDamage)
+	{
+		FASHumanoidBossTelegraph Area; GetWindupTelegraph(Area);
+		if (Step.SecondHitDelay > 0)
+		{
+			ApplyHit(PreviousLocation, PreviousLocation, false);
+			if (!ShowTelegraph(Area, Step.SecondHitDelay)) { FinishPattern(true); return; }
+			GetWorld()->GetTimerManager().SetTimer(SecondHitTimer, this, &ThisClass::HitSecondPulse, Step.SecondHitDelay, false);
+		}
+		else if (!ShowTelegraph(Area, Step.Duration - Step.Windup)) { FinishPattern(true); return; }
+		StartMove(Facing, Step.TravelDistance, Step.Duration - Step.Windup);
+	}
+	else
+	{
+		const FVector Origin = Step.TravelDistance > 0 ? PreviousLocation : LockedStepOrigin;
+		ApplyHit(Origin, Origin, false);
+		if (!Step.bMoveUntilHit && Step.TravelDistance > 0)
+		{
+			const bool bNextMoveEndsOnHit = Config.Steps.IsValidIndex(StepIndex + 1) && Config.Steps[StepIndex + 1].bMoveUntilHit;
+			const float MoveTime = Step.Duration - Step.Windup - (bNextMoveEndsOnHit ? GetWorld()->GetDeltaSeconds() : 0);
+			StartMove(Facing, Step.TravelDistance, FMath::Max(0.005f, MoveTime));
+		}
+	}
+}
+
+void UASHumanoidBossComboAbility::HitSecondPulse()
+{
+	if (!IsActive() || Execution != EExecution::Steps || !bStepHit) return;
+	DestroyWindupIndicator(); HitActors.Reset();
+	const FVector Origin = GetOwnerCharacter()->GetActorLocation();
+	ApplyHit(Origin, Origin, false);
+}
+
+void UASHumanoidBossComboAbility::ApplyHit(const FVector& Start, const FVector& End, bool bMoving)
+{
+	auto* Subsystem = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
+	if (!Subsystem) return;
+	FGameplayEffectSpecHandle Damage = MakeOutgoingGameplayEffectSpec(Config.DamageEffectClass, GetAbilityLevel());
+	if (!Damage.IsValid()) return;
+	const float Power = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
+	Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -((Step.Damage + Power) * StepDamageScale));
+	FASCombatTargetQuery Query;
+	Query.Instigator = GetOwnerCharacter(); Query.bCanHitPlayers = true; Query.Domain = EASCombatTargetDomain::ActorOnly;
+	Query.SearchOrigin = Start; Query.EndLocation = End; Query.Direction = Facing; Query.SearchRadius = Step.Radius; Query.AngleDegrees = Step.Angle;
+	Query.Shape = bMoving ? EASCombatTargetShape::Segment : Step.Angle >= 360 ? EASCombatTargetShape::Radius : EASCombatTargetShape::Cone;
+	if (!bMoving && Step.BoxLength > 0 && Step.BoxWidth > 0)
+	{
+		Query.Shape = EASCombatTargetShape::Box; Query.SearchOrigin = Start + Facing * Step.BoxLength * 0.5f;
+		Query.BoxHalfExtent = FVector(Step.BoxLength * 0.5f, Step.BoxWidth * 0.5f, 200);
+	}
+	if (Step.bRequirePreviousHit) Query.ExplicitActor = Target.Get();
+	if (Config.Steps.IsValidIndex(StepIndex + 1) && Config.Steps[StepIndex + 1].bRequirePreviousHit) Query.MaxTargets = 1;
+	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy; Impact.HitDirection = Facing; Impact.HitLocation = End;
+	// Each swing may hit a player once, including when the boss crosses them over many frames.
+	const auto Candidates = Subsystem->FindActorTargets(Query);
+	for (AActor* Actor : Candidates)
+	{
+		if (HitActors.Contains(Actor)) continue;
+		FASCombatTargetQuery Single = Query; Single.ExplicitActor = Actor;
+		const TArray<FGameplayEffectSpecHandle> Effects{Damage};
+		const auto Result = Subsystem->ResolveAndApply(Single, MakeArrayView(Effects), Impact);
+		// The candidate already passed the swing geometry; immunity does not turn contact into a miss.
+		HitActors.Add(Actor); bPreviousHit = true;
+		if (Config.Steps.IsValidIndex(StepIndex + 1) && Config.Steps[StepIndex + 1].bRequirePreviousHit) Target = Actor;
+		if (Result.HasAnyHit() && Step.LaunchHeight > 0)
+			if (auto* Character = Cast<ACharacter>(Actor)) Character->LaunchCharacter(Facing * 150 + FVector(0, 0, Step.LaunchHeight), true, true);
+	}
+}
+
+bool UASHumanoidBossComboAbility::StartMove(const FVector& Direction, float Distance, float Duration)
+{
+	StopMove();
+	auto* Character = GetOwnerCharacter(); auto* Movement = Character->GetCharacterMovement();
+	const auto* Capsule = Character->GetCapsuleComponent();
+	const FVector Start = Character->GetActorLocation();
+	FVector End = Start + Direction * Distance;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GiantMotion), false, Character);
+	FCollisionObjectQueryParams Geometry;
+	Geometry.AddObjectTypesToQuery(ECC_WorldStatic);
+	Geometry.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FHitResult Hit;
+	// Keep a grounded capsule's floor contact out of the horizontal obstacle sweep.
+	const FVector ProbeOffset(0, 0, 5);
+	if (GetWorld()->SweepSingleByObjectType(Hit, Start + ProbeOffset, End + ProbeOffset, FQuat::Identity, Geometry,
+		FCollisionShape::MakeCapsule(FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius() - 2), FMath::Max(1.0f, Capsule->GetScaledCapsuleHalfHeight() - 2)), Params))
+		End = Start + Direction * FMath::Max(0.0f, Distance * Hit.Time - 20.0f);
+	if (FVector::Dist2D(Start, End) < 40) return false;
+	const float Travel = FVector::Dist2D(Start, End);
+	FVector SafeEnd = Start;
+	for (float DistanceAlong = FMath::Min(Travel, 50.0f); ; DistanceAlong = FMath::Min(Travel, DistanceAlong + 100.0f))
+	{
+		const FVector Point = Start + Direction * DistanceAlong;
+		if (!GetWorld()->LineTraceSingleByObjectType(Hit, Point + FVector(0, 0, 100), Point - FVector(0, 0, Capsule->GetScaledCapsuleHalfHeight() + 100), Geometry, Params)
+			|| FMath::Abs(Hit.ImpactPoint.Z + Capsule->GetScaledCapsuleHalfHeight() - Start.Z) > 80) break;
+		SafeEnd = Point;
+		if (DistanceAlong >= Travel) break;
+	}
+	End = SafeEnd;
+	if (FVector::Dist2D(Start, End) < 40) return false;
+	auto Motion = MakeShared<FRootMotionSource_MoveToForce>();
+	Motion->InstanceName = TEXT("GiantPatternMove"); Motion->Priority = 600;
+	Motion->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Motion->StartLocation = Start; Motion->TargetLocation = End; Motion->Duration = Duration;
+	Motion->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+	Motion->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+	Movement->StopMovementImmediately();
+	const uint16 Id = Movement->ApplyRootMotionSource(Motion);
+	if (Id == static_cast<uint16>(ERootMotionSourceID::Invalid)) return false;
+	MotionId = Id; return true;
+}
+
+void UASHumanoidBossComboAbility::StopMove()
+{
+	if (auto* Character = GetOwnerCharacter(); Character && MotionId.IsSet())
+	{
+		Character->GetCharacterMovement()->RemoveRootMotionSourceByID(MotionId.GetValue());
+		Character->GetCharacterMovement()->StopMovementImmediately();
+	}
+	MotionId.Reset();
+}
+
+void UASHumanoidBossComboAbility::TickExecution()
+{
+	if (!IsActive()) return;
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+	if (!Monster || Monster->IsDead() || !Target.IsValid()) { FinishPattern(true); return; }
+	const float Elapsed = Now() - StartTime;
+	Monster->SetActorRotation(Facing.Rotation());
+	if (Execution == EExecution::Dodge) { if (Elapsed >= Config.DodgeDuration) FinishPattern(false); return; }
+	if (Execution == EExecution::Jump) { TickJump(Elapsed); return; }
+	if (Execution == EExecution::GuardRelease) { if (Elapsed >= Config.GuardEnd->GetPlayLength()) StartJump(); return; }
+	if (Execution == EExecution::Break)
+	{
+		if (Elapsed >= Config.GuardBreak->GetPlayLength())
+		{
+			Execution = EExecution::Stun; StartTime = Now();
+			PlayPresentationMontage(Config.StunLoop);
+		}
+		return;
+	}
+	if (Execution == EExecution::Stun)
+	{
+		if (Elapsed >= Config.StunDuration) { Execution = EExecution::StunEnd; StartTime = Now(); PlayPresentationMontage(Config.StunEnd); }
+		else if (!GetOwnerCharacter()->GetMesh()->GetAnimInstance()->Montage_IsPlaying(Config.StunLoop)) PlayPresentationMontage(Config.StunLoop);
+		return;
+	}
+	if (Execution == EExecution::StunEnd) { if (Elapsed >= Config.StunEnd->GetPlayLength()) FinishPattern(false); return; }
+	if (Execution == EExecution::Guard)
+	{
+		if (Elapsed >= Config.GuardDuration) { RemoveGuard(); Execution = EExecution::GuardRelease; StartTime = Now(); PlayPresentationMontage(Config.GuardEnd); return; }
+		if (Now() < ResumePursuit) return;
+		if (Now() - LastPursuit >= 0.25f)
+		{
+			LastPursuit = Now();
+			const float Distance = FVector::Dist2D(Monster->GetActorLocation(), Target->GetActorLocation());
+			SetGuardSpeed(bJogging ? Distance > Config.GuardJogExitDistance : Distance > Config.GuardJogEnterDistance);
+			if (auto* AI = Cast<AAIController>(Monster->GetController())) { AI->SetFocus(Target.Get()); AI->MoveToActor(Target.Get(), 180); }
+		}
+		return;
+	}
+	Monster->SetActorRotation(Facing.Rotation());
+	const FVector Location = Monster->GetActorLocation();
+	if (Step.bMovingDamage || Step.TravelDistance > 0) MoveTelegraph(Location, Facing);
+	if (!bStepHit && bInitialEffectStarted && Elapsed >= Step.Windup) HitStep();
+	if (!IsActive()) return;
+	if (Step.bMovingDamage && Step.SecondHitDelay <= 0 && bStepHit) ApplyHit(PreviousLocation, Location, true);
+	PreviousLocation = Location;
+	if (Elapsed >= Step.Duration)
+	{
+		StopMove(); DestroyWindupIndicator();
+		if (!StartStep(StepIndex + 1)) FinishPattern(false);
+	}
+}
+
+void UASHumanoidBossComboAbility::SetGuardSpeed(bool bJog)
+{
+	auto* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (GuardSpeedEffect.IsValid() && bJog == bJogging) return;
+	if (GuardSpeedEffect.IsValid()) ASC->RemoveActiveGameplayEffect(GuardSpeedEffect);
+	bJogging = bJog;
+	auto Spec = MakeOutgoingGameplayEffectSpec(UASHumanoidBossGuardSpeedEffect::StaticClass());
+	Spec.Data->SetSetByCallerMagnitude(ASHumanoidBossTags::GuardSpeed, bJog ? Config.GuardJogSpeedMultiplier : Config.GuardWalkSpeedMultiplier);
+	GuardSpeedEffect = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
+}
+
+void UASHumanoidBossComboAbility::StartGuard()
+{
+	Execution = EExecution::Guard; StartTime = Now(); LastPursuit = Now(); NextFlinch = Now(); ResumePursuit = Now() + Config.GuardBegin->GetPlayLength();
+	auto* ASC = GetAbilitySystemComponentFromActorInfo();
+	auto Spec = MakeOutgoingGameplayEffectSpec(UASHumanoidBossGuardEffect::StaticClass());
+	Spec.Data->SetSetByCallerMagnitude(ASHumanoidBossTags::GuardReduction, Config.GuardReduction);
+	GuardEffect = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
+	DamageDelegate = ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::OnGuardDamage);
+	SetGuardSpeed(false);
+	GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()->SetGuarding(true);
+	PlayPresentationMontage(Config.GuardBegin);
+	GetWorld()->GetTimerManager().SetTimer(ExecutionTimer, this, &ThisClass::TickExecution, 0.03f, true);
+}
+
+void UASHumanoidBossComboAbility::RemoveGuard()
+{
+	if (auto* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		if (DamageDelegate.IsValid()) ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute()).Remove(DamageDelegate);
+		if (GuardEffect.IsValid()) ASC->RemoveActiveGameplayEffect(GuardEffect);
+		if (GuardSpeedEffect.IsValid()) ASC->RemoveActiveGameplayEffect(GuardSpeedEffect);
+	}
+	DamageDelegate.Reset(); GuardEffect.Invalidate(); GuardSpeedEffect.Invalidate();
+	if (auto* Owner = GetOwnerCharacter())
+		if (auto* Phase = Owner->FindComponentByClass<UASHumanoidBossPhaseComponent>()) Phase->SetGuarding(false);
+	if (auto* Owner = GetOwnerCharacter())
+		if (auto* AI = Cast<AAIController>(Owner->GetController())) AI->StopMovement();
+}
+
+void UASHumanoidBossComboAbility::OnGuardDamage(const FOnAttributeChangeData& Data)
+{
+	if (Execution != EExecution::Guard || Data.NewValue <= 0) return;
+	const float Damage = FMath::Max(0.0f, Data.OldValue - Data.NewValue);
+	GuardDamage += Damage;
+	const float MaxHealth = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute());
+	if (GuardDamage >= MaxHealth * Config.GuardBreakHealthFraction)
+	{
+		RemoveGuard(); Execution = EExecution::Break; StartTime = Now(); PlayPresentationMontage(Config.GuardBreak);
+	}
+	else if (Config.GuardHit && Damage >= MaxHealth * Config.GuardFlinchHealthFraction && Now() >= NextFlinch)
+	{
+		NextFlinch = Now() + Config.GuardFlinchCooldown; ResumePursuit = Now() + Config.GuardHit->GetPlayLength();
+		if (auto* AI = Cast<AAIController>(GetOwnerCharacter()->GetController())) AI->StopMovement();
+		PlayPresentationMontage(Config.GuardHit);
+	}
+}
+
+bool UASHumanoidBossComboAbility::ResolveLanding(FVector& Out) const
+{
+	if (!Target.IsValid()) return false;
+	const FVector Start = GetOwnerCharacter()->GetActorLocation();
+	FVector Desired = Target->GetActorLocation();
+	const float TargetRadius = Cast<ACharacter>(Target.Get()) ? CastChecked<ACharacter>(Target.Get())->GetCapsuleComponent()->GetScaledCapsuleRadius() : 50;
+	const FVector Toward = (Desired - Start).GetSafeNormal2D();
+	Desired -= Toward * (GetOwnerCharacter()->GetCapsuleComponent()->GetScaledCapsuleRadius() + TargetRadius + 40);
+	const FVector Delta = (Desired - Start).GetClampedToMaxSize2D(Config.JumpMaxDistance);
+	Desired = Start + FVector(Delta.X, Delta.Y, 0);
+	FHitResult Hit; FCollisionQueryParams Params(SCENE_QUERY_STAT(GiantLanding), false, GetOwnerCharacter());
+	if (!GetWorld()->LineTraceSingleByObjectType(Hit, Desired + FVector(0, 0, 1200), Desired - FVector(0, 0, 1800), FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
+	Out = Hit.ImpactPoint + FVector(0, 0, GetOwnerCharacter()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2);
+	return true;
+}
+
+void UASHumanoidBossComboAbility::StartJump()
+{
+	if (!ResolveLanding(LockedLanding)) { FinishPattern(true); return; }
+	Execution = EExecution::Jump; StartTime = Now(); bJumpLoop = false; bLandingLocked = false;
+	auto* Character = GetOwnerCharacter();
+	if (auto* AI = Cast<AAIController>(Character->GetController())) AI->StopMovement();
+	auto* Movement = Character->GetCharacterMovement();
+	bChangedMovementMode = true;
+	Movement->StopMovementImmediately(); Movement->SetMovementMode(MOVE_Flying);
+	auto Motion = MakeShared<FRootMotionSource_MoveToDynamicForce>();
+	Motion->InstanceName = TEXT("GiantTrackingJump"); Motion->Priority = 600; Motion->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Motion->StartLocation = Character->GetActorLocation(); Motion->InitialTargetLocation = LockedLanding; Motion->TargetLocation = LockedLanding; Motion->Duration = Config.JumpDuration;
+	Motion->PathOffsetCurve = Config.JumpPathCurve;
+	Motion->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity; Motion->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+	const uint16 Id = Movement->ApplyRootMotionSource(Motion);
+	if (Id == static_cast<uint16>(ERootMotionSourceID::Invalid)) { FinishPattern(true); return; }
+	MotionId = Id;
+	PlayPresentationMontage(Config.JumpBegin);
+}
+
+void UASHumanoidBossComboAbility::TickJump(float Elapsed)
+{
+	auto* Character = GetOwnerCharacter();
+	if (!bJumpLoop && Elapsed >= Config.JumpBegin->GetPlayLength()) { bJumpLoop = true; PlayPresentationMontage(Config.JumpLoop, Config.JumpLoop->GetPlayLength() / FMath::Max(0.1f, Config.JumpDuration - Elapsed)); }
+	if (!bLandingLocked && Elapsed < Config.JumpDuration * Config.JumpTrackFraction)
+	{
+		FVector Desired;
+		if (ResolveLanding(Desired)) LockedLanding = Desired;
+		if (MotionId.IsSet())
+			if (auto Motion = Character->GetCharacterMovement()->GetRootMotionSourceByID(MotionId.GetValue()))
+				static_cast<FRootMotionSource_MoveToDynamicForce*>(Motion.Get())->SetTargetLocation(LockedLanding);
+	}
+	else if (!bLandingLocked)
+	{
+		bLandingLocked = true;
+		FASHumanoidBossTelegraph Area; Area.Shape = EASMonsterAttackIndicatorShape::Circle; Area.Radius = Config.Steps[0].Radius;
+		Area.Direction = Facing; Area.Origin = LockedLanding;
+		if (!ShowTelegraph(Area, Config.JumpDuration - Elapsed + Config.Steps[0].Windup)) { FinishPattern(true); return; }
+	}
+	if (Elapsed >= Config.JumpDuration)
+	{
+		StopMove();
+		Character->GetCharacterMovement()->SetMovementMode(MOVE_Falling); bChangedMovementMode = false;
+		if (FVector::Dist(Character->GetActorLocation(), LockedLanding) > 120) { FinishPattern(true); return; }
+		if (!StartStep(0)) FinishPattern(true);
+	}
+}
+
+void UASHumanoidBossComboAbility::EndPattern(bool bCancelled)
+{
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(ExecutionTimer);
+		GetWorld()->GetTimerManager().ClearTimer(SecondHitTimer);
+	}
+	StopMove(); RemoveGuard();
+	if (auto* Character = GetOwnerCharacter(); Character && bChangedMovementMode)
+	{
+		Character->GetCharacterMovement()->SetMovementMode(MOVE_Falling); bChangedMovementMode = false;
+	}
+	Target.Reset(); HitActors.Reset();
+}

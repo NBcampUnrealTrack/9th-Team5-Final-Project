@@ -10,6 +10,7 @@
 #include "Quests/Data/ASQuestCatalog.h"
 #include "Quests/Data/ASQuestSettings.h"
 #include "Quests/Data/ASQuestTags.h"
+#include "TimerManager.h"
 
 UASQuestComponent::UASQuestComponent()
 {
@@ -41,11 +42,17 @@ void UASQuestComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(UASQuestComponent, Quests, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UASQuestComponent, bPersistenceReady, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UASQuestComponent, QuestMapMarkerLocations, COND_OwnerOnly);
 }
 
 void UASQuestComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (HasQuestAuthority())
+	{
+		GetWorld()->GetTimerManager().SetTimer(QuestMapMarkerTimer, this, &ThisClass::RefreshQuestMapMarkers, 0.5f, true);
+		RefreshQuestMapMarkers();
+	}
 	// A standalone quest actor can initialize itself; PlayerState uses its profile bridge.
 	if (HasQuestAuthority() && !GetOwner()->FindComponentByClass<UASPlayerProfileComponent>() && !bPersistenceReady)
 	{
@@ -55,6 +62,12 @@ void UASQuestComponent::BeginPlay()
 			UE_LOG(LogTemp, Warning, TEXT("[Quest] Could not initialize starting quests: %s"), *Error);
 		}
 	}
+}
+
+void UASQuestComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(QuestMapMarkerTimer);
+	Super::EndPlay(EndPlayReason);
 }
 
 bool UASQuestComponent::HasQuestAuthority() const
@@ -247,6 +260,7 @@ void UASQuestComponent::FlushQuestChanges()
 {
 	if (!bQuestChangePending) return;
 	bQuestChangePending = false;
+	if (HasQuestAuthority()) RefreshQuestMapMarkers();
 	GetOwner()->ForceNetUpdate();
 	OnQuestsChanged.Broadcast();
 }

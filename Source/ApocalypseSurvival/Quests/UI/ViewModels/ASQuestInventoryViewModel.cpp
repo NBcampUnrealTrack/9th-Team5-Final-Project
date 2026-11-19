@@ -31,6 +31,13 @@ void UASQuestInventoryViewModel::Shutdown()
 void UASQuestInventoryViewModel::BeginDestroy() { Shutdown(); Super::BeginDestroy(); }
 void UASQuestInventoryViewModel::HandlePawnChanged(APawn* Pawn) { Refresh(); }
 
+void UASQuestInventoryViewModel::SelectTab(EASQuestJournalTab Tab)
+{
+	if (Tab != EASQuestJournalTab::InProgress && Tab != EASQuestJournalTab::Completed) return;
+	SelectedTab = Tab;
+	Refresh();
+}
+
 void UASQuestInventoryViewModel::Refresh()
 {
 	APlayerState* State = Player.IsValid() ? Player->PlayerState.Get() : nullptr;
@@ -42,6 +49,7 @@ void UASQuestInventoryViewModel::Refresh()
 		if (Quests.IsValid()) Quests->OnQuestsChanged.AddUniqueDynamic(this, &ThisClass::Refresh);
 	}
 	FASQuestInventoryPresentation Value;
+	Value.SelectedTab = SelectedTab;
 	Value.bLoading = !Source || !Source->IsPersistenceReady();
 	if (Value.bLoading)
 	{
@@ -53,6 +61,10 @@ void UASQuestInventoryViewModel::Refresh()
 	for (const FASQuestProgress& Quest : Source->GetQuests())
 	{
 		if (!Quest.Definition) continue;
+		const bool bCompleted = Quest.Status == EASQuestStatus::RewardClaimed;
+		if (bCompleted) ++Value.CompletedCount; else ++Value.InProgressCount;
+		// A return-ready quest still needs an NPC report and belongs in the ongoing tab.
+		if (bCompleted != (SelectedTab == EASQuestJournalTab::Completed)) continue;
 		FASQuestJournalEntryPresentation& Entry = Value.Entries.AddDefaulted_GetRef();
 		Entry.QuestId = Quest.QuestId; Entry.Title = Quest.Definition->DisplayName; Entry.Description = Quest.Definition->Description;
 		Entry.bReported = Quest.Status == EASQuestStatus::RewardClaimed;
@@ -80,6 +92,8 @@ void UASQuestInventoryViewModel::Refresh()
 				Evidence.bAcquired ? NSLOCTEXT("QuestUI", "Acquired", "확보") : NSLOCTEXT("QuestUI", "Missing", "미확보"));
 		}
 	}
-	if (Value.Entries.IsEmpty()) Value.EmptyMessage = NSLOCTEXT("QuestUI", "Empty", "진행 중인 의뢰가 없습니다.");
+	if (Value.Entries.IsEmpty()) Value.EmptyMessage = SelectedTab == EASQuestJournalTab::Completed
+		? NSLOCTEXT("QuestUI", "EmptyCompleted", "완료한 의뢰가 없습니다.")
+		: NSLOCTEXT("QuestUI", "Empty", "진행 중인 의뢰가 없습니다.");
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
 }

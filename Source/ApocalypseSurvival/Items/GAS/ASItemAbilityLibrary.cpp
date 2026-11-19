@@ -9,6 +9,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Skills/ASSkillTags.h"
+#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Relics/ASRelicComponent.h"
 
 UASItemInstance* UASItemAbilityLibrary::GetItemFromSourceObject(UObject* SourceObject)
@@ -68,7 +69,7 @@ TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpec
 		BasicAttackMultiplier = Relics->ConsumeBasicAttackMultiplier();
 	}
 	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage,
-		-FMath::Max(0.0f, (Definition->BaseDamage + AdditionalDamage) * BasicAttackMultiplier));
+		-FMath::Max(0.0f, Definition->BaseDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage) * BasicAttackMultiplier);
 	Result.Add(Spec);
 	return Result;
 }

@@ -5,6 +5,7 @@
 #include "Modules/Data/ASModuleSettings.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "AbilitySystemGlobals.h"
 
 void UASModuleLoadoutViewModel::Initialize(APlayerController* Controller)
 {
@@ -51,14 +52,14 @@ void UASModuleLoadoutViewModel::Refresh()
 	}
 	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
 	const auto Equipped = PreviewLoadout.IsSet() ? PreviewLoadout.GetValue()
-		: Source ? Source->GetEquippedModules() : TArray<FASModuleInstanceData>();
+		: Source ? Source->GetDisplayModules() : TArray<FASModuleInstanceData>();
 	FASModuleLoadoutPresentation Value;
 	for (int32 Index = 0; Index < Settings->GetSlotCount(); ++Index)
 	{
 		FASModuleSlotPresentation& SlotData = Value.Slots.AddDefaulted_GetRef();
 		SlotData.SlotLabel = FText::Format(NSLOCTEXT("Modules", "Slot", "슬롯 {0}"), FText::AsNumber(Index + 1));
 		SlotData.bEquipped = Equipped.IsValidIndex(Index) && !Equipped[Index].IsEmpty();
-		const auto Display = ASModulePresentation::Build(SlotData.bEquipped ? Equipped[Index] : FASModuleInstanceData());
+		const auto Display = ASModulePresentation::BuildWithAbilitySystem(SlotData.bEquipped ? Equipped[Index] : FASModuleInstanceData(), UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(State));
 		SlotData.Name = Display.Name;
 		SlotData.Description = Display.Description;
 		SlotData.Effects = Display.Effects;
@@ -92,7 +93,10 @@ void UASModuleLoadoutViewModel::UpdateEntries()
   }
  }
  for(int32 Index=0;Index<Count;++Index)
+ {
+  EntryModels[Index]->SetOptionAbilitySystem(Player.IsValid()?UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player->PlayerState):nullptr);
   EntryModels[Index]->SetModule(DisplayedInstances.IsValidIndex(Index)?DisplayedInstances[Index]:FASModuleInstanceData(),
    Index==HighlightedSlot,DisplayedInstances.IsValidIndex(Index)&&!DisplayedInstances[Index].IsEmpty(),
    bCanSelectSlots || (DisplayedInstances.IsValidIndex(Index)&&!DisplayedInstances[Index].IsEmpty()),Index);
+ }
 }

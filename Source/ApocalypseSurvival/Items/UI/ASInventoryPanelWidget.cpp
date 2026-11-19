@@ -90,7 +90,12 @@ void UASInventoryPanelWidget::NativeDestruct()
 
 FReply UASInventoryPanelWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	const AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
+	AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
+	if (Event.GetKey() == EKeys::L && PC)
+	{
+		if (!Event.IsRepeat()) PC->ToggleQuestJournal();
+		return FReply::Handled();
+	}
 	if (Event.GetKey() == EKeys::Escape || (PC && PC->IsInventoryToggleKey(Event.GetKey())))
 	{
 		if (!Event.IsRepeat()) Close();
@@ -139,4 +144,9 @@ void UASInventoryPanelWidget::RefreshMenuContent()
 	if (!TabContent || !MenuTabs || !MenuTabs->GetViewModel()) return;
 	const int32 Index = MenuTabs->GetViewModel()->Presentation.ContentIndex;
 	if (Index >= 0 && Index < TabContent->GetNumWidgets()) TabContent->SetActiveWidgetIndex(Index);
+}
+
+EASPlayerMenuTab UASInventoryPanelWidget::GetSelectedMenuTab() const
+{
+	return MenuTabs && MenuTabs->GetViewModel() ? MenuTabs->GetViewModel()->Presentation.ActiveTab : EASPlayerMenuTab::Inventory;
 }
