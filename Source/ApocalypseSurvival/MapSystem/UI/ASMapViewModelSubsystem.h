@@ -27,6 +27,8 @@ public:
 		FVector Location = FVector::ZeroVector;
 		/** 전멸한 캠프가 다시 나올 때까지 남은 초. 살아 있는 캠프는 음수다. */
 		float RespawnRemainingSeconds = -1.0f;
+		/** 전멸 후 처음 본 남은 시간. 진행률 계산용이며 살아 있으면 음수다. */
+		float RespawnTotalSeconds = -1.0f;
 	};
 
 	struct FMarkerData
@@ -72,6 +74,7 @@ private:
 
 	/** 이 클라이언트가 발견한 (구역, CampId). 새 매치(MatchId 변경)에서 비운다. */
 	TSet<TPair<FName, int32>> DiscoveredCamps;
+	TMap<TPair<FName, int32>, float> CampRespawnTotals;
 	int32 DiscoveredCampsMatchId = INDEX_NONE;
 	double LastCampDiscoveryTime = -1.0;
 

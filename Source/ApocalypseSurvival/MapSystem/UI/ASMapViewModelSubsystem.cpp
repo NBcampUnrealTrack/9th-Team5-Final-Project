@@ -151,6 +151,7 @@ void UASMapViewModelSubsystem::DiscoverCamps()
 	if (State->GetSnapshot().MatchId != DiscoveredCampsMatchId)
 	{
 		DiscoveredCamps.Reset();
+		CampRespawnTotals.Reset();
 		DiscoveredCampsMatchId = State->GetSnapshot().MatchId;
 	}
 	// 디버그 맵 공개는 모든 위치를 보이게 하므로 발견으로 남기지 않는다.
@@ -180,7 +181,8 @@ void UASMapViewModelSubsystem::RefreshCampMarkers()
 	const double Now = GameState->GetServerWorldTimeSeconds();
 	for (const FASCampMarkerState& Camp : State->GetCampMarkers())
 	{
-		if (!DiscoveredCamps.Contains(TPair<FName, int32>(Camp.ZoneId, Camp.CampId)))
+		const TPair<FName, int32> Key(Camp.ZoneId, Camp.CampId);
+		if (!DiscoveredCamps.Contains(Key))
 		{
 			continue;
 		}
@@ -189,6 +191,13 @@ void UASMapViewModelSubsystem::RefreshCampMarkers()
 		if (Camp.RespawnServerTime > 0.0f)
 		{
 			Marker.RespawnRemainingSeconds = static_cast<float>(FMath::Max(0.0, Camp.RespawnServerTime - Now));
+			float& Total = CampRespawnTotals.FindOrAdd(Key, Marker.RespawnRemainingSeconds);
+			Total = FMath::Max(Total, Marker.RespawnRemainingSeconds);
+			Marker.RespawnTotalSeconds = Total;
+		}
+		else
+		{
+			CampRespawnTotals.Remove(Key);
 		}
 	}
 }
@@ -226,6 +235,7 @@ void UASMapViewModelSubsystem::Deinitialize()
 {
 	UnregisterViewModels();
 	MarkerData = FMarkerData();
+	CampRespawnTotals.Reset();
 	LastMarkerRefreshTime = -1.0;
 	Super::Deinitialize();
 }
