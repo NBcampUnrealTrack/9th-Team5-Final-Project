@@ -487,6 +487,15 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	UPROPERTY(Replicated)
 	TObjectPtr<AASPlayerCharacter> ReplicatedReviver;
 	
+	/** 모든 머신. 부활 동작을 재생 중인 부활자. 취소 시 ReplicatedReviver가 먼저 비워져서 따로 기억한다 */
+	TWeakObjectPtr<AASPlayerCharacter> ReviverAnimTarget;
+	
+	/** 서버 전용. Revive()가 OnRep_BeingRevived를 부르는 동안만 true (완료/취소 구분용) */
+	bool bReviveCompleting = false;
+
+	/** 모든 머신. 부활 시작·종료에 맞춰 부활자의 몽타주를 재생하거나 일어나기 섹션으로 넘긴다 */
+	void UpdateReviverAnimation();
+	
 	/** 누운 자세. 서버가 정하고 복제한다 */
 	UPROPERTY(ReplicatedUsing = OnRep_LyingDown)
 	bool bLyingDown = false;
@@ -577,4 +586,12 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	// 부활해서 일어설 때 이펙트 (사운드 포함 NS). 비어 있으면 생략
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")
 	TObjectPtr<UNiagaraSystem> ReviveEffect;
+	
+	/** 부활시키는 쪽 동작 몽타주. 섹션 Kneel → Loop(반복) → Stand. 비어 있으면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<UAnimMontage> ReviverMontage;
+
+	/** 부활이 끝나거나 취소될 때 넘어갈 일어나기 섹션 이름 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	FName ReviverStandSection = TEXT("Stand");
 };

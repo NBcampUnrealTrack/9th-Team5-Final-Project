@@ -1479,7 +1479,9 @@ void AASPlayerCharacter::Revive()
 	GetWorldTimerManager().ClearTimer(BleedOutTimerHandle);
 	ClearReviver();
 	bBeingRevived = false;
+	bReviveCompleting = true;	// 서버: 이번 종료는 부활 완료 (부활자 일어나기 동작)
 	OnRep_BeingRevived();
+	bReviveCompleting = false;
 
 	// 체력을 먼저 채운 뒤 쓰러짐 태그를 뗀다. 체력이 0 인 채로 태그가 떨어지면 다시 쓰러질 수 있다.
 	const float MaxHealth = ASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute());
@@ -1512,6 +1514,41 @@ void AASPlayerCharacter::OnRep_BeingRevived()
 		}
 	}
 	OnBeingRevivedChanged(bBeingRevived);
+	UpdateReviverAnimation();
+}
+
+void AASPlayerCharacter::UpdateReviverAnimation()
+{
+	if (bBeingRevived)
+	{
+		AASPlayerCharacter* Reviver = ReplicatedReviver;
+		if (Reviver && ReviverMontage)
+		{
+			ReviverAnimTarget = Reviver;
+			// 아이템 사용 동작을 재사용한다: 무기를 숨기고 맨손 자세. 이동은 막지 않는다(움직이면 부활 취소).
+			Reviver->PlayItemUseMontage(ReviverMontage, false);
+		}
+		return;
+	}
+	// 부활 완료: 일어나기 섹션으로 / 취소: 몽타주를 바로 끝낸다.
+	// 완료 여부: 서버는 Revive()가 세운 표시, 클라이언트는 같이 복제된 누운 자세(완료면 이미 false)로 판단한다.
+	AASPlayerCharacter* Reviver = ReviverAnimTarget.Get();
+	ReviverAnimTarget.Reset();
+	UAnimInstance* AnimInstance = Reviver && Reviver->GetMesh() ? Reviver->GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !ReviverMontage || !AnimInstance->Montage_IsPlaying(ReviverMontage))
+	{
+		return;
+	}
+
+	const bool bReviveCompleted = HasAuthority() ? bReviveCompleting : !bLyingDown;
+	if (bReviveCompleted)
+	{
+		AnimInstance->Montage_JumpToSection(ReviverStandSection, ReviverMontage);
+	}
+	else
+	{
+		AnimInstance->Montage_Stop(0.2f, ReviverMontage);
+	}
 }
 
 void AASPlayerCharacter::OnSpectateNextPressed()
