@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "ASMassMonsterBehaviorProcessor.generated.h"
 
 /** 플레이어 Snapshot을 읽어 일반 몬스터의 상위 행동 상태와 이동 목적지를 결정한다. */
