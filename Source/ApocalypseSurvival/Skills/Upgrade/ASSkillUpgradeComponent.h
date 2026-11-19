@@ -2,12 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "GameplayTagContainer.h"
 #include "Skills/Data/ASSkillUpgradeTypes.h"
 #include "ASSkillUpgradeComponent.generated.h"
 
 class UAbilitySystemComponent;
 class UASProgressionComponent;
+class UUserWidget;
 class UASSkillData;
 struct FASSkillStatsRow;
 
@@ -117,6 +119,18 @@ protected:
 
 	UAbilitySystemComponent* GetAbilitySystemComponent() const;
 	UASProgressionComponent* GetProgressionComponent() const;
+
+	// ---------- [임시] 토글 UI 자동 열기 ----------
+	// TODO(SkillUpgrade): MVVM/정식 HUD(컨트롤러 또는 ASHUDViewModel)로 옮기면 이 블록과 .cpp의 TryOpenTempToggleUI를 삭제
+	// 로컬 플레이어 쪽에서만 UI 매니저로 토글 위젯을 연다. 클라이언트는 PlayerState 연결이 늦어서 잠시 재시도한다.
+	void TryOpenTempToggleUI();
+
+	UPROPERTY(EditDefaultsOnly, Category = "SkillUpgrade|TempUI")
+	TSoftClassPtr<UUserWidget> TempToggleWidgetClass;
+
+	FTimerHandle TempToggleUITimerHandle;
+	int32 TempToggleUIRetryCount = 0;
+	// ---------- [임시] 끝 ----------
 
 	UFUNCTION()
 	void OnRep_PendingChoices();
