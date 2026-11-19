@@ -148,6 +148,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", Units = "s"))
 	float PendingRisePulseLastSeconds = 30.0f;
 
+	/** 미니맵 위쪽에 현재 구역 이름과 위험도 배지를 보여 주는 머리 띠. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	bool bShowMinimapHeader = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
 
@@ -303,6 +307,10 @@ private:
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
 	/** Layer부터 사망 마커, 시야 표시, 아군 마커, 로컬 마커를 그린다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
+	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓴다. */
+	void DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const;
+	/** 예고 구역 깜빡임 값(0~1). 밤 마지막 구간이 아니면 0.5로 고정한다. */
+	float GetPendingPulse(bool bCanDrawCustomVerts) const;
 
 	/** 기본 브러시: 사각형과 다각형에 전달한 색상으로 틴트한다. */
 	FSlateBrush SolidBrush;

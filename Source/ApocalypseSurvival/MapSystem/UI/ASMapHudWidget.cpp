@@ -57,7 +57,8 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 			}
 		}
 
-		if (UClass* ZoneHudClass = ZoneHudWidgetClass.LoadSynchronous())
+		// 미니맵 머리 띠가 같은 정보를 보여 주므로 기본으로는 아래쪽 구역 HUD를 만들지 않는다.
+		if (UClass* ZoneHudClass = bShowZoneHud ? ZoneHudWidgetClass.LoadSynchronous() : nullptr)
 		{
 			if (UUserWidget* ZoneHud = WidgetTree->ConstructWidget<UUserWidget>(ZoneHudClass))
 			{
