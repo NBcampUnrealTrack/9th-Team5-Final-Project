@@ -46,6 +46,11 @@ FReply UASCraftingWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, cons
 		if (!Event.IsRepeat()) Close();
 		return FReply::Handled();
 	}
+	if (Event.GetKey() == EKeys::F)
+	{
+		if (!Event.IsRepeat()) Craft();
+		return FReply::Handled();
+	}
 	return Super::NativeOnPreviewKeyDown(Geometry, Event);
 }
 

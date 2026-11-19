@@ -11,7 +11,7 @@
 5. **Miscellaneous → Data Asset → ASCraftingCatalog**으로 공용 카탈로그(예: `DA_CraftingCatalog`)를 만든다. 카탈로그의 **Recipes**에 사용할 레시피를 등록한다. 같은 ID를 두 번 등록하면 해당 ID는 사용할 수 없다. 콘텐츠 브라우저의 Validate Assets로 빈 참조, 중복 ID, 잘못된 레시피 설정을 확인할 수 있다.
 6. 실제 게임에서 사용하는 PlayerController Blueprint의 **CraftingComponent → Catalog**에 이 카탈로그를 한 번 지정한다. 이후 새 레시피를 추가하거나 제거할 때는 카탈로그의 Recipes만 수정하면 된다. 여러 PlayerController Blueprint가 같은 카탈로그를 공유할 수도 있다.
 7. 기본 단축키 C로 제작창을 열고 같은 키 또는 Escape로 닫는다. 인벤토리·퀘스트 탭에서도 C를 누르면 제작창으로 전환한다. 설정의 키 바인딩에서 `제작창 열기 / 닫기`를 변경할 수 있으며 Project Settings > Game > Frontend의 `Crafting Menu Key`가 기본값이다. UI 버튼이나 Enhanced Input에서 PlayerController의 `ToggleCrafting`을 호출하는 기존 경로도 유지한다.
-8. 재료는 기존 전리품/시작 아이템 설정으로 지급한다. 제작 창의 목록에서 선택 → 종류별 정보, 제작 수량, 보유 수량과 오른쪽 재료별 보유/필요 수량 확인 → 제작을 누른다. 목록은 근접 무기·원거리 무기·가방·제작재료·탄약·소모품으로 구분한다.
+8. 재료는 기존 전리품/시작 아이템 설정으로 지급한다. 제작 창의 목록에서 선택 → 종류별 정보, 제작 수량, 보유 수량과 오른쪽 재료별 보유/필요 수량 확인 → 제작 버튼이나 F키를 누른다. F키를 길게 눌러도 반복 제작하지 않으며, 재료·공간 등의 제작 조건은 버튼과 동일하게 검사한다. 목록은 근접 무기·원거리 무기·가방·제작재료·탄약·소모품으로 구분한다.
 
 카탈로그를 지정하지 않았거나 레시피 목록이 비어 있으면 제작 창에 안내를 표시한다. 기본 창은 `WBP_Crafting`을 사용하며 UMG 디자이너에서 편집한다. 상시 제작법 목록·아이템 상세·재료 목록을 표시한다. 무기는 공격 정보, 가방은 추가 보관 공간, 재료·탄약·소모품은 중첩 한도를 표시한다. 기존 Blueprint 연결을 유지하기 위해 상세 정보의 ViewModel 필드 이름은 `WeaponStats`를 그대로 사용한다. 행 템플릿은 `WBP_CraftingRecipeEntry`와 `WBP_CraftingMaterialEntry`다. 목록은 창을 열 때 카탈로그에서 읽으며, 서버도 자신에게 설정된 카탈로그로 제작 요청을 검증한다.
 
