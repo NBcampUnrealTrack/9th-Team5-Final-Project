@@ -47,7 +47,7 @@ public:
      * 가중치 기반 일반 선택에 참여하는 Pattern의 유효 최대 표면 사거리다.
 	 * false면 StateTree 명시 요청 전용 Pattern뿐이므로 기존 Definition 기반 이동 거리를 유지한다.
      */
-    bool TryGetAutonomousPatternApproachRange(float& OutRange) const;
+    bool TryGetAutonomousPatternApproachRange(float& OutRange, const AActor* Target = nullptr) const;
 
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     FGameplayTag GetAttackAbilityTag() const { return AttackAbilityTag; }
@@ -198,6 +198,7 @@ private:
 	void FinishPatternAttackLifecycle();
 
     double GetWorldTimeSeconds() const;
+	float GetPatternSelectionWeight(const FASMonsterPatternEntry& Pattern) const;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
     float AttackRange = 180.0f;

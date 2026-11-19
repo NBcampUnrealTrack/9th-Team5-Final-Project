@@ -273,17 +273,7 @@ void UASBossSpiderChargeAbility::TickChargeMovement()
 
     // 일반 충돌 Sweep은 사용하지 않는다. 플레이어, 알, 몬스터, 트랩을 통과해야 한다.
     NextLocation = ProjectChargeLocationToGround(NextLocation, *Config, *Monster);
-    FHitResult WallHit;
-    if (Config->WallImpactRecoveryTime > 0.0f && FindWorldWall(*Monster, CurrentLocation, NextLocation, WallHit))
-    {
-        const float SafeFraction = FMath::Max(0.0f, WallHit.Time - 1.0f / FMath::Max(1.0f, StepDistance));
-        Monster->SetActorLocation(FMath::Lerp(CurrentLocation, NextLocation, SafeFraction), false, nullptr,
-            ETeleportType::TeleportPhysics);
-        bBlockedByWall = true;
-        BeginRecovery();
-        return;
-    }
-    Monster->SetActorLocation(NextLocation, false, nullptr, ETeleportType::TeleportPhysics);
+    if (!MoveChargeStep(*Monster, CurrentLocation, NextLocation)) return;
 
     const float UpdatedTravelledDistance = FVector::DotProduct(
         NextLocation - ChargeStartLocation, LockedChargeDirection);
@@ -299,6 +289,22 @@ void UASBossSpiderChargeAbility::TickChargeMovement()
 
     ApplyLockedFacing();
     ApplyChargeDamage(*Config, *Monster);
+}
+
+bool UASBossSpiderChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End)
+{
+    FHitResult WallHit;
+    if (ActiveConfig.WallImpactRecoveryTime > 0.0f && FindWorldWall(Monster, Start, End, WallHit))
+    {
+        const float StepDistance = FVector::Dist(Start, End);
+        const float SafeFraction = FMath::Max(0.0f, WallHit.Time - 1.0f / FMath::Max(1.0f, StepDistance));
+        Monster.SetActorLocation(FMath::Lerp(Start, End, SafeFraction), false, nullptr, ETeleportType::TeleportPhysics);
+        bBlockedByWall = true;
+        BeginRecovery();
+        return false;
+    }
+    Monster.SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
+    return true;
 }
 
 void UASBossSpiderChargeAbility::BeginRecovery()
@@ -329,16 +335,20 @@ void UASBossSpiderChargeAbility::BeginRecovery()
     Monster->ForceNetUpdate();
     StartRecoveryPresentation();
     OnChargeRecoveryStarted();
-    const float RecoveryTime = bBlockedByWall
-        ? FMath::Max(Config->RecoveryTime, Config->WallImpactRecoveryTime) : Config->RecoveryTime;
-    if (RecoveryTime <= 0.0f)
+    const float RecoveryDuration = GetChargeRecoveryDuration();
+    if (RecoveryDuration <= 0.0f)
     {
         FinishCharge();
         return;
     }
 
     Monster->GetWorldTimerManager().SetTimer(RecoveryTimerHandle, this,
-        &UASBossSpiderChargeAbility::FinishCharge, RecoveryTime, false);
+        &UASBossSpiderChargeAbility::FinishCharge, RecoveryDuration, false);
+}
+
+float UASBossSpiderChargeAbility::GetChargeRecoveryDuration() const
+{
+    return bBlockedByWall ? FMath::Max(ActiveConfig.RecoveryTime, ActiveConfig.WallImpactRecoveryTime) : ActiveConfig.RecoveryTime;
 }
 
 void UASBossSpiderChargeAbility::FinishCharge()
@@ -770,6 +780,7 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
             ExecuteChargeImpactPresentation(ImpactCueParameters);
 
             ApplyPlayerKnockback(*HitActor, Config);
+            OnChargeContact(HitActor);
         }
     }
 }

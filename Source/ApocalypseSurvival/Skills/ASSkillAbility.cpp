@@ -174,6 +174,29 @@ void UASSkillAbility::StartSkill(const FVector& AimDirection, const FVector& Tar
 	CachedAimDirection = AimDirection;
 	CachedTargetLocation = TargetLocation;
 	bHasCachedAim = true;
+	// Notify only confirmed server casts, never targeting previews or actor-snapped skills.
+	if (HasSkillAuthority() && DamageEffectClass && !bCanHitPlayers && !bSnapToActorTarget)
+	{
+		const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+		if (Pawn && Pawn->IsPlayerControlled())
+		{
+			const FASSkillIndicatorSettings Settings = GetIndicatorSettings();
+			FASCombatTargetQuery Threat;
+			Threat.Instigator = Pawn; Threat.Domain = EASCombatTargetDomain::ActorOnly;
+			Threat.Direction = AimDirection.GetSafeNormal2D();
+			Threat.SearchOrigin = TargetingType == EASSkillTargetingType::Location ? TargetLocation
+				: Pawn->GetActorLocation() + Threat.Direction * Settings.ForwardOffset;
+			Threat.SearchRadius = Settings.Radius; Threat.AngleDegrees = Settings.Angle;
+			Threat.Shape = Settings.Shape == EASSkillIndicatorShape::Cone ? EASCombatTargetShape::Cone : EASCombatTargetShape::Radius;
+			if (Settings.Shape == EASSkillIndicatorShape::Line)
+			{
+				Threat.Shape = EASCombatTargetShape::Segment;
+				Threat.EndLocation = Threat.SearchOrigin + Threat.Direction * Settings.Length;
+				Threat.SearchRadius = Settings.Width * 0.5f;
+			}
+			if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>()) Combat->OnNonTargetedSkillCommitted.Broadcast(Threat);
+		}
+	}
 
 	//시전 중 이동 막기 (몽타주가 있을 때만, 끝나면 EndAbility에서 해제)
 	if (bStopMovementWhileCasting && bHasMontage)
