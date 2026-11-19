@@ -237,9 +237,7 @@ void UASMassMonsterActorSeparationProcessor::Execute(FMassEntityManager& EntityM
 				(Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile
 					&& ASMassMonsterRanged::IsMovementLocked(Combats[EntityIt], CurrentTime))
 				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Charge
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing)
-				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Windup);
+					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing);
 			if (Behaviors[EntityIt].State == EASMassMonsterState::Dead
 				|| bIgnoresSeparation || HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{

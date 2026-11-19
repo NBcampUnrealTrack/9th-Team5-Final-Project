@@ -4,10 +4,13 @@
 #include "Components/DecalComponent.h"
 #include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "AbilitySystemInterface.h"
@@ -42,7 +45,7 @@ void AASMonsterAttackIndicatorActor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
-    if (bIndicatorInitialized)
+    if (bIndicatorInitialized && !bImpactFinished)
     {
        const float Progress = GetProgress();
        UpdateCommonIndicatorProgress(Progress);
@@ -84,6 +87,51 @@ void AASMonsterAttackIndicatorActor::InitializeIndicator(EASMonsterAttackIndicat
     StartServerTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
     SetLifeSpan(Duration + 0.2f);
     ForceNetUpdate();
+}
+
+void AASMonsterAttackIndicatorActor::FinishWithImpact(
+    UNiagaraSystem* ImpactVFX, TSubclassOf<AActor> ImpactVFXActorClass,
+    const float Scale, const float ImpactVFXActorLifetime)
+{
+    if (HasAuthority() && !bImpactFinished)
+    {
+        MulticastFinishWithImpact(ImpactVFX, ImpactVFXActorClass, Scale, ImpactVFXActorLifetime);
+        SetLifeSpan(0.2f);
+    }
+}
+
+void AASMonsterAttackIndicatorActor::MulticastFinishWithImpact_Implementation(
+    UNiagaraSystem* ImpactVFX, TSubclassOf<AActor> ImpactVFXActorClass,
+    const float Scale, const float ImpactVFXActorLifetime)
+{
+    bImpactFinished = true;
+    if (GetNetMode() == NM_DedicatedServer)
+    {
+        return;
+    }
+
+    UpdateCommonIndicatorProgress(1.0f);
+    BP_OnIndicatorProgress(1.0f);
+    if (ImpactVFXActorClass)
+    {
+        FActorSpawnParameters SpawnParameters;
+        SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        const FTransform ImpactTransform(GetActorRotation(), GetActorLocation(), FVector(Scale));
+        if (AActor* ImpactActor = GetWorld()->SpawnActor<AActor>(ImpactVFXActorClass, ImpactTransform, SpawnParameters))
+        {
+            // A Blueprint-created root can keep its template scale during construction.
+            ImpactActor->SetActorScale3D(FVector(Scale));
+            ImpactActor->SetLifeSpan(FMath::Max(0.01f, ImpactVFXActorLifetime));
+            IndicatorDecal->SetVisibility(false);
+            return;
+        }
+    }
+    if (ImpactVFX)
+    {
+        IndicatorDecal->SetVisibility(false);
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, GetActorLocation(),
+            GetActorRotation(), FVector(Scale));
+    }
 }
 
 // --- 패턴 기반 장판 초기화 및 데미지 타격 구현 ---
@@ -211,7 +259,7 @@ void AASMonsterAttackIndicatorActor::OnRep_IndicatorConfig()
 
 void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
 {
-    if (Duration <= 0.0f)
+    if (bImpactFinished || Duration <= 0.0f)
     {
        return;
     }

@@ -10,6 +10,7 @@
 #include "MassEntityUtils.h"
 #include "MassLODFragments.h"
 #include "MassRepresentationFragments.h"
+#include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterVisualizationTrait)
 
@@ -55,7 +56,8 @@ void UASMassMonsterVisualizationTrait::BuildTemplate(
 		return;
 	}
 
-	for (FMassStaticMeshInstanceVisualizationMeshDesc& MeshDesc : StaticMeshInstanceDesc.Meshes)
+	FStaticMeshInstanceVisualizationDesc RuntimeISMDesc = StaticMeshInstanceDesc;
+	for (FMassStaticMeshInstanceVisualizationMeshDesc& MeshDesc : RuntimeISMDesc.Meshes)
 	{
 		if (MeshDesc.ISMComponentClass.Get() == UInstancedStaticMeshComponent::StaticClass())
 		{
@@ -73,8 +75,21 @@ void UASMassMonsterVisualizationTrait::BuildTemplate(
 		};
 		constexpr int32 ClipCount = UE_ARRAY_COUNT(Clips);
 		const bool bMatchingMeshes = Presentation.SkeletalMesh && VAT->GetSkeletalMesh() == Presentation.SkeletalMesh
-			&& StaticMeshInstanceDesc.IsValid() && StaticMeshInstanceDesc.Meshes.Num() == 1
-			&& StaticMeshInstanceDesc.Meshes[0].Mesh == VAT->GetStaticMesh();
+			&& RuntimeISMDesc.IsValid() && RuntimeISMDesc.Meshes.Num() == 1
+			&& RuntimeISMDesc.Meshes[0].Mesh == VAT->GetStaticMesh();
+		if (bMatchingMeshes)
+		{
+			FTransform& VATTransform = RuntimeISMDesc.Meshes[0].LocalTransform;
+			if (RuntimeISMDesc.bUseTransformOffset)
+			{
+				// Mass applies the per-mesh transform before the descriptor offset.
+				VATTransform = VATTransform * RuntimeISMDesc.TransformOffset;
+				RuntimeISMDesc.bUseTransformOffset = false;
+				RuntimeISMDesc.TransformOffset = FTransform::Identity;
+			}
+			VATTransform.SetScale3D(Presentation.MeshRelativeTransform.GetScale3D());
+		}
+
 		if (bMatchingMeshes && VAT->SampleRate > 0.0f && VAT->Animations.Num() == ClipCount
 			&& VAT->AnimSequences.Num() == ClipCount)
 		{
@@ -112,6 +127,8 @@ void UASMassMonsterVisualizationTrait::BuildTemplate(
 	BuildContext.AddFragment<FMassViewerInfoFragment>();
 	BuildContext.AddTag<FMassCollectLODViewerInfoTag>();
 
+	// The engine registers the descriptor from this member during template construction.
+	const TGuardValue<FStaticMeshInstanceVisualizationDesc> ISMDescGuard(StaticMeshInstanceDesc, RuntimeISMDesc);
 	Super::BuildTemplate(BuildContext, World);
 	BuildContext.RequireTag<FASMassMonsterTag>();
 }

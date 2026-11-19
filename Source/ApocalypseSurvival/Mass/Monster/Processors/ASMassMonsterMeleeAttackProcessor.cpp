@@ -22,7 +22,7 @@ namespace ASMassMonsterMelee
 {
 	static bool UsesMelee(const FASMassMonsterConfigFragment& Config, const bool bUseFallbackMelee)
 	{
-		return Config.AttackPattern == EASMassMonsterAttackPattern::Melee || bUseFallbackMelee;
+		return ASMassMonsterUsesPrimaryMelee(Config.AttackPattern) || bUseFallbackMelee;
 	}
 
 	static float GetAttackRange(
@@ -115,6 +115,7 @@ void UASMassMonsterMeleeAttackProcessor::ConfigureQueries(const TSharedRef<FMass
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterMeleeRuntimeFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterSummonRuntimeFragment>(
@@ -145,6 +146,7 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterTargetFragment> Targets = Context.GetFragmentView<FASMassMonsterTargetFragment>();
+		const TConstArrayView<FASMassMonsterHealthFragment> Healths = Context.GetFragmentView<FASMassMonsterHealthFragment>();
 		const TArrayView<FASMassMonsterCombatFragment> Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
 		const TArrayView<FASMassMonsterMeleeRuntimeFragment> MeleeRuntimes =
 			Context.GetMutableFragmentView<FASMassMonsterMeleeRuntimeFragment>();
@@ -162,7 +164,7 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 			FASMassMonsterMeleeRuntimeFragment& MeleeRuntime = MeleeRuntimes[EntityIt];
 			const bool bUseFallbackMelee = !SummonRuntimes.IsEmpty()
 				&& SummonRuntimes[EntityIt].bUseFallbackMelee;
-			if (!ASMassMonsterMelee::UsesMelee(Config, bUseFallbackMelee))
+			if (Healths[EntityIt].CurrentHealth <= 0.0f || !ASMassMonsterMelee::UsesMelee(Config, bUseFallbackMelee))
 			{
 				continue;
 			}

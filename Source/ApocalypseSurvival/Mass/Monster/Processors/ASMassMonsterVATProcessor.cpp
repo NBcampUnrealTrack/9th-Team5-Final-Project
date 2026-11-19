@@ -64,7 +64,7 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		const FASMassMonsterPresentationConfigFragment& Config =
 			ChunkContext.GetConstSharedFragment<FASMassMonsterPresentationConfigFragment>();
 		const FASMassMonsterConfigFragment& MonsterConfig = ChunkContext.GetConstSharedFragment<FASMassMonsterConfigFragment>();
-		const FASMassMonsterMeleeConfigFragment* MeleeConfig = MonsterConfig.AttackPattern == EASMassMonsterAttackPattern::Melee
+		const FASMassMonsterMeleeConfigFragment* MeleeConfig = ASMassMonsterUsesPrimaryMelee(MonsterConfig.AttackPattern)
 			? ChunkContext.GetConstSharedFragmentPtr<FASMassMonsterMeleeConfigFragment>() : nullptr;
 		const FASMassMonsterRangedConfigFragment* RangedConfig =
 			ChunkContext.GetConstSharedFragmentPtr<FASMassMonsterRangedConfigFragment>();

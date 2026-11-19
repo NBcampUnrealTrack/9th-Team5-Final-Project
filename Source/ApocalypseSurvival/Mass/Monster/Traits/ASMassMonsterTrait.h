@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MassEntityTraitBase.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "ASMassMonsterTrait.generated.h"
@@ -38,6 +39,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Melee")
 	FASMassMonsterMeleeConfigFragment MeleeParameters;
 
+	/** Extra damage and presentation used after a Suicide entity dies. */
+	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Death Explosion")
+	FASMassMonsterDeathExplosionConfigFragment DeathExplosionParameters;
+
 	/** Optional single-projectile pattern source for RangedProjectile entities. */
 	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Ranged")
 	TObjectPtr<UASMonsterPatternSet> RangedProjectilePatternSet;
@@ -49,6 +54,10 @@ protected:
 	/** Scales both the pattern's Niagara effect and its projectile hit sphere. */
 	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Ranged", meta = (ClampMin = "0.05"))
 	float RangedPatternProjectileScale = 0.45f;
+
+	/** Maximum horizontal turn speed while aiming before starting a ranged attack. */
+	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Ranged", meta = (ClampMin = "1.0", Units = "deg/s"))
+	float RangedAimRotationRateDegrees = 360.0f;
 
 	/** 낮 스폰 Entity의 기본 귀환 반경. 실제 스폰 지점 설정으로 덮어쓸 수 있다. */
 	UPROPERTY(EditAnywhere, Category = "Monster|Home", meta = (ClampMin = "0.0", Units = "cm"))

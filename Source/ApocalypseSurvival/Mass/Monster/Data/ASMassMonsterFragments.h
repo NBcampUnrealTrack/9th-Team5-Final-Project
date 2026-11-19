@@ -328,14 +328,14 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Charge")
 	TSubclassOf<AASMonsterAttackIndicatorActor> ChargeIndicatorClass;
 
-	UPROPERTY(EditAnywhere, Category = "Combat|Suicide", meta = (ClampMin = "0.0", Units = "s"))
+	UPROPERTY(EditAnywhere, Category = "Combat|Death Explosion", meta = (DisplayName = "Death Explosion Delay", ClampMin = "0.01", Units = "s"))
 	float SuicideWindupDuration = 1.1f;
 
-	UPROPERTY(EditAnywhere, Category = "Combat|Suicide", meta = (ClampMin = "1.0", Units = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Combat|Death Explosion", meta = (DisplayName = "Death Explosion Radius", ClampMin = "1.0", Units = "cm"))
 	float SuicideRadius = 320.0f;
 
-	/** 선딜 동안 폭발 범위를 표시하는 공통 공격 인디케이터다. */
-	UPROPERTY(EditAnywhere, Category = "Combat|Suicide")
+	/** 사망 후 폭발 전까지 범위와 진행률을 표시하는 공격 인디케이터다. */
+	UPROPERTY(EditAnywhere, Category = "Combat|Death Explosion", meta = (DisplayName = "Death Explosion Indicator"))
 	TSubclassOf<AASMonsterAttackIndicatorActor> SuicideIndicatorClass;
 
 	UPROPERTY(EditAnywhere, Category = "Combat|Summon")

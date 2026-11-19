@@ -57,7 +57,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterPresentationConfigFragment : public 
 	UPROPERTY(EditAnywhere, Category = "Material", meta = (ClampMin = "0.0", Units = "s"))
 	float HitFlashDuration = 0.12f;
 
-	/** Mass Entity의 지면 기준 Transform에 대한 SkeletalMesh 상대 Transform이다. */
+	/** Mass Entity의 지면 기준 Skeletal Mesh 상대 Transform. 연결된 VAT ISM도 이 Scale을 사용한다. */
 	UPROPERTY(EditAnywhere, Category = "Transform")
 	FTransform MeshRelativeTransform = FTransform::Identity;
 

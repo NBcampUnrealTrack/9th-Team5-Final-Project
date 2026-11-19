@@ -280,7 +280,7 @@ namespace ASMassMonsterBehavior
 		// 원거리/돌진 유닛에 더하면 사거리보다 멀리서 Attack 상태가 되어 이동을 멈출 수 있다.
 		const float EffectiveAttackRange = bUseFallbackMelee && MeleeConfig
 			? MeleeConfig->FallbackAttackRange
-			: Config.AttackPattern == EASMassMonsterAttackPattern::Melee
+			: ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
 				? Config.AttackRange + Config.HitRadius
 				: Config.AttackRange;
 		Behavior.State = DistanceSquared <= FMath::Square(EffectiveAttackRange)

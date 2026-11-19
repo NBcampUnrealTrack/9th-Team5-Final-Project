@@ -386,7 +386,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			}
 
 			// 방향을 잠그는 공격 준비/실행 중에는 행동 상태가 Chase로 바뀌어도 이동을 재개하지 않는다.
-			const bool bUsesMelee = Config.AttackPattern == EASMassMonsterAttackPattern::Melee
+			const bool bUsesMelee = ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
 				|| bUseFallbackMelee;
 			const bool bMeleeMovementLocked = bUsesMelee && ASMassMonsterMelee::IsMovementLocked(Combat, CurrentTime);
 			const bool bLocksMovementForPattern = bMeleeMovementLocked
@@ -394,9 +394,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 					&& ASMassMonsterRanged::IsMovementLocked(Combat, CurrentTime))
 				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Charge
 					&& (Combat.AttackState == EASMassMonsterAttackState::Windup
-						|| Combat.AttackState == EASMassMonsterAttackState::Executing))
-				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide
-					&& Combat.AttackState == EASMassMonsterAttackState::Windup);
+						|| Combat.AttackState == EASMassMonsterAttackState::Executing));
 			if (bLocksMovementForPattern)
 			{
 				StopMovement();
@@ -415,7 +413,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				// HitRadius만큼 이른 Attack 상태로 전환되어 멈추는 일이 없다.
 				const float EffectiveAttackRange = bUseFallbackMelee && MeleeConfig
 					? MeleeConfig->FallbackAttackRange
-					: Config.AttackPattern == EASMassMonsterAttackPattern::Melee
+					: ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
 						? Config.AttackRange + Config.HitRadius
 						: Config.AttackRange;
 				EndDistanceThreshold = FMath::Max(20.0f, EffectiveAttackRange);

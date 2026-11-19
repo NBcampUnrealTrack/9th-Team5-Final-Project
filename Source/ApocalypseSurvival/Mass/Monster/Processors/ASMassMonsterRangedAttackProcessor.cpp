@@ -61,7 +61,9 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 	}
 
 	const double CurrentTime = World->GetTimeSeconds();
-	EntityQuery.ForEachEntityChunk(Context, [World, TargetSubsystem, CurrentTime](FMassExecutionContext& Context)
+	// A frame hitch should not turn the spider most of the way around in one rendered frame.
+	const float AimDeltaTime = FMath::Clamp(Context.GetDeltaTimeSeconds(), 0.0f, 1.0f / 30.0f);
+	EntityQuery.ForEachEntityChunk(Context, [World, TargetSubsystem, CurrentTime, AimDeltaTime](FMassExecutionContext& Context)
 	{
 		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
@@ -116,7 +118,15 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 				const FVector Facing = (Target.Location - EntityLocation).GetSafeNormal2D();
 				if (!Facing.IsNearlyZero())
 				{
-					Transform.SetRotation(Facing.ToOrientationQuat());
+					const float TargetYaw = static_cast<float>(Facing.Rotation().Yaw);
+					const float CurrentYaw = static_cast<float>(Transform.Rotator().Yaw);
+					const float MaxTurn = Ranged.AimRotationRateDegrees * AimDeltaTime;
+					const float NextYaw = FMath::FixedTurn(CurrentYaw, TargetYaw, MaxTurn);
+					Transform.SetRotation(FRotator(0.0, NextYaw, 0.0).Quaternion());
+					if (FMath::Abs(FMath::FindDeltaAngleDegrees(NextYaw, TargetYaw)) > 0.5f)
+					{
+						continue;
+					}
 				}
 				Runtime.LockedDirection = (Target.Location - Ranged.GetMuzzleLocation(Transform)).GetSafeNormal();
 				if (Runtime.LockedDirection.IsNearlyZero())

@@ -78,6 +78,7 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	}
 	FASMassMonsterRangedConfigFragment RangedConfig;
 	RangedConfig.MuzzleOffset.Z = FMath::Max(0.0f, Config.RangedProjectileSpawnHeight);
+	RangedConfig.AimRotationRateDegrees = FMath::Max(1.0f, RangedAimRotationRateDegrees);
 	if (Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile && RangedProjectilePatternSet)
 	{
 		FASResolvedMonsterPatternSet Patterns;
@@ -127,7 +128,7 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(RangedConfig));
 		BuildContext.AddFragment<FASMassMonsterRangedRuntimeFragment>();
 	}
-	if (Config.AttackPattern == EASMassMonsterAttackPattern::Melee
+	if (ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
 		|| Config.AttackPattern == EASMassMonsterAttackPattern::Summon)
 	{
 		FASMassMonsterMeleeConfigFragment MeleeConfig = MeleeParameters;
@@ -136,6 +137,17 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 			EntityManager.GetOrCreateConstSharedFragment(MeleeConfig);
 		BuildContext.AddConstSharedFragment(MeleeConfigFragment);
 		BuildContext.AddFragment<FASMassMonsterMeleeRuntimeFragment>();
+	}
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide)
+	{
+		FASMassMonsterDeathExplosionConfigFragment Explosion = DeathExplosionParameters;
+		Explosion.Delay = FMath::Max(0.01f, Config.SuicideWindupDuration);
+		Explosion.Radius = Config.SuicideRadius;
+		Explosion.IndicatorClass = Config.SuicideIndicatorClass;
+		Explosion.Damage = FMath::Max(0.0f, Explosion.Damage);
+		Explosion.ImpactVFXScale = FMath::Max(0.01f, Explosion.ImpactVFXScale);
+		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(Explosion));
+		BuildContext.AddFragment<FASMassMonsterDeathExplosionRuntimeFragment>();
 	}
 	if (Config.AttackPattern == EASMassMonsterAttackPattern::Charge)
 	{

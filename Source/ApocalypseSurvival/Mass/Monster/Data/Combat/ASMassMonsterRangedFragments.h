@@ -27,6 +27,9 @@ struct FASMassMonsterRangedConfigFragment : public FMassConstSharedFragment
 	float Windup = 0.0f;
 
 	UPROPERTY()
+	float AimRotationRateDegrees = 360.0f;
+
+	UPROPERTY()
 	float Recovery = 0.0f;
 
 	UPROPERTY()

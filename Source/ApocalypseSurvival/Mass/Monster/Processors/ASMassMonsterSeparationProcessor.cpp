@@ -70,10 +70,8 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const bool bIgnoresSeparation =
-				(Config.AttackPattern == EASMassMonsterAttackPattern::Charge
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing)
-				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Windup);
+				Config.AttackPattern == EASMassMonsterAttackPattern::Charge
+				&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing;
 			if (Behaviors[EntityIt].State == EASMassMonsterState::Dead
 				|| bIgnoresSeparation || HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
