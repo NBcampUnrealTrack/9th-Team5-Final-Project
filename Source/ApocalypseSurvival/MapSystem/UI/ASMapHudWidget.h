@@ -17,6 +17,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
 	TSoftClassPtr<UUserWidget> MinimapWidgetClass;
 
+	/** 미니맵의 가로·세로 크기(정사각형). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map", meta = (ClampMin = "64.0"))
+	float MinimapSize = 320.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
 	TSoftClassPtr<UUserWidget> ZoneHudWidgetClass;
 
