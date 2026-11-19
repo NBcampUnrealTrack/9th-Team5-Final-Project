@@ -95,6 +95,12 @@ struct FASMonsterPatternEntry
     /** PatternId에 대응하는 타입 안전 C++ 설정 구조체. 자식 Asset은 같은 ID 전체를 교체한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern|Runtime", meta = (BaseStruct = "/Script/ApocalypseSurvival.ASMonsterPatternRuntimeConfig"))
     FInstancedStruct RuntimeConfig;
+
+    bool IsOwnerHealthInRange(const float OwnerHealthPercent) const
+    {
+        return OwnerHealthPercent >= FMath::Min(MinOwnerHealthPercent, MaxOwnerHealthPercent)
+            && OwnerHealthPercent <= FMath::Max(MinOwnerHealthPercent, MaxOwnerHealthPercent);
+    }
 };
 
 /** ParentPatternSet을 모두 적용한 뒤 런타임이 읽는 불변 스냅샷이다. */

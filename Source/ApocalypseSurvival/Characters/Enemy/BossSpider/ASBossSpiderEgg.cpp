@@ -266,11 +266,12 @@ void AASBossSpiderEgg::LandEgg()
 
 void AASBossSpiderEgg::HatchEgg()
 {
-    if (!HasAuthority() || EggState != EASBossSpiderEggState::Incubating)
+    if (!HasAuthority() || EggState != EASBossSpiderEggState::Incubating || bHatchStarted)
     {
         return;
     }
 
+    bHatchStarted = true;
     if (!BossMonster.IsValid() || BossMonster->IsDead() || !SpawnEliteMinion())
     {
         ExpireEgg();
@@ -323,13 +324,23 @@ bool AASBossSpiderEgg::SpawnEliteMinion()
 {
     UWorld* World = GetWorld();
     AASMonsterCharacter* Boss = BossMonster.Get();
-    if (!World || !IsValid(Boss) || !ActiveConfig.EliteMinionClass)
+    if (!World || !IsValid(Boss))
+    {
+        return false;
+    }
+
+    TSubclassOf<AASMonsterCharacter> MinionClass = ActiveConfig.EliteMinionClass;
+    if (!HatchlingClasses.IsEmpty())
+    {
+        MinionClass = HatchlingClasses[FMath::RandHelper(HatchlingClasses.Num())].LoadSynchronous();
+    }
+    if (!MinionClass)
     {
         return false;
     }
 
     const FTransform SpawnTransform(GetActorRotation(), GetActorLocation());
-    AASMonsterCharacter* EliteMinion = World->SpawnActorDeferred<AASMonsterCharacter>(ActiveConfig.EliteMinionClass,
+    AASMonsterCharacter* EliteMinion = World->SpawnActorDeferred<AASMonsterCharacter>(MinionClass,
         SpawnTransform, Boss, Boss, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
     if (!EliteMinion)
     {

@@ -36,6 +36,9 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Enemy|Targeting")
     APawn* FindNearestLivingPlayer(float MaxDistance) const;
 
+    /** 플레이어가 조종하고, 이 몬스터와 적대 팀이며, 체력이 남은 폰인지. */
+    bool IsLivingPlayerTarget(const APawn* Pawn) const;
+
     /**
      * 서버 전용. 유효한 타깃이 이미 있으면 그대로 두고(바꾸지 않는다),
      * 없으면 탐지 반경 안에서 새로 찾는다. 결과적으로 타깃이 있으면 true.
@@ -83,9 +86,6 @@ protected:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 private:
-    /** 플레이어가 조종하고, 이 몬스터와 적대 팀이며, 체력이 남은 폰인지. */
-    bool IsLivingPlayerTarget(const APawn* Pawn) const;
-
     UFUNCTION()
     void OnRep_TargetActor(AActor* PreviousTarget);
 

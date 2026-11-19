@@ -4,6 +4,7 @@
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
+#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
@@ -637,6 +638,12 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        MaxHealth = ResolvedStats.GetValue(ASMonsterStatTags::MaxHealth, MaxHealth);
        MoveSpeed = ResolvedStats.GetValue(ASMonsterStatTags::MoveSpeed, MoveSpeed);
        AttackPower = ResolvedStats.GetValue(ASMonsterStatTags::AttackPower, AttackPower);
+    }
+
+    if (Cast<UASBossSpiderPatternSet>(MonsterDefinition->PatternSet))
+    {
+       constexpr float BossSpiderMoveSpeedMultiplier = 1.3f;
+       MoveSpeed *= BossSpiderMoveSpeedMultiplier;
     }
 
     OwnedHealthAttributeSet->InitMaxHealth(MaxHealth);
