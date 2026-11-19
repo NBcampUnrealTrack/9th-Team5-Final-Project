@@ -9,6 +9,7 @@ class UUserWidget;
 class UASModuleMenuWidget;
 class UASMatchmakingWindowWidget;
 class UASCharacterRoster;
+class UASLobbyPartyHUDWidget;
 
 UENUM(BlueprintType)
 enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule };
@@ -21,6 +22,7 @@ class APOCALYPSESURVIVAL_API UASFrontendSettings : public UDeveloperSettings
 public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UUserWidget> RoomBrowserWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UUserWidget> RoomLobbyWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASLobbyPartyHUDWidget> PartyHUDWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASMatchmakingWindowWidget> MatchmakingWindowClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleMenuWidget> ModuleMenuWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Characters") TSoftObjectPtr<UASCharacterRoster> CharacterRoster;

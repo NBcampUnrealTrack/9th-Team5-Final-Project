@@ -46,6 +46,7 @@
 #include "UObject/UnrealType.h"
 
 int32 RedesignLobbyCharacters();
+int32 CreateLobbyPartyHUD();
 
 namespace
 {
@@ -259,6 +260,7 @@ UASLobbyAuthoringCommandlet::UASLobbyAuthoringCommandlet() { IsClient = false; I
 
 int32 UASLobbyAuthoringCommandlet::Main(const FString& Params)
 {
+	if (FParse::Param(*Params, TEXT("CreatePartyHUD"))) return CreateLobbyPartyHUD();
 	if (FParse::Param(*Params, TEXT("CreateMainMenu"))) return CreateHubMainMenu();
 	if (FParse::Param(*Params, TEXT("RepairLobbyNavigation"))) return RepairLobbyNavigation();
 	if (FParse::Param(*Params, TEXT("CreateMatchmakingWindow"))) return CreateMatchmakingWindow();

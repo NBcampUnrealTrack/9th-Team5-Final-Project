@@ -17,11 +17,21 @@
 | `/Game/ApocalypseSurvival/Items/UI` | `WBP_PlayerMenuTabs` | 공통 메뉴 탭의 버튼·활성 표시 |
 | 같은 폴더 | 기존 `WBP_InventoryPanel`, `WBP_Crafting` | 인벤토리와 제작창의 실제 실행 레이아웃 |
 | 같은 폴더 | 기존 슬롯·루팅·제작 항목 WBP | 개별 항목의 스타일 |
+| `/Game/ApocalypseSurvival/Core/UI/PrivateLobby` | `WBP_LobbyPartyHUD` | 개인 로비 오른쪽 위 파티 목록, 상태 안내, 준비·시작 버튼. 목록 영역을 클릭하면 매칭창 확대 |
+| 같은 폴더 | `WBP_LobbyPartyMember` | 프로필 사진, 이름·방장·본인 표시, 준비 체크 |
 
 Designer에서 폰트·색·패딩·크기·정렬을 수정하고 Compile/Save한다. 상태에 따라 변하는 장착/선택/재료 충족 색상은
 기존 항목 WBP의 Class Defaults > Appearance 속성에서 설정한다. 모듈의 강조 테두리는 별도 위젯이므로 Designer에서 직접 수정한다.
 
 ## 데이터와 바인딩
+
+파티 HUD는 `ASLobbyPartyViewModel`의 Presentation을 읽는 네이티브 뷰 어댑터를 사용한다. 실제 준비·시작은 기존 `ASLobbyPlayerController.SetReady / StartLobbyGame`을 통해 서버가 검증한다. `ASFrontendSettings.PartyHUDWidgetClass`에 HUD BP를 지정하며, 로컬 로비 컨트롤러가 HUD로 한 번 생성한다. 방 생성·참가 후 매칭창을 닫았을 때만 표시한다. 목록 영역(`ExpandPartyButton`)을 클릭하면 기존 매칭창을 열고 HUD를 숨긴다. 준비·시작 버튼은 확대 영역과 분리되어 각각의 동작만 수행한다. 다른 모달이 열려도 숨기며, 방을 나가거나 새 방을 생성·참가하면 최소화 상태를 초기화한다. 플레이어 입퇴장과 준비 상태는 기존 LobbyGameState 스냅샷을 반영하며 게임 이동 때 제거한다. HUD 자체는 입력 모드나 포커스를 바꾸지 않는다.
+
+프로필 사진은 Windows Steam 세션에서 각 플레이어의 복제된 Steam ID로 비동기 요청 후 로컬 캐시에 보관한다. 사진이 로딩 중이거나 없으면 선택 캐릭터의 Icon, 그것도 없으면 이름 첫 글자를 표시한다. 이미지 데이터를 서버 RPC나 세이브에 넣지 않는다. 오프라인/Null 세션에서도 대체 표시로 동작한다.
+
+준비 완료 시 프로필 위의 `ReadyShade`가 검은색 32% 농도로 사진·대체 아이콘을 어둡게 하고, 그 위 중앙에 밝은 노란색 `ReadyCheck`를 표시한다. 준비 취소 시 두 레이어를 숨겨 원래 아이콘으로 복원한다. 농도·체크 크기·색상은 `WBP_LobbyPartyMember`의 Designer에서 수정한다.
+
+`UnrealEditor-Cmd <uproject> -run=ASLobbyAuthoring -CreatePartyHUD -unattended -nullrhi`로 두 파티 위젯 BP를 만들 수 있다. 기존 HUD에 별도 매칭창 버튼이 있다면 목록 클릭 영역으로 한 번 변환하고, 기존 파티원 위젯에는 준비 완료 오버레이를 추가한다. 나머지 Designer 편집을 보존하며 변환된 에셋은 다시 덮어쓰지 않는다.
 
 | 화면/항목 | Manual ViewModel 컨텍스트 |
 | --- | --- |
