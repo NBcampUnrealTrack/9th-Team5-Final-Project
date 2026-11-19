@@ -241,6 +241,10 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Impact")
 	void OnStaggerChanged(bool bStaggered);
 	
+	/** 속성 상태이상(화상·빙결·표식·약화)이 붙거나 떨어질 때 모든 머신에서 호출된다. 머리 위 아이콘 표시용. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Element")
+	void OnElementStatusChanged(FGameplayTag StatusTag, bool bActive);
+	
 	/**
 	* 체력이 줄었을 때 모든 머신에서 불린다. 히트 플래시, 추가형 움찔 모션 같은 보이는 것만 BP에서 붙인다.
 	* 조작은 막지 않는다. 경직·넉다운은 OnStaggerChanged가 따로 처리한다.
@@ -398,6 +402,12 @@ private:
 	
 	/** 거미줄 속박 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleWebBoundTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 빙결 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동을 멈추고 애니메이션을 정지한다. */
+	void HandleFrozenTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 속성 상태이상 태그(화상·빙결·표식·약화)가 붙거나 떨어졌을 때. OnElementStatusChanged를 부른다. */
+	void HandleElementStatusTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void OnBreakFreePressed();
 
 	UFUNCTION(Server, Reliable)
@@ -419,6 +429,8 @@ private:
 	FDelegateHandle StaggeredTagChangedHandle;
 	FDelegateHandle InvulnerableTagChangedHandle;
 	FDelegateHandle WebBoundTagChangedHandle;
+	FDelegateHandle FrozenTagChangedHandle;
+	TMap<FGameplayTag, FDelegateHandle> ElementStatusTagHandles;
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;
 	FTimerHandle StaggerProtectionTimerHandle;
@@ -474,6 +486,15 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	/** 지금 나를 부활시키는 파티원 (UI용으로 복제). 서버 판정은 ActiveReviver를 쓴다 */
 	UPROPERTY(Replicated)
 	TObjectPtr<AASPlayerCharacter> ReplicatedReviver;
+	
+	/** 모든 머신. 부활 동작을 재생 중인 부활자. 취소 시 ReplicatedReviver가 먼저 비워져서 따로 기억한다 */
+	TWeakObjectPtr<AASPlayerCharacter> ReviverAnimTarget;
+	
+	/** 서버 전용. Revive()가 OnRep_BeingRevived를 부르는 동안만 true (완료/취소 구분용) */
+	bool bReviveCompleting = false;
+
+	/** 모든 머신. 부활 시작·종료에 맞춰 부활자의 몽타주를 재생하거나 일어나기 섹션으로 넘긴다 */
+	void UpdateReviverAnimation();
 	
 	/** 누운 자세. 서버가 정하고 복제한다 */
 	UPROPERTY(ReplicatedUsing = OnRep_LyingDown)
@@ -565,4 +586,12 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	// 부활해서 일어설 때 이펙트 (사운드 포함 NS). 비어 있으면 생략
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")
 	TObjectPtr<UNiagaraSystem> ReviveEffect;
+	
+	/** 부활시키는 쪽 동작 몽타주. 섹션 Kneel → Loop(반복) → Stand. 비어 있으면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<UAnimMontage> ReviverMontage;
+
+	/** 부활이 끝나거나 취소될 때 넘어갈 일어나기 섹션 이름 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	FName ReviverStandSection = TEXT("Stand");
 };

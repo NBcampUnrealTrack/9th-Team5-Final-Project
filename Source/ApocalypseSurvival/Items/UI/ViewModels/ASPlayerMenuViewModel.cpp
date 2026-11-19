@@ -2,32 +2,47 @@
 #include "Core/Framework/ASPlayerController.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Crafting/ASCraftingComponent.h"
+#include "Core/Settings/ASFrontendSettings.h"
+
+void UASPlayerMenuViewModel::SetTabDefinitions(const TArray<FASPlayerMenuTabDefinition>& Definitions)
+{
+	TabDefinitions.Reset();
+	TSet<EASPlayerMenuTab> Seen;
+	for (const auto& Definition : Definitions)
+	{
+		if (!StaticEnum<EASPlayerMenuTab>()->IsValidEnumValue(static_cast<int64>(Definition.Tab))
+			|| Seen.Contains(Definition.Tab) || Definition.ContentIndex < INDEX_NONE) continue;
+		Seen.Add(Definition.Tab);
+		TabDefinitions.Add(Definition);
+	}
+}
 
 void UASPlayerMenuViewModel::Initialize(APlayerController* Controller, EASPlayerMenuTab Screen)
 {
 	Player = Controller;
+	if (TabDefinitions.IsEmpty()) SetTabDefinitions(GetDefault<UASFrontendSettings>()->PlayerMenuTabs);
 	ScreenTab = Screen == EASPlayerMenuTab::Crafting ? EASPlayerMenuTab::Crafting : EASPlayerMenuTab::Inventory;
 	SetActiveTab(Screen);
 }
 
 void UASPlayerMenuViewModel::SetActiveTab(EASPlayerMenuTab Tab)
 {
-	if (static_cast<uint8>(Tab) > static_cast<uint8>(EASPlayerMenuTab::Crafting)) return;
+	const auto* Selected = TabDefinitions.FindByPredicate([Tab](const auto& Entry) { return Entry.Tab == Tab; });
+	if (!Selected) return;
 	FASPlayerMenuPresentation Value;
 	Value.ActiveTab = Tab;
-	Value.ContentIndex = Tab == EASPlayerMenuTab::Crafting ? INDEX_NONE : static_cast<int32>(Tab);
-	const FText Labels[] = {NSLOCTEXT("PlayerMenu", "InventoryTab", "인벤토리"), NSLOCTEXT("PlayerMenu", "QuestTab", "퀘스트"), NSLOCTEXT("PlayerMenu", "ModuleTab", "모듈"), NSLOCTEXT("PlayerMenu", "CraftingTab", "제작")};
-	for (int32 Index = 0; Index < 4; ++Index)
+	Value.ContentIndex = Selected->ContentIndex;
+	for (const auto& Definition : TabDefinitions)
 	{
 		FASPlayerMenuTabPresentation& Entry = Value.Tabs.AddDefaulted_GetRef();
-		Entry.Tab = static_cast<EASPlayerMenuTab>(Index); Entry.Label = Labels[Index]; Entry.bActive = Entry.Tab == Tab;
+		Entry.Tab = Definition.Tab; Entry.Label = Definition.Label; Entry.bActive = Entry.Tab == Tab;
 	}
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
 }
 
 void UASPlayerMenuViewModel::RequestTab(EASPlayerMenuTab Tab)
 {
-	if (static_cast<uint8>(Tab) > static_cast<uint8>(EASPlayerMenuTab::Crafting)) return;
+	if (!TabDefinitions.ContainsByPredicate([Tab](const auto& Entry) { return Entry.Tab == Tab; })) return;
 	if (ScreenTab != EASPlayerMenuTab::Crafting && Tab != EASPlayerMenuTab::Crafting) { SetActiveTab(Tab); return; }
 	if (ScreenTab == EASPlayerMenuTab::Crafting && Tab == EASPlayerMenuTab::Crafting) return;
 	AASPlayerController* Controller = Cast<AASPlayerController>(Player.Get());

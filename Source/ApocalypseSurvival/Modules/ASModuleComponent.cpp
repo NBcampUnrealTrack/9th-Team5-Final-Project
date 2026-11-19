@@ -1,4 +1,5 @@
 #include "Modules/ASModuleComponent.h"
+#include "Modules/ASModuleOptionValues.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 
 #include "Core/Framework/ASPlayerState.h"
@@ -10,6 +11,7 @@
 #include "Modules/Data/ASModuleSettings.h"
 #include "Modules/GAS/ASModulePassiveAbility.h"
 #include "Modules/GAS/ASModuleStatEffect.h"
+#include "Modules/GAS/ASModuleReactionRuntime.h"
 #include "Modules/Persistence/ASModuleCollectionSubsystem.h"
 #include "Net/UnrealNetwork.h"
 
@@ -23,6 +25,7 @@ void UASModuleComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(UASModuleComponent, EquippedModules, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UASModuleComponent, AppliedOptionModules, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UASModuleComponent, bEffectsApplied, COND_OwnerOnly);
 }
 
@@ -43,6 +46,8 @@ bool UASModuleComponent::ConfigureLoadout(const TArray<FASModuleInstanceData>& I
 	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
 	if (!Settings->ResolveInstanceLoadout(Instances, OutError)) return false;
 	TArray<FASModuleInstanceData> Normalized = Instances;
+	for (FASModuleInstanceData& Instance : Normalized)
+		if (!Instance.IsEmpty()) Instance.ModuleId = Settings->ResolveModuleId(Instance.ModuleId);
 	Normalized.SetNum(Settings->GetSlotCount());
 	if (bEffectsApplied && Normalized != EquippedModules)
 	{
@@ -63,6 +68,7 @@ bool UASModuleComponent::ApplyConfiguredEffects(FString& OutError)
 	if (!ASC || !Settings->ResolveInstanceLoadout(EquippedModules, OutError)) return false;
 	// Stage handles so any failed grant rolls the entire loadout back.
 	TArray<FASAppliedModule> Pending;
+	TArray<FASModuleInstanceData> DisplayModules = EquippedModules;
 	bool bSuccess = true;
 	for (const FASModuleInstanceData& Instance : EquippedModules)
 	{
@@ -72,6 +78,8 @@ bool UASModuleComponent::ApplyConfiguredEffects(FString& OutError)
 		FASAppliedModule& Entry = Pending.AddDefaulted_GetRef();
 		Entry.ModuleId = Instance.ModuleId;
 		Entry.CoreValue = Module->CoreValue;
+		Entry.ValueMode = Module->ValueMode;
+		Entry.Reaction = Module->Reaction;
 		const auto ApplyEffect = [&](FGameplayEffectSpecHandle Spec) -> bool
 		{
 			if (!Spec.IsValid()) return false;
@@ -81,19 +89,26 @@ bool UASModuleComponent::ApplyConfiguredEffects(FString& OutError)
 		};
 		FGameplayEffectContextHandle Context = ASC->MakeEffectContext();
 		Context.AddSourceObject(this);
-		const auto ApplyStat = [&](EASModuleStat Stat, float Value) -> bool
+		const auto ApplyStat = [&](EASModuleStat Stat, float Value, EASModuleValueMode Mode) -> bool
 		{
 			if (Stat == EASModuleStat::None) return true;
-			FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UASModuleStatEffect::StaticClass(), 1.0f, Context);
+			const bool bPercent = Mode == EASModuleValueMode::PercentOfBase;
+			FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(bPercent ? UASModulePercentStatEffect::StaticClass() : UASModuleStatEffect::StaticClass(), 1.0f, Context);
 			if (!Spec.IsValid()) return false;
-			UASModuleStatEffect::SetMagnitude(*Spec.Data, Stat, Value);
+			if (bPercent) UASModulePercentStatEffect::SetPercent(*Spec.Data, Stat, Value);
+			else UASModuleStatEffect::SetMagnitude(*Spec.Data, Stat, Value);
 			return ApplyEffect(Spec);
 		};
-		if (!ApplyStat(Module->CoreStat, Entry.CoreValue)) { bSuccess = false; break; }
-		for (const FASModuleOptionRoll& Roll : Instance.Options)
+		if (!ApplyStat(Module->CoreStat, Entry.CoreValue, Module->ValueMode)) { bSuccess = false; break; }
+		TArray<FASModuleEffectiveOption> OptionRatios;
+		if (!ASModuleOptionValues::Resolve(Instance, *Settings, ASC, OptionRatios, OutError)) { bSuccess = false; break; }
+		FASModuleInstanceData* Display = DisplayModules.FindByPredicate([&Instance](const auto& Item) { return Item.InstanceId == Instance.InstanceId; });
+		for (const auto& Option : OptionRatios)
 		{
-			EASModuleStat Stat;
-			if (!Settings->ResolveOptionStat(Roll, Stat, OutError) || !ApplyStat(Stat, Roll.Value)) { bSuccess = false; break; }
+			const EASModuleValueMode Mode = Option.Stat == EASModuleStat::DamageReduction ? EASModuleValueMode::Flat : EASModuleValueMode::PercentOfBase;
+			FASModuleOptionRoll& DisplayRoll = Display->Options[Option.RollIndex];
+			DisplayRoll.Stat = Option.Stat; DisplayRoll.Value = Option.Ratio; DisplayRoll.ValueMode = Mode;
+			if (!ApplyStat(Option.Stat, Option.Ratio, Mode)) { bSuccess = false; break; }
 		}
 		if (!bSuccess) break;
 		if (const UASAbilitySet* Set = Module->AbilitySet.LoadSynchronous())
@@ -123,6 +138,7 @@ bool UASModuleComponent::ApplyConfiguredEffects(FString& OutError)
 		return false;
 	}
 	AppliedModules = MoveTemp(Pending);
+	AppliedOptionModules = MoveTemp(DisplayModules);
 	bEffectsApplied = true;
 	GetOwner()->ForceNetUpdate();
 	OnLoadoutChanged.Broadcast();
@@ -131,6 +147,7 @@ bool UASModuleComponent::ApplyConfiguredEffects(FString& OutError)
 
 bool UASModuleComponent::GetModuleCoreValue(FName ModuleId, float& OutValue) const
 {
+	ModuleId = GetDefault<UASModuleSettings>()->ResolveModuleId(ModuleId);
 	OutValue = 0.0f;
 	for (const FASAppliedModule& Entry : AppliedModules)
 	{
@@ -174,10 +191,21 @@ void UASModuleComponent::InitializeForAvatar()
 		return;
 	}
 	UpdatePassives(false);
+	if (Reactions) Reactions->Stop();
 	// Initial/respawn resources use the final maxima, including module bonuses.
 	RestoreResourceBounds(true);
 	InitializedAvatar = ASC->GetAvatarActor();
 	UpdatePassives(true);
+	Reactions = NewObject<UASModuleReactionRuntime>(this);
+	for (const FASAppliedModule& Entry : AppliedModules)
+	{
+		FASModuleBalanceRow Definition;
+		Definition.CoreValue = Entry.CoreValue;
+		Definition.ValueMode = Entry.ValueMode;
+		Definition.Reaction = Entry.Reaction;
+		Reactions->AddDefinition(Definition);
+	}
+	Reactions->Start(ASC);
 }
 
 void UASModuleComponent::UpdatePassives(bool bActivate)
@@ -220,16 +248,24 @@ void UASModuleComponent::SuspendForAvatar(AActor* Avatar)
 	if (GetOwner() && GetOwner()->HasAuthority() && InitializedAvatar.Get() == Avatar)
 	{
 		UpdatePassives(false);
+		if (Reactions) Reactions->Stop();
 		InitializedAvatar.Reset();
 	}
+}
+
+float UASModuleComponent::AbsorbDamage(float Damage)
+{
+	return Reactions ? Reactions->AbsorbDamage(Damage) : Damage;
 }
 
 void UASModuleComponent::RemoveModuleEffects()
 {
 	UASAbilitySystemComponent* ASC = GetModuleASC();
 	if (!ASC || !ASC->IsOwnerActorAuthoritative()) return;
+	if (Reactions) { Reactions->Stop(); Reactions = nullptr; }
 	for (FASAppliedModule& Entry : AppliedModules) Entry.Handles.TakeFromAbilitySystem(ASC);
 	AppliedModules.Reset();
+	AppliedOptionModules.Reset();
 	bEffectsApplied = false;
 	InitializedAvatar.Reset();
 }

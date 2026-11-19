@@ -8,6 +8,7 @@ class UASInventoryComponent;
 class UASInventorySlotWidget;
 class UUniformGridPanel;
 class UBorder;
+class UTextBlock;
 class UASInventoryViewModel;
 
 /** Ten quick slots and a separate weapon position, displayed at the bottom right. */
@@ -48,11 +49,31 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
 	TObjectPtr<UBorder> OutsideDropArea;
 
+	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
+	TObjectPtr<UBorder> AmmoPanel;
+	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
+	TObjectPtr<UTextBlock> AmmoCountText;
+	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
+	TObjectPtr<UTextBlock> AmmoStatusText;
+	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
+	TObjectPtr<UBorder> AmmoBulletOne;
+	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
+	TObjectPtr<UBorder> AmmoBulletTwo;
+	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
+	TObjectPtr<UBorder> AmmoBulletThree;
+
+	UPROPERTY(EditDefaultsOnly, Category="Inventory|Ammo|Appearance")
+	FLinearColor AmmoNormalColor = FLinearColor(0.94f, 0.96f, 1.0f);
+	UPROPERTY(EditDefaultsOnly, Category="Inventory|Ammo|Appearance")
+	FLinearColor AmmoLowColor = FLinearColor(1.0f, 0.65f, 0.22f);
+	UPROPERTY(EditDefaultsOnly, Category="Inventory|Ammo|Appearance")
+	FLinearColor AmmoEmptyColor = FLinearColor(1.0f, 0.24f, 0.20f);
+
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory")
 	TSubclassOf<UASInventorySlotWidget> SlotWidgetClass;
 
-	/** Serialized soft reference keeps the default template cookable without loading it during CDO construction. */
-	UPROPERTY()
+	/** Legacy serialized field; runtime fallback is configured in Frontend settings. */
+	UPROPERTY(meta=(DeprecatedProperty))
 	TSoftClassPtr<UASInventorySlotWidget> DefaultSlotWidgetClass;
 
 	UPROPERTY(EditDefaultsOnly, Category="Inventory|Layout", meta=(ClampMin="1", ClampMax="10"))

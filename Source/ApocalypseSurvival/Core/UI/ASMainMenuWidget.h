@@ -39,7 +39,7 @@ protected:
 	int32 PublicConnections = 4;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Session")
-	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/Lobby_Proto");
+	FString LobbyMapPath;
 
 private:
 	void SearchActiveJoinRoom();

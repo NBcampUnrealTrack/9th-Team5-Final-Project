@@ -10,6 +10,7 @@
 #include "Quests/Data/ASQuestCatalog.h"
 #include "Quests/Data/ASQuestSettings.h"
 #include "Quests/Data/ASQuestTags.h"
+#include "Quests/World/ASQuestTargetRegistry.h"
 
 UASQuestComponent::UASQuestComponent()
 {
@@ -21,6 +22,14 @@ UASQuestComponent::UASQuestComponent()
 void UASQuestComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
+	if (HasQuestAuthority() && GetWorld())
+	{
+		if (auto* Targets = GetWorld()->GetSubsystem<UASQuestTargetRegistry>())
+		{
+			Targets->EnsureInitialized();
+			Targets->OnTargetsChanged.AddUObject(this, &ThisClass::RefreshQuestMapMarkers);
+		}
+	}
 	QuestCatalog.Reset();
 	CatalogLoadError.Reset();
 	const TSoftObjectPtr<UASQuestCatalog>& CatalogAsset = GetDefault<UASQuestSettings>()->Catalog;
@@ -41,11 +50,16 @@ void UASQuestComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(UASQuestComponent, Quests, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UASQuestComponent, bPersistenceReady, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UASQuestComponent, QuestMapMarkerLocations, COND_OwnerOnly);
 }
 
 void UASQuestComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (HasQuestAuthority())
+	{
+		RefreshQuestMapMarkers();
+	}
 	// A standalone quest actor can initialize itself; PlayerState uses its profile bridge.
 	if (HasQuestAuthority() && !GetOwner()->FindComponentByClass<UASPlayerProfileComponent>() && !bPersistenceReady)
 	{
@@ -55,6 +69,15 @@ void UASQuestComponent::BeginPlay()
 			UE_LOG(LogTemp, Warning, TEXT("[Quest] Could not initialize starting quests: %s"), *Error);
 		}
 	}
+}
+
+void UASQuestComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (GetWorld())
+	{
+		if (auto* Targets = GetWorld()->GetSubsystem<UASQuestTargetRegistry>()) Targets->OnTargetsChanged.RemoveAll(this);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 bool UASQuestComponent::HasQuestAuthority() const
@@ -247,6 +270,7 @@ void UASQuestComponent::FlushQuestChanges()
 {
 	if (!bQuestChangePending) return;
 	bQuestChangePending = false;
+	if (HasQuestAuthority()) RefreshQuestMapMarkers();
 	GetOwner()->ForceNetUpdate();
 	OnQuestsChanged.Broadcast();
 }

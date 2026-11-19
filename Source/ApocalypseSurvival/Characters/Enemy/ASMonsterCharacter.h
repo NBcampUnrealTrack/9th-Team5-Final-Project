@@ -84,6 +84,9 @@ public:
     /** SpawnSubsystem이 FinishSpawning 전에 설정하는 낮 시간 행동 정책. */
     void SetDayBehavior(EASMonsterDayBehavior InDayBehavior) { DayBehavior = InDayBehavior; }
 
+      /** Quest encounters are not registered in the night-wave spawn total. */
+      void SetCountsTowardNightWave(bool bCounts) { bCountsTowardNightWave = bCounts; }
+
     bool CanAggroDuringDay() const { return DayBehavior == EASMonsterDayBehavior::ProximityAggro; }
 
     /** SpawnSubsystem이 필드 몬스터의 원래 스폰 위치와 Leash 설정을 기록한다. */
@@ -266,6 +269,7 @@ private:
     bool bMonsterInitialized = false;
     /** Subsystem 밖에서 생성한 기존 몬스터의 낮 탐지 동작은 유지한다. 밤 웨이브만 NightOnly로 명시 설정한다. */
     EASMonsterDayBehavior DayBehavior = EASMonsterDayBehavior::ProximityAggro;
+      bool bCountsTowardNightWave = true;
     bool bHasSpawnHome = false;
     FVector SpawnHomeLocation = FVector::ZeroVector;
     float SpawnLeashRadius = 0.0f;

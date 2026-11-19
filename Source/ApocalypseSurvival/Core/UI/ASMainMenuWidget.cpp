@@ -1,4 +1,5 @@
 #include "Core/UI/ASMainMenuWidget.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
@@ -128,7 +129,7 @@ void UASMainMenuWidget::HostRoom(const FString& RoomName, const bool bUsePasswor
 		}
 	}
 
-	if (!SessionSubsystem || LobbyMapPath.IsEmpty())
+	if (!SessionSubsystem || (LobbyMapPath.IsEmpty() && GetDefault<UASFrontendSettings>()->LobbyMap.IsNull()))
 	{
 		FailHosting(FText::FromString(TEXT("세션 또는 로비 맵 설정을 확인해 주세요.")));
 		return;
@@ -168,7 +169,8 @@ void UASMainMenuWidget::HandleSessionCreated(const bool bSuccess)
 		}
 		return;
 	}
-	if (!SessionSubsystem->HostTravelToMap(LobbyMapPath))
+	const FString Destination = LobbyMapPath.IsEmpty() ? GetDefault<UASFrontendSettings>()->LobbyMap.ToSoftObjectPath().GetLongPackageName() : LobbyMapPath;
+	if (!SessionSubsystem->HostTravelToMap(Destination))
 	{
 		SessionSubsystem->DestroySession();
 		FailHosting(FText::FromString(TEXT("로비 맵 이동 요청에 실패했습니다.")));

@@ -94,6 +94,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASCraftingWidget> CraftingWidget;
-	UPROPERTY()
+	UPROPERTY(meta=(DeprecatedProperty))
 	TSoftClassPtr<UASCraftingWidget> DefaultCraftingWidgetClass;
 };

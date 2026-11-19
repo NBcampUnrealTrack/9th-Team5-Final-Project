@@ -1,5 +1,6 @@
 #include "Core/UI/ASPrivateLobbyPanelWidget.h"
 #include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/WorldSettings.h"
@@ -26,7 +27,6 @@
 
 UASPrivateLobbyPanelWidget::UASPrivateLobbyPanelWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
-	CharacterEntryClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_LobbyCharacterEntry.WBP_LobbyCharacterEntry_C"));
 }
 
 void UASPrivateLobbyPanelWidget::NativeConstruct()
@@ -67,7 +67,7 @@ void UASPrivateLobbyPanelWidget::BuildCharacterList()
 {
 	if (!CharacterList || !Roster) return;
 	CharacterList->ClearChildren(); Entries.Reset(); EntryIndices.Reset();
-	const auto Class = CharacterEntryClass.LoadSynchronous();
+	const auto Class = (CharacterEntryClass.IsNull() ? GetDefault<UASFrontendSettings>()->CharacterEntryWidgetClass : CharacterEntryClass).LoadSynchronous();
 	if (!Class) return;
 	for (int32 Index = 0; Index < Roster->Characters.Num(); ++Index)
 	{
@@ -162,7 +162,8 @@ void UASPrivateLobbyPanelWidget::RefreshCharacter()
 		}
 	if (SkillDetailsText) SkillDetailsText->SetText(FText::FromString(Skills));
 	if (ApplyButton) ApplyButton->SetIsEnabled(!bApplying && Character && Character->CharacterClass && Character != Current);
-	if (ApplyLabel) ApplyLabel->SetText(Character == Current ? NSLOCTEXT("PrivateLobby", "InUse", "사용 중") : NSLOCTEXT("PrivateLobby", "Apply", "선택 적용"));
+	if (ApplyLabel) ApplyLabel->SetText(Character == Current ? NSLOCTEXT("PrivateLobby", "InUse", "사용 중")
+		: FText::Format(NSLOCTEXT("PrivateLobby", "ApplyShortcut", "[{0}] 선택 적용"), ApplyCharacterKey.GetDisplayName()));
 	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
 	{
 		const int32 Index = EntryIndices[EntryIndex];
@@ -175,16 +176,35 @@ void UASPrivateLobbyPanelWidget::ApplyCharacter()
 	auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
 	const auto* State = GetWorld()->GetGameState<AASLobbyGameState>();
 	if (!Player || !State || State->bGameStarting || Player->IsPrivateCharacterChangePending()) return;
+	const auto* Character = Roster ? Roster->GetCharacterAt(SelectedIndex) : nullptr;
+	const auto* Current = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
+	if (!Character || !Character->CharacterClass || Character == Current) return;
 	Player->RequestPrivateCharacterChange(SelectedIndex);
-	RefreshCharacter();
+	// A listen host can receive the result and close the panel before the request returns.
+	if (IsInViewport()) RefreshCharacter();
 }
 
 void UASPrivateLobbyPanelWidget::HandleCharacterApplied(const int32 Index, const bool bSuccess)
 {
-	if (StatusText) StatusText->SetText(bSuccess
-		? NSLOCTEXT("PrivateLobby", "CharacterApplied", "캐릭터를 변경했습니다.")
-		: NSLOCTEXT("PrivateLobby", "CharacterFailed", "지금은 캐릭터를 변경할 수 없습니다."));
+	if (bSuccess)
+	{
+		ClosePanel();
+		return;
+	}
+	if (StatusText) StatusText->SetText(NSLOCTEXT("PrivateLobby", "CharacterFailed", "지금은 캐릭터를 변경할 수 없습니다."));
 	RefreshCharacter();
+}
+
+FReply UASPrivateLobbyPanelWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	// Preview also receives the shortcut when a character entry or button has focus.
+	if (Event.GetKey() == ApplyCharacterKey && !Event.IsControlDown() && !Event.IsAltDown()
+		&& !Event.IsShiftDown() && !Event.IsCommandDown())
+	{
+		if (!Event.IsRepeat()) ApplyCharacter();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewKeyDown(Geometry, Event);
 }
 
 FReply UASPrivateLobbyPanelWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)

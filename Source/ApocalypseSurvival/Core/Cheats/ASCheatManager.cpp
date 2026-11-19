@@ -5,6 +5,12 @@
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "Modules/Data/ASModuleSettings.h"
 #include "Modules/Persistence/ASModuleCollectionSubsystem.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Core/Framework/ASPlayerState.h"
+#include "Relics/ASRelicComponent.h"
+#include "Relics/ASRelicTags.h"
+#include "Relics/Data/ASRelicDefinition.h"
+#include "UObject/Package.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ASCheatManagerPrivate
@@ -248,5 +254,208 @@ void UASCheatManager::GiveWeaponToPlayer(AASPlayerController* PlayerController, 
 	}
 
 	Report(PlayerController, FString::Printf(TEXT("[DebugGiveWeapon] Granted %s x1."), SelectedWeapon->Name));
+#endif
+}
+
+// ─────────────────────────────────────────────────────────────
+// 유물 디버그 명령
+// ─────────────────────────────────────────────────────────────
+
+#if !UE_BUILD_SHIPPING
+namespace ASCheatManagerRelicPrivate
+{
+	const FName AllRelicIds[] =
+	{
+		ASRelicIds::LowManaSkillDamage, ASRelicIds::ThirdHitBonus, ASRelicIds::DodgeRestoreMana,
+		ASRelicIds::ContinuousMoveDamage, ASRelicIds::MultiKillBuff, ASRelicIds::NoKillBonusDamage,
+		ASRelicIds::TakeDamageAoE, ASRelicIds::FarDistanceDamage, ASRelicIds::CloseDistanceDamage,
+		ASRelicIds::RandomStatOnKill
+	};
+
+	bool IsKnownRelicId(const FName RelicId)
+	{
+		for (const FName& Id : AllRelicIds)
+		{
+			if (Id == RelicId) return true;
+		}
+		return false;
+	}
+
+	FString JoinRelicIds()
+	{
+		TArray<FString> Names;
+		for (const FName& Id : AllRelicIds) Names.Add(Id.ToString());
+		return FString::Join(Names, TEXT(", "));
+	}
+
+	/** 프로젝트의 UASRelicDefinition 에셋 중 RelicId 가 같은 것을 찾는다. 없으면 임시 정의를 만든다. */
+	UASRelicDefinition* FindOrCreateRelicDefinition(const FName RelicId, bool& bOutTemporary)
+	{
+		bOutTemporary = false;
+		TArray<FAssetData> Assets;
+		IAssetRegistry::GetChecked().GetAssetsByClass(UASRelicDefinition::StaticClass()->GetClassPathName(), Assets, true);
+		for (const FAssetData& Asset : Assets)
+		{
+			UASRelicDefinition* Definition = Cast<UASRelicDefinition>(Asset.GetAsset());
+			if (Definition && Definition->RelicId == RelicId)
+			{
+				return Definition;
+			}
+		}
+
+		// DA 가 아직 없어도 C++ 로직은 시험할 수 있게 임시 정의를 만든다 (서버 전용, UI 에는 안 보일 수 있음).
+		// 장착 중에는 RelicComponent 의 UPROPERTY 가 참조하므로 GC 되지 않는다.
+		bOutTemporary = true;
+		const FString TempName = TEXT("TempRelic_") + RelicId.ToString();
+		if (UASRelicDefinition* Existing = FindObject<UASRelicDefinition>(GetTransientPackage(), *TempName))
+		{
+			return Existing;
+		}
+		UASRelicDefinition* Temp = NewObject<UASRelicDefinition>(GetTransientPackage(), FName(*TempName));
+		Temp->RelicId = RelicId;
+		Temp->DisplayName = FText::FromName(RelicId);
+		return Temp;
+	}
+}
+#endif
+
+void UASCheatManager::DebugRelicEquip(FName RelicId)
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugRelic(TEXT("Equip"), RelicId, 0);
+	}
+#endif
+}
+
+void UASCheatManager::DebugRelicUnequip(FName RelicId)
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugRelic(TEXT("Unequip"), RelicId, 0);
+	}
+#endif
+}
+
+void UASCheatManager::DebugRelicSlots(int32 SlotCount)
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugRelic(TEXT("Slots"), NAME_None, SlotCount);
+	}
+#endif
+}
+
+void UASCheatManager::DebugRelicList()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugRelic(TEXT("List"), NAME_None, 0);
+	}
+#endif
+}
+
+void UASCheatManager::DebugRelicStatus()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugRelic(TEXT("Status"), NAME_None, 0);
+	}
+#endif
+}
+
+void UASCheatManager::HandleRelicCommand(AASPlayerController* PlayerController, FName Action, FName RelicId, int32 Value)
+{
+#if !UE_BUILD_SHIPPING
+	using namespace ASCheatManagerPrivate;
+	using namespace ASCheatManagerRelicPrivate;
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority())
+	{
+		return;
+	}
+
+	AASPlayerState* PlayerState = PlayerController->GetPlayerState<AASPlayerState>();
+	UASRelicComponent* Relics = PlayerState ? PlayerState->GetRelicComponent() : nullptr;
+	if (!Relics)
+	{
+		Report(PlayerController, TEXT("[Relic] PlayerState 또는 RelicComponent 가 없습니다."));
+		return;
+	}
+
+	auto EquipOne = [PlayerController, Relics](const FName Id)
+	{
+		bool bTemporary = false;
+		UASRelicDefinition* Definition = FindOrCreateRelicDefinition(Id, bTemporary);
+		FString Error;
+		if (Relics->EquipRelic(Definition, Error))
+		{
+			Report(PlayerController, FString::Printf(TEXT("[Relic] 장착: %s%s"), *Id.ToString(),
+				bTemporary ? TEXT(" (DA 없음 - 임시 정의 사용)") : TEXT("")));
+		}
+		else
+		{
+			Report(PlayerController, FString::Printf(TEXT("[Relic] 장착 실패 %s: %s"), *Id.ToString(), *Error));
+		}
+	};
+
+	if (Action == FName(TEXT("Equip")))
+	{
+		if (RelicId == FName(TEXT("All")))
+		{
+			Relics->SetDebugIgnoreSlotLimit(true);
+			for (const FName& Id : AllRelicIds)
+			{
+				if (!Relics->HasRelic(Id)) EquipOne(Id);
+			}
+			return;
+		}
+		if (!IsKnownRelicId(RelicId))
+		{
+			Report(PlayerController, FString::Printf(TEXT("[Relic] 사용법: DebugRelicEquip <RelicId|All>. RelicId: %s"), *JoinRelicIds()));
+			return;
+		}
+		EquipOne(RelicId);
+	}
+	else if (Action == FName(TEXT("Unequip")))
+	{
+		if (RelicId == FName(TEXT("All")))
+		{
+			for (const FName& Id : AllRelicIds)
+			{
+				Relics->UnequipRelic(Id);
+			}
+			Relics->SetDebugIgnoreSlotLimit(false);
+			Report(PlayerController, TEXT("[Relic] 모든 유물을 해제했습니다."));
+			return;
+		}
+		Report(PlayerController, Relics->UnequipRelic(RelicId)
+			? FString::Printf(TEXT("[Relic] 해제: %s"), *RelicId.ToString())
+			: FString::Printf(TEXT("[Relic] 해제 실패: %s 는 장착되어 있지 않습니다. 사용법: DebugRelicUnequip <RelicId|All>"), *RelicId.ToString()));
+	}
+	else if (Action == FName(TEXT("Slots")))
+	{
+		Report(PlayerController, Relics->SetSlotCount(Value)
+			? FString::Printf(TEXT("[Relic] 슬롯 수: %d"), Relics->GetSlotCount())
+			: FString::Printf(TEXT("[Relic] 슬롯 변경 실패 (허용 %d~%d, 장착 수보다 작게 줄일 수 없음)"),
+				UASRelicComponent::DefaultSlotCount, UASRelicComponent::MaximumSlotCount));
+	}
+	else if (Action == FName(TEXT("List")))
+	{
+		TArray<FString> Lines;
+		for (const FName& Id : AllRelicIds)
+		{
+			Lines.Add(FString::Printf(TEXT("%s%s"), *Id.ToString(), Relics->HasRelic(Id) ? TEXT(" [장착]") : TEXT("")));
+		}
+		Report(PlayerController, FString::Printf(TEXT("[Relic] 슬롯 %d | %s"), Relics->GetSlotCount(), *FString::Join(Lines, TEXT(", "))));
+	}
+	else if (Action == FName(TEXT("Status")))
+	{
+		Report(PlayerController, TEXT("[Relic] ") + Relics->GetDebugStatusString());
+	}
 #endif
 }

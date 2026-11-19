@@ -6,6 +6,13 @@
 class APlayerController;
 class APawn;
 
+UENUM(BlueprintType)
+enum class EASQuestJournalTab : uint8
+{
+	InProgress,
+	Completed
+};
+
 USTRUCT(BlueprintType)
 struct FASQuestGoalPresentation
 {
@@ -48,7 +55,10 @@ struct FASQuestInventoryPresentation
 	UPROPERTY(BlueprintReadOnly) TArray<FASQuestJournalEntryPresentation> Entries;
 	UPROPERTY(BlueprintReadOnly) FText EmptyMessage;
 	UPROPERTY(BlueprintReadOnly) bool bLoading = true;
-	bool operator==(const FASQuestInventoryPresentation& Other) const { return Entries == Other.Entries && EmptyMessage.EqualTo(Other.EmptyMessage) && bLoading == Other.bLoading; }
+	UPROPERTY(BlueprintReadOnly) EASQuestJournalTab SelectedTab = EASQuestJournalTab::InProgress;
+	UPROPERTY(BlueprintReadOnly) int32 InProgressCount = 0;
+	UPROPERTY(BlueprintReadOnly) int32 CompletedCount = 0;
+	bool operator==(const FASQuestInventoryPresentation& Other) const { return Entries == Other.Entries && EmptyMessage.EqualTo(Other.EmptyMessage) && bLoading == Other.bLoading && SelectedTab == Other.SelectedTab && InProgressCount == Other.InProgressCount && CompletedCount == Other.CompletedCount; }
 };
 
 /** Local projection only. Accepting, collecting and reporting remain server gameplay operations. */
@@ -61,8 +71,10 @@ public:
 	void Shutdown();
 	virtual void BeginDestroy() override;
 	UFUNCTION(BlueprintCallable, Category = "Quest|ViewModel") void Refresh();
+	UFUNCTION(BlueprintCallable, Category = "Quest|ViewModel") void SelectTab(EASQuestJournalTab Tab);
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Quest|ViewModel") FASQuestInventoryPresentation Presentation;
 private:
+	EASQuestJournalTab SelectedTab = EASQuestJournalTab::InProgress;
 	UFUNCTION() void HandlePawnChanged(APawn* Pawn);
 	TWeakObjectPtr<APlayerController> Player;
 	TWeakObjectPtr<class AASPlayerController> ObservedController;

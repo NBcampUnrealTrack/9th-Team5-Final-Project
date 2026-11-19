@@ -1,0 +1,42 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UBlueprint;
+class UASMonsterDefinition;
+class UASHumanoidBossPatternSet;
+
+int32 AuthorHumanoidGiant(const FString& Base, UBlueprint* Boss, UASMonsterDefinition* Definition, UASHumanoidBossPatternSet* Patterns);
+int32 AuthorHumanoidPhases(const FString& Base, UBlueprint* Boss, UASMonsterDefinition* Definition, UASHumanoidBossPatternSet* Patterns);
+int32 AuthorHumanoidSpecials(const FString& Base, UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns);
+int32 RepairHumanoidMontageSlots(const FString& Base);
+int32 ConfigureHumanoidJumpCurve(const FString& Base, UASHumanoidBossPatternSet* Patterns);
+int32 ConfigureHumanoidFacingAndCharge(const FString& Base, UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidSpiderCharge(const FString& Base, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidChargeRange(UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidChargePlayback(UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidUppercutCircle(UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidChargedLeap(const FString& Base, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidPhaseOneTuning(const FString& Base, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidMeleePressure(UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidBasicCenterRange(UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidPending(const FString& Base, UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidFrameTiming(const FString& Base, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidLeapApproach(UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidBasicTempo(UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidLowLeap(const FString& Base, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidDistanceTuning(const FString& Base, UASHumanoidBossPatternSet* Patterns);

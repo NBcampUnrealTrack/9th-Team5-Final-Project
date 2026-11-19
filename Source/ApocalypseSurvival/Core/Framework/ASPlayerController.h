@@ -5,6 +5,9 @@
 #include "GameplayTagContainer.h"
 #include "ASPlayerController.generated.h"
 
+class STextBlock;
+enum class EASMenuShortcut : uint8;
+class SWidget;
 class AASPlayerCameraManager;
 class AASBossEncounter;
 class UASAbilitySystemComponent;
@@ -93,8 +96,13 @@ public:
 	UFUNCTION(BlueprintCallable, Exec, Category = "Inventory")
 	void ToggleInventory();
 
+	UFUNCTION(BlueprintCallable, Exec, Category = "Quest")
+	void ToggleQuestJournal();
+
 	/** UI closes with the same remapped action key used to open it. */
 	bool IsInventoryToggleKey(FKey Key) const;
+	bool IsCraftingToggleKey(FKey Key) const;
+	bool IsMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key) const;
 	FKey GetQuickSlotKey(int32 SlotIndex) const;
 	UFUNCTION(BlueprintPure, Category="Input") FKey GetAbilityInputKey(FGameplayTag InputTag) const;
 
@@ -139,6 +147,10 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerDebugGiveItem(FName ItemName, int32 Quantity);
+
+	/** CheatManager의 유물 명령(Equip/Unequip/Slots/List/Status)을 서버에서 실행한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerDebugRelic(FName Action, FName RelicId, int32 Value);
 	
 	/** 테스트용: 콘솔에서 우클릭 공격 설정을 바꾼다. 예) DebugSetRightClickAttack 0 */
 	UFUNCTION(Exec)
@@ -156,6 +168,11 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	void ResetGameplayInputForMenu();
+	void UpdateHumanoidDistance(bool bRecord);
+	float HumanoidDistanceRefresh = 0;
+	TSharedPtr<SWidget> HumanoidDistanceOverlay;
+	TSharedPtr<STextBlock> HumanoidDistanceText;
 	bool bBossIntroInputBlocked = false;
 	bool bFullTickBeforeBossIntro = false;
 	bool bTickWhenPausedBeforeBossIntro = false;

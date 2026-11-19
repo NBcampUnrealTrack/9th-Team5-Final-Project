@@ -14,6 +14,9 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Quests/ASQuestComponent.h"
 #include "MVVMGameSubsystem.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
@@ -127,6 +130,11 @@ const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarker
 		ASMapViewModelSubsystemPrivate::RefreshMassEnemyMarkerLocations(World, MarkerData.MassEnemyMarkerLocations);
 		ASMapViewModelSubsystemPrivate::RefreshLootChestMarkerLocations(World, FogManager, MarkerData.LootChestMarkerLocations);
 		RefreshCampMarkers();
+		const UGameInstance* Instance = World->GetGameInstance();
+		const APlayerController* Player = Instance ? Instance->GetFirstLocalPlayerController(World) : nullptr;
+		const UASQuestComponent* Quests = Player && Player->PlayerState
+			? Player->PlayerState->FindComponentByClass<UASQuestComponent>() : nullptr;
+		MarkerData.QuestMarkerLocations = Quests ? Quests->GetQuestMapMarkerLocations() : TArray<FVector>();
 	}
 	return MarkerData;
 }

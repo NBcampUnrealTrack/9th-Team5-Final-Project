@@ -8,6 +8,7 @@
 #include "Core/Framework/ASPlayerController.h"
 #include "GameFramework/Character.h"
 #include "GAS/ASAbilityTags.h"
+#include "Relics/ASRelicComponent.h"
 
 UASGameplayAbility_Dodge::UASGameplayAbility_Dodge()
 {
@@ -146,6 +147,15 @@ void UASGameplayAbility_Dodge::OnServerTargetDataReceived(const FGameplayAbility
 
 void UASGameplayAbility_Dodge::PerformDodge(const FVector& Direction)
 {
+	// [3번 유물] 회피가 실제로 시작된 시점(비용·쿨타임 통과 후). 호스트/원격 모두 서버에서 한 번 불린다.
+	if (HasAuthority(&CurrentActivationInfo))
+	{
+		if (UASRelicComponent* Relics = UASRelicComponent::FindRelicComponent(GetOwningActorFromActorInfo()))
+		{
+			Relics->OnRelicEvent_Dodge();
+		}
+	}
+
 	// 회피 방향을 보게 돌린다. 이동 컴포넌트가 이동 방향으로 몸을 돌리기도 하지만 첫 프레임부터 맞추려는 것이다.
 	if (ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
 	{

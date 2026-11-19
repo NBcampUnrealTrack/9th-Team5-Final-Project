@@ -121,6 +121,7 @@ public:
 	FASSessionOperationCompleted OnSessionDestroyed;
 
 private:
+	friend class FASLobbyPartyHUDTest;
 	friend class FASSessionCleanupTest;
 	friend class FASJoinCancellationTest;
 	friend class FASSteamSessionSettingsTest;

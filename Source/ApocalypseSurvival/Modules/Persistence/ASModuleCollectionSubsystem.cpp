@@ -26,6 +26,7 @@ TArray<FASModuleInstanceData> BuildLoadout(const TArray<FASModuleInstanceData>& 
 FASModuleInstanceData ResolveSavedStats(FASModuleInstanceData Instance)
 {
 	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
+	Instance.ModuleId = Settings->ResolveModuleId(Instance.ModuleId);
 	for (FASModuleOptionRoll& Roll : Instance.Options)
 	{
 		EASModuleStat Stat;
@@ -59,9 +60,22 @@ TArray<FASModuleInstanceData> UASModuleCollectionSubsystem::GetEquippedModules()
 	return BuildLoadout(OwnedModules, EquippedModuleInstanceIds);
 }
 
+TArray<FASModuleInstanceData> UASModuleCollectionSubsystem::GetOwnedModules() const
+{
+	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
+	return OwnedModules.FilterByPredicate([Settings](const FASModuleInstanceData& Entry)
+		{ return !Settings->IsModuleRetired(Entry.ModuleId); });
+}
+
 bool UASModuleCollectionSubsystem::OwnsModuleInstance(FGuid InstanceId) const
 {
 	return InstanceId.IsValid() && OwnedModules.ContainsByPredicate([InstanceId](const FASModuleInstanceData& Entry) { return Entry.InstanceId == InstanceId; });
+}
+
+bool UASModuleCollectionSubsystem::IsModuleUnlocked(FName ModuleId) const
+{
+	const FName Canonical = GetDefault<UASModuleSettings>()->ResolveModuleId(ModuleId);
+	return !Canonical.IsNone() && UnlockedModuleIds.Contains(Canonical);
 }
 
 bool UASModuleCollectionSubsystem::LoadProfile(FString& OutError)
@@ -86,13 +100,17 @@ bool UASModuleCollectionSubsystem::LoadProfile(FString& OutError)
 		{
 			LoadedQuests = Save->QuestProgress;
 		}
-		for (FName Id : Save->UnlockedModuleIds) if (!Id.IsNone()) LoadedUnlocked.AddUnique(Id);
+		for (FName Id : Save->UnlockedModuleIds)
+		{
+			const FName Canonical = Settings->ResolveModuleId(Id);
+			if (!Canonical.IsNone()) LoadedUnlocked.AddUnique(Canonical);
+		}
 		TSet<FGuid> SeenInstances;
 		for (const FASModuleInstanceData& Entry : Save->OwnedModules)
 		{
 			if (!Entry.InstanceId.IsValid() || Entry.ModuleId.IsNone() || SeenInstances.Contains(Entry.InstanceId)) continue;
 			SeenInstances.Add(Entry.InstanceId);
-			// Older saves did not capture Stat. Resolve it without changing the rolled value or ID.
+			// Normalize retired type IDs and fill older option stats; preserve instance GUIDs and rolled values.
 			LoadedOwned.Add(ResolveSavedStats(Entry));
 		}
 		for (int32 Slot = 0; Slot < FMath::Min(Save->EquippedModuleInstanceIds.Num(), LoadedEquipped.Num()); ++Slot)
@@ -155,6 +173,7 @@ bool UASModuleCollectionSubsystem::UnlockModule(FName ModuleId, FString& OutErro
 	OutError.Reset();
 	if (!bProfileLoaded) { OutError = TEXT("The module profile is not loaded."); return false; }
 	if (!GetDefault<UASModuleSettings>()->FindModule(ModuleId, OutError)) return false;
+	ModuleId = GetDefault<UASModuleSettings>()->ResolveModuleId(ModuleId);
 	if (IsModuleUnlocked(ModuleId)) return true;
 	TArray<FName> NewUnlocked = UnlockedModuleIds;
 	NewUnlocked.Add(ModuleId);

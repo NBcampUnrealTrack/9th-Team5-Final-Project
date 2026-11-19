@@ -19,6 +19,7 @@
 #include "Components/UniformGridPanel.h"
 #include "InputCoreTypes.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "Items/UI/ViewModels/ASInventoryViewModel.h"
 #include "Items/UI/ASInventorySlotWidget.h"
@@ -90,7 +91,17 @@ void UASInventoryPanelWidget::NativeDestruct()
 
 FReply UASInventoryPanelWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	const AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
+	AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
+	if (PC && PC->IsCraftingToggleKey(Event.GetKey()))
+	{
+		if (!Event.IsRepeat()) PC->ToggleCrafting();
+		return FReply::Handled();
+	}
+	if (PC && PC->IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Event.GetKey()))
+	{
+		if (!Event.IsRepeat()) PC->ToggleQuestJournal();
+		return FReply::Handled();
+	}
 	if (Event.GetKey() == EKeys::Escape || (PC && PC->IsInventoryToggleKey(Event.GetKey())))
 	{
 		if (!Event.IsRepeat()) Close();
@@ -139,4 +150,9 @@ void UASInventoryPanelWidget::RefreshMenuContent()
 	if (!TabContent || !MenuTabs || !MenuTabs->GetViewModel()) return;
 	const int32 Index = MenuTabs->GetViewModel()->Presentation.ContentIndex;
 	if (Index >= 0 && Index < TabContent->GetNumWidgets()) TabContent->SetActiveWidgetIndex(Index);
+}
+
+EASPlayerMenuTab UASInventoryPanelWidget::GetSelectedMenuTab() const
+{
+	return MenuTabs && MenuTabs->GetViewModel() ? MenuTabs->GetViewModel()->Presentation.ActiveTab : EASPlayerMenuTab::Inventory;
 }

@@ -91,7 +91,7 @@ struct APOCALYPSESURVIVAL_API FASSkillStatsRow : public FTableRowBase
 
 /*
  * 스킬 하나의 정보 (DA_Skill_*)
- * 표시 정보 + DT_SkillStats 행 참조, 나중에 특화(탤런트) 목록도 여기에 추가
+ * 표시 정보 + DT_SkillStats 행 참조 + 강화 선택지 목록 (DT_SkillUpgrades_* 행들)
  */
 UCLASS(BlueprintType)
 class APOCALYPSESURVIVAL_API UASSkillData : public UPrimaryDataAsset
@@ -115,6 +115,10 @@ public:
 	//DT_SkillStats의 행
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skill", meta = (RowType = "/Script/ApocalypseSurvival.ASSkillStatsRow"))
 	FDataTableRowHandle StatsRow;
+
+	//강화 선택지 (DT_SkillUpgrades_*의 행들). 강화 단계가 열리면 이 중에서 ChoiceCount개를 뽑아 보여줌
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skill|Upgrade", meta = (RowType = "/Script/ApocalypseSurvival.ASSkillUpgradeRow"))
+	TArray<FDataTableRowHandle> UpgradeOptions;
 
 	//행을 못 찾으면 nullptr
 	const FASSkillStatsRow* FindStats() const

@@ -11,6 +11,11 @@
 #include "Items/UI/ASInventoryBarWidget.h"
 #include "Items/UI/ASInventoryPanelWidget.h"
 
+bool UASItemInteractionComponent::IsQuestJournalOpen() const
+{
+	return IsInventoryOpen() && InventoryPanel->GetSelectedMenuTab() == EASPlayerMenuTab::Quest;
+}
+
 bool UASItemInteractionComponent::IsInventoryOpen() const
 {
 	return InventoryPanel && InventoryPanel->IsInViewport();
