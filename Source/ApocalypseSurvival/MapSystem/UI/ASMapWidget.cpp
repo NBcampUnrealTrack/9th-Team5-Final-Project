@@ -150,6 +150,12 @@ TArray<FVector> UASMapWidget::GetLootChestMarkerLocations() const
 	return Subsystem ? Subsystem->GetMarkerData().LootChestMarkerLocations : TArray<FVector>();
 }
 
+TArray<FVector> UASMapWidget::GetQuestMarkerLocations() const
+{
+	UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+	return Subsystem ? Subsystem->GetMarkerData().QuestMarkerLocations : TArray<FVector>();
+}
+
 TArray<FVector> UASMapWidget::GetCampMarkerLocations() const
 {
 	TArray<FVector> Locations;
@@ -447,8 +453,9 @@ int32 UASMapWidget::NativePaint(
 	++Layer;
 	DrawVisibilityMarkers(Context, *VisionSubsystem, Layer);
 	DrawLocationMarkers(Context, MarkerData.MassEnemyMarkerLocations, EnemyColor, Layer);
-	DrawPlayers(Context, *World, ++Layer);
-	return Layer + 3;
+	DrawQuestMarkers(Context, ++Layer);
+	DrawPlayers(Context, *World, Layer + 2);
+	return Layer + 5;
 }
 
 void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
@@ -573,6 +580,20 @@ void UASMapWidget::DrawLocationMarkers(const FPaintContext& Context, const TArra
 	{
 		const FVector2D Position = Context.WorldToLocal(Location);
 		DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Position - Size * 0.5, Size, Color * Context.ColorAndOpacityTint);
+	}
+}
+
+void UASMapWidget::DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const
+{
+	const float Size = FMath::Max(2.0f, QuestMarkerSize);
+	for (const FVector& Location : GetQuestMarkerLocations())
+	{
+		const FVector2D Position = Context.WorldToLocal(Location);
+		// Both map modes share this layer: a small fixed-size yellow mark with a dark outline.
+		ASMapWidgetPrivate::DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush,
+			Position - FVector2D(Size + 2.0f) * 0.5, FVector2D(Size + 2.0f), FLinearColor(0, 0, 0, 0.85f) * Context.ColorAndOpacityTint);
+		ASMapWidgetPrivate::DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush,
+			Position - FVector2D(Size) * 0.5, FVector2D(Size), QuestMarkerColor * Context.ColorAndOpacityTint);
 	}
 }
 

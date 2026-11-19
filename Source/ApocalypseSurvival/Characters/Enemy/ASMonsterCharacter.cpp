@@ -800,7 +800,7 @@ void AASMonsterCharacter::HandleDeath()
    // 웨이브 처치 집계는 BP 오버라이드와 관계없이 항상 보고한다.
    if (AASGameMode* KillGameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
    {
-      KillGameMode->OnEnemyKilled(LastDamageKillerController.Get());
+      KillGameMode->OnEnemiesKilled(1, LastDamageKillerController.Get(), bCountsTowardNightWave);
    }
    // 보스 처치 등 추가 보고 (BP에서 오버라이드 가능)
    ReportDeathToGameMode();
