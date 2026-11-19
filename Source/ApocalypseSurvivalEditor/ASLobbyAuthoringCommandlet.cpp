@@ -24,6 +24,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/NamedSlot.h"
+#include "Components/WidgetSwitcher.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -150,6 +151,53 @@ int32 RepairLobbyNavigation()
 	return UEditorLoadingAndSavingUtils::SaveMap(World, MapPath) ? 0 : 1;
 }
 
+bool AddHubMainMenuSettings(UWidgetBlueprint* Panel)
+{
+	if (!Panel->WidgetTree->FindWidget(TEXT("SettingsButton")))
+	{
+		auto* Quit = Cast<UButton>(Panel->WidgetTree->FindWidget(TEXT("QuitGameButton")));
+		if (!Quit) return false;
+		// Locate the existing button row without replacing the designer's menu layout.
+		UWidget* QuitRow = Quit;
+		while (QuitRow->GetParent() && !QuitRow->GetParent()->IsA<UVerticalBox>()) QuitRow = QuitRow->GetParent();
+		auto* Box = Cast<UVerticalBox>(QuitRow->GetParent());
+		if (!Box) return false;
+		const int32 Index = Box->GetChildIndex(QuitRow);
+		const auto* QuitSlot = Cast<UVerticalBoxSlot>(QuitRow->Slot);
+		const FMargin Padding = QuitSlot ? QuitSlot->GetPadding() : FMargin(0,8);
+		auto* Size = Panel->WidgetTree->ConstructWidget<USizeBox>(); Size->SetHeightOverride(64);
+		if (const auto* QuitSize = Cast<USizeBox>(QuitRow)) Size->SetHeightOverride(QuitSize->GetHeightOverride());
+		auto* Button = Panel->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("SettingsButton"));
+		Button->bIsVariable = true; Button->SetStyle(Quit->GetStyle()); Size->SetContent(Button);
+		auto* Label = Panel->WidgetTree->ConstructWidget<UTextBlock>();
+		Label->SetText(FText::FromString(TEXT("설정")));
+		if (const auto* QuitLabel = Cast<UTextBlock>(Quit->GetContent()))
+		{
+			Label->SetFont(QuitLabel->GetFont()); Label->SetColorAndOpacity(QuitLabel->GetColorAndOpacity());
+		}
+		Button->SetContent(Label);
+		auto* Slot = Cast<UVerticalBoxSlot>(Box->InsertChildAt(Index,Size));
+		if (!Slot) return false;
+		Slot->SetPadding(Padding);
+	}
+	if (!Panel->WidgetTree->FindWidget(TEXT("MenuScreenSwitcher")))
+	{
+		auto* MainPage = Panel->WidgetTree->RootWidget.Get();
+		if (!MainPage) return false;
+		auto* Switcher = Panel->WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(), TEXT("MenuScreenSwitcher"));
+		Switcher->bIsVariable = true;
+		Panel->WidgetTree->RootWidget = Switcher; Switcher->AddChild(MainPage);
+	}
+	Panel->ForEachSourceWidget([Panel](UWidget* Widget)
+	{
+		if (!Panel->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()))
+			Panel->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewDeterministicGuid(Widget->GetPathName()));
+	});
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Panel);
+	FKismetEditorUtilities::CompileBlueprint(Panel);
+	return Panel->Status != BS_Error && Save(Panel);
+}
+
 int32 CreateHubMainMenu()
 {
 	const TCHAR* WidgetPath = TEXT("/Game/ApocalypseSurvival/Core/UI/FrontEnd/WBP_HubMainMenu");
@@ -195,9 +243,14 @@ int32 CreateHubMainMenu()
 		AddButton(TEXT("StartGameButton"), TEXT("게임 시작"));
 		AddButton(TEXT("QuitGameButton"), TEXT("게임 종료"));
 		AddText(TEXT("StatusText"), TEXT(""), 16, FLinearColor(.6f, .8f, .85f));
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Panel);
-		FKismetEditorUtilities::CompileBlueprint(Panel);
-		if (!Save(Panel)) return 1;
+		if (!AddHubMainMenuSettings(Panel)) return 1;
+	}
+	else
+	{
+		auto* Panel = LoadObject<UWidgetBlueprint>(nullptr, WidgetPath);
+		if (!Panel) return 1;
+		if (!Panel->WidgetTree->FindWidget(TEXT("SettingsButton")) || !Panel->WidgetTree->FindWidget(TEXT("MenuScreenSwitcher")))
+			if (!AddHubMainMenuSettings(Panel)) return 1;
 	}
 	const TCHAR* MapPath = TEXT("/Game/ApocalypseSurvival/Maps/MainMenu_Hub_Proto");
 	if (FPackageName::DoesPackageExist(MapPath)) return 0;
