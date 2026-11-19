@@ -35,7 +35,12 @@ public:
 		FASReplicatedMonsterVisualData& CurrentVisualData = Item.Agent.GetVisualDataMutable();
 		if (CurrentVisualData.HealthRatio == NewVisualData.HealthRatio
 			&& CurrentVisualData.WorldBehavior == NewVisualData.WorldBehavior
-			&& CurrentVisualData.bCombatRevealed == NewVisualData.bCombatRevealed)
+			&& CurrentVisualData.bCombatRevealed == NewVisualData.bCombatRevealed
+			&& CurrentVisualData.AttackState == NewVisualData.AttackState
+			&& CurrentVisualData.AttackSequence == NewVisualData.AttackSequence
+			&& CurrentVisualData.AttackStartServerTimeSeconds == NewVisualData.AttackStartServerTimeSeconds
+			&& CurrentVisualData.ImpactReaction == NewVisualData.ImpactReaction
+			&& CurrentVisualData.ImpactReactionSequence == NewVisualData.ImpactReactionSequence)
 		{
 			return false;
 		}

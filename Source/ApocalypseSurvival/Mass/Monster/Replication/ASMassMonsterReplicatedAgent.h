@@ -28,6 +28,18 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	UPROPERTY(Transient)
 	EASMassMonsterWorldBehavior WorldBehavior = EASMassMonsterWorldBehavior::DayTerritory;
 
+	/** 클라이언트가 현재 공격 표현 단계를 복원하기 위한 최소 상태다. */
+	UPROPERTY(Transient)
+	EASMassMonsterAttackState AttackState = EASMassMonsterAttackState::Ready;
+
+	/** 공격 한 회마다 증가한다. 같은 상태에서 연속 공격해도 새 이벤트를 구분한다. */
+	UPROPERTY(Transient)
+	uint8 AttackSequence = 0;
+
+	/** 서버 기준 공격 시작 시각. 늦게 수신한 애니메이션의 재생 위치를 보정한다. */
+	UPROPERTY(Transient)
+	float AttackStartServerTimeSeconds = 0.0f;
+
 	/** 마지막으로 서버가 실제 제어 반응을 적용한 종류. 클라이언트 표현 전용이다. */
 	UPROPERTY(Transient)
 	EASResolvedHitReaction ImpactReaction = EASResolvedHitReaction::VisualOnly;

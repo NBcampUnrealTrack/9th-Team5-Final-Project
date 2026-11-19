@@ -132,6 +132,7 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 			Projectile->InitializeProjectile(RuntimeStats[EntityIt].AttackPower * DealtMultiplier, EntityLocation, Direction,
 				Config.RangedProjectileSpeed, Config.RangedProjectileMaxRange, ImpactContext);
 			Projectile->FinishSpawning(SpawnTransform);
+			Combat.BeginAttack(EASMassMonsterAttackState::Executing, CurrentTime, CurrentTime);
 			Combat.NextAttackTimeSeconds = CurrentTime + Config.AttackCooldown;
 			Combat.AttackState = EASMassMonsterAttackState::Recovering;
 		}

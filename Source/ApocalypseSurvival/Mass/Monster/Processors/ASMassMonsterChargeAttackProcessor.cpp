@@ -175,8 +175,10 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 
 				ChargeRuntime.LockedDirection = Direction;
 				ChargeRuntime.DistanceTraveled = 0.0f;
-				Combat.PhaseEndTimeSeconds = CurrentTime + Config.ChargeWindupDuration;
-				Combat.AttackState = EASMassMonsterAttackState::Windup;
+				Combat.BeginAttack(
+					EASMassMonsterAttackState::Windup,
+					CurrentTime,
+					CurrentTime + Config.ChargeWindupDuration);
 				HitTargetsByEntity.Remove(Entity);
 				Transform.SetRotation(Direction.Rotation().Quaternion());
 				ASMassMonsterCharge::SpawnIndicator(*World, Config, Transform.GetLocation(), Direction);

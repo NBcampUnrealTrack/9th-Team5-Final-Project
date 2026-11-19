@@ -223,10 +223,12 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 				MeleeRuntime.AttackOrigin = SourceLocation;
 				MeleeRuntime.LockedTarget = TargetSnapshot.Handle;
 				MeleeRuntime.LockedDirection = CurrentDirection.IsNearlyZero() ? DesiredDirection : CurrentDirection;
-				Combat.PhaseEndTimeSeconds = CurrentTime + MeleeConfig.WindupDuration;
-				Combat.AttackState = MeleeConfig.WindupDuration > 0.0f
-					? EASMassMonsterAttackState::Windup
-					: EASMassMonsterAttackState::Executing;
+				Combat.BeginAttack(
+					MeleeConfig.WindupDuration > 0.0f
+						? EASMassMonsterAttackState::Windup
+						: EASMassMonsterAttackState::Executing,
+					CurrentTime,
+					CurrentTime + MeleeConfig.WindupDuration);
 				break;
 			}
 

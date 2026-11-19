@@ -129,8 +129,10 @@ void UASMassMonsterSuicideAttackProcessor::Execute(FMassEntityManager& EntityMan
 					continue;
 				}
 
-				Combat.PhaseEndTimeSeconds = CurrentTime + Config.SuicideWindupDuration;
-				Combat.AttackState = EASMassMonsterAttackState::Windup;
+				Combat.BeginAttack(
+					EASMassMonsterAttackState::Windup,
+					CurrentTime,
+					CurrentTime + Config.SuicideWindupDuration);
 				ASMassMonsterSuicide::SpawnIndicator(*World, Config,
 					Transforms[EntityIt].GetTransform().GetLocation());
 				continue;

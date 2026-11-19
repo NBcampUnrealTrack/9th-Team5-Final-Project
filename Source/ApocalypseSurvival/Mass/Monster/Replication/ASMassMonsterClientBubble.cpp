@@ -107,18 +107,20 @@ void FASMassMonsterClientBubbleHandler::QueueInterpolationSnapshot(const FMassEn
 	}
 
 	const FReplicatedAgentPositionYawData& PositionYaw = Agent.GetReplicatedPositionYawData();
+	const bool bDead = Agent.GetVisualData().HealthRatio == 0;
 	const bool bPositionChanged = !PositionYaw.GetPosition().Equals(
 		Interpolation->TargetLocation, PositionSnapshotTolerance);
 	const bool bYawChanged = FMath::Abs(FMath::FindDeltaAngleRadians(
 		Interpolation->TargetYawRadians, PositionYaw.GetYaw())) > YawSnapshotToleranceRadians;
-	if (!bPositionChanged && !bYawChanged)
+	if (!bDead && !bPositionChanged && !bYawChanged)
 	{
 		return;
 	}
 
 	FTransform& CurrentTransform = TransformFragment->GetMutableTransform();
 	const float CorrectionDistance = FVector::Dist(CurrentTransform.GetLocation(), PositionYaw.GetPosition());
-	if (!Interpolation->bInitialized || CorrectionDistance >= TeleportSnapDistance)
+	// 사망 클립을 시작하는 프레임에는 서버의 마지막 좌표를 사용한다.
+	if (bDead || !Interpolation->bInitialized || CorrectionDistance >= TeleportSnapDistance)
 	{
 		CurrentTransform.SetLocation(PositionYaw.GetPosition());
 		CurrentTransform.SetRotation(FQuat(FVector::UpVector, PositionYaw.GetYaw()));
@@ -173,6 +175,20 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 		{
 			TemporaryVisual->HitFlashTimeRemaining = ClientHitFlashDuration;
 		}
+	}
+	if (FASMassMonsterCombatFragment* Combat =
+		EntityView.GetFragmentDataPtr<FASMassMonsterCombatFragment>())
+	{
+		Combat->AttackState = VisualData.AttackState;
+		Combat->AttackSequence = VisualData.AttackSequence;
+		Combat->AttackStartTimeSeconds = VisualData.AttackStartServerTimeSeconds;
+	}
+
+	if (FASMassMonsterHitReactionFragment* HitReaction =
+		EntityView.GetFragmentDataPtr<FASMassMonsterHitReactionFragment>())
+	{
+		HitReaction->Reaction = VisualData.ImpactReaction;
+		HitReaction->ReactionSequence = VisualData.ImpactReactionSequence;
 	}
 }
 #endif

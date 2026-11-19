@@ -71,9 +71,11 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 		VisualData.bCombatRevealed = Combats[EntityIndex].AttackState != EASMassMonsterAttackState::Ready
 			|| CurrentTime < Healths[EntityIndex].PlayerDamageRevealEndTimeSeconds;
 		VisualData.WorldBehavior = Behaviors[EntityIndex].WorldBehavior;
-		VisualData.ImpactReaction = HitReactions[EntityIndex].IsControlActive(CurrentTime)
-			? HitReactions[EntityIndex].Reaction
-			: EASResolvedHitReaction::VisualOnly;
+		VisualData.AttackState = Combats[EntityIndex].AttackState;
+		VisualData.AttackSequence = Combats[EntityIndex].AttackSequence;
+		VisualData.AttackStartServerTimeSeconds = static_cast<float>(Combats[EntityIndex].AttackStartTimeSeconds);
+		// Sequence와 마지막 반응 종류를 함께 보내 짧은 제어 반응이 복제 주기 사이에 끝나도 이벤트를 잃지 않는다.
+		VisualData.ImpactReaction = HitReactions[EntityIndex].Reaction;
 		VisualData.ImpactReactionSequence = HitReactions[EntityIndex].ReactionSequence;
 		return VisualData;
 	};

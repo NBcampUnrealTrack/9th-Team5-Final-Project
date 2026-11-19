@@ -7,6 +7,8 @@
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MassCommonFragments.h"
+#include "MassCommonTypes.h"
+#include "MassNavigationProcessors.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
 #include "Mass/Monster/Processors/ASMassMonsterTemporaryVisualProcessor.h"
@@ -99,6 +101,9 @@ UASMassMonsterVisualizationProcessor::UASMassMonsterVisualizationProcessor()
 	bAutoRegisterWithProcessingPhases = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
 	bRequiresGameThreadExecution = true;
+	// Actor 대여와 ISM 전환에도 이동·분리·지면 높이 보정이 끝난 위치를 사용한다.
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Movement);
+	ExecutionOrder.ExecuteAfter.Add(UMassNavigationSmoothHeightProcessor::StaticClass()->GetFName());
 }
 
 void UASMassMonsterVisualizationProcessor::ConfigureQueries(

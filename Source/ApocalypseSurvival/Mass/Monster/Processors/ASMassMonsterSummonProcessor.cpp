@@ -142,8 +142,10 @@ void UASMassMonsterSummonProcessor::Execute(FMassEntityManager& EntityManager, F
 
 				SummonRuntime.LockedTarget = Targets[EntityIt].PrimaryTarget;
 				SummonRuntime.LockedTargetLocation = Targets[EntityIt].CachedPrimaryTargetLocation;
-				Combat.PhaseEndTimeSeconds = CurrentTime + Config.SummonWindupDuration;
-				Combat.AttackState = EASMassMonsterAttackState::Windup;
+				Combat.BeginAttack(
+					EASMassMonsterAttackState::Windup,
+					CurrentTime,
+					CurrentTime + Config.SummonWindupDuration);
 				continue;
 			}
 

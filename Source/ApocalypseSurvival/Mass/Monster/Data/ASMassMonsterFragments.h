@@ -129,7 +129,18 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterCombatFragment : public FMassFragmen
 
 	double NextAttackTimeSeconds = 0.0;
 	double PhaseEndTimeSeconds = 0.0;
+	double AttackStartTimeSeconds = 0.0;
 	EASMassMonsterAttackState AttackState = EASMassMonsterAttackState::Ready;
+	uint8 AttackSequence = 0;
+
+	/** 공격 한 회를 시작하고 원격 Presentation이 구분할 Sequence와 서버 시작 시간을 기록한다. */
+	void BeginAttack(EASMassMonsterAttackState InitialState, double CurrentTimeSeconds, double InitialPhaseEndTimeSeconds)
+	{
+		AttackState = InitialState;
+		AttackStartTimeSeconds = CurrentTimeSeconds;
+		PhaseEndTimeSeconds = InitialPhaseEndTimeSeconds;
+		++AttackSequence;
+	}
 };
 
 /**

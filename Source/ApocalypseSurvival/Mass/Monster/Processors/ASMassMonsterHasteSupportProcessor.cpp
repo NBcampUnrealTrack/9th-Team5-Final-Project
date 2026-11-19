@@ -129,8 +129,10 @@ void UASMassMonsterHasteSupportProcessor::Execute(FMassEntityManager& EntityMana
 					continue;
 				}
 
-				Combat.PhaseEndTimeSeconds = CurrentTime + Config.HasteWindupDuration;
-				Combat.AttackState = EASMassMonsterAttackState::Windup;
+				Combat.BeginAttack(
+					EASMassMonsterAttackState::Windup,
+					CurrentTime,
+					CurrentTime + Config.HasteWindupDuration);
 				ASMassMonsterHaste::SpawnIndicator(*World, Config,
 					Transforms[EntityIt].GetTransform().GetLocation());
 				continue;
