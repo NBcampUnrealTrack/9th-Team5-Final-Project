@@ -370,6 +370,12 @@ void UASHumanoidBossComboAbility::TickExecution()
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
 	if (!Monster || Monster->IsDead() || !Target.IsValid()) { FinishPattern(true); return; }
 	const float Elapsed = Now() - StartTime;
+	if (Execution == EExecution::Guard && Now() >= ResumePursuit)
+	{
+		const FVector Direction = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+		if (!Direction.IsNearlyZero())
+			Facing = FMath::RInterpConstantTo(Facing.Rotation(), Direction.Rotation(), 0.03f, 360.0f).Vector();
+	}
 	Monster->SetActorRotation(Facing.Rotation());
 	if (Execution == EExecution::Dodge) { if (Elapsed >= Config.DodgeDuration) FinishPattern(false); return; }
 	if (Execution == EExecution::Jump) { TickJump(Elapsed); return; }

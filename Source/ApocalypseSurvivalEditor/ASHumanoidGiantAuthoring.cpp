@@ -1,6 +1,15 @@
 #include "ASHumanoidGiantAuthoring.h"
 
 #include "Animation/AnimBlueprint.h"
+#include "Animation/Skeleton.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimData/AnimDataModel.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Engine/SkeletalMeshSocket.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/BlendSpace.h"
 #include "AnimGraphNode_BlendSpacePlayer.h"
@@ -182,4 +191,188 @@ int32 AuthorHumanoidGiant(const FString& Base, UBlueprint* Boss, UASMonsterDefin
 	if (Boss->Status == BS_Error || !SaveGiantAsset(Boss)) return 1;
 	UE_LOG(LogTemp, Display, TEXT("GIANT_PRESET_READY: 2.2x mannequin, greatsword, locomotion, two attacks"));
 	return 0;
+}
+
+
+int32 PrepareHumanoidMechatitanSkeleton()
+{
+	auto* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FAB/Mechatitan/Character/SK_Mechatitan.SK_Mechatitan"));
+	auto* Skeleton = LoadObject<USkeleton>(nullptr, TEXT("/Game/FAB/Mechatitan/Character/SKEL_Mechatitan.SKEL_Mechatitan"));
+	auto* Manny = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ContentPack/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+	if (!Mesh || !Skeleton || !Manny) return 1;
+	if (!Skeleton->FindSocket(TEXT("HandGrip_R")))
+	{
+		const auto* SourceSocket = Manny->GetSkeleton()->FindSocket(TEXT("HandGrip_R"));
+		if (!SourceSocket) return 1;
+		auto ComponentPose = [](const FReferenceSkeleton& Ref)
+		{
+			TArray<FTransform> Pose; Pose.SetNum(Ref.GetNum());
+			for (int32 Index = 0; Index < Ref.GetNum(); ++Index)
+			{
+				Pose[Index] = Ref.GetRefBonePose()[Index];
+				if (Ref.GetParentIndex(Index) != INDEX_NONE) Pose[Index] *= Pose[Ref.GetParentIndex(Index)];
+			}
+			return Pose;
+		};
+		const auto Source = ComponentPose(Manny->GetRefSkeleton()); const auto Target = ComponentPose(Mesh->GetRefSkeleton());
+		const int32 SH = Manny->GetRefSkeleton().FindBoneIndex(TEXT("hand_r")), TH = Mesh->GetRefSkeleton().FindBoneIndex(TEXT("hand_r"));
+		const int32 SF = Manny->GetRefSkeleton().FindBoneIndex(TEXT("middle_01_r")), TF = Mesh->GetRefSkeleton().FindBoneIndex(TEXT("middle_01_r"));
+		if (SH == INDEX_NONE || TH == INDEX_NONE || SF == INDEX_NONE || TF == INDEX_NONE) return 1;
+		const float PalmScale = Target[TF].GetRelativeTransform(Target[TH]).GetTranslation().Size() / FMath::Max(0.01f, Source[SF].GetRelativeTransform(Source[SH]).GetTranslation().Size());
+		const FQuat Frame = Target[TH].GetRotation().Inverse() * Source[SH].GetRotation();
+		auto* Socket = NewObject<USkeletalMeshSocket>(Skeleton); Socket->SocketName = TEXT("HandGrip_R"); Socket->BoneName = TEXT("hand_r");
+		Socket->RelativeLocation = Frame.RotateVector(SourceSocket->RelativeLocation * PalmScale);
+		Socket->RelativeRotation = (Frame * SourceSocket->RelativeRotation.Quaternion()).Rotator();
+		Skeleton->Sockets.Add(Socket);
+		UE_LOG(LogTemp, Display, TEXT("MECHATITAN_PALM Scale=%f Location=%s Rotation=%s"), PalmScale, *Socket->RelativeLocation.ToString(), *Socket->RelativeRotation.ToString());
+	}
+	Skeleton->RegisterSlotNode(TEXT("DefaultSlot"));
+	Mesh->SetSkeleton(Skeleton);
+	return SaveGiantAsset(Skeleton) && SaveGiantAsset(Mesh) ? 0 : 1;
+}
+
+int32 ApplyHumanoidMechatitanRetarget(const FString& Base)
+{
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *(FPaths::ProjectSavedDir() / TEXT("MechatitanRetargetMap.txt")))) return 1;
+	TMap<UObject*, UObject*> Replacements;
+	TArray<TPair<UAnimBlueprint*, UAnimBlueprint*>> AnimationBlueprints;
+	for (const auto& Line : Lines)
+	{
+		FString OldPath, NewPath;
+		if (!Line.Split(TEXT("\t"), &OldPath, &NewPath) || !OldPath.StartsWith(Base) || !NewPath.StartsWith(TEXT("/Game/FAB/Mechatitan/BossRetarget/"))) return 1;
+		auto* Old = LoadObject<UObject>(nullptr, *OldPath); auto* New = LoadObject<UObject>(nullptr, *NewPath);
+		if (!Old || !New) return 1;
+		Replacements.Add(Old, New);
+		if (auto* OldBP = Cast<UAnimBlueprint>(Old))
+		{
+			auto* NewBP = Cast<UAnimBlueprint>(New);
+			if (!NewBP || !OldBP->GeneratedClass || !NewBP->GeneratedClass) return 1;
+			AnimationBlueprints.Emplace(OldBP, NewBP);
+		}
+	}
+	auto* TargetSkeleton = LoadObject<USkeleton>(nullptr, TEXT("/Game/FAB/Mechatitan/Character/SKEL_Mechatitan.SKEL_Mechatitan"));
+	if (!TargetSkeleton) return 1;
+	for (const auto& Pair : AnimationBlueprints)
+	{
+		auto* NewBP = Pair.Value;
+		NewBP->TargetSkeleton = TargetSkeleton;
+		FArchiveReplaceObjectRef<UObject> Archive(NewBP, Replacements, EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(NewBP);
+		FKismetEditorUtilities::CompileBlueprint(NewBP);
+		if (NewBP->Status == BS_Error || !SaveGiantAsset(NewBP)) return 1;
+		Replacements.Add(Pair.Key->GeneratedClass, NewBP->GeneratedClass);
+	}
+	auto& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	Registry.SearchAllAssets(true);
+	TArray<FAssetData> Assets; Registry.GetAssetsByPath(*Base.LeftChop(1), Assets, true);
+	int32 Updated = 0;
+	for (const auto& Data : Assets)
+	{
+		auto* Asset = Data.GetAsset();
+		if (!Asset || Asset->IsA<UAnimationAsset>() || Asset->IsA<UAnimBlueprint>()) continue;
+		int64 Count = 0;
+		auto Replace = [&](UObject* Object)
+		{
+			if (!Object) return;
+			FArchiveReplaceObjectRef<UObject> Archive(Object, Replacements, EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+			Count += Archive.GetCount();
+		};
+		Replace(Asset);
+		if (auto* BP = Cast<UBlueprint>(Asset))
+		{
+			if (BP->GeneratedClass) Replace(BP->GeneratedClass->GetDefaultObject());
+			if (BP->SimpleConstructionScript) for (USCS_Node* Node : BP->SimpleConstructionScript->GetAllNodes()) Replace(Node->ComponentTemplate);
+			if (Count > 0) FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+		}
+		if (Count <= 0) continue;
+		if (!SaveGiantAsset(Asset)) return 1;
+		++Updated;
+	}
+	UE_LOG(LogTemp, Display, TEXT("MECHATITAN_RETARGET_APPLIED Animations=%d UpdatedAssets=%d"), Lines.Num(), Updated);
+	return Updated > 0 ? 0 : 1;
+}
+
+
+int32 RestoreHumanoidMechatitanFingerAnimation()
+{
+	FPackageName::RegisterMountPoint(TEXT("/MechatitanFingerBackup/"), FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MechatitanFingerPoseBackup/")));
+	auto* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FAB/Mechatitan/Character/SK_Mechatitan.SK_Mechatitan"));
+	if (!Mesh || !Mesh->GetSkeleton()) return 1;
+	const auto& Ref = Mesh->GetRefSkeleton(); const auto& SkeletonRef = Mesh->GetSkeleton()->GetReferenceSkeleton();
+	auto IsFinger = [](FName Name)
+	{
+		const FString Bone = Name.ToString();
+		return Bone.StartsWith(TEXT("thumb")) || Bone.StartsWith(TEXT("index")) || Bone.StartsWith(TEXT("middle")) || Bone.StartsWith(TEXT("ring")) || Bone.StartsWith(TEXT("pinky"));
+	};
+	auto& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get(); Registry.SearchAllAssets(true);
+	TArray<FAssetData> Assets; Registry.GetAssetsByPath(TEXT("/Game/FAB/Mechatitan/BossRetarget/Final/Animations"), Assets, true);
+	TArray<UAnimSequence*> Clips;
+	for (const auto& Asset : Assets)
+	{
+		if (auto* Clip = Cast<UAnimSequence>(Asset.GetAsset()))
+		{
+			if (Clip->GetSkeleton() != Mesh->GetSkeleton() || Clip->GetAdditiveAnimType() != AAT_None) return 1;
+			Clips.Add(Clip);
+		}
+	}
+	int32 Updated = 0;
+	for (auto* Clip : Clips)
+	{
+		auto* Backup = LoadObject<UAnimSequence>(nullptr, *(FString(TEXT("/MechatitanFingerBackup/")) + Clip->GetName() + TEXT(".") + Clip->GetName()));
+		if (!Backup || Backup->GetDataModel()->GetNumberOfKeys() != Clip->GetDataModel()->GetNumberOfKeys() || !FMath::IsNearlyEqual(Backup->GetPlayLength(), Clip->GetPlayLength(), 0.0001)) return 1;
+		const double Length = Clip->GetPlayLength();
+		TArray<FTransform> BodyBefore;
+		for (int32 Index = 0; Index < SkeletonRef.GetNum(); ++Index)
+		{
+			if (IsFinger(SkeletonRef.GetBoneName(Index))) continue;
+			for (const double Fraction : {0.0, 0.5})
+			{
+				FTransform& Pose = BodyBefore.AddDefaulted_GetRef();
+				Clip->GetBoneTransform(Pose, FSkeletonPoseBoneIndex(Index), FAnimExtractContext(Length * Fraction, false), true);
+			}
+		}
+		auto& Controller = Clip->GetController(); Controller.OpenBracket(FText::FromString(TEXT("Restore original Mechatitan finger animation")), false);
+		for (int32 Index = 0; Index < Ref.GetNum(); ++Index)
+		{
+			const FName Name = Ref.GetBoneName(Index); if (!IsFinger(Name)) continue;
+			if (!Backup->GetDataModel()->IsValidBoneTrackName(Name))
+			{
+				if (Clip->GetDataModel()->IsValidBoneTrackName(Name) && !Controller.RemoveBoneTrack(Name, false)) { Controller.CloseBracket(false); return 1; }
+				continue;
+			}
+			if (!Clip->GetDataModel()->IsValidBoneTrackName(Name) && !Controller.AddBoneCurve(Name, false)) { Controller.CloseBracket(false); return 1; }
+			TArray<FTransform> OriginalKeys; Backup->GetDataModel()->GetBoneTrackTransforms(Name, OriginalKeys);
+			TArray<FVector3f> Positions, Scales; TArray<FQuat4f> Rotations;
+			for (const auto& Pose : OriginalKeys) { Positions.Add(FVector3f(Pose.GetTranslation())); Rotations.Add(FQuat4f(Pose.GetRotation())); Scales.Add(FVector3f(Pose.GetScale3D())); }
+			if (!Controller.SetBoneTrackKeys(Name, Positions, Rotations, Scales, false)) { Controller.CloseBracket(false); return 1; }
+		}
+		Controller.CloseBracket(false);
+		int32 Sample = 0;
+		for (int32 Index = 0; Index < SkeletonRef.GetNum(); ++Index)
+		{
+			if (IsFinger(SkeletonRef.GetBoneName(Index))) continue;
+			for (const double Fraction : {0.0, 0.5})
+			{
+				FTransform Pose; Clip->GetBoneTransform(Pose, FSkeletonPoseBoneIndex(Index), FAnimExtractContext(Length * Fraction, false), true);
+				if (!Pose.Equals(BodyBefore[Sample++], 0.001f)) return 1;
+			}
+		}
+		for (int32 Index = 0; Index < SkeletonRef.GetNum(); ++Index)
+		{
+			if (!IsFinger(SkeletonRef.GetBoneName(Index))) continue;
+			for (const double Fraction : {0.0, 0.5})
+			{
+				FTransform Actual, Expected;
+				Clip->GetBoneTransform(Actual, FSkeletonPoseBoneIndex(Index), FAnimExtractContext(Length * Fraction, false), true);
+				Backup->GetBoneTransform(Expected, FSkeletonPoseBoneIndex(Index), FAnimExtractContext(Length * Fraction, false), true);
+				if (!Actual.Equals(Expected, 0.001f)) return 1;
+			}
+		}
+		if (!FMath::IsNearlyEqual(Clip->GetPlayLength(), Length, 0.0001) || !SaveGiantAsset(Clip)) return 1;
+		++Updated;
+		if (Updated % 20 == 0) UE_LOG(LogTemp, Display, TEXT("MECHATITAN_FINGER_ANIMATION Progress=%d/%d"), Updated, Clips.Num());
+	}
+	UE_LOG(LogTemp, Display, TEXT("MECHATITAN_FINGER_ANIMATION_RESTORED Clips=%d NonFingerMotionPreserved=1"), Updated);
+	return Updated > 0 ? 0 : 1;
 }

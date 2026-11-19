@@ -57,3 +57,17 @@
 3. `ExecuteTelegraphedPattern`에 실제 공격을 구현합니다.
 4. 선딜은 0초보다 길게 설정합니다. 공통 기반에서 서버가 예고를 생성하고 타격·취소·사망 시 제거합니다.
 5. 원형·부채꼴·사각형·고리 형태는 기존 `ASMonsterAttackIndicatorActor`를 사용합니다.
+
+
+## 에셋 위치
+
+- 보스 Blueprint: Characters/Enemy/HumanoidBoss/BP_HumanoidBoss
+- 몬스터 정의: Data/Enemy/Definitions/DA_HumanoidBoss
+- 패턴 설정: Data/Enemy/PatternSets/DA_PatternSet_HumanoidBoss
+- 공격 GA: GAS/Characters/Enemy/Abilities/HumanoidBoss
+- StateTree: Characters/Enemy/StateTree/ST_Combat_HumanoidBoss
+- 애니메이션: Characters/Enemy/HumanoidBoss/Animations. 특수 모션은 Specials, 도약 곡선은 Curves 하위에 둔다.
+- Asset170 원본과 FAB의 Mechatitan 전용 리타겟 모션은 기존 위치를 유지한다.
+- 이전 경로는 DefaultEngine.ini의 정확한 PackageRedirects로 새 위치에 연결한다. 과거 제작 도구·로컬 스크립트도 같은 에셋을 사용한다. 이동 목록은 asset_locations.json이다. organize_assets.py는 이번 이동용이며 재실행하지 않는다.
+
+- 최적화된 FAB/Mechatitan 공유 파일 목록은 mechatitan_runtime_assets.json이다. 현재 153개 에셋이며, 데모·제작용 리그·미사용 복사 모션 및 원본 이미지/FBX는 포함하지 않는다.

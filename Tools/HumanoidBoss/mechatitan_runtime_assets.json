@@ -1,0 +1,618 @@
+{
+  "description": "Current Mechatitan boss and Saw Sword asset dependencies; includes externally referenced compatibility montage.",
+  "files": [
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_ABP_HumanoidGiant_Phases.uasset",
+      "bytes": 125825
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_BL_Seq.uasset",
+      "bytes": 4808
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_BL_Seq_Clip0.uasset",
+      "bytes": 330203
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_BR_Seq.uasset",
+      "bytes": 4808
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_BR_Seq_Clip0.uasset",
+      "bytes": 268858
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_L_Seq.uasset",
+      "bytes": 4802
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_L_Seq_Clip0.uasset",
+      "bytes": 275667
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_R_Seq.uasset",
+      "bytes": 4802
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Dodge_01_R_Seq_Clip0.uasset",
+      "bytes": 262035
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Turn-in-place_L_Seq.uasset",
+      "bytes": 5094
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Turn-in-place_L_Seq_Clip0.uasset",
+      "bytes": 288709
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Turn-in-place_R_Seq.uasset",
+      "bytes": 5094
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H-B_Turn-in-place_R_Seq_Clip0.uasset",
+      "bytes": 280933
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_01_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_01_Seq_Clip0.uasset",
+      "bytes": 1088937
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_03_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_03_Seq_Clip0.uasset",
+      "bytes": 837833
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_04_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_04_Seq_Clip0.uasset",
+      "bytes": 1210537
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_06_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_06_Seq_Clip0.uasset",
+      "bytes": 967337
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_08_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_08_Seq_Clip0.uasset",
+      "bytes": 1028137
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_09_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_09_Seq_Clip0.uasset",
+      "bytes": 1133321
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_Charge_03_Seq.uasset",
+      "bytes": 4826
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_Charge_03_Seq_Clip0.uasset",
+      "bytes": 967308
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_Charge_Begin_Seq.uasset",
+      "bytes": 4918
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_Charge_Begin_Seq_Clip0.uasset",
+      "bytes": 252958
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_Charge_Loop_Seq.uasset",
+      "bytes": 4838
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_1H_Attack_Charge_Loop_Seq_Clip0.uasset",
+      "bytes": 468279
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H-B_Turn-in-place_L_Seq.uasset",
+      "bytes": 5094
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H-B_Turn-in-place_L_Seq_Clip0.uasset",
+      "bytes": 413125
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H-B_Turn-in-place_R_Seq.uasset",
+      "bytes": 5094
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H-B_Turn-in-place_R_Seq_Clip0.uasset",
+      "bytes": 280933
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_01_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_01_Seq_Clip0.uasset",
+      "bytes": 1011667
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_02_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_02_Seq_Clip0.uasset",
+      "bytes": 1149747
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_03_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_03_Seq_Clip0.uasset",
+      "bytes": 1332147
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_05_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_05_Seq_Clip0.uasset",
+      "bytes": 689267
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_06_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_06_Seq_Clip0.uasset",
+      "bytes": 926739
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_08_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_08_Seq_Clip0.uasset",
+      "bytes": 926675
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_09_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_09_Seq_Clip0.uasset",
+      "bytes": 1034835
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_12_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_12_Seq_Clip0.uasset",
+      "bytes": 439433
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_13_Seq_Clip0.uasset",
+      "bytes": 566963
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Charge_03_Seq.uasset",
+      "bytes": 4826
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Charge_03_Seq_Clip0.uasset",
+      "bytes": 550284
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Charge_Begin_Seq.uasset",
+      "bytes": 4918
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Charge_Begin_Seq_Clip0.uasset",
+      "bytes": 178311
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Charge_Loop_Seq.uasset",
+      "bytes": 4838
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Charge_Loop_Seq_Clip0.uasset",
+      "bytes": 302048
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Plunge_01_Begin_Seq.uasset",
+      "bytes": 4862
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Plunge_01_Begin_Seq_Clip0.uasset",
+      "bytes": 201342
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Plunge_01_Landing_Seq.uasset",
+      "bytes": 4874
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Plunge_01_Landing_Seq_Clip0.uasset",
+      "bytes": 563179
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Plunge_01_Loop_Seq.uasset",
+      "bytes": 4856
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Attack_Plunge_01_Loop_Seq_Clip0.uasset",
+      "bytes": 296183
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Guard_Begin_Seq.uasset",
+      "bytes": 4796
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Guard_Begin_Seq_Clip0.uasset",
+      "bytes": 220956
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Guard_End_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_2H_Guard_End_Seq_Clip0.uasset",
+      "bytes": 224727
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Charge1H_Frames0_40.uasset",
+      "bytes": 5132
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Charge1H_Frames0_40_Clip0.uasset",
+      "bytes": 613182
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Charge1H_Recovery40_End.uasset",
+      "bytes": 5088
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Charge1H_Recovery40_End_Clip0.uasset",
+      "bytes": 613198
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_GiantGreatsword_Slash.uasset",
+      "bytes": 7392
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_1H_Attack_01.uasset",
+      "bytes": 7251
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_1H_Attack_01_Clip0.uasset",
+      "bytes": 1088945
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_1H_Attack_02.uasset",
+      "bytes": 7251
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_1H_Attack_02_Clip0.uasset",
+      "bytes": 837844
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_1H_Attack_03.uasset",
+      "bytes": 7251
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_1H_Attack_03_Clip0.uasset",
+      "bytes": 837841
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_2H_Attack_01.uasset",
+      "bytes": 7198
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_2H_Attack_01_Clip0.uasset",
+      "bytes": 1011675
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_2H_Attack_02.uasset",
+      "bytes": 7198
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_2H_Attack_02_Clip0.uasset",
+      "bytes": 1149755
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_PhaseTransition.uasset",
+      "bytes": 5240
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_PhaseTransition_Clip0.uasset",
+      "bytes": 246726
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Giant_PhaseTransition_Clip1.uasset",
+      "bytes": 467056
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Guard_Break_Stun_Seq.uasset",
+      "bytes": 4808
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Guard_Break_Stun_Seq_Clip0.uasset",
+      "bytes": 830033
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Guard_Hit_01_Seq.uasset",
+      "bytes": 4784
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Guard_Hit_01_Seq_Clip0.uasset",
+      "bytes": 217779
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_SpiderCharge_2H_Action.uasset",
+      "bytes": 5144
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Stun_End_2H-B_Seq.uasset",
+      "bytes": 4790
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Stun_End_2H-B_Seq_Clip0.uasset",
+      "bytes": 701276
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Stun_Loop_Seq.uasset",
+      "bytes": 4766
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_AM_Stun_Loop_Seq_Clip0.uasset",
+      "bytes": 675136
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_BS_Giant_1H_B_Directional.uasset",
+      "bytes": 32768
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_BS_Giant_2H_B_Directional.uasset",
+      "bytes": 32768
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_BS_Giant_Guard.uasset",
+      "bytes": 32754
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Idle_Seq.uasset",
+      "bytes": 460609
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Jog_BL_Seq.uasset",
+      "bytes": 229177
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Jog_BR_Seq.uasset",
+      "bytes": 229177
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Jog_B_Seq.uasset",
+      "bytes": 229170
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Jog_L_Seq.uasset",
+      "bytes": 229170
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Jog_R_Seq.uasset",
+      "bytes": 229170
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Run_Seq.uasset",
+      "bytes": 280584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Walk_BL_Seq.uasset",
+      "bytes": 294591
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Walk_BR_Seq.uasset",
+      "bytes": 294591
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Walk_B_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Walk_F_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Walk_L_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_1H-B_Walk_R_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Idle_Seq.uasset",
+      "bytes": 460609
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Jog_BL_Seq.uasset",
+      "bytes": 229177
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Jog_BR_Seq.uasset",
+      "bytes": 229177
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Jog_B_Seq.uasset",
+      "bytes": 229170
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Jog_L_Seq.uasset",
+      "bytes": 229170
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Jog_R_Seq.uasset",
+      "bytes": 229170
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Run_Seq.uasset",
+      "bytes": 205800
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Walk_BL_Seq.uasset",
+      "bytes": 294591
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Walk_BR_Seq.uasset",
+      "bytes": 294591
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Walk_B_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Walk_F_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Walk_L_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_2H-B_Walk_R_Seq.uasset",
+      "bytes": 294584
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Idle_Seq.uasset",
+      "bytes": 460373
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Jog_BL_Seq.uasset",
+      "bytes": 229189
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Jog_BR_Seq.uasset",
+      "bytes": 229189
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Jog_B_Seq.uasset",
+      "bytes": 229182
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Jog_F_Seq.uasset",
+      "bytes": 229182
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Jog_L_Seq.uasset",
+      "bytes": 229182
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Jog_R_Seq.uasset",
+      "bytes": 229182
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Walk_BL_Seq.uasset",
+      "bytes": 294603
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Walk_BR_Seq.uasset",
+      "bytes": 294603
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Walk_B_Seq.uasset",
+      "bytes": 294596
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Walk_F_Seq.uasset",
+      "bytes": 294596
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Walk_L_Seq.uasset",
+      "bytes": 294596
+    },
+    {
+      "path": "FAB/Mechatitan/BossRetarget/Final/Animations/MT_Giant170_Guard_Walk_R_Seq.uasset",
+      "bytes": 294596
+    },
+    {
+      "path": "FAB/Mechatitan/Character/SKEL_Mechatitan.uasset",
+      "bytes": 27802
+    },
+    {
+      "path": "FAB/Mechatitan/Character/SK_Mechatitan.uasset",
+      "bytes": 12782455
+    },
+    {
+      "path": "FAB/Mechatitan/Materials/MI_Mechatitan.uasset",
+      "bytes": 17214
+    },
+    {
+      "path": "FAB/Mechatitan/Materials/M_Mechatitan.uasset",
+      "bytes": 33844
+    },
+    {
+      "path": "FAB/Mechatitan/Rigs/PA_Mechatitan.uasset",
+      "bytes": 303145
+    },
+    {
+      "path": "FAB/Mechatitan/Textures/T_MechanicalTitan_low_MechanicalTitan_BaseColor.uasset",
+      "bytes": 43618518
+    },
+    {
+      "path": "FAB/Mechatitan/Textures/T_MechanicalTitan_low_MechanicalTitan_Emissive.uasset",
+      "bytes": 34875
+    },
+    {
+      "path": "FAB/Mechatitan/Textures/T_MechanicalTitan_low_MechanicalTitan_Normal.uasset",
+      "bytes": 53503404
+    },
+    {
+      "path": "FAB/Mechatitan/Textures/T_MechanicalTitan_low_MechanicalTitan_OcclusionRoughnessMetallic.uasset",
+      "bytes": 40534823
+    },
+    {
+      "path": "FAB/Mechatitan/Textures/Mask/T_MaskRGB.uasset",
+      "bytes": 53554791
+    },
+    {
+      "path": "FAB/Mechatitan/Weapons/SawSword/M_SawSword.uasset",
+      "bytes": 7212
+    },
+    {
+      "path": "FAB/Mechatitan/Weapons/SawSword/SM_BossSawSword.uasset",
+      "bytes": 260358
+    },
+    {
+      "path": "FAB/Mechatitan/Weapons/SawSword/Textures/T_SawSword_BaseColor.uasset",
+      "bytes": 4668450
+    },
+    {
+      "path": "FAB/Mechatitan/Weapons/SawSword/Textures/T_SawSword_Metallic.uasset",
+      "bytes": 1557173
+    },
+    {
+      "path": "FAB/Mechatitan/Weapons/SawSword/Textures/T_SawSword_Normal.uasset",
+      "bytes": 6568436
+    },
+    {
+      "path": "FAB/Mechatitan/Weapons/SawSword/Textures/T_SawSword_Roughness.uasset",
+      "bytes": 2412505
+    }
+  ],
+  "total_bytes": 261449815
+}

@@ -114,7 +114,7 @@ void UASHumanoidBossPhaseComponent::SetStage(EASHumanoidBossStage Stage)
 	if (auto* ASC = Monster->GetAbilitySystemComponent())
 	{
 		const float Speed = Stage == EASHumanoidBossStage::Transition ? 0.0f
-			: Stage == EASHumanoidBossStage::OneHand ? WalkSpeed : Stage == EASHumanoidBossStage::OneHandEnraged ? RunSpeed * 2 : RunSpeed;
+			: Stage == EASHumanoidBossStage::OneHand ? WalkSpeed : RunSpeed;
 		if (Stage != EASHumanoidBossStage::Dead) ASC->SetNumericAttributeBase(UASCombatAttributeSet::GetMoveSpeedAttribute(), Speed);
 	}
 	OnRep_State();
