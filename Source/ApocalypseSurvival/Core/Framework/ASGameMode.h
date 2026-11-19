@@ -72,6 +72,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
 	void OnBossDefeated();
 	bool IsActiveBoss(const AASMonsterCharacter* Monster) const { return ActiveBoss == Monster; }
+	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
+	TSoftClassPtr<AASMonsterCharacter> GetBossClassForDay(int32 Day) const;
 
 	// 밤이 끝날 때 웨이브 결과 (보상 시스템 등이 참조)
 	UPROPERTY(BlueprintAssignable, Category = "GameFlow")
@@ -165,6 +167,11 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
 	TSoftClassPtr<AASMonsterCharacter> BossClass;
+
+	/** Overrides BossClass only on days listed in BossDays. Empty entries use BossClass. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
+	TMap<int32, TSoftClassPtr<AASMonsterCharacter>> BossClassOverrides;
+	friend class FASHumanoidBossFoundationTest;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AASMonsterCharacter> ActiveBoss;

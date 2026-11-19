@@ -33,6 +33,14 @@ public:
         bool bReplicatedEndAbility, bool bWasCancelled) override;
 
 protected:
+	/** Optional follow-up hooks; the Spider and CaptureCharge retain their default recovery. */
+	virtual void OnChargeContact(AActor* Target) {}
+	virtual float GetChargeRecoveryDuration() const;
+	virtual void ApplyLockedFacing();
+	float GetResolvedChargeDistance() const { return ResolvedTravelDistance; }
+	void BeginRecovery();
+	virtual void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
+	virtual bool MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End);
     /** CaptureCharge는 CombatComponent가 이번 Pattern 요청에 실어 준 WebBound 타깃을 반환하도록 재정의한다. */
     virtual AActor* ResolveChargeTarget() const;
 
@@ -53,12 +61,10 @@ private:
     void BeginChargeMovement();
     void StartChargeMovement();
     void TickChargeMovement();
-    void BeginRecovery();
     void FinishCharge();
     void CancelCharge();
     void CleanupCharge(bool bWasCancelled);
 
-    void ApplyLockedFacing();
     void RestoreAIFacing();
     void StopAIMovement();
     void RestoreCharacterMovement();
@@ -78,7 +84,6 @@ private:
 
     void SpawnChargeIndicator(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void DestroyChargeIndicator();
-    void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void ApplyPlayerKnockback(AActor& Target, const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredStatusSpec(const FASBossSpiderChargeConfig& Config) const;
