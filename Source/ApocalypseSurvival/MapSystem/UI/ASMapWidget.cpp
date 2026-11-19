@@ -511,15 +511,26 @@ bool UASMapWidget::DrawIcon(const FPaintContext& Context, EASMapIconType Type, c
 
 	const FPaintGeometry Geometry = ASMapWidgetPrivate::MakeGeometry(Context.Geometry, Center - FVector2D(Size) * 0.5, FVector2D(Size));
 	const FLinearColor Tint = (Style->bTintIcon ? Color : FLinearColor::White) * Context.ColorAndOpacityTint;
-	if (AngleRadians != 0.0f)
+	const auto DrawBrush = [&](const FPaintGeometry& DrawGeometry, int32 DrawLayer, const FLinearColor& DrawTint)
 	{
-		FSlateDrawElement::MakeRotatedBox(Context.Out, Layer, Geometry, &Style->Icon, ESlateDrawEffect::None,
-			AngleRadians, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Tint);
-	}
-	else
+		if (AngleRadians != 0.0f)
+		{
+			FSlateDrawElement::MakeRotatedBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None,
+				AngleRadians, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, DrawTint);
+		}
+		else
+		{
+			FSlateDrawElement::MakeBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None, DrawTint);
+		}
+	};
+	if (Style->bTintIcon && MarkerOutlineThickness > 0.0f)
 	{
-		FSlateDrawElement::MakeBox(Context.Out, Layer, Geometry, &Style->Icon, ESlateDrawEffect::None, Tint);
+		// 흰 실루엣 아이콘은 조금 크게 어둡게 한 번 더 그려 테두리로 쓴다(밝은 지도 위 가독성).
+		const float OutlineSize = Size + 2.0f * MarkerOutlineThickness;
+		DrawBrush(ASMapWidgetPrivate::MakeGeometry(Context.Geometry, Center - FVector2D(OutlineSize) * 0.5, FVector2D(OutlineSize)),
+			Layer - 1, MarkerOutlineColor * FLinearColor(1.0f, 1.0f, 1.0f, Color.A) * Context.ColorAndOpacityTint);
 	}
+	DrawBrush(Geometry, Layer, Tint);
 	return true;
 }
 
