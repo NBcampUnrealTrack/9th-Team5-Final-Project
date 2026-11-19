@@ -658,8 +658,7 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
        MaxRange = FMath::Min(MaxRange, Pattern.MaxGuaranteedTargetSurfaceDistance);
     }
 
-    const bool bExclusiveMinimum = bCenterRange && Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>();
-    return (bExclusiveMinimum ? SurfaceDistance > MinRange : SurfaceDistance >= MinRange) && SurfaceDistance <= MaxRange;
+    return SurfaceDistance >= MinRange && SurfaceDistance <= MaxRange;
 }
 
 bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double CurrentTime, const bool bRequireSelectionWeight) const

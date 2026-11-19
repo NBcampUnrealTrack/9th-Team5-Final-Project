@@ -54,8 +54,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase|Turn") TObjectPtr<UAnimMontage> TurnTwoHandRight;
 	bool IsGuarding() const { return bGuarding; }
 	UPROPERTY(EditAnywhere, Category="Phase|Dodge", meta=(ClampMin="0", ClampMax="1")) float DodgeChance = 0.2f;
-	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="1")) float WalkSpeed = 180.0f;
-	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="1")) float RunSpeed = 300.0f;
+	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="1")) float WalkSpeed = 360.0f;
+	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="1")) float RunSpeed = 648.0f;
 	UPROPERTY(EditAnywhere, Category="Phase") TObjectPtr<UAnimMontage> TransitionMontage;
 protected:
 	virtual void BeginPlay() override;

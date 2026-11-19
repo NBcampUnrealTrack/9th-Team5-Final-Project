@@ -960,3 +960,83 @@ int32 ConfigureHumanoidDistanceTuning(const FString& Base, UASHumanoidBossPatter
 	}
 	return Count == 5 && SavePhaseAsset(Patterns) ? 0 : 1;
 }
+
+
+int32 ConfigureHumanoidCombatTuning(UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns)
+{
+	FASHumanoidBossComboConfig* Approach = nullptr;
+	for (auto& Entry : Patterns->PatternEntries)
+		if (Entry.PatternId == ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Approach1H")))
+			Approach = Entry.RuntimeConfig.GetMutablePtr<FASHumanoidBossComboConfig>();
+	if (!Approach || Approach->Steps.Num() != 2 || Approach->Steps[0].Windup <= 0) return 1;
+	Approach->Steps[1].WindupTimeScale = 1;
+	Approach->Steps[0].Radius = Approach->Steps[1].Radius;
+	int32 Count = 0;
+	for (auto& Entry : Patterns->PatternEntries)
+	{
+		auto* Config = Entry.RuntimeConfig.GetMutablePtr<FASHumanoidBossMeleeConfig>();
+		if (!Config) continue;
+		bool bBasic = false, bOneHanded = false;
+		for (int32 Variant = 1; Variant <= 3; ++Variant)
+			if (Entry.PatternId == ASHumanoidBossTags::GetPhaseMeleeTag(false, Variant)) { bBasic = true; bOneHanded = true; }
+		for (int32 Variant = 1; Variant <= 2; ++Variant)
+			bBasic |= Entry.PatternId == ASHumanoidBossTags::GetPhaseMeleeTag(true, Variant);
+		if (!bBasic) continue;
+		Config->HitRadius = Approach->Steps[1].Radius;
+		if (bOneHanded)
+		{
+			auto* Property = FindFProperty<FObjectProperty>(UASHumanoidBossMeleeAbility::StaticClass(), TEXT("AnimMontage"));
+			auto* Montage = Cast<UAnimMontage>(Property->GetObjectPropertyValue_InContainer(Entry.AbilityClass->GetDefaultObject()));
+			if (!Montage) return 1;
+			float HitTime = MAX_flt;
+			for (const auto& Event : Montage->Notifies)
+				if (const auto* Notify = Cast<UASSkillEventNotify>(Event.Notify); Notify && Notify->GetEventTag().MatchesTagExact(FGameplayTag::RequestGameplayTag(TEXT("Event.Skill.Hit")))) HitTime = FMath::Min(HitTime, Event.GetTriggerTime());
+			if (HitTime == MAX_flt || FMath::IsNearlyZero(Montage->RateScale)) return 1;
+			Config->MontagePlayRate = HitTime / (FMath::Abs(Montage->RateScale) * Approach->Steps[0].Windup);
+			Config->WindupTimeScaleOverride = 0;
+			Config->RecoveryTime = 1; Config->bFitRecoveryMontageToTime = true;
+			++Count;
+		}
+		if (!Config->IsValid()) return 1;
+	}
+	if (Count != 3 || !Approach->IsValid()) return 1;
+	UASHumanoidBossPhaseComponent* Phase = nullptr;
+	for (auto* Node : Boss->SimpleConstructionScript->GetAllNodes())
+		if (auto* Component = Cast<UASHumanoidBossPhaseComponent>(Node->ComponentTemplate)) Phase = Component;
+	if (!Phase) return 1;
+	Phase->WalkSpeed = 360; Phase->RunSpeed = Phase->WalkSpeed * 1.8f;
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Boss);
+	FKismetEditorUtilities::CompileBlueprint(Boss);
+	return Boss->Status != BS_Error && SavePhaseAsset(Boss) && SavePhaseAsset(Patterns) ? 0 : 1;
+}
+
+
+int32 ConfigureHumanoidCastRanges(UASHumanoidBossPatternSet* Patterns)
+{
+	int32 Basics = 0, Charges = 0, Leaps = 0;
+	for (auto& Entry : Patterns->PatternEntries)
+	{
+		if (auto* Config = Entry.RuntimeConfig.GetMutablePtr<FASHumanoidBossMeleeConfig>())
+		{
+			bool bBasic = false;
+			for (bool bTwoHanded : {false, true})
+				for (int32 Variant = 1; Variant <= (bTwoHanded ? 2 : 3); ++Variant)
+					bBasic |= Entry.PatternId == ASHumanoidBossTags::GetPhaseMeleeTag(bTwoHanded, Variant);
+			if (bBasic) { Entry.MinRange = 0; Entry.MaxRange = 600; ++Basics; }
+		}
+		if (auto* Charge = Entry.RuntimeConfig.GetMutablePtr<FASHumanoidBossChargeConfig>())
+		{
+			Entry.MinRange = 600; Entry.MaxRange = 2500;
+			Charge->MaxTravelDistance = Entry.MaxRange + Charge->TargetOvershootDistance;
+			if (!Charge->IsValid()) return 1;
+			++Charges;
+		}
+		if (auto* Leap = Entry.RuntimeConfig.GetMutablePtr<FASHumanoidBossLeapConfig>(); Leap && Leap->RequiredPhase == 1)
+		{
+			Entry.MinRange = 800; Entry.MaxRange = 1500;
+			if (!Leap->IsValid()) return 1;
+			++Leaps;
+		}
+	}
+	return Basics == 5 && Charges == 2 && Leaps == 1 && SavePhaseAsset(Patterns) ? 0 : 1;
+}
