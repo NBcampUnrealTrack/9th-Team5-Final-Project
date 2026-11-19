@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Quests/Data/ASQuestTypes.h"
+#include "Quests/Data/ASQuestNpcIndicator.h"
 #include "Quests/Persistence/ASQuestSaveData.h"
 #include "ASQuestComponent.generated.h"
 
@@ -35,6 +36,9 @@ public:
 	/** Reportable quests, new offers, then reminders. Priority and catalog order resolve ties. */
 	UFUNCTION(BlueprintPure, Category = "Quest|Dialogue")
 	UASQuestDefinition* FindQuestForNpc(FName NpcId) const;
+	/** Personal NPC offer/hand-in indicator; uses the same priority as its dialogue. */
+	UFUNCTION(BlueprintPure, Category = "Quest|Dialogue")
+	EASQuestNpcIndicator GetNpcQuestIndicator(FName NpcId) const;
 
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "Quest|Dialogue", meta = (DeprecatedFunction, DeprecationMessage = "Use ASQuestDialogueComponent.ServerAdvanceDialogue"))
 	void ServerAdvanceDialogue();
@@ -143,9 +147,9 @@ private:
 	/** Locations must arrive even when distant chests/NPCs are not network relevant to this client. */
 	UPROPERTY(Replicated)
 	TArray<FVector> QuestMapMarkerLocations;
-	FTimerHandle QuestMapMarkerTimer;
 
 	/** Start closed, including before BeginPlay, until an authoritative restore succeeds. */
-	UPROPERTY(Replicated)
+	// An empty restored quest array still needs to reveal available NPC offers on the owning client.
+	UPROPERTY(ReplicatedUsing = OnRep_Quests)
 	bool bPersistenceReady = false;
 };

@@ -7,6 +7,7 @@
 class UButton;
 class UWidgetSwitcher;
 class UASSettingsWidget;
+class UASSettingsPageHost;
 class UASLeaveRoomConfirmationWidget;
 
 UCLASS()
@@ -45,6 +46,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UASLeaveRoomConfirmationWidget> LeaveConfirmation;
 	UPROPERTY(Transient)
-	TObjectPtr<UASSettingsWidget> SettingsPanel;
+	TObjectPtr<UASSettingsPageHost> SettingsHost;
 	bool bLeavingRoom = false;
 };

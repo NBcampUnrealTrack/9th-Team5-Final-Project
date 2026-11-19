@@ -15,6 +15,7 @@
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Core/UI/ViewModels/ASLobbyViewModel.h"
 #include "Engine/LocalPlayer.h"
+#include "Modules/Persistence/ASPlayerProfileComponent.h"
 
 void UASLobbyWidget::NativeConstruct()
 {
@@ -59,6 +60,7 @@ void UASLobbyWidget::NativeConstruct()
 	if (ReadyButton) ReadyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleReady);
 	if (StartGameButton) StartGameButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestStartGame);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
+	BindLocalProfile();
 	HandleLobbyUpdated();
 }
 
@@ -81,6 +83,7 @@ void UASLobbyWidget::NativeDestruct()
 	if (LeaveConfirmation) LeaveConfirmation->RemoveFromParent();
 	if (GetWorld()) GetWorld()->GameStateSetEvent.RemoveAll(this);
 	if (BoundState) BoundState->OnLobbyStateChanged.RemoveDynamic(this, &ThisClass::HandleLobbyUpdated);
+	if (BoundProfile) BoundProfile->OnProfileChanged.RemoveDynamic(this, &ThisClass::HandleLobbyUpdated);
 	if (ReadyButton) ReadyButton->OnClicked.RemoveDynamic(this, &ThisClass::ToggleReady);
 	if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &ThisClass::RequestStartGame);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.RemoveDynamic(this, &ThisClass::LeaveRoom);
@@ -91,6 +94,7 @@ void UASLobbyWidget::NativeDestruct()
 void UASLobbyWidget::NativeTick(const FGeometry& MyGeometry, const float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	BindLocalProfile();
 	if (!InviteFriendsButton) return;
 	const UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	const AASLobbyGameState* State = GetLobbyState();
@@ -174,36 +178,40 @@ void UASLobbyWidget::ConfirmLeaveRoom()
 	}
 }
 
+void UASLobbyWidget::BindLocalProfile()
+{
+	const auto* Player = GetOwningPlayer();
+	auto* Profile = Player && Player->PlayerState ? Player->PlayerState->FindComponentByClass<UASPlayerProfileComponent>() : nullptr;
+	if (Profile == BoundProfile) return;
+	if (BoundProfile) BoundProfile->OnProfileChanged.RemoveDynamic(this, &ThisClass::HandleLobbyUpdated);
+	BoundProfile = Profile;
+	if (BoundProfile) BoundProfile->OnProfileChanged.AddUniqueDynamic(this, &ThisClass::HandleLobbyUpdated);
+	HandleLobbyUpdated();
+}
+
 void UASLobbyWidget::HandleLobbyUpdated()
 {
 	const AASLobbyGameState* State = GetLobbyState();
+	const auto* Player = GetOwningPlayer();
+	const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+	if (LobbyViewModel) LobbyViewModel->Refresh(State, Player ? Player->PlayerState.Get() : nullptr,
+		Sessions && Sessions->HasActiveRoom() && !Sessions->IsLeavingRoom(),
+		BoundProfile && BoundProfile->GetModuleSyncState() == EASModuleLoadoutSyncState::Applied);
 	if (RoomCodeText)
 	{
 		RoomCodeText->SetText(State && !State->RoomCode.IsEmpty()
 			? FText::FromString(FString::Printf(TEXT("방 코드: %s"), *State->RoomCode)) : FText::GetEmpty());
 	}
-	if (ReadyButton) ReadyButton->SetIsEnabled(State && !State->bGameStarting);
-	if (StartGameButton) StartGameButton->SetIsEnabled(State && IsLocalHost() && State->bCanStartGame);
-	if (StartGameButton) StartGameButton->SetVisibility(IsLocalHost() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	if (PlayerListText)
+	if (LobbyViewModel)
 	{
-		FString PlayerList;
-		if (State)
+		if (ReadyButton) ReadyButton->SetIsEnabled(LobbyViewModel->IsReadyEnabled());
+		if (StartGameButton)
 		{
-			for (const FASLobbyPlayerInfo& Player : State->LobbyPlayers)
-			{
-				PlayerList += FString::Printf(TEXT("%s%s : %s\n"), *Player.PlayerName,
-					Player.bIsHost ? TEXT(" (방장)") : TEXT(""), Player.bIsReady ? TEXT("준비 완료") : TEXT("준비 중"));
-			}
+			StartGameButton->SetIsEnabled(LobbyViewModel->IsStartEnabled());
+			StartGameButton->SetVisibility(LobbyViewModel->GetStartVisibility());
 		}
-		PlayerListText->SetText(FText::FromString(PlayerList));
+		if (PlayerListText) PlayerListText->SetText(LobbyViewModel->GetPlayerListText());
+		if (LobbyStatusText) LobbyStatusText->SetText(LobbyViewModel->GetLobbyStatusText());
 	}
-	if (LobbyStatusText)
-	{
-		LobbyStatusText->SetText(FText::FromString(State && State->bGameStarting ? TEXT("게임으로 이동 중입니다.")
-			: State && State->bCanStartGame ? TEXT("전원 준비 완료. 방장이 게임을 시작할 수 있습니다.")
-			: TEXT("참가 인원과 전원의 준비 완료를 기다리고 있습니다.")));
-	}
-	if (LobbyViewModel) LobbyViewModel->Refresh(GetLobbyState(), IsLocalHost());
 	OnLobbyUpdated();
 }

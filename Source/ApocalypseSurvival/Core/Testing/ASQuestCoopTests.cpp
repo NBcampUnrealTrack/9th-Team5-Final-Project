@@ -21,10 +21,14 @@
 #include "Quests/Data/ASQuestTags.h"
 #include "Quests/World/ASQuestMonsterSpawner.h"
 #include "Quests/World/ASQuestArea.h"
+#include "Quests/World/ASQuestTargetRegistry.h"
+#include "TimerManager.h"
 #include "Quests/Dialogue/ASQuestNpc.h"
 #include "Quests/UI/ASQuestInventoryWidget.h"
 #include "Quests/UI/ViewModels/ASQuestInventoryViewModel.h"
 #include "Components/Button.h"
+#include "Components/TextBlock.h"
+#include "Interaction/UI/ASNpcNameplateWidget.h"
 
 namespace
 {
@@ -232,7 +236,7 @@ bool FASQuestMapMarkersTest::RunTest(const FString& Parameters)
 	FASQuestSaveData Ready = ChapterSave(2, 1, 1);
 	Ready.Quests[0].Status = EASQuestStatus::ReadyToTurnIn;
 	Host->RestoreSaveData(Ready, Error);
-	TestTrue(TEXT("Ready-to-turn-in marks researcher"), Host->GetQuestMapMarkerLocations().Contains(NpcLocation));
+	TestFalse(TEXT("Ready-to-turn-in does not add an NPC map marker"), Host->GetQuestMapMarkerLocations().Contains(NpcLocation));
 	Ready.Quests[0].Status = EASQuestStatus::RewardClaimed;
 	Host->RestoreSaveData(Ready, Error);
 	TestEqual(TEXT("Claimed quest removes all markers"), Host->GetQuestMapMarkerLocations().Num(), 0);
@@ -296,6 +300,92 @@ bool FASQuestJournalTabsTest::RunTest(const FString& Parameters)
 		Journal->GetViewModel()->Shutdown();
 	}
 	Journal->ReleaseSlateResources(true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASQuestTargetRegistryTest,
+	"ApocalypseSurvival.Quests.TargetRegistryUpdatesPersonalMarkers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FASQuestTargetRegistryTest::RunTest(const FString& Parameters)
+{
+	FQuestWorld Fixture;
+	APlayerController* Controller;
+	auto* Quests = Fixture.MakePlayer(Controller);
+	FString Error;
+	if (!TestTrue(TEXT("Restore personal chapter"),Quests->RestoreSaveData(ChapterSave(2),Error))) return false;
+	auto* Targets = Fixture.World->GetSubsystem<UASQuestTargetRegistry>();
+	if (!TestNotNull(TEXT("One target registry per world"),Targets)) return false;
+	int32 Changes = 0;
+	const auto Handle = Targets->OnTargetsChanged.AddLambda([&Changes]() { ++Changes; });
+	const FVector Position(1200,3100,0);
+	auto* Area = Fixture.World->SpawnActor<AASQuestArea>(Position,FRotator::ZeroRotator);
+	Area->TargetTag = ASGameplayTags::Quest_Target_Laboratory;
+	auto* Chest = Fixture.World->SpawnActor<AASLootChest>();
+	TestTrue(TEXT("Spawned region is indexed without another world search"),Targets->GetAreas().Contains(Area));
+	TestTrue(TEXT("Spawned chest is indexed"),Targets->GetChests().Contains(Chest));
+	TestFalse(TEXT("Construction changes wait until next tick"),Quests->GetQuestMapMarkerLocations().Contains(Position));
+	Fixture.World->GetTimerManager().Tick(.01f);
+	TestEqual(TEXT("Changes in one frame are coalesced"),Changes,1);
+	TestTrue(TEXT("Target registration automatically refreshes personal markers"),Quests->GetQuestMapMarkerLocations().Contains(Position));
+	Area->Destroy(); Chest->Destroy();
+	TestFalse(TEXT("Destroyed region is removed from the index"),Targets->GetAreas().Contains(Area));
+	TestFalse(TEXT("Destroyed chest is removed from the index"),Targets->GetChests().Contains(Chest));
+	Quests->RefreshQuestMapMarkers();
+	TestFalse(TEXT("Removed target cannot leave a stale marker"),Quests->GetQuestMapMarkerLocations().Contains(Position));
+	Targets->OnTargetsChanged.Remove(Handle);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASQuestNpcIndicatorTest,
+	"ApocalypseSurvival.Quests.NpcIndicatorsFollowLocalQuestProgress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FASQuestNpcIndicatorTest::RunTest(const FString& Parameters)
+{
+	FQuestWorld Fixture;
+	APlayerController *HostController, *GuestController;
+	auto* Host = Fixture.MakePlayer(HostController);
+	auto* Guest = Fixture.MakePlayer(GuestController);
+	HostController->SetPlayer(NewObject<ULocalPlayer>(GEngine));
+	GuestController->SetPlayer(NewObject<ULocalPlayer>(GEngine));
+	auto* Npc = Fixture.World->SpawnActor<AASQuestNpc>();
+	Npc->NpcId = TEXT("Researcher");
+	TestEqual(TEXT("An unrestored profile has no icon"),Host->GetNpcQuestIndicator(Npc->GetNpcId()),EASQuestNpcIndicator::None);
+	FString Error;
+	auto GuestSave = ChapterSave(1,1);
+	GuestSave.Quests[0].Status = EASQuestStatus::RewardClaimed;
+	GuestSave.Quests.Append(ChapterSave(2).Quests);
+	if (!TestTrue(TEXT("Host starts with available offers"),Host->RestoreSaveData(FASQuestSaveData(),Error))
+		|| !TestTrue(TEXT("Guest has an ongoing quest"),Guest->RestoreSaveData(GuestSave,Error))) return false;
+	TestEqual(TEXT("New available offer uses exclamation"),Host->GetNpcQuestIndicator(Npc->GetNpcId()),EASQuestNpcIndicator::Available);
+	TestEqual(TEXT("An ongoing reminder is not a new offer"),Guest->GetNpcQuestIndicator(Npc->GetNpcId()),EASQuestNpcIndicator::None);
+	TestEqual(TEXT("Unrelated NPC has no icon"),Host->GetNpcQuestIndicator(TEXT("OtherNpc")),EASQuestNpcIndicator::None);
+	auto* Class = LoadClass<UASNpcNameplateWidget>(nullptr,TEXT("/Game/ApocalypseSurvival/Core/UI/World/WBP_NpcNameplate.WBP_NpcNameplate_C"));
+	if (!TestNotNull(TEXT("Authored nameplate"),Class)) return false;
+	auto* HostLabel = CreateWidget<UASNpcNameplateWidget>(HostController,Class);
+	auto* GuestLabel = CreateWidget<UASNpcNameplateWidget>(GuestController,Class);
+	if (!TestNotNull(TEXT("Host nameplate"),HostLabel) || !TestNotNull(TEXT("Guest nameplate"),GuestLabel)) return false;
+	HostLabel->SetNpcActor(Npc); GuestLabel->SetNpcActor(Npc);
+	const auto HostSlate = HostLabel->TakeWidget();
+	const auto GuestSlate = GuestLabel->TakeWidget();
+	auto* HostIcon = Cast<UTextBlock>(HostLabel->GetWidgetFromName(TEXT("QuestIndicatorText")));
+	auto* GuestIcon = Cast<UTextBlock>(GuestLabel->GetWidgetFromName(TEXT("QuestIndicatorText")));
+	if (TestNotNull(TEXT("BP contains indicator text"),HostIcon) && TestNotNull(TEXT("Guest BP contains indicator text"),GuestIcon))
+	{
+		TestEqual(TEXT("Offer shows ! above the host's NPC"),HostIcon->GetText().ToString(),FString(TEXT("!")));
+		TestEqual(TEXT("Same NPC has no symbol for a different quest state"),GuestIcon->GetVisibility(),ESlateVisibility::Collapsed);
+		auto Ready = ChapterSave(1,1); Ready.Quests[0].Status = EASQuestStatus::ReadyToTurnIn;
+		TestTrue(TEXT("Restore reportable quest"),Host->RestoreSaveData(Ready,Error));
+		TestEqual(TEXT("Reportable quest is selected by personal NPC policy"),Host->GetNpcQuestIndicator(Npc->GetNpcId()),EASQuestNpcIndicator::ReadyToTurnIn);
+		TestEqual(TEXT("Quest change automatically updates the symbol to ?"),HostIcon->GetText().ToString(),FString(TEXT("?")));
+		TestEqual(TEXT("Hand-in takes priority"),HostLabel->GetQuestIndicator(),EASQuestNpcIndicator::ReadyToTurnIn);
+		TestEqual(TEXT("Host progress never changes guest symbol"),GuestLabel->GetQuestIndicator(),EASQuestNpcIndicator::None);
+		Ready.Quests[0].Status = EASQuestStatus::RewardClaimed;
+		TestTrue(TEXT("Restore rewarded quest"),Host->RestoreSaveData(Ready,Error));
+		TestEqual(TEXT("Next unlocked offer returns to !"),HostIcon->GetText().ToString(),FString(TEXT("!")));
+		HostLabel->SetNpcActor(Fixture.World->SpawnActor<AActor>());
+		TestEqual(TEXT("Service or non-quest NPC never shows a quest symbol"),HostIcon->GetVisibility(),ESlateVisibility::Collapsed);
+	}
+	HostLabel->ReleaseSlateResources(true); GuestLabel->ReleaseSlateResources(true);
 	return true;
 }
 

@@ -8,6 +8,7 @@
 | 위치 | 에셋 | 편집 범위 |
 | --- | --- | --- |
 | `/Game/ApocalypseSurvival/Core/UI/FrontEnd` | `WBP_HubMainMenu` | 게임 시작 → 설정 → 게임 종료 버튼. `MenuScreenSwitcher`로 기존 설정창을 전환 표시 |
+| `/Game/ApocalypseSurvival/Core/UI/World` | `WBP_NpcNameplate` | NPC 이름·역할과 머리 위 개인 퀘스트 기호. `QuestIndicatorText`는 새 의뢰 `!`, 보고 가능 `?` |
 | `/Game/ApocalypseSurvival/Modules/UI` | `WBP_ModuleMenu` | U 모듈창, 좌우 비율, 목록과 상세 영역, 버튼, 안내 문구 배치 |
 | 같은 폴더 | `WBP_ModuleLoadout` | 공용 장착 목록. 모듈창에서는 세로, 인벤토리 탭에서는 가로 |
 | 같은 폴더 | `WBP_ModuleLoadoutEntry` | 장착칸의 이미지·선택 테두리·장착 표시 |
@@ -27,6 +28,10 @@ Designer에서 폰트·색·패딩·크기·정렬을 수정하고 Compile/Save�
 ## 데이터와 바인딩
 
 메인메뉴의 설정 버튼은 `ASHubMainMenuWidget.SettingsWidgetClass`에 지정한 기존 `WBP_SettingsPanel`을 연다. 뒤로가기 또는 Esc를 누르면 메인메뉴로 복귀한다. `ASLobbyAuthoring -CreateMainMenu` 실행 시 기존 메인메뉴의 배치를 보존하면서 설정 버튼과 화면 전환 위젯을 추가한다.
+
+메인메뉴와 게임 메뉴의 설정 페이지 생성·재사용·뒤로가기·정리는 `ASSettingsPageHost`가 공통으로 처리한다. 메뉴 BP의 기존 함수와 `MenuScreenSwitcher`는 유지한다. 메뉴 진입 전 이동·타기팅·스킬 입력 정리는 `ASPlayerController.ResetGameplayInputForMenu`를 사용한다.
+
+큰 매칭창과 작은 파티 HUD의 준비 가능 여부, 방장 시작 버튼, 모듈 동기화 대기와 상태 문구는 `FASLobbyActionState`의 공통 판정으로 결정한다. 두 ViewModel은 각 화면에 필요한 목록 표현을 담당한다. 준비 완료 상태에서는 모듈 재동기화 중에도 준비 취소가 가능하다.
 
 파티 HUD는 `ASLobbyPartyViewModel`의 Presentation을 읽는 네이티브 뷰 어댑터를 사용한다. 실제 준비·시작은 기존 `ASLobbyPlayerController.SetReady / StartLobbyGame`을 통해 서버가 검증한다. `ASFrontendSettings.PartyHUDWidgetClass`에 HUD BP를 지정하며, 로컬 로비 컨트롤러가 HUD로 한 번 생성한다. 방 생성·참가 후 매칭창을 닫았을 때만 표시한다. 목록 영역(`ExpandPartyButton`)을 클릭하면 기존 매칭창을 열고 HUD를 숨긴다. 준비·시작 버튼은 확대 영역과 분리되어 각각의 동작만 수행한다. 다른 모달이 열려도 숨기며, 방을 나가거나 새 방을 생성·참가하면 최소화 상태를 초기화한다. 플레이어 입퇴장과 준비 상태는 기존 LobbyGameState 스냅샷을 반영하며 게임 이동 때 제거한다. HUD 자체는 입력 모드나 포커스를 바꾸지 않는다.
 

@@ -9,6 +9,7 @@
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/UI/ASPlayerAvatarSubsystem.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
+#include "Core/UI/ViewModels/ASLobbyViewModel.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -69,6 +70,39 @@ bool FASLobbyPartyModelTest::RunTest(const FString& Parameters)
 	Model->Refresh(State, Local, true, true);
 	TestFalse(TEXT("Travelling blocks readiness"), Model->Presentation.bReadyEnabled);
 	TestFalse(TEXT("Travelling blocks start"), Model->Presentation.bStartEnabled);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLobbyPresentationAgreementTest,
+	"ApocalypseSurvival.UI.Party.FullAndCompactShareActionPolicy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FASLobbyPresentationAgreementTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* State = World->SpawnActor<AASLobbyGameState>();
+	auto* Local = World->SpawnActor<APlayerState>();
+	auto* Full = NewObject<UASLobbyViewModel>();
+	auto* Compact = NewObject<UASLobbyPartyViewModel>();
+	FASLobbyPlayerInfo Host; Host.PlayerId = 10; Host.bIsHost = true;
+	FASLobbyPlayerInfo Guest; Guest.PlayerId = 20;
+	for (bool bReady : {false, true})
+	for (bool bInRoom : {false, true})
+	for (bool bProfileReady : {false, true})
+	for (int32 LocalId : {10, 20, 99})
+	for (auto Phase : {EASLobbyPhase::Waiting, EASLobbyPhase::CharacterSelection, EASLobbyPhase::Travelling})
+	{
+		Host.bIsReady = Guest.bIsReady = bReady;
+		State->UpdateLobby({Host,Guest}, bReady, Phase == EASLobbyPhase::Travelling);
+		State->LobbyPhase = Phase;
+		Local->SetPlayerId(LocalId);
+		Full->Refresh(State, Local, bInRoom, bProfileReady);
+		Compact->Refresh(State, Local, bInRoom, bProfileReady);
+		TestEqual(TEXT("Same readiness availability"), Full->IsReadyEnabled(), Compact->Presentation.bReadyEnabled);
+		TestEqual(TEXT("Same host start availability"), Full->IsStartEnabled(), Compact->Presentation.bStartEnabled);
+		TestEqual(TEXT("Same host-only visibility"), Full->IsHost(), Compact->Presentation.bShowStart);
+		TestTrue(TEXT("Same status message"), Full->GetLobbyStatusText().EqualTo(Compact->Presentation.Status));
+	}
 	World->DestroyWorld(false);
 	return true;
 }

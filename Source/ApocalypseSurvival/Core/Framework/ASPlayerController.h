@@ -165,6 +165,7 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	void ResetGameplayInputForMenu();
 	void UpdateHumanoidDistance(bool bRecord);
 	float HumanoidDistanceRefresh = 0;
 	TSharedPtr<SWidget> HumanoidDistanceOverlay;

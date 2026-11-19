@@ -2,6 +2,17 @@
 #include "Quests/Data/ASQuestDefinition.h"
 #include "Quests/Dialogue/ASQuestDialogueComponent.h"
 
+EASQuestNpcIndicator UASQuestComponent::GetNpcQuestIndicator(FName NpcId) const
+{
+	const UASQuestDefinition* Definition = FindQuestForNpc(NpcId);
+	if (!Definition) return EASQuestNpcIndicator::None;
+	FASQuestProgress Progress;
+	if (GetQuestProgress(Definition->QuestId, Progress))
+		return Progress.Status == EASQuestStatus::ReadyToTurnIn && Definition->TurnInNpcId == NpcId
+			? EASQuestNpcIndicator::ReadyToTurnIn : EASQuestNpcIndicator::None;
+	return EASQuestNpcIndicator::Available;
+}
+
 // Compatibility entry points delegate to the separate conversation component.
 void UASQuestComponent::BeginNpcDialogue(AASQuestNpc* Npc)
 {

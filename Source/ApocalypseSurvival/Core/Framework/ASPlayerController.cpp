@@ -125,6 +125,13 @@ void AASPlayerController::ToggleCrafting()
 bool AASPlayerController::PrepareForModuleMenu()
 {
 	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return false;
+	ResetGameplayInputForMenu();
+	FlushPressedKeys();
+	return true;
+}
+
+void AASPlayerController::ResetGameplayInputForMenu()
+{
 	ItemInteractionComponent->CloseInventory();
 	CraftingComponent->CloseCrafting();
 	ItemInteractionComponent->CloseLoot();
@@ -139,8 +146,6 @@ bool AASPlayerController::PrepareForModuleMenu()
 			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
 				Abilities->AbilityInputTagReleased(Entry.InputTag);
 	}
-	FlushPressedKeys();
-	return true;
 }
 
 void AASPlayerController::ToggleInventory()
@@ -682,24 +687,7 @@ void AASPlayerController::ToggleInGameMenu()
 	ULocalPlayer* Local = GetLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
-	ItemInteractionComponent->CloseInventory();
-	CraftingComponent->CloseCrafting();
-	OnMoveCompleted();
-	OnStop();
-	bHasPendingAttackMoveRequest = false;
-	OnCameraCenterCompleted();
-	ItemInteractionComponent->CloseLoot();
-	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent())
-	{
-		if (Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
-		if (AbilityInputConfig)
-		{
-			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
-			{
-				Abilities->AbilityInputTagReleased(Entry.InputTag);
-			}
-		}
-	}
+	ResetGameplayInputForMenu();
 	UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20);
 }
 

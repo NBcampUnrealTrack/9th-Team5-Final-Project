@@ -2,6 +2,7 @@
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/UI/ASSettingsWidget.h"
+#include "Core/UI/ASSettingsPageHost.h"
 #include "Engine/GameInstance.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -23,6 +24,8 @@ void UASHubMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	bEnteringLobby = false;
+	if (!SettingsHost) SettingsHost = NewObject<UASSettingsPageHost>(this);
+	SettingsHost->Initialize(this, MenuScreenSwitcher, SettingsButton);
 	if (StartGameButton)
 	{
 		StartGameButton->SetIsEnabled(true);
@@ -44,47 +47,23 @@ void UASHubMainMenuWidget::NativeDestruct()
 	if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleStartGame);
 	if (QuitGameButton) QuitGameButton->OnClicked.RemoveDynamic(this, &ThisClass::QuitGame);
 	if (SettingsButton) SettingsButton->OnClicked.RemoveDynamic(this, &ThisClass::OpenSettings);
-	if (SettingsPanel)
-	{
-		SettingsPanel->OnBackRequested.Unbind();
-		SettingsPanel->CloseKeyBindings();
-	}
+	if (SettingsHost) SettingsHost->Shutdown();
 	Super::NativeDestruct();
 }
 
 void UASHubMainMenuWidget::OpenSettings()
 {
-	if (bEnteringLobby || !MenuScreenSwitcher) return;
-	if (!SettingsPanel)
-	{
-		const auto Class = SettingsWidgetClass.LoadSynchronous();
-		if (!Class) return;
-		SettingsPanel = CreateWidget<UASSettingsWidget>(GetOwningPlayer(), Class);
-		if (!SettingsPanel) return;
-		SettingsPanel->OnBackRequested.BindUObject(this, &ThisClass::CloseSettings);
-		MenuScreenSwitcher->AddChild(SettingsPanel);
-	}
-	MenuScreenSwitcher->SetActiveWidget(SettingsPanel);
-	SettingsPanel->RefreshSettings();
-	SetKeyboardFocus();
+	if (!bEnteringLobby && SettingsHost) SettingsHost->Open(SettingsWidgetClass.LoadSynchronous());
 }
 
 void UASHubMainMenuWidget::CloseSettings()
 {
-	if (SettingsPanel)
-	{
-		SettingsPanel->CloseKeyBindings();
-		SettingsPanel->RefreshSettings();
-	}
-	if (MenuScreenSwitcher) MenuScreenSwitcher->SetActiveWidgetIndex(0);
-	if (SettingsButton) SettingsButton->SetKeyboardFocus();
-	else SetKeyboardFocus();
+	if (SettingsHost) SettingsHost->Close();
 }
 
 FReply UASHubMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	if (Event.GetKey() == EKeys::Escape && SettingsPanel && MenuScreenSwitcher
-		&& MenuScreenSwitcher->GetActiveWidget() == SettingsPanel)
+	if (Event.GetKey() == EKeys::Escape && SettingsHost && SettingsHost->IsOpen())
 	{
 		if (!Event.IsRepeat()) CloseSettings();
 		return FReply::Handled();

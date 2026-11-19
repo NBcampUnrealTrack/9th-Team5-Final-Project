@@ -10,6 +10,8 @@
 #include "Quests/ASQuestComponent.h"
 #include "Quests/Data/ASQuestDefinition.h"
 #include "TimerManager.h"
+#include "Misc/ScopeExit.h"
+#include "Quests/World/ASQuestTargetRegistry.h"
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -86,6 +88,15 @@ void AASQuestMonsterSpawner::ClearSpawnedMonsters()
 void AASQuestMonsterSpawner::RefreshSpawnState()
 {
 	if (!HasAuthority() || !GetWorld() || IsActorBeingDestroyed()) return;
+	ON_SCOPE_EXIT
+	{
+		const int32 Alive = GetAliveMonsterCount();
+		if (Alive != LastPublishedAliveCount)
+		{
+			LastPublishedAliveCount = Alive;
+			if (auto* Targets = GetWorld()->GetSubsystem<UASQuestTargetRegistry>()) Targets->NotifyTargetsChanged();
+		}
+	};
 	const AASGameState* State = GetWorld()->GetGameState<AASGameState>();
 	UASQuestComponent* Host = FindHostQuests();
 	if (Host != CurrentHost.Get())

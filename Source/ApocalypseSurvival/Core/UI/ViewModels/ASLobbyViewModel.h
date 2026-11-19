@@ -6,6 +6,7 @@
 #include "ASLobbyViewModel.generated.h"
 
 class AASLobbyGameState;
+class APlayerState;
 
 // Local presentation of replicated lobby state. Ready/start requests still go to the server.
 UCLASS(BlueprintType)
@@ -14,7 +15,7 @@ class APOCALYPSESURVIVAL_API UASLobbyViewModel : public UMVVMViewModelBase
 	GENERATED_BODY()
 
 public:
-	void Refresh(const AASLobbyGameState* State, bool bIsLocalHost);
+	void Refresh(const AASLobbyGameState* State, const APlayerState* LocalPlayer, bool bInRoom, bool bProfileReady);
 	FText GetPlayerListText() const { return PlayerListText; }
 	FText GetLobbyStatusText() const { return LobbyStatusText; }
 	bool IsReadyEnabled() const { return bReadyEnabled; }
