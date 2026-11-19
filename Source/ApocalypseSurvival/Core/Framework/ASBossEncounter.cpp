@@ -73,6 +73,7 @@ void AASBossEncounter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AASBossEncounter, Boss);
+	DOREPLIFETIME(AASBossEncounter, IntroState);
 }
 
 void AASBossEncounter::OnRep_Boss()
@@ -83,6 +84,12 @@ void AASBossEncounter::OnRep_Boss()
 	bAcknowledged = true;
 	// Acknowledging the actor reference ensures the boss exists on this client before the pause.
 	Player->ServerAcknowledgeBossIntro(this);
+}
+
+void AASBossEncounter::OnRep_IntroState()
+{
+	if (IntroState == 1 && !bIntroStarted && !bIntroFinished) MulticastBeginIntro_Implementation();
+	else if (IntroState == 2 && !bIntroFinished) MulticastEndIntro_Implementation();
 }
 
 void AASBossEncounter::AcknowledgePlayer(AASPlayerController* Player)
@@ -119,6 +126,9 @@ float AASBossEncounter::GetCameraBlend(float Elapsed)
 
 void AASBossEncounter::MulticastBeginIntro_Implementation()
 {
+	if (bIntroStarted || bIntroFinished) return;
+	IntroState = 1;
+	if (HasAuthority()) ForceNetUpdate();
 	bIntroStarted = true;
 	IntroStartTime = FPlatformTime::Seconds();
 	AWorldSettings* Settings = GetWorld()->GetWorldSettings();
@@ -129,8 +139,13 @@ void AASBossEncounter::MulticastBeginIntro_Implementation()
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();
 	IntroPauser = Player ? Player->PlayerState : nullptr;
 	Settings->SetPauserPlayerState(IntroPauser.Get());
-	if (!LocalPlayer.IsValid()) return;
+	TryStartLocalIntro();
+}
 
+void AASBossEncounter::TryStartLocalIntro()
+{
+	if (bLocalIntroActive || !bIntroStarted || bIntroFinished || !IsValid(Boss)) return;
+	if (!EnsureHealthBar() || !LocalPlayer->GetASPlayerCameraManager()) return;
 	bLocalIntroActive = true;
 	LocalPlayer->SetBossIntroInputBlocked(true);
 	if (AASPlayerCameraManager* Camera = LocalPlayer->GetASPlayerCameraManager())
@@ -149,14 +164,25 @@ void AASBossEncounter::MulticastBeginIntro_Implementation()
 			FogDisplays.Add(Fog);
 		}
 	}
-
-	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	if (!Viewport) return;
-	BuildHealthBar();
-	Viewport->AddViewportWidgetContent(HealthBar.ToSharedRef(), 50);
 	PreviousKeyboardFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
 	FSlateApplication::Get().SetKeyboardFocus(HealthBar);
 	UE_LOG(LogTemp, Log, TEXT("[Boss] Introduction started; world paused."));
+}
+
+bool AASBossEncounter::EnsureHealthBar()
+{
+	if (HealthBar.IsValid()) return true;
+	if (!IsValid(Boss) || GetNetMode() == NM_DedicatedServer) return false;
+	AASPlayerController* Player = Cast<AASPlayerController>(GetWorld()->GetFirstPlayerController());
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (!Player || !Player->IsLocalController() || !Viewport || !FSlateApplication::IsInitialized()) return false;
+	LocalPlayer = Player;
+	BuildHealthBar();
+	if (bIntroFinished) HealthBar->SetVisibility(EVisibility::HitTestInvisible);
+	Viewport->AddViewportWidgetContent(HealthBar.ToSharedRef(), 50);
+	UE_LOG(LogTemp, Log, TEXT("[Boss] Health bar created: Boss=%s NetMode=%d IntroState=%d"),
+		*GetNameSafe(Boss), static_cast<int32>(GetNetMode()), IntroState);
+	return true;
 }
 
 void AASBossEncounter::BuildHealthBar()
@@ -200,7 +226,9 @@ void AASBossEncounter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!bAcknowledged) OnRep_Boss();
-	if (HasAuthority() && !bIntroStarted)
+	if (bIntroStarted && !bIntroFinished) TryStartLocalIntro();
+	else if (bIntroFinished) EnsureHealthBar();
+	if (HasAuthority() && !bIntroStarted && !bIntroFinished)
 	{
 		if (ArePlayersReady()) MulticastBeginIntro();
 		else if (FPlatformTime::Seconds() - PreparationStartTime > 15.0)
@@ -258,7 +286,11 @@ void AASBossEncounter::UpdateLocalIntro(float Elapsed)
 
 void AASBossEncounter::MulticastEndIntro_Implementation()
 {
+	if (bIntroFinished) return;
+	IntroState = 2;
+	if (HasAuthority()) ForceNetUpdate();
 	bIntroFinished = true;
+	EnsureHealthBar();
 	if (HealthProgress) HealthProgress->SetPercent(1.0f);
 	FinishLocalIntro();
 	UE_LOG(LogTemp, Log, TEXT("[Boss] Introduction finished; camera and world restored."));

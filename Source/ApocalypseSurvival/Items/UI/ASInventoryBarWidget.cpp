@@ -33,7 +33,9 @@ UASInventorySlotWidget* UASInventoryBarWidget::CreateSlotWidget(int32 Index)
 	if (IsDesignTime())
 	{
 		Entry = NewObject<UASInventorySlotWidget>(WidgetTree, Class);
+		#if WITH_EDITOR
 		Entry->SetDesignerFlags(GetDesignerFlags());
+		#endif
 		Entry->Initialize();
 	}
 	else Entry = CreateWidget<UASInventorySlotWidget>(GetOwningPlayer(), Class);

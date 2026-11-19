@@ -35,8 +35,11 @@ protected:
 private:
 	friend class FASBossIntroPauseTest;
 	friend class FASBossIntroRenderingTest;
+	friend class FASBossIntroReplicationRecoveryTest;
 	UFUNCTION()
 	void OnRep_Boss();
+	UFUNCTION()
+	void OnRep_IntroState();
 	UFUNCTION()
 	void HandleMonsterDisplayNameChanged(FText NewDisplayName);
 	UFUNCTION(NetMulticast, Reliable)
@@ -44,6 +47,8 @@ private:
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastEndIntro();
 
+	void TryStartLocalIntro();
+	bool EnsureHealthBar();
 	void FinishLocalIntro();
 	void RemoveHealthBar();
 	void BuildHealthBar();
@@ -52,6 +57,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Boss)
 	TObjectPtr<AASMonsterCharacter> Boss;
+	// Persistent state recovers presentation when the one-shot RPC arrives before local setup.
+	UPROPERTY(ReplicatedUsing = OnRep_IntroState)
+	uint8 IntroState = 0;
 	TSet<TWeakObjectPtr<AASPlayerController>> ReadyPlayers;
 	TWeakObjectPtr<AASPlayerController> LocalPlayer;
 	TWeakObjectPtr<APlayerState> PreviousPauser;

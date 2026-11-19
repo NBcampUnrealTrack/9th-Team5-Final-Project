@@ -46,7 +46,10 @@ void UASLootWidget::NativePreConstruct()
 		if (Class) for (int32 Index = 0; Index < 12; ++Index)
 		{
 			UASLootEntryWidget* Entry = NewObject<UASLootEntryWidget>(WidgetTree, Class);
-			Entry->SetDesignerFlags(GetDesignerFlags()); Entry->Initialize();
+			#if WITH_EDITOR
+			Entry->SetDesignerFlags(GetDesignerFlags());
+			#endif
+			Entry->Initialize();
 			if (UUniformGridPanel* Grid = Cast<UUniformGridPanel>(ItemList)) Grid->AddChildToUniformGrid(Entry, Index / FMath::Max(1, Columns), Index % FMath::Max(1, Columns));
 			else if (UWrapBox* Tiles = Cast<UWrapBox>(ItemList))
 			{
