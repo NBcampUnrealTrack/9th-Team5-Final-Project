@@ -1,14 +1,41 @@
 #include "Mass/Monster/Traits/ASMassMonsterTrait.h"
 
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "GAS/Characters/Enemies/Abilities/ASMonsterProjectilePatternAbility.h"
 #include "MassCommonFragments.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
-#include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterTrait)
+
+namespace
+{
+	const FASMonsterProjectilePatternConfig* FindSingleProjectilePattern(const FASResolvedMonsterPatternSet& Patterns)
+	{
+		const FASMonsterProjectilePatternConfig* Match = nullptr;
+		for (const FASMonsterPatternEntry& Entry : Patterns.PatternEntries)
+		{
+			if (!Entry.bEnabled)
+			{
+				continue;
+			}
+			if (const auto* Projectile = Entry.RuntimeConfig.GetPtr<FASMonsterProjectilePatternConfig>())
+			{
+				if (Match)
+				{
+					return nullptr;
+				}
+				Match = Projectile;
+			}
+		}
+		return Match;
+	}
+}
 
 void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
@@ -49,6 +76,36 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 		Config.BlockingTargetMinProgressDistance = MonsterDefinition->BlockingTargetMinProgressDistance;
 		Config.DeathDespawnDelay = MonsterDefinition->DeathDespawnDelay;
 	}
+	FASMassMonsterRangedConfigFragment RangedConfig;
+	RangedConfig.MuzzleOffset.Z = FMath::Max(0.0f, Config.RangedProjectileSpawnHeight);
+	RangedConfig.AimRotationRateDegrees = FMath::Max(1.0f, RangedAimRotationRateDegrees);
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile && RangedProjectilePatternSet)
+	{
+		FASResolvedMonsterPatternSet Patterns;
+		const FASMonsterProjectilePatternConfig* Pattern = RangedProjectilePatternSet->ResolvePatternSet(Patterns)
+			? FindSingleProjectilePattern(Patterns) : nullptr;
+		if (Pattern)
+		{
+			Config.RangedProjectileSpeed = Pattern->ProjectileSpeed;
+			Config.RangedProjectileMaxRange = Pattern->ProjectileRange;
+			Config.AttackImpactPreset = Pattern->ImpactPreset;
+			RangedConfig.ProjectileVFX = Pattern->ProjectileVFX;
+			RangedConfig.OnHitStatusEffect = Pattern->OnHitStatusEffectClass;
+			RangedConfig.Windup = FMath::Max(0.0f, Pattern->WindupTime);
+			RangedConfig.Recovery = FMath::Max(0.0f, Pattern->RecoveryTime);
+			RangedConfig.ProjectileScale = FMath::Max(0.05f, RangedPatternProjectileScale);
+			RangedConfig.CollisionRadius = FMath::Max(1.0f, Pattern->CollisionRadius * RangedConfig.ProjectileScale);
+			RangedConfig.AttackPowerScale = FMath::Max(0.0f, Pattern->AttackPowerScale);
+			RangedConfig.BaseDamage = FMath::Max(0.0f, Pattern->BaseDamage);
+			RangedConfig.bStopOnWorldStatic = true;
+			RangedConfig.MuzzleOffset = RangedPatternMuzzleOffset;
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Mass ranged pattern set %s must resolve to one enabled projectile pattern."),
+				*GetPathNameSafe(RangedProjectilePatternSet));
+		}
+	}
 	Config.Validate();
 
 	FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
@@ -63,13 +120,43 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	Health.CurrentHealth = Config.MaxHealth;
 
 	BuildContext.AddFragment<FASMassMonsterBehaviorFragment>();
-	if (bUseTemporaryStateVisual)
-	{
-		BuildContext.AddFragment<FASMassMonsterTemporaryVisualFragment>();
-	}
 	BuildContext.AddFragment<FASMassMonsterTargetFragment>();
 	BuildContext.AddFragment<FASMassMonsterThreatFragment>();
 	BuildContext.AddFragment<FASMassMonsterCombatFragment>();
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile)
+	{
+		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(RangedConfig));
+		BuildContext.AddFragment<FASMassMonsterRangedRuntimeFragment>();
+	}
+	if (ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
+		|| Config.AttackPattern == EASMassMonsterAttackPattern::Summon)
+	{
+		FASMassMonsterMeleeConfigFragment MeleeConfig = MeleeParameters;
+		MeleeConfig.Validate();
+		const FConstSharedStruct MeleeConfigFragment =
+			EntityManager.GetOrCreateConstSharedFragment(MeleeConfig);
+		BuildContext.AddConstSharedFragment(MeleeConfigFragment);
+		BuildContext.AddFragment<FASMassMonsterMeleeRuntimeFragment>();
+	}
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide)
+	{
+		FASMassMonsterDeathExplosionConfigFragment Explosion = DeathExplosionParameters;
+		Explosion.Delay = FMath::Max(0.01f, Config.SuicideWindupDuration);
+		Explosion.Radius = Config.SuicideRadius;
+		Explosion.IndicatorClass = Config.SuicideIndicatorClass;
+		Explosion.Damage = FMath::Max(0.0f, Explosion.Damage);
+		Explosion.ImpactVFXScale = FMath::Max(0.01f, Explosion.ImpactVFXScale);
+		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(Explosion));
+		BuildContext.AddFragment<FASMassMonsterDeathExplosionRuntimeFragment>();
+	}
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::Charge)
+	{
+		BuildContext.AddFragment<FASMassMonsterChargeRuntimeFragment>();
+	}
+	if (Config.AttackPattern == EASMassMonsterAttackPattern::Summon)
+	{
+		BuildContext.AddFragment<FASMassMonsterSummonRuntimeFragment>();
+	}
 	BuildContext.AddFragment<FASMassMonsterHitReactionFragment>();
 	BuildContext.AddFragment<FASMassMonsterModifierFragment>();
 	BuildContext.AddFragment<FASMassMonsterRuntimeStatsFragment>();

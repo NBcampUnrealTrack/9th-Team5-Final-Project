@@ -2,7 +2,6 @@
 
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
-#include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
 #include "MassEntityQuery.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
@@ -12,7 +11,6 @@
 
 namespace
 {
-	constexpr float ClientHitFlashDuration = 0.12f;
 	constexpr float PositionSnapshotTolerance = 1.0f;
 	constexpr float YawSnapshotToleranceRadians = 0.00436332313f;
 	constexpr float MinimumInterpolationDuration = 0.05f;
@@ -51,14 +49,14 @@ void FASMassMonsterClientBubbleHandler::PostReplicatedAdd(
 	{
 		TransformHandler.SetSpawnedEntityData(EntityIndex, Agent.GetReplicatedPositionYawData());
 		InitializeInterpolation(EntityView, Agent);
-		ApplyVisualData(EntityView, Agent.GetVisualData(), true);
+		ApplyVisualData(EntityView, Agent.GetVisualData());
 	};
 
 	auto SetModifiedEntityData = [this](const FMassEntityView& EntityView,
 		const FASMassMonsterReplicatedAgent& Agent)
 	{
 		QueueInterpolationSnapshot(EntityView, Agent);
-		ApplyVisualData(EntityView, Agent.GetVisualData(), false);
+		ApplyVisualData(EntityView, Agent.GetVisualData());
 	};
 
 	PostReplicatedAddHelper(AddedIndices, AddRequirementsForSpawnQuery,
@@ -73,7 +71,7 @@ void FASMassMonsterClientBubbleHandler::PostReplicatedChange(
 		const FASMassMonsterReplicatedAgent& Agent)
 	{
 		QueueInterpolationSnapshot(EntityView, Agent);
-		ApplyVisualData(EntityView, Agent.GetVisualData(), false);
+		ApplyVisualData(EntityView, Agent.GetVisualData());
 	};
 
 	PostReplicatedChangeHelper(ChangedIndices, SetModifiedEntityData);
@@ -107,18 +105,20 @@ void FASMassMonsterClientBubbleHandler::QueueInterpolationSnapshot(const FMassEn
 	}
 
 	const FReplicatedAgentPositionYawData& PositionYaw = Agent.GetReplicatedPositionYawData();
+	const bool bDead = Agent.GetVisualData().HealthRatio == 0;
 	const bool bPositionChanged = !PositionYaw.GetPosition().Equals(
 		Interpolation->TargetLocation, PositionSnapshotTolerance);
 	const bool bYawChanged = FMath::Abs(FMath::FindDeltaAngleRadians(
 		Interpolation->TargetYawRadians, PositionYaw.GetYaw())) > YawSnapshotToleranceRadians;
-	if (!bPositionChanged && !bYawChanged)
+	if (!bDead && !bPositionChanged && !bYawChanged)
 	{
 		return;
 	}
 
 	FTransform& CurrentTransform = TransformFragment->GetMutableTransform();
 	const float CorrectionDistance = FVector::Dist(CurrentTransform.GetLocation(), PositionYaw.GetPosition());
-	if (!Interpolation->bInitialized || CorrectionDistance >= TeleportSnapDistance)
+	// 사망 클립을 시작하는 프레임에는 서버의 마지막 좌표를 사용한다.
+	if (bDead || !Interpolation->bInitialized || CorrectionDistance >= TeleportSnapDistance)
 	{
 		CurrentTransform.SetLocation(PositionYaw.GetPosition());
 		CurrentTransform.SetRotation(FQuat(FVector::UpVector, PositionYaw.GetYaw()));
@@ -139,7 +139,7 @@ void FASMassMonsterClientBubbleHandler::QueueInterpolationSnapshot(const FMassEn
 }
 
 void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& EntityView,
-	const FASReplicatedMonsterVisualData& VisualData, const bool bIsInitialState) const
+	const FASReplicatedMonsterVisualData& VisualData) const
 {
 	if (FASMassMonsterFogVisibilityFragment* FogState =
 		EntityView.GetFragmentDataPtr<FASMassMonsterFogVisibilityFragment>())
@@ -148,31 +148,24 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 	}
 
 	const float NewHealthRatio = DequantizeHealthRatio(VisualData.HealthRatio);
-	bool bReceivedDamage = false;
 	if (FASMassMonsterHealthFragment* Health = EntityView.GetFragmentDataPtr<FASMassMonsterHealthFragment>())
 	{
-		const float PreviousHealthRatio = Health->CurrentHealth;
 		Health->CurrentHealth = NewHealthRatio;
-		bReceivedDamage = !bIsInitialState
-			&& PreviousHealthRatio > 0.0f
-			&& NewHealthRatio > 0.0f
-			&& NewHealthRatio < PreviousHealthRatio;
 	}
 
-	if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-		EntityView.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>())
+	if (FASMassMonsterCombatFragment* Combat =
+		EntityView.GetFragmentDataPtr<FASMassMonsterCombatFragment>())
 	{
-		TemporaryVisual->SpawnWorldBehavior = VisualData.WorldBehavior;
-		const bool bReceivedControlImpact = !bIsInitialState
-			&& VisualData.ImpactReactionSequence != TemporaryVisual->LastImpactReactionSequence
-			&& VisualData.ImpactReaction != EASResolvedHitReaction::VisualOnly
-			&& VisualData.ImpactReaction != EASResolvedHitReaction::None;
-		TemporaryVisual->LastImpactReaction = VisualData.ImpactReaction;
-		TemporaryVisual->LastImpactReactionSequence = VisualData.ImpactReactionSequence;
-		if (bReceivedDamage || bReceivedControlImpact)
-		{
-			TemporaryVisual->HitFlashTimeRemaining = ClientHitFlashDuration;
-		}
+		Combat->AttackState = VisualData.AttackState;
+		Combat->AttackSequence = VisualData.AttackSequence;
+		Combat->AttackStartTimeSeconds = VisualData.AttackStartServerTimeSeconds;
+	}
+
+	if (FASMassMonsterHitReactionFragment* HitReaction =
+		EntityView.GetFragmentDataPtr<FASMassMonsterHitReactionFragment>())
+	{
+		HitReaction->Reaction = VisualData.ImpactReaction;
+		HitReaction->ReactionSequence = VisualData.ImpactReactionSequence;
 	}
 }
 #endif

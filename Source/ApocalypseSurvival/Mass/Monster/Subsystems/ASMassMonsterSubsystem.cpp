@@ -14,7 +14,9 @@
 #include "MassSpawnerSubsystem.h"
 #include "MassSpawnerTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
-#include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
@@ -31,7 +33,6 @@
 namespace
 {
 	constexpr int32 MaxMassMonsterSpawnBatchSize = 10000;
-	constexpr float TemporaryVisualHitFlashDuration = 0.12f;
 
 	void QueueModuleHitEvents(UWorld* World, AActor* Instigator, int32 Count, float Damage)
 	{
@@ -247,13 +248,6 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 		Behavior.State = EASMassMonsterState::Idle;
 		Behavior.WorldBehavior = WorldBehavior;
 
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Entity))
-		{
-			TemporaryVisual->SpawnWorldBehavior = WorldBehavior;
-			TemporaryVisual->HitFlashTimeRemaining = 0.0f;
-			TemporaryVisual->bHasAppliedState = false;
-		}
 	}
 
 	ManagedEntities.Append(SpawnedEntities);
@@ -801,7 +795,21 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 	// 진행 중인 패턴은 즉시 끝내고, 반응 종료 뒤에 AI가 현재 상황을 다시 판단하게 한다.
 	Combat->AttackState = EASMassMonsterAttackState::Ready;
 	Combat->PhaseEndTimeSeconds = 0.0;
-	Combat->bPrimaryEffectApplied = false;
+	if (FASMassMonsterMeleeRuntimeFragment* MeleeRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterMeleeRuntimeFragment>(Entity))
+	{
+		MeleeRuntime->LockedTarget = FASTargetHandle();
+	}
+	if (FASMassMonsterChargeRuntimeFragment* ChargeRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterChargeRuntimeFragment>(Entity))
+	{
+		ChargeRuntime->DistanceTraveled = 0.0f;
+	}
+	if (FASMassMonsterSummonRuntimeFragment* SummonRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterSummonRuntimeFragment>(Entity))
+	{
+		SummonRuntime->LockedTarget = FASTargetHandle();
+	}
 }
 
 int32 UASMassMonsterSubsystem::ApplyDamageInRadius(
@@ -1110,11 +1118,6 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Candidate.Entity, CurrentTime);
 		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Candidate.Entity))
-		{
-			TemporaryVisual->HitFlashTimeRemaining = TemporaryVisualHitFlashDuration;
-		}
 		if (Health->CurrentHealth > 0.0f)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config,
@@ -1236,11 +1239,6 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Entity, CurrentTime);
 		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Entity))
-		{
-			TemporaryVisual->HitFlashTimeRemaining = TemporaryVisualHitFlashDuration;
-		}
 		if (Health->CurrentHealth > 0.0f)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Entity, *Config,

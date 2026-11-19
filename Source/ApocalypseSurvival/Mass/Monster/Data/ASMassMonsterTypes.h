@@ -44,3 +44,8 @@ enum class EASMassMonsterAttackState : uint8
 	Recovering
 };
 
+inline bool ASMassMonsterUsesPrimaryMelee(const EASMassMonsterAttackPattern Pattern)
+{
+	return Pattern == EASMassMonsterAttackPattern::Melee || Pattern == EASMassMonsterAttackPattern::Suicide;
+}
+

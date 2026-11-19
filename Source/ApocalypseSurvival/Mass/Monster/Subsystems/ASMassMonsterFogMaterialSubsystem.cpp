@@ -8,7 +8,6 @@
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassVisualizationComponent.h"
-#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -24,7 +23,7 @@ namespace ASMassMonsterFogMaterial
 	constexpr TCHAR LocalVisionSoftnessParameter[] = TEXT("LocalVisionSoftness");
 	constexpr TCHAR FogEnabledParameter[] = TEXT("FogEnabled");
 	constexpr TCHAR FogMaskReadyParameter[] = TEXT("FogMaskReady");
-	constexpr TCHAR MassMonsterMaterialPath[] = TEXT("/Game/Mass/Monster/Materials/");
+	constexpr TCHAR MassFogBoundParameter[] = TEXT("MassFogBound");
 	constexpr uint64 ScanIntervalFrames = 30;
 }
 
@@ -89,17 +88,9 @@ void UASMassMonsterFogMaterialSubsystem::Refresh(const AASFogOfWarManager* FogMa
 
 bool UASMassMonsterFogMaterialSubsystem::IsMassMonsterMaterial(const UMaterialInterface* Material) const
 {
-	for (const UMaterialInterface* Current = Material; Current; )
-	{
-		if (Current->GetPathName().StartsWith(ASMassMonsterFogMaterial::MassMonsterMaterialPath))
-		{
-			return true;
-		}
-
-		const UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Current);
-		Current = MaterialInstance ? MaterialInstance->Parent : nullptr;
-	}
-	return false;
+	static const FHashedMaterialParameterInfo MaskReadyParameter{FName(ASMassMonsterFogMaterial::FogMaskReadyParameter)};
+	float Value = 0.0f;
+	return Material && Material->GetScalarParameterValue(MaskReadyParameter, Value);
 }
 
 UMaterialInstanceDynamic* UASMassMonsterFogMaterialSubsystem::FindOrCreateFogMaterial(UMaterialInterface* Material)
@@ -152,6 +143,8 @@ void UASMassMonsterFogMaterialSubsystem::ApplyFogParameters(UMaterialInstanceDyn
 	Material.SetScalarParameterValue(ASMassMonsterFogMaterial::LocalVisionSoftnessParameter, CurrentLocalVisionSoftness);
 	Material.SetScalarParameterValue(ASMassMonsterFogMaterial::FogEnabledParameter, bFogEnabled ? 1.0f : 0.0f);
 	Material.SetScalarParameterValue(ASMassMonsterFogMaterial::FogMaskReadyParameter, bFogMaskReady ? 1.0f : 0.0f);
+	// 새 ISM 재질은 이 월드의 안개 상태가 전달되기 전까지 픽셀을 그리지 않는다.
+	Material.SetScalarParameterValue(ASMassMonsterFogMaterial::MassFogBoundParameter, 1.0f);
 }
 
 void UASMassMonsterFogMaterialSubsystem::ScanMassVisualizerMaterials()

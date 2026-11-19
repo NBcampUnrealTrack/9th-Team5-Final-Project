@@ -64,6 +64,8 @@ public class ApocalypseSurvival : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"AnimToTexture",
+			"AssetRegistry",
 			"MoviePlayer",
 			"RenderCore",
 			"GeometryCore",

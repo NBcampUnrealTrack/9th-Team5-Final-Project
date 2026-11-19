@@ -9,6 +9,7 @@ class USceneComponent;
 class UDecalComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UNiagaraSystem;
 
 /** 공격 직전 위험 범위를 표현하는 형태. 실제 피해 판정에는 사용하지 않는다. */
 UENUM(BlueprintType)
@@ -41,6 +42,10 @@ public:
     /** FinishSpawning 전에 서버가 한 번 호출한다. */
     void InitializeIndicator(EASMonsterAttackIndicatorShape InShape, float InRadius, float InLength, float InWidth,
         float InDuration, float InAngleDegrees = 0.0f, float InInnerRadius = 0.0f);
+
+    /** Ends a server-owned telegraph and plays its optional impact at the same position. */
+    void FinishWithImpact(UNiagaraSystem* ImpactVFX, TSubclassOf<AActor> ImpactVFXActorClass,
+        float Scale, float ImpactVFXActorLifetime);
 
     /** Blueprint 능력이 이미 스폰된 인디케이터를 사각형 레인으로 초기화할 때 쓴다. 서버 전용. */
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Enemy|Indicator")
@@ -122,6 +127,10 @@ protected:
     void BP_OnIndicatorProgress(float Progress);
 
 private:
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastFinishWithImpact(UNiagaraSystem* ImpactVFX, TSubclassOf<AActor> ImpactVFXActorClass,
+        float Scale, float ImpactVFXActorLifetime);
+
     UFUNCTION()
     void OnRep_IndicatorConfig();
 
@@ -168,4 +177,5 @@ private:
     float StartServerTime = 0.0f;
 
     bool bIndicatorInitialized = false;
+    bool bImpactFinished = false;
 };

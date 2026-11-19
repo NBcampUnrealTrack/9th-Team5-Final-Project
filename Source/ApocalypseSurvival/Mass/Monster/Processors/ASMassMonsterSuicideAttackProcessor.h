@@ -4,7 +4,7 @@
 #include "MassProcessor.h"
 #include "ASMassMonsterSuicideAttackProcessor.generated.h"
 
-/** Mass 일반 몬스터의 선딜 뒤 범위 자폭을 처리한다. */
+/** 죽은 자폭형 Mass 몬스터의 예고, 범위 피해, 시체 제거를 처리한다. */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASMassMonsterSuicideAttackProcessor : public UMassProcessor
 {

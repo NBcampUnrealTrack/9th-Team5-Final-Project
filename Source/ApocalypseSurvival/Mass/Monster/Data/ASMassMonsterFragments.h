@@ -129,14 +129,18 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterCombatFragment : public FMassFragmen
 
 	double NextAttackTimeSeconds = 0.0;
 	double PhaseEndTimeSeconds = 0.0;
+	double AttackStartTimeSeconds = 0.0;
 	EASMassMonsterAttackState AttackState = EASMassMonsterAttackState::Ready;
-	FVector LockedTargetLocation = FVector::ZeroVector;
-	FVector LockedDirection = FVector::ForwardVector;
-	FASTargetHandle LockedTarget;
-	float ChargeDistanceTraveled = 0.0f;
-	uint8 PatternActivationCount = 0;
-	bool bPrimaryEffectApplied = false;
-	bool bUseFallbackMelee = false;
+	uint8 AttackSequence = 0;
+
+	/** 공격 한 회를 시작하고 원격 Presentation이 구분할 Sequence와 서버 시작 시간을 기록한다. */
+	void BeginAttack(EASMassMonsterAttackState InitialState, double CurrentTimeSeconds, double InitialPhaseEndTimeSeconds)
+	{
+		AttackState = InitialState;
+		AttackStartTimeSeconds = CurrentTimeSeconds;
+		PhaseEndTimeSeconds = InitialPhaseEndTimeSeconds;
+		++AttackSequence;
+	}
 };
 
 /**
@@ -218,9 +222,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterNavigationFragment : public FMassFra
 
 /**
  * 각 머신의 전장의 안개 표시 상태. 네트워크 게임 상태가 아니라 로컬 Representation 전용 데이터다.
- * 현재 시야 여부는 게임플레이/UI에만 사용하고, 실제 픽셀 표시는 FogTexture 기반 Material이 결정한다.
- * 시야 경계 Buffer에서는 ISM을 유지하고, Buffer 바깥에 일정 시간 머문 뒤에만 ISM을 제거한다.
- * Buffer 바깥에 일정 시간 머문 뒤에만 ISM을 제거해 경계에서의 재등록을 줄인다.
+ * Skeletal 표시는 로컬 시야 여부를 사용하고, ISM 픽셀 표시는 FogTexture 기반 Masked Material이 결정한다.
+ * Buffer 바깥에 일정 시간 머문 뒤에 ISM을 제거해 경계에서의 재등록을 줄인다.
  */
 USTRUCT()
 struct APOCALYPSESURVIVAL_API FASMassMonsterFogVisibilityFragment : public FMassFragment
@@ -233,7 +236,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterFogVisibilityFragment : public FMass
 	bool bCombatRevealed = false;
 	bool bRetainedInFogBuffer = false;
 	float SecondsOutsideFogBuffer = 0.0f;
-	bool bTemporarilyForcedOff = false;
+	bool bHasTemporaryRepresentationLOD = false;
 	TEnumAsByte<EMassLOD::Type> SavedLOD = EMassLOD::Off;
 };
 
@@ -296,16 +299,6 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Element")
 	EASElement Element = EASElement::None;
 
-	/** 소환 횟수를 모두 쓴 사이렌이 사용할 약한 근접 공격 설정. */
-	UPROPERTY(EditAnywhere, Category = "Combat|Fallback", meta = (ClampMin = "0.0", Units = "cm"))
-	float FallbackMeleeAttackRange = 180.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Combat|Fallback", meta = (ClampMin = "0.0"))
-	float FallbackMeleeAttackPower = 5.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Combat|Fallback", meta = (ClampMin = "0.01", Units = "s"))
-	float FallbackMeleeAttackCooldown = 1.2f;
-
 	UPROPERTY(EditAnywhere, Category = "Combat|Ranged", meta = (ClampMin = "1.0", Units = "cm/s"))
 	float RangedProjectileSpeed = 1200.0f;
 
@@ -335,14 +328,14 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Combat|Charge")
 	TSubclassOf<AASMonsterAttackIndicatorActor> ChargeIndicatorClass;
 
-	UPROPERTY(EditAnywhere, Category = "Combat|Suicide", meta = (ClampMin = "0.0", Units = "s"))
+	UPROPERTY(EditAnywhere, Category = "Combat|Death Explosion", meta = (DisplayName = "Death Explosion Delay", ClampMin = "0.01", Units = "s"))
 	float SuicideWindupDuration = 1.1f;
 
-	UPROPERTY(EditAnywhere, Category = "Combat|Suicide", meta = (ClampMin = "1.0", Units = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Combat|Death Explosion", meta = (DisplayName = "Death Explosion Radius", ClampMin = "1.0", Units = "cm"))
 	float SuicideRadius = 320.0f;
 
-	/** 선딜 동안 폭발 범위를 표시하는 공통 공격 인디케이터다. */
-	UPROPERTY(EditAnywhere, Category = "Combat|Suicide")
+	/** 사망 후 폭발 전까지 범위와 진행률을 표시하는 공격 인디케이터다. */
+	UPROPERTY(EditAnywhere, Category = "Combat|Death Explosion", meta = (DisplayName = "Death Explosion Indicator"))
 	TSubclassOf<AASMonsterAttackIndicatorActor> SuicideIndicatorClass;
 
 	UPROPERTY(EditAnywhere, Category = "Combat|Summon")

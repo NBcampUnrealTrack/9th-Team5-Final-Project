@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Processors/ASMassMonsterSeparationProcessor.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonFragments.h"
@@ -233,10 +234,10 @@ void UASMassMonsterActorSeparationProcessor::Execute(FMassEntityManager& EntityM
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const bool bIgnoresSeparation =
-				(Config.AttackPattern == EASMassMonsterAttackPattern::Charge
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing)
-				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Windup);
+				(Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile
+					&& ASMassMonsterRanged::IsMovementLocked(Combats[EntityIt], CurrentTime))
+				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Charge
+					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing);
 			if (Behaviors[EntityIt].State == EASMassMonsterState::Dead
 				|| bIgnoresSeparation || HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{

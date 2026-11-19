@@ -55,6 +55,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AnimToTexture",
+			"Enabled": true
+		},
+		{
 			"Name": "MassAI",
 			"Enabled": true
 		},
