@@ -14,6 +14,7 @@ public:
 protected:
  virtual void NativeConstruct() override;
  virtual void NativeDestruct() override;
+ virtual void NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event) override;
  UPROPERTY(BlueprintReadOnly,meta=(BindWidgetOptional)) TObjectPtr<UButton> SelectButton;
 private:
  UFUNCTION() void Select();

@@ -20,6 +20,9 @@ class UASQuestDialogueWidget;
 class UASLobbyPartyMemberWidget;
 class UASLobbyCharacterEntryWidget;
 class UASSettingsWidget;
+class UASResultWidget;
+class UASRunModuleRewardWidget;
+class UASModuleTooltipWidget;
 
 UENUM(BlueprintType)
 enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting, ToggleQuestJournal, CraftSelectedRecipe };
@@ -53,6 +56,10 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyPartyMemberWidget> PartyMemberWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyCharacterEntryWidget> CharacterEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASSettingsWidget> SettingsWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASResultWidget> ResultWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASRunModuleRewardWidget> ResultModuleEntryClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleTooltipWidget> ModuleTooltipWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Layers") int32 ResultWindowZOrder = 100;
  UPROPERTY(Config, EditAnywhere, Category="Maps") TSoftObjectPtr<UWorld> PrivateLobbyMap;
  UPROPERTY(Config, EditAnywhere, Category="Maps") TSoftObjectPtr<UWorld> LobbyMap;
  UPROPERTY(Config, EditAnywhere, Category="Characters") TSoftObjectPtr<UASCharacterRoster> CharacterRoster;

@@ -96,6 +96,7 @@ protected:
 	void OnRep_CurrentPhase();
 
 private:
+	UPROPERTY(VisibleAnywhere, Category="Run Rewards") TObjectPtr<class UASRunRewardComponent> RunRewards;
 	void StopGameplay();
 	bool bGameplayStopped = false;
 

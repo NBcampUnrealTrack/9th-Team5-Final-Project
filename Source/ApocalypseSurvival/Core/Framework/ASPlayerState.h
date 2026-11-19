@@ -37,6 +37,7 @@ UCLASS()
 class APOCALYPSESURVIVAL_API AASPlayerState : public APlayerState, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
+	UPROPERTY(VisibleAnywhere, Category="Run Rewards") TObjectPtr<class UASRunResultComponent> RunResult;
 
 public:
 	AASPlayerState();

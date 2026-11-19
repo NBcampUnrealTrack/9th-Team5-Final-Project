@@ -1,0 +1,71 @@
+#include "Core/Rewards/ASRunRewardSettings.h"
+#include "Modules/Data/ASModuleSettings.h"
+
+int32 UASRunRewardSettings::GetKillScore(EASMonsterRewardTier Tier) const
+{
+	return FMath::Max(0, MonsterScores.FindRef(Tier));
+}
+
+int32 UASRunRewardSettings::GetRewardCount(int64 Score) const
+{
+	int32 Count = 2;
+	int64 BestThreshold = -1;
+	for (const auto& Entry : Thresholds)
+		if (Entry.MinimumScore >= 0 && Entry.MinimumScore <= Score && Entry.MinimumScore > BestThreshold)
+		{
+			BestThreshold = Entry.MinimumScore;
+			Count = Entry.ModuleCount;
+		}
+	return FMath::Clamp(Count, 2, 6);
+}
+
+bool UASRunRewardSettings::ValidateRules(FString& Error) const
+{
+	Error.Reset();
+	if (GetKillScore(EASMonsterRewardTier::Normal) <= 0
+		|| GetKillScore(EASMonsterRewardTier::Elite) <= GetKillScore(EASMonsterRewardTier::Normal)
+		|| GetKillScore(EASMonsterRewardTier::Boss) <= GetKillScore(EASMonsterRewardTier::Elite))
+	{ Error = TEXT("Configure positive normal < elite < boss kill scores in Run Rewards."); return false; }
+	TArray<FASRunRewardThreshold> Sorted = Thresholds;
+	Sorted.Sort([](const auto& A, const auto& B) { return A.MinimumScore < B.MinimumScore; });
+	if (Sorted.IsEmpty() || Sorted[0].MinimumScore != 0 || Sorted[0].ModuleCount != 2 || Sorted.Last().ModuleCount != 6)
+	{ Error = TEXT("Reward thresholds must start at score 0 / 2 modules and reach 6 modules."); return false; }
+	for (int32 Index = 0; Index < Sorted.Num(); ++Index)
+		if (Sorted[Index].MinimumScore < 0 || Sorted[Index].ModuleCount < 2 || Sorted[Index].ModuleCount > 6
+			|| (Index && (Sorted[Index].MinimumScore == Sorted[Index-1].MinimumScore || Sorted[Index].ModuleCount < Sorted[Index-1].ModuleCount)))
+		{ Error = TEXT("Reward thresholds must be unique and module counts must increase from 2 to 6."); return false; }
+	return true;
+}
+
+bool UASRunRewardSettings::RollModules(int64 Score, const TArray<FName>& PersonalUnlocked, FRandomStream& Random,
+	TArray<FASModuleInstanceData>& OutModules, FString& Error) const
+{
+	OutModules.Reset();
+	if (!ValidateRules(Error)) return false;
+	const auto* Settings = GetDefault<UASModuleSettings>();
+	const UDataTable* Table = Settings->ModuleBalanceTable.LoadSynchronous();
+	if (!Table || Table->GetRowStruct() != FASModuleBalanceRow::StaticStruct())
+	{ Error = TEXT("Configure the module balance table before rolling run rewards."); return false; }
+	TArray<FName> Pool;
+	TArray<FName> Candidates = bUnlockedModulesOnly ? PersonalUnlocked : Table->GetRowNames();
+	Candidates.Sort(FNameLexicalLess());
+	for (FName Id : Candidates)
+	{
+		FString LookupError;
+		TArray<FASResolvedModuleOption> Options;
+		double TotalWeight = 0.;
+		if (Settings->FindModule(Id, LookupError) && Settings->ResolveOptionPool(Id, Options, LookupError)
+			&& Settings->ValidateOptionCountWeights(Options.Num(), TotalWeight, LookupError))
+			Pool.AddUnique(Settings->ResolveModuleId(Id));
+	}
+	if (Pool.IsEmpty()) { Error = TEXT("No active module with valid option weights is available for this player."); return false; }
+	TArray<FASModuleInstanceData> Rolled;
+	for (int32 Index = 0; Index < GetRewardCount(Score); ++Index)
+	{
+		FASModuleInstanceData Instance;
+		if (!Settings->GenerateInstanceFromConfiguredWeights(Pool[Random.RandRange(0, Pool.Num()-1)], Random, Instance, Error)) return false;
+		Rolled.Add(MoveTemp(Instance));
+	}
+	OutModules = MoveTemp(Rolled);
+	return true;
+}

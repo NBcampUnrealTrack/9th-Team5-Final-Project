@@ -182,22 +182,29 @@ bool UASModuleCollectionSubsystem::UnlockModule(FName ModuleId, FString& OutErro
 
 bool UASModuleCollectionSubsystem::GrantModuleInstance(const FASModuleInstanceData& Instance, FString& OutError)
 {
+	return GrantModuleInstances({Instance}, OutError);
+}
+
+bool UASModuleCollectionSubsystem::GrantModuleInstances(const TArray<FASModuleInstanceData>& Instances, FString& OutError)
+{
 	OutError.Reset();
 	if (!bProfileLoaded) { OutError = TEXT("The module profile is not loaded."); return false; }
 	const UASModuleSettings* Settings = GetDefault<UASModuleSettings>();
-	if (Instance.IsEmpty()) { OutError = TEXT("An empty module cannot be granted."); return false; }
-	const FASModuleInstanceData Reward = ResolveSavedStats(Instance);
-	if (!Settings->ResolveInstanceLoadout({Reward}, OutError)) return false;
-	if (const FASModuleInstanceData* Existing = OwnedModules.FindByPredicate([&Reward](const FASModuleInstanceData& Entry) { return Entry.InstanceId == Reward.InstanceId; }))
-	{
-		if (ResolveSavedStats(*Existing) == Reward) return true;
-		OutError = TEXT("A different module reward already uses this instance ID.");
-		return false;
-	}
 	TArray<FASModuleInstanceData> NewOwned = OwnedModules;
-	NewOwned.Add(Reward);
 	TArray<FName> NewUnlocked = UnlockedModuleIds;
-	NewUnlocked.AddUnique(Reward.ModuleId);
+	for (const auto& Instance : Instances)
+	{
+		if (Instance.IsEmpty()) { OutError = TEXT("An empty module cannot be granted."); return false; }
+		const FASModuleInstanceData Reward = ResolveSavedStats(Instance);
+		if (!Settings->ResolveInstanceLoadout({Reward}, OutError)) return false;
+		if (const auto* Existing = NewOwned.FindByPredicate([&Reward](const auto& Entry) { return Entry.InstanceId == Reward.InstanceId; }))
+		{
+			if (ResolveSavedStats(*Existing) == Reward) continue;
+			OutError = TEXT("A different module reward already uses this instance ID."); return false;
+		}
+		NewOwned.Add(Reward);
+		NewUnlocked.AddUnique(Reward.ModuleId);
+	}
 	return CommitProfile(NewUnlocked, NewOwned, EquippedModuleInstanceIds, OutError);
 }
 

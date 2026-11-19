@@ -39,6 +39,8 @@ public:
 	/** Adds an already-rolled reward instance; its option values are never rerolled here. */
 	UFUNCTION(BlueprintCallable, Category = "Modules")
 	bool GrantModuleInstance(const FASModuleInstanceData& Instance, FString& OutError);
+	/** All rewards are validated before one disk write. Replayed instance GUIDs are not granted twice. */
+	bool GrantModuleInstances(const TArray<FASModuleInstanceData>& Instances, FString& OutError);
 
 	/** Saves the next run's selection. An invalid FGuid clears the slot. */
 	UFUNCTION(BlueprintCallable, Category = "Modules")
