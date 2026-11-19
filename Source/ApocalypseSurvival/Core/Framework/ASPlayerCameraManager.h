@@ -76,8 +76,12 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "-89.0", ClampMax = "-10.0", Units = "deg"))
 	float CameraPitch = -55.0f;
 
+	/**
+	 * 맵을 대각선으로 본다. 0 이면 +X 를 정면으로 보고, 양수면 오른쪽(+Y)으로 돈다.
+	 * 45도에서는 축에 나란한 건물의 두 면이 같은 크기로 보인다.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (Units = "deg"))
-	float CameraYaw = 0.0f;
+	float CameraYaw = 45.0f;
 
 	/**
 	 * 플레이 시작 시 포커스에서 카메라까지의 거리.

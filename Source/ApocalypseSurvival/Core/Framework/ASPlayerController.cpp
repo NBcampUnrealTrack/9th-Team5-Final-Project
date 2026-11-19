@@ -730,16 +730,121 @@ AASPlayerCameraManager* AASPlayerController::GetASPlayerCameraManager() const
 	return Cast<AASPlayerCameraManager>(PlayerCameraManager);
 }
 
+namespace ASPlayerControllerPrivate
+{
+	// 커서 광선 하나가 지나칠 수 있는 부품 수. 건물 하나가 벽, 창, 지붕 부품 여러 개라서 넉넉히 둔다.
+	constexpr int32 MaxCursorHits = 64;
+	// 가로와 세로가 모두 이만큼(반 크기, cm)을 넘는 충돌체는 땅으로 본다(지면 충돌 판, 랜드스케이프 조각).
+	constexpr double GroundMinHalfSize = 2500.0;
+
+	bool IsGroundSized(const UPrimitiveComponent* Component)
+	{
+		if (!Component)
+		{
+			return false;
+		}
+		const FVector Extent = Component->Bounds.BoxExtent;
+		return Extent.X >= GroundMinHalfSize && Extent.Y >= GroundMinHalfSize;
+	}
+
+	/**
+	 * 커서 광선에 걸리는 것을 가까운 것부터 차례로 Visit 에 넘긴다. Visit 가 true 를 돌려주면 거기서 멈춘다.
+	 * 쿼터뷰에서는 건물이 땅을 가리는 일이 흔하다. 그래서 커서 판정은 처음 맞은 것 하나만 보지 않고,
+	 * 광선이 지나는 것을 땅에 닿을 때까지 차례로 본다(건물이 잘려 보이든 아니든 결과가 같다).
+	 * 땅에 닿으면 더 깊이 가지 않는다. 땅 밑에 묻힌 바위나 건물 밑동이 잡히는 것을 막는다.
+	 * @return Visit 가 멈췄으면 true
+	 */
+	bool ForEachCursorHit(const APlayerController& Controller, const ECollisionChannel Channel,
+		TFunctionRef<bool(const FHitResult&)> Visit)
+	{
+		const UWorld* World = Controller.GetWorld();
+		FVector Origin;
+		FVector Direction;
+		if (!World || !Controller.DeprojectMousePositionToWorld(Origin, Direction))
+		{
+			return false;
+		}
+
+		const FVector End = Origin + Direction * Controller.HitResultTraceDistance;
+		FCollisionQueryParams Params(FName(TEXT("ASCursorTrace")), true);
+		for (int32 Index = 0; Index < MaxCursorHits; ++Index)
+		{
+			FHitResult Hit;
+			if (!World->LineTraceSingleByChannel(Hit, Origin, End, Channel, Params))
+			{
+				return false;
+			}
+			if (Visit(Hit))
+			{
+				return true;
+			}
+			const UPrimitiveComponent* HitComponent = Hit.GetComponent();
+			if (!HitComponent || IsGroundSized(HitComponent))
+			{
+				return false;
+			}
+			Params.AddIgnoredComponent(HitComponent);
+		}
+		return false;
+	}
+}
+
 bool AASPlayerController::GetCursorWorldLocation(FVector& OutLocation) const
 {
-	FHitResult Hit;
-	if (!GetHitResultUnderCursor(CursorTraceChannel, true, Hit))
+	// 커서가 놓인 자리의 땅. 광선이 지나는 건물, 지붕, 소품은 모두 지나치고 가장 안쪽에 닿은 곳을 쓴다.
+	// 그래서 조준점과 스킬 표시가 화면의 커서 바로 아래 땅에 놓인다(건물 벽을 찍어도 벽 높이만큼 밀리지 않는다).
+	bool bHit = false;
+	ASPlayerControllerPrivate::ForEachCursorHit(*this, CursorTraceChannel, [&](const FHitResult& Hit)
+	{
+		OutLocation = Hit.Location;
+		bHit = true;
+		return false;
+	});
+	return bHit;
+}
+
+bool AASPlayerController::GetCursorMoveLocation(FVector& OutLocation) const
+{
+	const UWorld* World = GetWorld();
+	const APawn* ControlledPawn = GetPawn();
+	if (!World || !ControlledPawn)
 	{
 		return false;
 	}
 
-	OutLocation = Hit.Location;
-	return true;
+	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const ANavigationData* NavData = NavSys
+		? NavSys->GetNavDataForProps(ControlledPawn->GetNavAgentPropertiesRef(), ControlledPawn->GetNavAgentLocation())
+		: nullptr;
+	const FVector PawnNavLocation = ControlledPawn->GetNavAgentLocation();
+
+	// 맞은 곳 바로 곁에 내비메시가 있고, 지금 서 있는 곳에서 걸어서 닿을 수 있는가.
+	// 벽 아랫부분(1 m 이하)을 찍으면 그 벽 앞 땅으로 치고, 그보다 높은 곳은 가리는 물체로 본다.
+	const FVector WalkableExtent(50.0, 50.0, 100.0);
+	auto IsWalkableSpot = [&](const FVector& Point)
+	{
+		FNavLocation NavLocation;
+		if (!NavSys->ProjectPointToNavigation(Point, NavLocation, WalkableExtent, NavData))
+		{
+			return false;
+		}
+		const FPathFindingQuery Query(this, *NavData, PawnNavLocation, NavLocation.Location);
+		return NavSys->TestPathSync(Query, EPathFindingMode::Regular);
+	};
+
+	// 광선을 따라가며 걸을 수 없는 것(건물 벽, 지붕, 소품)은 지나친다.
+	// 높은 건물이 땅을 가리고 있어도, 그 건물을 찍으면 뒤에 가려진 땅을 찍은 것으로 친다.
+	bool bHitAnything = false;
+	const bool bFoundWalkable = ASPlayerControllerPrivate::ForEachCursorHit(*this, CursorTraceChannel, [&](const FHitResult& Hit)
+	{
+		OutLocation = Hit.Location;
+		bHitAnything = true;
+		return !NavData || IsWalkableSpot(Hit.Location);
+	});
+
+	// 걸을 수 있는 곳에 닿지 못했으면 마지막으로 닿은 곳(땅)을 돌려준다. RequestMoveTo 가 거기서 가장 가까운
+	// 걸을 수 있는 지점으로 보낸다. 아무것도 못 맞혔으면 캐릭터 높이의 평면을 쓴다.
+	return bFoundWalkable || bHitAnything || GetCursorPlaneLocation(OutLocation);
 }
 
 bool AASPlayerController::GetCursorPlaneLocation(FVector& OutLocation) const
@@ -765,6 +870,103 @@ bool AASPlayerController::GetCursorPlaneLocation(FVector& OutLocation) const
 	return true;
 }
 
+namespace ASPlayerControllerPrivate
+{
+	// 클릭한 곳 가까이에 내비메시가 없을 때 넓혀 가며 찾는 수평 범위(cm).
+	// 건물 지붕 한가운데, 큰 바위 위, 맵 바깥처럼 걸을 수 있는 땅이 멀리 있는 곳을 찍어도
+	// 거기서 가장 가까운 걸을 수 있는 지점으로 가게 한다.
+	constexpr float WideNavSearchRadii[] = { 800.0f, 1600.0f, 3200.0f, 6400.0f };
+	// 넓혀 찾을 때는 높이를 보지 않는다. 지붕을 찍으면 맞은 점이 지붕 높이에 있기 때문이다(고층은 60 m 를 넘는다).
+	constexpr float WideNavSearchHalfHeight = 20000.0f;
+	// 넓게 찾은 결과를 확인할 때 쓰는 칸의 반 크기(cm)와 고리 수. 칸 한 변 8 m, 고리 8개면 약 68 m 까지 본다.
+	constexpr float NavSearchCellHalfSize = 400.0f;
+	constexpr int32 NavSearchMaxRings = 8;
+
+	bool FindNearestNavLocation(const UNavigationSystemV1& NavSys, const FVector& Point, const FVector& NearExtent,
+		FNavLocation& OutLocation)
+	{
+		if (NavSys.ProjectPointToNavigation(Point, OutLocation, NearExtent))
+		{
+			return true;
+		}
+
+		// 1) 범위를 넓혀 가며 찾는다. 대부분은 이것으로 가장 가까운 지점이 나온다.
+		double BestDistSq = TNumericLimits<double>::Max();
+		bool bFound = false;
+		for (const float Radius : WideNavSearchRadii)
+		{
+			if (NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(Radius, Radius, WideNavSearchHalfHeight)))
+			{
+				BestDistSq = FVector::DistSquared2D(OutLocation.Location, Point);
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			return false;
+		}
+
+		// 2) 엔진은 범위 안의 내비 면을 128개까지만, 그것도 범위 모서리 쪽 타일부터 본다. 면이 많은 곳에서는
+		//    1)이 고른 곳이 가장 가까운 곳이 아닐 수 있다(측정: 최대 14 m 더 먼 곳).
+		//    그래서 작은 칸으로 나눠 가까운 고리부터 훑어, 더 가까운 곳이 있으면 그쪽으로 바꾼다.
+		const double CellSize = NavSearchCellHalfSize * 2.0;
+		const FVector CellExtent(NavSearchCellHalfSize, NavSearchCellHalfSize, WideNavSearchHalfHeight);
+		FIntPoint BestCell(0, 0);
+		bool bFromCell = false;
+		for (int32 Ring = 0; Ring <= NavSearchMaxRings; ++Ring)
+		{
+			// 이 고리의 안쪽 가장자리보다 가까운 곳을 이미 찾았으면 더 볼 필요가 없다.
+			const double RingInner = FMath::Max(0.0, (2.0 * Ring - 1.0) * NavSearchCellHalfSize);
+			if (BestDistSq <= FMath::Square(RingInner))
+			{
+				break;
+			}
+			for (int32 X = -Ring; X <= Ring; ++X)
+			{
+				for (int32 Y = -Ring; Y <= Ring; ++Y)
+				{
+					if (FMath::Max(FMath::Abs(X), FMath::Abs(Y)) != Ring)
+					{
+						continue;
+					}
+					FNavLocation Candidate;
+					const FVector CellCenter(Point.X + X * CellSize, Point.Y + Y * CellSize, Point.Z);
+					if (!NavSys.ProjectPointToNavigation(CellCenter, Candidate, CellExtent))
+					{
+						continue;
+					}
+					const double DistSq = FVector::DistSquared2D(Candidate.Location, Point);
+					if (DistSq < BestDistSq)
+					{
+						BestDistSq = DistSq;
+						OutLocation = Candidate;
+						BestCell = FIntPoint(X, Y);
+						bFromCell = true;
+					}
+				}
+			}
+		}
+
+		// 3) 칸으로 찾으면 "칸 가운데에서 가까운 점"이 나온다. 그 칸에서 클릭한 곳에 가장 가까운 자리를 중심으로 한 번 더 찾아 다듬는다.
+		if (bFromCell)
+		{
+			const FVector CellCenter(Point.X + BestCell.X * CellSize, Point.Y + BestCell.Y * CellSize, Point.Z);
+			const FVector Toward(
+				FMath::Clamp(Point.X, CellCenter.X - NavSearchCellHalfSize, CellCenter.X + NavSearchCellHalfSize),
+				FMath::Clamp(Point.Y, CellCenter.Y - NavSearchCellHalfSize, CellCenter.Y + NavSearchCellHalfSize),
+				Point.Z);
+			FNavLocation Candidate;
+			if (NavSys.ProjectPointToNavigation(Toward, Candidate, CellExtent)
+				&& FVector::DistSquared2D(Candidate.Location, Point) < BestDistSq)
+			{
+				OutLocation = Candidate;
+			}
+		}
+		return true;
+	}
+}
+
 void AASPlayerController::RequestMoveTo(const FVector& Destination)
 {
 	if (bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked()) return;
@@ -782,7 +984,7 @@ void AASPlayerController::RequestMoveTo(const FVector& Destination)
 	// 벽이나 이동할 수 없는 곳을 클릭해도 무시하지 않고,
 	// 갈 수 있는 가장 가까운 지점까지 가게 한다.
 	FNavLocation NavLocation;
-	if (!NavSys->ProjectPointToNavigation(Destination, NavLocation, NavProjectExtent))
+	if (!ASPlayerControllerPrivate::FindNearestNavLocation(*NavSys, Destination, NavProjectExtent, NavLocation))
 	{
 		return;
 	}
@@ -847,16 +1049,19 @@ void AASPlayerController::OnMoveStarted()
 		AbilitySystemComponent->LocalInputCancel();
 	}
 	AttackMoveComponent->NotifyExternalMoveRequested();
-	FHitResult Hit;
-	if (GetHitResultUnderCursor(CursorTraceChannel, true, Hit)
-		&& ItemInteractionComponent->TryInteractWith(Hit.GetActor()))
+	// 상호작용 대상은 광선이 지나는 것 가운데 가장 가까운 것을 고른다. 건물에 가려 있어도 커서 자리에 있으면 잡힌다.
+	if (ASPlayerControllerPrivate::ForEachCursorHit(*this, CursorTraceChannel, [this](const FHitResult& Hit)
+		{
+			return ItemInteractionComponent->TryInteractWith(Hit.GetActor());
+		}))
 	{
 		bInteractionClickHeld = true;
 		return;
 	}
 	ItemInteractionComponent->CancelPendingInteraction();
 	FVector Destination;
-	if (!GetCursorWorldLocation(Destination))
+	// 커서가 아무것도 맞히지 못하면(맵 바깥) 캐릭터 높이의 평면에서 위치를 잡는다. 그쪽으로 갈 수 있는 데까지 간다.
+	if (!GetCursorWorldLocation(Destination) && !GetCursorPlaneLocation(Destination))
 	{
 		return;
 	}
@@ -876,11 +1081,15 @@ void AASPlayerController::OnMoveStarted()
 		return;
 	}
 
-	RequestMoveTo(Destination);
+	// 이동 목적지는 따로 잡는다. 광선이 처음 닿는 걸을 수 있는 곳이 목적지다(지붕을 찍으면 그 집의 바닥,
+	// 걸을 수 있는 곳이 없으면 위에서 구한 땅 위치에서 가장 가까운 길).
+	FVector MoveDestination = Destination;
+	GetCursorMoveLocation(MoveDestination);
+	RequestMoveTo(MoveDestination);
 
 	if (IsValid(MoveCursorFX))
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, Destination);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, MoveDestination);
 	}
 }
 
@@ -910,7 +1119,7 @@ void AASPlayerController::OnMoveHeld()
 	}
 
 	FVector Destination;
-	if (GetCursorWorldLocation(Destination))
+	if (GetCursorMoveLocation(Destination))
 	{
 		RequestMoveTo(Destination);
 	}
