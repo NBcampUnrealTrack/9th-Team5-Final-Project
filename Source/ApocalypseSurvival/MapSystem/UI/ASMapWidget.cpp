@@ -647,10 +647,14 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 
 	const bool bUseLabelPlate = bShowZoneLabelPlates && Context.bCanDrawCustomVerts;
 	const FASMapStateSnapshot& Snapshot = MapState.GetSnapshot();
-	const float Pulse = Context.bCanDrawCustomVerts
-		? static_cast<float>(0.5 + 0.5 * FMath::Sin(UE_DOUBLE_TWO_PI * FSlateApplication::Get().GetCurrentTime()
-			/ FMath::Max(PendingRisePulseSeconds, 0.1f)))
-		: 1.0f;
+	// 예고 구역은 밤 내내 고정 표시(중간값)하고, 낮이 오기 전 마지막 PendingRisePulseLastSeconds초만 깜빡인다.
+	const AASGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+	const bool bPulseNow = PendingRisePulseLastSeconds <= 0.0f || !GameState
+		|| GameState->GetPhaseRemainingTime() <= PendingRisePulseLastSeconds;
+	const float Pulse = !Context.bCanDrawCustomVerts ? 1.0f
+		: !bPulseNow ? 0.5f
+		: static_cast<float>(0.5 + 0.5 * FMath::Sin(UE_DOUBLE_TWO_PI * FSlateApplication::Get().GetCurrentTime()
+			/ FMath::Max(PendingRisePulseSeconds, 0.1f)));
 	for (const AASMapZone* Zone : Zones)
 	{
 		const FASZoneRuntimeState* State = Snapshot.FindZone(Zone->GetZoneId());

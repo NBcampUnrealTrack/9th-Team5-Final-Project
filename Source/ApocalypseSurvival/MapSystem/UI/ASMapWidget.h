@@ -144,6 +144,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.1"))
 	float PendingRisePulseSeconds = 1.2f;
 
+	/** 다음 낮이 오기 전 이 시간(초) 동안만 깜빡인다. 그 전에는 고정 표시한다. 0이면 밤 내내 깜빡인다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", Units = "s"))
+	float PendingRisePulseLastSeconds = 30.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
 
