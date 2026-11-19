@@ -121,7 +121,7 @@ void UASItemInteractionComponent::HandleWorldRightClick()
 	}
 	CancelPendingInteraction();
 	FVector Destination;
-	if (PC->GetCursorWorldLocation(Destination)) PC->RequestMoveTo(Destination);
+	if (PC->GetCursorMoveLocation(Destination)) PC->RequestMoveTo(Destination);
 }
 
 void UASItemInteractionComponent::CancelPendingInteraction()

@@ -62,12 +62,22 @@ public:
 	bool PrepareForModuleMenu();
 	TSubclassOf<UASSettingsWidget> GetInGameSettingsWidgetClass() const { return InGameSettingsWidgetClass; }
 
-	/** 커서 아래로 트레이스해서 맞은 월드 위치를 돌려준다. 맞은 곳이 없으면 false. */
+	/**
+	 * 커서가 놓인 자리의 땅 위치를 돌려준다. 광선이 지나는 건물과 소품은 지나치고 땅에 닿은 곳을 쓴다
+	 * (조준, 스킬 표시, 어택땅이 쓴다). 닿은 곳이 없으면 false.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	bool GetCursorWorldLocation(FVector& OutLocation) const;
 	
 	/** 커서가 바닥을 맞히지 못했을 때(맵 밖 등) 캐릭터 높이의 수평면에 커서를 투영한 위치 */
 	bool GetCursorPlaneLocation(FVector& OutLocation) const;
+
+	/**
+	 * 이동 클릭의 목적지. 커서 광선이 처음 닿는 "걸어서 갈 수 있는 곳"을 돌려준다.
+	 * 높은 건물이나 지붕처럼 걸을 수 없는 것에 맞으면 그것을 지나쳐, 그 뒤에 가려진 땅을 찾는다.
+	 * 광선이 걸을 수 있는 곳에 끝내 닿지 않으면 마지막으로 닿은 곳을 돌려준다(RequestMoveTo 가 가장 가까운 길로 보낸다).
+	 */
+	bool GetCursorMoveLocation(FVector& OutLocation) const;
 
 	/** 조종 중인 폰을 Destination 에서 가장 가까운 이동 가능 지점으로 걸어가게 한다. */
 	UFUNCTION(BlueprintCallable, Category = "Movement")
