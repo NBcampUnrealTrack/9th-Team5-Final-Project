@@ -12,7 +12,7 @@ class USplineMeshComponent;
  * 보스의 꼬리 소켓과 천장 앵커를 연결하는 순수 연출용 거미줄이다.
  * 서버에서 한 번 생성하고, 복제된 보스/앵커 정보를 각 클라이언트에서 갱신한다.
  */
-UCLASS()
+UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API AASBossSpiderCeilingWebTether : public AActor
 {
     GENERATED_BODY()
@@ -36,7 +36,7 @@ private:
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<USceneComponent> SceneRoot;
 
-    UPROPERTY(VisibleAnywhere, Category = "Components")
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<USplineMeshComponent> WebStrand;
 
     UPROPERTY(ReplicatedUsing = OnRep_TetherData)

@@ -69,6 +69,8 @@ private:
     bool ResolveTravelDistance(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster,
         AActor& Target);
     bool ApplyInitialBlockerSweep(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
+    bool FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
+        const FVector& End, FHitResult& OutHit) const;
     FVector ProjectChargeLocationToGround(const FVector& CandidateLocation,
         const FASBossSpiderChargeConfig& Config, const AASMonsterCharacter& Monster) const;
     void EmitChargeFootstepDust(const FASBossSpiderChargeConfig& Config,
@@ -104,6 +106,7 @@ private:
     uint8 PreviousCustomMovementMode = 0;
     bool bMovementModeChanged = false;
     bool bRecoveryStarted = false;
+    bool bBlockedByWall = false;
     bool bCleanupComplete = true;
     TWeakObjectPtr<UActorComponent> SuspendedOverlapGuard;
     bool bOverlapGuardTickWasEnabled = false;

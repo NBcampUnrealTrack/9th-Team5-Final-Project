@@ -1,4 +1,5 @@
 #include "Quests/Dialogue/ASQuestNpc.h"
+#include "Interaction/UI/ASNpcNameplateComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
@@ -16,6 +17,26 @@ AASQuestNpc::AASQuestNpc()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Shape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (Shape.Succeeded()) Mesh->SetStaticMesh(Shape.Object);
 	Mesh->SetRelativeScale3D(FVector(.6f, .6f, 1.6f));
+	Nameplate = CreateDefaultSubobject<UASNpcNameplateComponent>(TEXT("Nameplate"));
+	Nameplate->SetupAttachment(Mesh);
+	NameplateRole = NSLOCTEXT("QuestNPC", "Role", "퀘스트");
+}
+
+void AASQuestNpc::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	RefreshNameplate();
+}
+
+void AASQuestNpc::BeginPlay()
+{
+	Super::BeginPlay();
+	RefreshNameplate();
+}
+
+void AASQuestNpc::RefreshNameplate()
+{
+	if (Nameplate) Nameplate->SetNpcText(GetDisplayName(), NameplateRole);
 }
 
 FName AASQuestNpc::GetNpcId() const

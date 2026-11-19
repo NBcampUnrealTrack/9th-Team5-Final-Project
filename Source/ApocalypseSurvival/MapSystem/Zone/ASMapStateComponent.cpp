@@ -16,6 +16,7 @@ void UASMapStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 
 	DOREPLIFETIME(UASMapStateComponent, Snapshot);
 	DOREPLIFETIME(UASMapStateComponent, MapDefinition);
+	DOREPLIFETIME(UASMapStateComponent, CampMarkers);
 }
 
 bool UASMapStateComponent::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
@@ -49,6 +50,14 @@ void UASMapStateComponent::ServerWriteSnapshot(const FASMapStateSnapshot& NewSna
 
 	// 리플리케이션은 클라이언트에서만 OnRep를 호출하므로 서버는 직접 브로드캐스트한다.
 	BroadcastDifference(OldSnapshot, Snapshot);
+}
+
+void UASMapStateComponent::ServerWriteCampMarkers(const TArray<FASCampMarkerState>& NewCampMarkers)
+{
+	if (GetOwner() && GetOwner()->HasAuthority() && CampMarkers != NewCampMarkers)
+	{
+		CampMarkers = NewCampMarkers;
+	}
 }
 
 void UASMapStateComponent::OnRep_Snapshot(const FASMapStateSnapshot& OldSnapshot)

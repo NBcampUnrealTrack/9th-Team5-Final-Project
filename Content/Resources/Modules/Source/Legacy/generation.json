@@ -1,0 +1,33 @@
+{
+  "generator": "Built-in image_gen",
+  "assets": [
+    {
+      "file": "T_Module_attack.png",
+      "prompt": "Use case: stylized-concept. Asset type: square inventory icon for a grounded sci-fi survival game's EQUIPMENT MODULE, not a UI mockup. Subject: a compact gunmetal octagonal combat accelerator circuit cartridge with a sharp three-pronged copper-red emitter in its center, red energy glow and small machined details. Style: premium hand-painted realistic game inventory art, restrained industrial aesthetic, crisp readable silhouette at 64px. Composition: single isolated device, centered, three-quarter top-down view, fills about 78 percent of the square, consistent soft top-left key light. Backdrop: solid very dark charcoal #101714. Palette: weathered dark steel, copper metal, restrained red core. No text, letters, numerals, logos, border, badge, hands, UI, or extra objects. Square 1024x1024."
+    },
+    {
+      "file": "T_Module_health.png",
+      "prompt": "Use case: stylized-concept. Asset: square equipment MODULE inventory icon for a grounded sci-fi survival game. Style: premium hand-painted realistic inventory art, restrained industrial aesthetic, crisp readable silhouette at 64px. Single compact gunmetal octagonal machined circuit cartridge, same housing family as the combat accelerator, isolated and centered in three-quarter top-down view filling 78% of square, weathered steel casing with tiny copper contacts, soft top-left key light, solid very dark charcoal #101714 backdrop. No text, numerals, letters, border, logos, UI, hands, extra objects. Square 1024x1024. Subject: a reinforced vitality cartridge with a bright emerald translucent shield-shaped center and a subtle ECG pulse etched inside it. Dark steel, emerald green core; clearly reads as health and durability."
+    },
+    {
+      "file": "T_Module_mana.png",
+      "prompt": "Use case: stylized-concept. Asset: square equipment MODULE inventory icon for a grounded sci-fi survival game. Style: premium hand-painted realistic inventory art, restrained industrial aesthetic, crisp readable silhouette at 64px. Single compact gunmetal octagonal machined circuit cartridge, same housing family as the combat accelerator, isolated and centered in three-quarter top-down view filling 78% of square, weathered steel casing with tiny copper contacts, soft top-left key light, solid very dark charcoal #101714 backdrop. No text, numerals, letters, border, logos, UI, hands, extra objects. Square 1024x1024. Subject: an arcane capacitor cartridge with a bright sapphire-blue faceted crystal nested within concentric metal rings, two small blue electrical arcs. Dark steel, sapphire blue core; clearly reads as mana energy."
+    },
+    {
+      "file": "T_Module_stamina.png",
+      "prompt": "Use case: stylized-concept. Asset: square equipment MODULE inventory icon for a grounded sci-fi survival game. Style: premium hand-painted realistic inventory art, restrained industrial aesthetic, crisp readable silhouette at 64px. Single compact gunmetal octagonal machined circuit cartridge, same housing family as the combat accelerator, isolated and centered in three-quarter top-down view filling 78% of square, weathered steel casing with tiny copper contacts, soft top-left key light, solid very dark charcoal #101714 backdrop. No text, numerals, letters, border, logos, UI, hands, extra objects. Square 1024x1024. Subject: an endurance battery cartridge with three diagonal amber luminous power cells held in a rugged steel frame. Dark steel, amber gold light; clearly reads as sustained physical energy."
+    },
+    {
+      "file": "T_Module_mobility.png",
+      "prompt": "Use case: stylized-concept. Asset: square equipment MODULE inventory icon for a grounded sci-fi survival game. Style: premium hand-painted realistic inventory art, restrained industrial aesthetic, crisp readable silhouette at 64px. Single compact gunmetal octagonal machined circuit cartridge, isolated centered in three-quarter top-down view filling 78% of square, weathered dark steel casing with small copper contacts, soft top-left key light, very dark charcoal #101714 backdrop. No text, numerals, letters, border, logos, UI, hands, extra objects. Square 1024x1024. Subject: a mobility assist cartridge containing two luminous cyan streamlined turbine vanes in a forward arrow shape, teal light trails confined inside its metal housing. Clearly distinct from a blue crystal, clearly reads as movement propulsion."
+    },
+    {
+      "file": "T_Module_cycle.png",
+      "prompt": "Use case: stylized-concept. Asset: square equipment MODULE inventory icon for a grounded sci-fi survival game. Style: premium hand-painted realistic inventory art, restrained industrial aesthetic, crisp readable silhouette at 64px. Single compact gunmetal octagonal machined circuit cartridge, isolated centered in three-quarter top-down view filling 78% of square, weathered dark steel casing with small copper contacts, soft top-left key light, very dark charcoal #101714 backdrop. No text, numerals, letters, border, logos, UI, hands, extra objects. Square 1024x1024. Subject: a combat mana recycler cartridge, a pair of violet luminous curved conduits forming a circular recycling loop around a small sapphire energy bead. Purple and blue light, dark steel; clearly reads as restoring mana through combat."
+    },
+    {
+      "file": "T_Module_repair.png",
+      "prompt": "Use case: stylized-concept. Asset: square equipment MODULE inventory icon for a grounded sci-fi survival game. Style: premium hand-painted realistic inventory art, restrained industrial aesthetic, crisp readable silhouette at 64px. Single compact gunmetal octagonal machined circuit cartridge, isolated centered in three-quarter top-down view filling 78% of square, weathered dark steel casing with small copper contacts, soft top-left key light, very dark charcoal #101714 backdrop. No text, numerals, letters, border, logos, UI, hands, extra objects. Square 1024x1024. Subject: an emergency repair cartridge containing a glowing emerald medical plus-shaped ceramic mechanism with four small green healing ampoules arranged around it. Dark steel, emerald green light; same family as a vitality module but distinctly medical restoration rather than shield protection."
+    }
+  ]
+}

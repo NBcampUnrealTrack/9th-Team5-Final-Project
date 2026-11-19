@@ -126,6 +126,7 @@ private:
     void OnRep_IndicatorConfig();
 
     void NotifyIndicatorInitialized();
+    UMaterialInterface* GetShapeMaterial(EASMonsterAttackIndicatorShape InShape) const;
     void ConfigureCommonIndicatorVisual();
     bool PositionIndicatorOnGround();
     void UpdateCommonIndicatorProgress(float Progress);

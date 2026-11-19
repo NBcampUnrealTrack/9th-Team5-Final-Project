@@ -49,7 +49,9 @@ bool AASGameMode::ReturnToLobby()
 	if (!HasAuthority() || !IsGameEnded() || LobbyMapPath.IsEmpty()) return false;
 	const bool bPreviousSeamlessTravel = bUseSeamlessTravel;
 	bUseSeamlessTravel = true;
-	if (!GetWorld()->ServerTravel(LobbyMapPath + TEXT("?listen"), true))
+	const FString Destination = LobbyMapPath == TEXT("/Game/ApocalypseSurvival/Maps/Lobby_Proto")
+		? TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto") : LobbyMapPath;
+	if (!GetWorld()->ServerTravel(Destination + TEXT("?listen"), true))
 	{
 		bUseSeamlessTravel = bPreviousSeamlessTravel;
 		return false;

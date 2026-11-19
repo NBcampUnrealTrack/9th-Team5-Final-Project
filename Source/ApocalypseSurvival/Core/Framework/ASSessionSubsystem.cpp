@@ -1,4 +1,5 @@
 #include "Core/Framework/ASSessionSubsystem.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 
 #include "Engine/LocalPlayer.h"
@@ -587,6 +588,24 @@ bool UASSessionSubsystem::HostTravelToMap(const FString& MapPath)
 	return World->ServerTravel(TravelURL);
 }
 
+bool UASSessionSubsystem::HasActiveRoom() const
+{
+	return SessionInterface.IsValid() && SessionInterface->GetNamedSession(NAME_GameSession) != nullptr;
+}
+
+bool UASSessionSubsystem::HostCurrentLobby()
+{
+	UWorld* World = GetWorld();
+	if (!World || !World->GetAuthGameMode<AASPrivateLobbyGameMode>() || !HasActiveRoom()) return false;
+	if (World->GetNetMode() == NM_ListenServer) return true;
+	if (World->GetNetMode() != NM_Standalone) return false;
+	FURL ListenURL = World->URL;
+	ListenURL.AddOption(TEXT("listen"));
+	const bool bListening = World->Listen(ListenURL);
+	if (bListening) World->GetAuthGameMode<AASPrivateLobbyGameMode>()->RefreshLobby();
+	return bListening;
+}
+
 void UASSessionSubsystem::SetLobbyOpen(const bool bOpen)
 {
 	if (!SessionInterface.IsValid()) return;
@@ -631,9 +650,16 @@ void UASSessionSubsystem::HandleCreateSessionComplete(
 	}
 
 	bCreatingSession = false;
-	if (!bWasSuccessful) HostedRoomCode.Reset();
-	UE_LOG(LogTemp, Log, TEXT("[Session] 세션 생성: %s"), bWasSuccessful ? TEXT("성공") : TEXT("실패"));
-	OnSessionCreated.Broadcast(bWasSuccessful);
+	bool bRoomReady = bWasSuccessful;
+	// Room creation must finish even when its window was closed during the online request.
+	if (bRoomReady && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()) && !HostCurrentLobby())
+	{
+		bRoomReady = false;
+		DestroySession();
+	}
+	if (!bRoomReady) HostedRoomCode.Reset();
+	UE_LOG(LogTemp, Log, TEXT("[Session] 세션 생성: %s"), bRoomReady ? TEXT("성공") : TEXT("실패"));
+	OnSessionCreated.Broadcast(bRoomReady);
 }
 
 void UASSessionSubsystem::HandleFindSessionsComplete(const bool bWasSuccessful)

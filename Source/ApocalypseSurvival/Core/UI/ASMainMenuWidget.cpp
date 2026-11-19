@@ -1,4 +1,9 @@
 #include "Core/UI/ASMainMenuWidget.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
+#include "Core/Framework/ASLobbyPlayerController.h"
+#include "Core/UI/ASUIManagerSubsystem.h"
+#include "Engine/LocalPlayer.h"
+#include "InputCoreTypes.h"
 
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -17,6 +22,7 @@
 void UASMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) SetIsFocusable(true);
 	if (!ConnectionStatusText)
 	{
 		if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(GetRootWidget()))
@@ -147,11 +153,42 @@ void UASMainMenuWidget::HandleSessionCreated(const bool bSuccess)
 		return;
 	}
 
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+	{
+		if (!SessionSubsystem->HostCurrentLobby())
+		{
+			SessionSubsystem->DestroySession();
+			FailHosting(NSLOCTEXT("PrivateLobby", "ListenFailed", "현재 로비에서 방을 열지 못했습니다."));
+			return;
+		}
+		if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
+		{
+			Player->CloseMatchmaking();
+			Player->OpenMatchmaking();
+		}
+		return;
+	}
 	if (!SessionSubsystem->HostTravelToMap(LobbyMapPath))
 	{
 		SessionSubsystem->DestroySession();
 		FailHosting(FText::FromString(TEXT("로비 맵 이동 요청에 실패했습니다.")));
 	}
+}
+
+void UASMainMenuWidget::CloseMatchmaking()
+{
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()) && !bIsHosting)
+		if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>()) Player->CloseMatchmaking();
+}
+
+FReply UASMainMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	if (Event.GetKey() == EKeys::Escape && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+	{
+		CloseMatchmaking();
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(Geometry, Event);
 }
 
 void UASMainMenuWidget::FailHosting(const FText& Message)

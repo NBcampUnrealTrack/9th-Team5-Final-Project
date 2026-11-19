@@ -72,6 +72,8 @@ public:
 	/** 조종 중인 폰을 Destination 에서 가장 가까운 이동 가능 지점으로 걸어가게 한다. */
 	UFUNCTION(BlueprintCallable, Category = "Movement")
 	void RequestMoveTo(const FVector& Destination);
+	/** Nameplates use the same approach-and-interact path as clicking an NPC in the world. */
+	bool RequestNpcInteraction(AActor* Npc);
 
 	AASPlayerCameraManager* GetASPlayerCameraManager() const;
 
@@ -94,6 +96,7 @@ public:
 	/** UI closes with the same remapped action key used to open it. */
 	bool IsInventoryToggleKey(FKey Key) const;
 	FKey GetQuickSlotKey(int32 SlotIndex) const;
+	UFUNCTION(BlueprintPure, Category="Input") FKey GetAbilityInputKey(FGameplayTag InputTag) const;
 
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	UASPlayerAttackMoveComponent* GetAttackMoveComponent() const { return AttackMoveComponent; }
@@ -136,6 +139,10 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerDebugGiveItem(FName ItemName, int32 Quantity);
+
+	/** CheatManager의 유물 명령(Equip/Unequip/Slots/List/Status)을 서버에서 실행한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerDebugRelic(FName Action, FName RelicId, int32 Value);
 	
 	/** 테스트용: 콘솔에서 우클릭 공격 설정을 바꾼다. 예) DebugSetRightClickAttack 0 */
 	UFUNCTION(Exec)

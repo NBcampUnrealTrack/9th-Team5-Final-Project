@@ -1,4 +1,6 @@
 #include "Modules/UI/ASModuleMenuSubsystem.h"
+#include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
@@ -22,12 +24,16 @@ public:
 	virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override {}
 	virtual bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override
 	{
-		if (!Owner.IsValid() || Event.GetKey() != EKeys::U || Event.IsRepeat()
+		if (!Owner.IsValid()) return false;
+		const auto* Settings = Owner->GetLocalPlayer()->GetSubsystem<UASLocalSettingsSubsystem>();
+		if (!Settings || Event.GetKey() != Settings->GetMenuShortcutKey(EASMenuShortcut::ToggleModules) || Event.IsRepeat()
 			|| Event.IsControlDown() || Event.IsAltDown() || Event.IsShiftDown() || Event.IsCommandDown()) return false;
 		const auto User = Owner->GetLocalPlayer()->GetSlateUser();
 		if (!User || User->GetUserIndex() != Event.GetUserIndex()) return false;
 		const TSharedPtr<SWidget> Focus = Slate.GetUserFocusedWidget(Event.GetUserIndex());
 		if (Focus && Focus->GetTypeAsString().Contains(TEXT("EditableText"))) return false;
+		const auto* UI = Owner->GetLocalPlayer()->GetSubsystem<UASUIManagerSubsystem>();
+		if (UI && UI->GetScreen(TEXT("KeyBindings"))) return false;
 		APlayerController* Player = Owner->GetLocalPlayer()->GetPlayerController(Owner->GetWorld());
 		if (!Player || (!Player->IsA<AASLobbyPlayerController>() && !Player->IsA<AASPlayerController>())) return false;
 		const AASGameState* State = Player->GetWorld()->GetGameState<AASGameState>();
@@ -42,7 +48,6 @@ private:
 
 UASModuleMenuSubsystem::UASModuleMenuSubsystem()
 {
-	MenuWidgetClass=FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Modules/UI/WBP_ModuleMenu.WBP_ModuleMenu_C"));
 }
 
 void UASModuleMenuSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -81,7 +86,9 @@ void UASModuleMenuSubsystem::ToggleModuleMenu()
 	if (!Player || !Player->IsLocalController()) return;
 	if (AASPlayerController* GamePlayer = Cast<AASPlayerController>(Player))
 		if (!GamePlayer->PrepareForModuleMenu()) return;
-	if (const auto Class=MenuWidgetClass.LoadSynchronous()) UI->OpenScreen(TEXT("ModuleMenu"), Class, 60);
+	const auto* Settings = GetDefault<UASFrontendSettings>();
+	const auto Class = (MenuWidgetClass.IsNull() ? Settings->ModuleMenuWidgetClass : MenuWidgetClass).LoadSynchronous();
+	if (Class) UI->OpenScreen(TEXT("ModuleMenu"), Class, Settings->ModuleWindowZOrder);
 }
 
 void UASModuleMenuSubsystem::CloseModuleMenu()

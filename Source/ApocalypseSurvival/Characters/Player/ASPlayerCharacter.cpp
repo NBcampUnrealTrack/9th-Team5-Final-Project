@@ -15,6 +15,7 @@
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Relics/ASRelicComponent.h"
 #include "Core/Team/ASTeamTypes.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
 #include "Core/Framework/ASGameState.h"
@@ -395,6 +396,18 @@ void AASPlayerCharacter::LoadVisualMeshAsync()
 		AssetsToLoad, FStreamableDelegate::CreateUObject(this, &AASPlayerCharacter::OnVisualMeshLoaded));
 }
 
+bool AASPlayerCharacter::IsVisualReady() const
+{
+	if (!HasActorBegunPlay()) return false;
+	const auto* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
+	if (!VisualMesh) VisualMesh = GetMesh();
+	if (!VisualMesh || !VisualMesh->IsRegistered() || !VisualMesh->GetSkeletalMeshAsset()) return false;
+	if (!VisualMeshAsset.IsNull() && (!VisualMeshAsset.IsValid()
+		|| VisualMesh->GetSkeletalMeshAsset() != VisualMeshAsset.Get())) return false;
+	return VisualAnimClass.IsNull() || (VisualAnimClass.IsValid() && VisualMesh->GetAnimInstance()
+		&& VisualMesh->GetAnimInstance()->IsA(VisualAnimClass.Get()));
+}
+
 void AASPlayerCharacter::OnVisualMeshLoaded()
 {
 	USkeletalMeshComponent* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
@@ -703,7 +716,15 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 		return;
 	}
 	LastHitReactTime = Now;
-
+	
+	if (AASPlayerState* PS = GetPlayerState<AASPlayerState>())
+	{
+		if (UASRelicComponent* RelicComp = PS->GetRelicComponent())
+		{
+			RelicComp->OnRelicEvent_TakeDamage(Damage);
+		}
+	}
+	
 	OnHitReact(Damage);
 }
 
@@ -1483,6 +1504,13 @@ void AASPlayerCharacter::Revive()
 
 void AASPlayerCharacter::OnRep_BeingRevived()
 {
+	if (HasAuthority())
+	{
+		if (AASPlayerState* State = GetPlayerState<AASPlayerState>())
+		{
+			State->SetTeamBeingRevived(bBeingRevived);
+		}
+	}
 	OnBeingRevivedChanged(bBeingRevived);
 }
 

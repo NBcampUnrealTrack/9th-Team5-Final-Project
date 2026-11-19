@@ -7,6 +7,7 @@ class UASModuleLoadoutViewModel;
 class UASModuleEntryViewModel;
 class UASModuleEntryWidget;
 class UPanelWidget;
+class UBorder;
 DECLARE_DELEGATE_OneParam(FASModuleSlotSelected, int32);
 UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API UASModuleLoadoutWidget : public UUserWidget
@@ -27,13 +28,18 @@ protected:
  virtual void NativeConstruct() override;
  virtual void NativeDestruct() override;
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UPanelWidget> SlotsPanel;
+ UPROPERTY(BlueprintReadOnly,meta=(BindWidgetOptional)) TObjectPtr<UBorder> DetailsPanel;
  UPROPERTY(EditDefaultsOnly, Category="Modules|UI") TSoftClassPtr<UASModuleEntryWidget> EntryWidgetClass;
+ UPROPERTY(EditDefaultsOnly, Category="Modules|Layout") FMargin EntryPadding = FMargin(0,0,12,12);
  UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Modules|Layout") TEnumAsByte<EOrientation> LayoutOrientation=Orient_Horizontal;
 private:
  UFUNCTION() void Refresh();
  UPROPERTY(Transient) TObjectPtr<UASModuleLoadoutViewModel> ViewModel;
  UPROPERTY(Transient) TArray<TObjectPtr<UASModuleEntryWidget>> EntryWidgets;
+ UPROPERTY(Transient) TObjectPtr<UASModuleEntryViewModel> EmptyDetailModel;
  TOptional<TArray<FASModuleInstanceData>> PreviewLoadout;
  bool bCanSelectSlots = false;
  int32 HighlightedSlot = INDEX_NONE;
+ int32 DetailSlot = INDEX_NONE;
+ bool bSidebarLayout = false;
 };

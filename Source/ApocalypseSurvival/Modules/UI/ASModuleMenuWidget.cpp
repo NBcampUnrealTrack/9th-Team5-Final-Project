@@ -8,6 +8,7 @@
 #include "Components/Button.h"
 #include "Components/UniformGridPanel.h"
 #include "Engine/LocalPlayer.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 UASModuleMenuWidget::UASModuleMenuWidget(const FObjectInitializer& Initializer):Super(Initializer)
 {
  SetIsFocusable(true);
@@ -42,7 +43,7 @@ void UASModuleMenuWidget::NativeTick(const FGeometry& Geometry,float DeltaTime)
 void UASModuleMenuWidget::Refresh()
 {
  if (!ViewModel) return;
- if (InventoryGrid && RenderedEntries!=ViewModel->InventoryEntries)
+ if (InventoryGrid && (!bInventoryRendered || RenderedEntries!=ViewModel->InventoryEntries))
  {
   const auto Class=EntryWidgetClass.LoadSynchronous();
   if (Class)
@@ -56,6 +57,7 @@ void UASModuleMenuWidget::Refresh()
     Entry->SetViewModel(RenderedEntries.IsValidIndex(Index)?RenderedEntries[Index].Get():NewObject<UASModuleEntryViewModel>(this));
     InventoryGrid->AddChildToUniformGrid(Entry,Index/Columns,Index%Columns);
    }
+   bInventoryRendered=true;
   }
  }
  ASItemViewBinding::Set(this,TEXT("SelectedModuleVM"),ViewModel->SelectedEntry);
@@ -70,13 +72,15 @@ void UASModuleMenuWidget::Refresh()
 }
 void UASModuleMenuWidget::SelectModule(FGuid Id) { if(ViewModel) ViewModel->SelectModule(Id); }
 FGuid UASModuleMenuWidget::GetSelectedModuleId() const { return ViewModel?ViewModel->GetSelectedModuleId():FGuid(); }
-void UASModuleMenuWidget::Equip() { if(ViewModel) ViewModel->EquipSelectedModule(); }
+void UASModuleMenuWidget::Equip() { if(ViewModel) ViewModel->ActivateSelection(); }
 void UASModuleMenuWidget::Unequip() { if(ViewModel) ViewModel->Unequip(); }
 void UASModuleMenuWidget::Close() { if(auto* Local=GetOwningLocalPlayer()) Local->GetSubsystem<UASModuleMenuSubsystem>()->CloseModuleMenu(); }
 FReply UASModuleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Event)
 {
  if (Event.GetKey()==EKeys::Escape && !Event.IsRepeat()) { Close(); return FReply::Handled(); }
- if(Event.GetKey()==EKeys::F && !Event.IsControlDown() && !Event.IsAltDown() && !Event.IsShiftDown() && !Event.IsCommandDown())
+ const auto* Settings = GetOwningLocalPlayer() ? GetOwningLocalPlayer()->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+ const FKey ActionKey = Settings ? Settings->GetMenuShortcutKey(EASMenuShortcut::ActivateModule) : GetDefault<UASFrontendSettings>()->ModuleActionKey;
+ if(Event.GetKey()==ActionKey && !Event.IsControlDown() && !Event.IsAltDown() && !Event.IsShiftDown() && !Event.IsCommandDown())
  { if(!Event.IsRepeat()) Equip(); return FReply::Handled(); }
  return Super::NativeOnPreviewKeyDown(Geometry,Event);
 }

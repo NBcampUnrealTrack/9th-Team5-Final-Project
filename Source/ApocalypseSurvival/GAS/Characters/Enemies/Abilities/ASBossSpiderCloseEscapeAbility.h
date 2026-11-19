@@ -7,6 +7,8 @@
 #include "ASBossSpiderCloseEscapeAbility.generated.h"
 
 class AASMonsterCharacter;
+class AASMonsterAttackIndicatorActor;
+class UAbilityTask_WaitGameplayEvent;
 
 /**
  * 초근접 압박을 끊기 위한 보스 스파이더 전용 커밋형 후방 도약이다.
@@ -44,6 +46,12 @@ private:
 	bool StartCommittedMovement(AASMonsterCharacter& Monster);
 	void ApplyLockedFacing();
 	void BeginRecovery();
+	void TryStartLandingCounter();
+	void ClearCounterIndicator();
+
+	UFUNCTION()
+	void HandleCounterHit(FGameplayEventData Payload);
+
 	void FinishEscape();
 	void CancelEscape();
 	void CleanupEscape(bool bWasCancelled);
@@ -57,6 +65,12 @@ private:
 	FVector EscapeDirection = -FVector::ForwardVector;
 	float ResolvedTravelDistance = 0.0f;
 	TOptional<uint16> ActiveRootMotionSourceId;
+	TWeakObjectPtr<AASMonsterAttackIndicatorActor> CounterIndicator;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_WaitGameplayEvent> CounterHitEventTask;
+
+	double CounterLandingDeadline = 0.0;
 
 	FTimerHandle MovementTimerHandle;
 	FTimerHandle RecoveryTimerHandle;

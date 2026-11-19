@@ -47,6 +47,8 @@ class APOCALYPSESURVIVAL_API AASPlayerCharacter : public AASCharacterBase, publi
 
 public:
 	AASPlayerCharacter();
+	/** True after the local appearance and animation have been applied to the visible mesh. */
+	bool IsVisualReady() const;
 	
 	virtual void Tick(float DeltaSeconds) override;
 
