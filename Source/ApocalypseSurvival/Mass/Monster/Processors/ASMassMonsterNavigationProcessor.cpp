@@ -385,9 +385,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			// 방향을 잠그는 공격 준비/실행 중에는 행동 상태가 Chase로 바뀌어도 이동을 재개하지 않는다.
 			const bool bUsesMelee = Config.AttackPattern == EASMassMonsterAttackPattern::Melee
 				|| bUseFallbackMelee;
-			const bool bMeleeMovementLocked = bUsesMelee
-				&& (Combat.AttackState == EASMassMonsterAttackState::Windup
-					|| Combat.AttackState == EASMassMonsterAttackState::Executing);
+			const bool bMeleeMovementLocked = bUsesMelee && ASMassMonsterMelee::IsMovementLocked(Combat, CurrentTime);
 			const bool bLocksMovementForPattern = bMeleeMovementLocked
 				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Charge
 					&& (Combat.AttackState == EASMassMonsterAttackState::Windup

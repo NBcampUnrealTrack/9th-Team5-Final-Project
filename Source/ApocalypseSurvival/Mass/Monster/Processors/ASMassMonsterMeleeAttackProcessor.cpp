@@ -89,27 +89,13 @@ namespace ASMassMonsterMelee
 			return false;
 		}
 
-		const FVector Offset = Target.Location - Origin;
-		const float DistanceSquared = Offset.SizeSquared2D();
-		const float EffectiveRange = FMath::Max(0.0f, Range) + FMath::Max(0.0f, Target.HitRadius);
-		if (DistanceSquared > FMath::Square(EffectiveRange))
-		{
-			return false;
-		}
-
-		if (DistanceSquared <= KINDA_SMALL_NUMBER || FullAngleDegrees >= 360.0f - KINDA_SMALL_NUMBER)
-		{
-			return true;
-		}
-
-		const FVector SafeDirection = Direction.GetSafeNormal2D();
-		if (SafeDirection.IsNearlyZero())
-		{
-			return false;
-		}
-
-		const float HalfAngleRadians = FMath::DegreesToRadians(FMath::Clamp(FullAngleDegrees, 1.0f, 360.0f) * 0.5f);
-		return FVector::DotProduct(SafeDirection, Offset.GetSafeNormal2D()) >= FMath::Cos(HalfAngleRadians);
+		return IsPointInsideAttackCone(
+			Target.Location,
+			Target.HitRadius,
+			Origin,
+			Direction,
+			Range,
+			FullAngleDegrees);
 	}
 }
 
@@ -184,6 +170,7 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				Combat.AttackState = EASMassMonsterAttackState::Ready;
+				Combat.PhaseEndTimeSeconds = 0.0;
 				MeleeRuntime.LockedTarget = FASTargetHandle();
 				continue;
 			}
@@ -234,7 +221,7 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 
 			case EASMassMonsterAttackState::Windup:
 			{
-				// Nav 이동은 잠그지만 군집/Actor 분리 보정은 유지하므로 실제 공격 원점은 계속 따라간다.
+				// 플레이어나 장애물과 실제로 겹쳐 밀려난 위치를 공격 원점에 반영한다.
 				MeleeRuntime.AttackOrigin = SourceLocation;
 				const double DirectionLockTime = Combat.PhaseEndTimeSeconds
 					- FMath::Min(MeleeConfig.WindupDuration, MeleeConfig.DirectionLockTimeBeforeHit);
@@ -253,12 +240,13 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 					}
 				}
 
-				if (CurrentTime >= Combat.PhaseEndTimeSeconds)
+				if (CurrentTime < Combat.PhaseEndTimeSeconds)
 				{
-					Combat.AttackState = EASMassMonsterAttackState::Executing;
+					break;
 				}
-				break;
+				Combat.AttackState = EASMassMonsterAttackState::Executing;
 			}
+			[[fallthrough]];
 
 			case EASMassMonsterAttackState::Executing:
 			{
@@ -290,8 +278,10 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 						ImpactContext);
 				}
 
-				Combat.NextAttackTimeSeconds = CurrentTime
-					+ ASMassMonsterMelee::GetAttackCooldown(Config, MeleeConfig, bUseFallbackMelee);
+				Combat.PhaseEndTimeSeconds = CurrentTime + MeleeConfig.RecoveryDuration;
+				Combat.NextAttackTimeSeconds = FMath::Max(
+					Combat.PhaseEndTimeSeconds,
+					CurrentTime + ASMassMonsterMelee::GetAttackCooldown(Config, MeleeConfig, bUseFallbackMelee));
 				Combat.AttackState = EASMassMonsterAttackState::Recovering;
 				MeleeRuntime.LockedTarget = FASTargetHandle();
 				break;

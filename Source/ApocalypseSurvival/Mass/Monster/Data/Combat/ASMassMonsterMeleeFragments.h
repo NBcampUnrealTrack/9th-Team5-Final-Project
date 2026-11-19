@@ -5,6 +5,8 @@
 #include "Mass/Monster/Targeting/ASMonsterTargetTypes.h"
 #include "ASMassMonsterMeleeFragments.generated.h"
 
+struct FASMassMonsterCombatFragment;
+
 /** 근접 공격이 있는 종류에만 추가하는 개체별 방향 고정 상태다. */
 USTRUCT()
 struct APOCALYPSESURVIVAL_API FASMassMonsterMeleeRuntimeFragment : public FMassFragment
@@ -24,11 +26,15 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterMeleeConfigFragment : public FMassCo
 
 	/** 근접 공격을 시작한 뒤 서버 타격 판정까지 기다리는 시간이다. */
 	UPROPERTY(EditAnywhere, Category = "Melee", meta = (ClampMin = "0.0", Units = "s"))
-	float WindupDuration = 0.45f;
+	float WindupDuration = 0.55f;
 
 	/** 타격 전 이 시간 동안은 방향 추적을 중단하고 마지막 방향을 고정한다. */
 	UPROPERTY(EditAnywhere, Category = "Melee", meta = (ClampMin = "0.0", Units = "s"))
-	float DirectionLockTimeBeforeHit = 0.15f;
+	float DirectionLockTimeBeforeHit = 0.20f;
+
+	/** 타격 후 이 시간이 지나면 다시 이동할 수 있다. 공격 쿨다운은 별도로 계산한다. */
+	UPROPERTY(EditAnywhere, Category = "Melee", meta = (ClampMin = "0.0", Units = "s"))
+	float RecoveryDuration = 0.30f;
 
 	/** 선딜 추적 구간의 최대 수평 회전 속도다. 0이면 최초 정면을 유지한다. */
 	UPROPERTY(EditAnywhere, Category = "Melee", meta = (ClampMin = "0.0", Units = "deg/s"))
@@ -50,3 +56,17 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterMeleeConfigFragment : public FMassCo
 
 	void Validate();
 };
+
+namespace ASMassMonsterMelee
+{
+	bool IsMovementLocked(const FASMassMonsterCombatFragment& Combat, double CurrentTime);
+
+	/** 실제 근접 Processor와 자동화 테스트가 공유하는 2D Cone 판정이다. */
+	APOCALYPSESURVIVAL_API bool IsPointInsideAttackCone(
+		const FVector& TargetLocation,
+		float TargetRadius,
+		const FVector& Origin,
+		const FVector& Direction,
+		float Range,
+		float FullAngleDegrees);
+}
