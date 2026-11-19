@@ -7,7 +7,6 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
-#include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterTrait)
@@ -65,10 +64,6 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	Health.CurrentHealth = Config.MaxHealth;
 
 	BuildContext.AddFragment<FASMassMonsterBehaviorFragment>();
-	if (bUseTemporaryStateVisual)
-	{
-		BuildContext.AddFragment<FASMassMonsterTemporaryVisualFragment>();
-	}
 	BuildContext.AddFragment<FASMassMonsterTargetFragment>();
 	BuildContext.AddFragment<FASMassMonsterThreatFragment>();
 	BuildContext.AddFragment<FASMassMonsterCombatFragment>();

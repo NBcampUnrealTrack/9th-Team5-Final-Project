@@ -222,9 +222,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterNavigationFragment : public FMassFra
 
 /**
  * 각 머신의 전장의 안개 표시 상태. 네트워크 게임 상태가 아니라 로컬 Representation 전용 데이터다.
- * 현재 시야 여부는 게임플레이/UI에만 사용하고, 실제 픽셀 표시는 FogTexture 기반 Material이 결정한다.
- * 시야 경계 Buffer에서는 ISM을 유지하고, Buffer 바깥에 일정 시간 머문 뒤에만 ISM을 제거한다.
- * Buffer 바깥에 일정 시간 머문 뒤에만 ISM을 제거해 경계에서의 재등록을 줄인다.
+ * Skeletal 표시는 로컬 시야 여부를 사용하고, ISM 픽셀 표시는 FogTexture 기반 Masked Material이 결정한다.
+ * Buffer 바깥에 일정 시간 머문 뒤에 ISM을 제거해 경계에서의 재등록을 줄인다.
  */
 USTRUCT()
 struct APOCALYPSESURVIVAL_API FASMassMonsterFogVisibilityFragment : public FMassFragment
@@ -237,7 +236,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterFogVisibilityFragment : public FMass
 	bool bCombatRevealed = false;
 	bool bRetainedInFogBuffer = false;
 	float SecondsOutsideFogBuffer = 0.0f;
-	bool bTemporarilyForcedOff = false;
+	bool bHasTemporaryRepresentationLOD = false;
 	TEnumAsByte<EMassLOD::Type> SavedLOD = EMassLOD::Off;
 };
 

@@ -24,10 +24,6 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	UPROPERTY(Transient)
 	bool bCombatRevealed = false;
 
-	/** 낮/밤에 따라 선택되는 클라이언트 전용 외형 상태다. */
-	UPROPERTY(Transient)
-	EASMassMonsterWorldBehavior WorldBehavior = EASMassMonsterWorldBehavior::DayTerritory;
-
 	/** 클라이언트가 현재 공격 표현 단계를 복원하기 위한 최소 상태다. */
 	UPROPERTY(Transient)
 	EASMassMonsterAttackState AttackState = EASMassMonsterAttackState::Ready;

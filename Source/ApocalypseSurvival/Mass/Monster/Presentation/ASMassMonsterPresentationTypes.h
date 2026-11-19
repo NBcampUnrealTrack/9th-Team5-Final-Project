@@ -1,0 +1,92 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MassEntityTypes.h"
+#include "ASMassMonsterPresentationTypes.generated.h"
+
+class UAnimSequence;
+class UAnimToTextureDataAsset;
+class UMaterialInterface;
+class USkeletalMesh;
+class UTexture;
+
+/** Entity Config에 보관하는 몬스터 종류별 표현 리소스다. */
+USTRUCT()
+struct APOCALYPSESURVIVAL_API FASMassMonsterPresentationConfigFragment : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Skeletal")
+	TObjectPtr<USkeletalMesh> SkeletalMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Skeletal")
+	TObjectPtr<UAnimSequence> IdleAnimation;
+
+	UPROPERTY(EditAnywhere, Category = "Skeletal")
+	TObjectPtr<UAnimSequence> WalkAnimation;
+
+	UPROPERTY(EditAnywhere, Category = "Skeletal")
+	TObjectPtr<UAnimSequence> AttackAnimation;
+
+	UPROPERTY(EditAnywhere, Category = "Skeletal")
+	TObjectPtr<UAnimSequence> DeathAnimation;
+
+	/** ISM 메시와 같은 세트로 생성한 VAT 데이터. 정적 ISM을 쓰는 종류는 비워 둔다. */
+	UPROPERTY(EditAnywhere, Category = "VAT")
+	TObjectPtr<UAnimToTextureDataAsset> VertexAnimation;
+
+	/** 외부 SkeletalMesh의 Material을 수정하지 않고 덮어쓸 프로젝트 소유 Material이다. */
+	UPROPERTY(EditAnywhere, Category = "Material")
+	TObjectPtr<UMaterialInterface> OverrideMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	TObjectPtr<UTexture> DiffuseTexture;
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	FName DiffuseTextureParameter = TEXT("DiffuseTexture");
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	FName ColorParameter = TEXT("Color");
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	FLinearColor BaseColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	FLinearColor HitFlashColor = FLinearColor(1.0f, 0.03f, 0.03f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Material", meta = (ClampMin = "0.0", Units = "s"))
+	float HitFlashDuration = 0.12f;
+
+	/** Mass Entity의 지면 기준 Transform에 대한 SkeletalMesh 상대 Transform이다. */
+	UPROPERTY(EditAnywhere, Category = "Transform")
+	FTransform MeshRelativeTransform = FTransform::Identity;
+
+	/** 복제 클라이언트에서는 Behavior 대신 위치 변화량으로 Walk를 판별할 때 사용한다. */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float WalkSpeedThreshold = 10.0f;
+};
+
+enum class EASMassMonsterVATClip : uint8
+{
+	Idle,
+	Walk,
+	Attack,
+	Death
+};
+
+/** 표현 종류가 바뀌어도 Entity에 유지되는 로컬 재생 상태. */
+USTRUCT()
+struct FASMassMonsterVATPlaybackFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FVector PreviousLocation = FVector::ZeroVector;
+	float PlaybackTime = 0.0f;
+	float Frame = 0.0f;
+	EASMassMonsterVATClip Clip = EASMassMonsterVATClip::Idle;
+	uint8 AttackSequence = 0;
+	uint8 ReactionSequence = 0;
+	bool bHasPreviousLocation = false;
+	bool bAttackInterrupted = false;
+	bool bSubmittedISMThisFrame = false;
+};

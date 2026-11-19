@@ -34,7 +34,6 @@ public:
 		FASMassMonsterFastArrayItem& Item = GetAgentItem(Handle);
 		FASReplicatedMonsterVisualData& CurrentVisualData = Item.Agent.GetVisualDataMutable();
 		if (CurrentVisualData.HealthRatio == NewVisualData.HealthRatio
-			&& CurrentVisualData.WorldBehavior == NewVisualData.WorldBehavior
 			&& CurrentVisualData.bCombatRevealed == NewVisualData.bCombatRevealed
 			&& CurrentVisualData.AttackState == NewVisualData.AttackState
 			&& CurrentVisualData.AttackSequence == NewVisualData.AttackSequence
@@ -57,7 +56,7 @@ protected:
 	virtual void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize) override;
 
 	void ApplyVisualData(const FMassEntityView& EntityView,
-		const FASReplicatedMonsterVisualData& VisualData, bool bIsInitialState) const;
+		const FASReplicatedMonsterVisualData& VisualData) const;
 	void InitializeInterpolation(const FMassEntityView& EntityView,
 		const FASMassMonsterReplicatedAgent& Agent) const;
 	void QueueInterpolationSnapshot(const FMassEntityView& EntityView,

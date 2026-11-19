@@ -17,7 +17,6 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
-#include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
@@ -32,7 +31,6 @@
 namespace
 {
 	constexpr int32 MaxMassMonsterSpawnBatchSize = 10000;
-	constexpr float TemporaryVisualHitFlashDuration = 0.12f;
 
 	float GetPlayerDamageRevealSeconds(UWorld* World)
 	{
@@ -237,13 +235,6 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 		Behavior.State = EASMassMonsterState::Idle;
 		Behavior.WorldBehavior = WorldBehavior;
 
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Entity))
-		{
-			TemporaryVisual->SpawnWorldBehavior = WorldBehavior;
-			TemporaryVisual->HitFlashTimeRemaining = 0.0f;
-			TemporaryVisual->bHasAppliedState = false;
-		}
 	}
 
 	ManagedEntities.Append(SpawnedEntities);
@@ -1085,11 +1076,6 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Candidate.Entity, CurrentTime);
 		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Candidate.Entity))
-		{
-			TemporaryVisual->HitFlashTimeRemaining = TemporaryVisualHitFlashDuration;
-		}
 		if (Health->CurrentHealth > 0.0f)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config,
@@ -1177,11 +1163,6 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Entity, CurrentTime);
 		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Entity))
-		{
-			TemporaryVisual->HitFlashTimeRemaining = TemporaryVisualHitFlashDuration;
-		}
 		if (Health->CurrentHealth > 0.0f)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Entity, *Config,

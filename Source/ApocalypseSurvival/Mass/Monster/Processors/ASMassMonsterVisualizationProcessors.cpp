@@ -8,10 +8,10 @@
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
+#include "MassLODFragments.h"
 #include "MassNavigationProcessors.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
-#include "Mass/Monster/Processors/ASMassMonsterTemporaryVisualProcessor.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
@@ -69,6 +69,7 @@ void UASMassMonsterLODCollectorProcessor::Execute(
 }
 
 UASMassMonsterVisualizationLODProcessor::UASMassMonsterVisualizationLODProcessor()
+	: CombatDistanceQuery(*this)
 {
 	bAutoRegisterWithProcessingPhases = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
@@ -84,6 +85,13 @@ void UASMassMonsterVisualizationLODProcessor::ConfigureQueries(
 	FarEntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
 	DebugEntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
 	FilterTag = FASMassMonsterTag::StaticStruct();
+
+	CombatDistanceQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	CombatDistanceQuery.AddRequirement<FMassViewerInfoFragment>(EMassFragmentAccess::ReadWrite);
+	CombatDistanceQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
+	CombatDistanceQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
+	CombatDistanceQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
+	CombatDistanceQuery.AddTagRequirement<FMassVisualizationLODProcessorTag>(EMassFragmentPresence::All);
 }
 
 void UASMassMonsterVisualizationLODProcessor::Execute(
@@ -92,6 +100,43 @@ void UASMassMonsterVisualizationLODProcessor::Execute(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterVisualizationLODProcessor);
 	CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterVisualizationLODProcessor);
+
+	// 기본 Mass LOD는 카메라와의 3D 거리를 사용한다. 탑다운 카메라는 플레이어로부터 수천 cm
+	// 떨어져 있으므로 그 값만 사용하면 플레이어 바로 옆의 공격자도 High LOD에 진입하지 못한다.
+	// 서버/Standalone에서는 실제 전투 타깃과의 2D 거리를 더 가까운 Viewer 거리로 사용해 미리
+	// 승격하고, 타깃 정보가 없는 복제 클라이언트에서는 공격 상태를 수신한 즉시 승격한다.
+	CombatDistanceQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& QueryContext)
+	{
+		const TConstArrayView<FTransformFragment> Transforms =
+			QueryContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FASMassMonsterTargetFragment> Targets =
+			QueryContext.GetFragmentView<FASMassMonsterTargetFragment>();
+		const TConstArrayView<FASMassMonsterCombatFragment> Combats =
+			QueryContext.GetFragmentView<FASMassMonsterCombatFragment>();
+		const TArrayView<FMassViewerInfoFragment> ViewerInfos =
+			QueryContext.GetMutableFragmentView<FMassViewerInfoFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = QueryContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			float CombatDistanceSquared = FLT_MAX;
+			if (Targets[EntityIt].HasTarget())
+			{
+				CombatDistanceSquared = FVector::DistSquared2D(
+					Transforms[EntityIt].GetTransform().GetLocation(),
+					Targets[EntityIt].GetActiveTargetLocation());
+			}
+
+			if (Combats[EntityIt].AttackState != EASMassMonsterAttackState::Ready)
+			{
+				CombatDistanceSquared = 0.0f;
+			}
+
+			ViewerInfos[EntityIt].ClosestViewerDistanceSq = FMath::Min(
+				ViewerInfos[EntityIt].ClosestViewerDistanceSq,
+				CombatDistanceSquared);
+		}
+	});
+
 	Super::Execute(EntityManager, Context);
 }
 
@@ -240,19 +285,28 @@ void UASMassMonsterVisualizationProcessor::Execute(
 			}
 
 			FMassRepresentationLODFragment& LOD = LODs[EntityIt];
-			FogState.bTemporarilyForcedOff = !FogState.bRetainedInFogBuffer && LOD.LOD != EMassLOD::Off;
-			if (FogState.bTemporarilyForcedOff)
+			EMassLOD::Type RepresentationLOD = LOD.LOD;
+			if (!FogState.bRetainedInFogBuffer)
 			{
-				// 기본 Representation 경로가 ISM instance 제거까지 처리하도록 Off LOD만 한 프레임 강제한다.
+				RepresentationLOD = EMassLOD::Off;
+			}
+			else if (!FogState.bVisibleToLocalTeam && RepresentationLOD == EMassLOD::High)
+			{
+				// 시야 밖 Buffer에서는 High Actor 대신 Masked ISM만 유지한다.
+				RepresentationLOD = EMassLOD::Medium;
+			}
+			FogState.bHasTemporaryRepresentationLOD = RepresentationLOD != LOD.LOD;
+			if (FogState.bHasTemporaryRepresentationLOD)
+			{
 				FogState.SavedLOD = LOD.LOD;
-				LOD.LOD = EMassLOD::Off;
+				LOD.LOD = RepresentationLOD;
 			}
 		}
 	});
 
 	Super::Execute(EntityManager, Context);
 
-	// TemporaryVisual/UpdateISM이 정상 거리 LOD를 계속 사용하도록 Super 이후에만 원래 LOD를 되돌린다.
+	// UpdateISM이 정상 거리 LOD를 계속 사용하도록 Super 이후에만 원래 LOD를 되돌린다.
 	FogVisibilityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& QueryContext)
 	{
 		const TArrayView<FMassRepresentationLODFragment> LODs =
@@ -263,10 +317,10 @@ void UASMassMonsterVisualizationProcessor::Execute(
 		for (FMassExecutionContext::FEntityIterator EntityIt = QueryContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FASMassMonsterFogVisibilityFragment& FogState = FogVisibility[EntityIt];
-			if (FogState.bTemporarilyForcedOff)
+			if (FogState.bHasTemporaryRepresentationLOD)
 			{
 				LODs[EntityIt].LOD = FogState.SavedLOD;
-				FogState.bTemporarilyForcedOff = false;
+				FogState.bHasTemporaryRepresentationLOD = false;
 			}
 		}
 	});

@@ -31,7 +31,6 @@ void UASMassMonsterReplicator::AddRequirements(FMassEntityQuery& EntityQuery)
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 }
@@ -54,13 +53,12 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 	TConstArrayView<FASMassMonsterHealthFragment> Healths;
 	TConstArrayView<FASMassMonsterCombatFragment> Combats;
 	TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats;
-	TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors;
 	TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions;
 	TArrayView<FMassReplicatedAgentFragment> ReplicatedAgents;
 	const FASMassMonsterConfigFragment* MonsterConfig = nullptr;
 
 	const double CurrentTime = ReplicationContext.World.GetTimeSeconds();
-	auto BuildVisualData = [&Healths, &Combats, &RuntimeStats, &Behaviors, &HitReactions, &MonsterConfig, CurrentTime](const int32 EntityIndex)
+	auto BuildVisualData = [&Healths, &Combats, &RuntimeStats, &HitReactions, &MonsterConfig, CurrentTime](const int32 EntityIndex)
 	{
 		FASReplicatedMonsterVisualData VisualData;
 		const FASMassMonsterRuntimeStatsFragment& RuntimeStat = RuntimeStats[EntityIndex];
@@ -70,7 +68,6 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 		VisualData.HealthRatio = QuantizeHealthRatio(Healths[EntityIndex].CurrentHealth, MaxHealth);
 		VisualData.bCombatRevealed = Combats[EntityIndex].AttackState != EASMassMonsterAttackState::Ready
 			|| CurrentTime < Healths[EntityIndex].PlayerDamageRevealEndTimeSeconds;
-		VisualData.WorldBehavior = Behaviors[EntityIndex].WorldBehavior;
 		VisualData.AttackState = Combats[EntityIndex].AttackState;
 		VisualData.AttackSequence = Combats[EntityIndex].AttackSequence;
 		VisualData.AttackStartServerTimeSeconds = static_cast<float>(Combats[EntityIndex].AttackStartTimeSeconds);
@@ -81,7 +78,7 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 	};
 
 	auto CacheViewsCallback = [&PositionYawHandler, &ReplicationSharedFragment,
-		&ReplicationParameters, &Healths, &Combats, &RuntimeStats, &Behaviors, &HitReactions, &ReplicatedAgents, &MonsterConfig](
+		&ReplicationParameters, &Healths, &Combats, &RuntimeStats, &HitReactions, &ReplicatedAgents, &MonsterConfig](
 		FMassExecutionContext& ExecutionContext)
 	{
 		PositionYawHandler.CacheFragmentViews(ExecutionContext);
@@ -90,7 +87,6 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 		Healths = ExecutionContext.GetFragmentView<FASMassMonsterHealthFragment>();
 		Combats = ExecutionContext.GetFragmentView<FASMassMonsterCombatFragment>();
 		RuntimeStats = ExecutionContext.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
-		Behaviors = ExecutionContext.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		HitReactions = ExecutionContext.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		ReplicatedAgents = ExecutionContext.GetMutableFragmentView<FMassReplicatedAgentFragment>();
 		MonsterConfig = &ExecutionContext.GetConstSharedFragment<FASMassMonsterConfigFragment>();

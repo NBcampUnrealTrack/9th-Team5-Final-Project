@@ -14,6 +14,7 @@
 #include "MassSimulationSubsystem.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
+#include "Mass/Monster/Traits/ASMassMonsterTrait.h"
 #include "Skills/ASSkillTags.h"
 #include "Skills/Projectile/ASSkillProjectileActor.h"
 
@@ -32,11 +33,11 @@ bool FASMassSafeCombatTest::RunTest(const FString& Parameters)
 	UASCombatTargetSubsystem* Combat = World->GetSubsystem<UASCombatTargetSubsystem>();
 	UASMassMonsterSubsystem* Monsters = World->GetSubsystem<UASMassMonsterSubsystem>();
 	FMassEntityManager& Manager = World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager();
-	UMassEntityConfigAsset* Config = LoadObject<UMassEntityConfigAsset>(nullptr,
-		TEXT("/Game/Mass/Monster/DA_MassMonster_Melee.DA_MassMonster_Melee"));
+	UMassEntityConfigAsset* Config = NewObject<UMassEntityConfigAsset>(Instance);
+	Config->GetMutableConfig().AddTrait(*NewObject<UASMassMonsterTrait>(Config));
 	TArray<FMassEntityHandle> Entities;
 	const FTransform SpawnTransform(FVector(100.0f, 0.0f, 200.0f));
-	if (Config) Monsters->SpawnMonsters(*Config, MakeArrayView(&SpawnTransform, 1), EASMassMonsterWorldBehavior::NightAssault, Entities);
+	Monsters->SpawnMonsters(*Config, MakeArrayView(&SpawnTransform, 1), EASMassMonsterWorldBehavior::NightAssault, Entities);
 	if (!TestEqual(TEXT("One real Mass monster is spawned"), Entities.Num(), 1))
 	{
 		Instance->Shutdown();
