@@ -69,7 +69,8 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Loot")
 	TSubclassOf<UASLootEntryWidget> EntryWidgetClass;
-	UPROPERTY()
+	/** Legacy serialized field; runtime fallback is configured in Frontend settings. */
+	UPROPERTY(meta=(DeprecatedProperty))
 	TSoftClassPtr<UASLootEntryWidget> DefaultEntryWidgetClass;
 	UPROPERTY(EditDefaultsOnly, Category="Loot|Layout", meta=(ClampMin="1", ClampMax="12"))
 	int32 Columns = 4;

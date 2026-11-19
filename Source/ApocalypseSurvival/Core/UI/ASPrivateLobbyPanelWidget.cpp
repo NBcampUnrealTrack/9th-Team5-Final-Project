@@ -1,5 +1,6 @@
 #include "Core/UI/ASPrivateLobbyPanelWidget.h"
 #include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/WorldSettings.h"
@@ -26,7 +27,6 @@
 
 UASPrivateLobbyPanelWidget::UASPrivateLobbyPanelWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
-	CharacterEntryClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Core/UI/PrivateLobby/WBP_LobbyCharacterEntry.WBP_LobbyCharacterEntry_C"));
 }
 
 void UASPrivateLobbyPanelWidget::NativeConstruct()
@@ -67,7 +67,7 @@ void UASPrivateLobbyPanelWidget::BuildCharacterList()
 {
 	if (!CharacterList || !Roster) return;
 	CharacterList->ClearChildren(); Entries.Reset(); EntryIndices.Reset();
-	const auto Class = CharacterEntryClass.LoadSynchronous();
+	const auto Class = (CharacterEntryClass.IsNull() ? GetDefault<UASFrontendSettings>()->CharacterEntryWidgetClass : CharacterEntryClass).LoadSynchronous();
 	if (!Class) return;
 	for (int32 Index = 0; Index < Roster->Characters.Num(); ++Index)
 	{
@@ -180,14 +180,18 @@ void UASPrivateLobbyPanelWidget::ApplyCharacter()
 	const auto* Current = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
 	if (!Character || !Character->CharacterClass || Character == Current) return;
 	Player->RequestPrivateCharacterChange(SelectedIndex);
-	RefreshCharacter();
+	// A listen host can receive the result and close the panel before the request returns.
+	if (IsInViewport()) RefreshCharacter();
 }
 
 void UASPrivateLobbyPanelWidget::HandleCharacterApplied(const int32 Index, const bool bSuccess)
 {
-	if (StatusText) StatusText->SetText(bSuccess
-		? NSLOCTEXT("PrivateLobby", "CharacterApplied", "캐릭터를 변경했습니다.")
-		: NSLOCTEXT("PrivateLobby", "CharacterFailed", "지금은 캐릭터를 변경할 수 없습니다."));
+	if (bSuccess)
+	{
+		ClosePanel();
+		return;
+	}
+	if (StatusText) StatusText->SetText(NSLOCTEXT("PrivateLobby", "CharacterFailed", "지금은 캐릭터를 변경할 수 없습니다."));
 	RefreshCharacter();
 }
 

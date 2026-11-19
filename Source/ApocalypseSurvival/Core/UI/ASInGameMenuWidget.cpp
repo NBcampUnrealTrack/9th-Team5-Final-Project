@@ -11,6 +11,7 @@
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/UI/ASSettingsWidget.h"
+#include "Core/UI/ASSettingsPageHost.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Engine/LocalPlayer.h"
@@ -69,6 +70,8 @@ void UASInGameMenuWidget::NativeOnInitialized()
 void UASInGameMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (!SettingsHost) SettingsHost = NewObject<UASSettingsPageHost>(this);
+	SettingsHost->Initialize(this, MenuScreenSwitcher, SettingsButton);
 	if (ResumeButton) ResumeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ResumeGame);
 	if (SettingsButton) SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
@@ -80,11 +83,7 @@ void UASInGameMenuWidget::NativeDestruct()
 	if (ResumeButton) ResumeButton->OnClicked.RemoveDynamic(this, &ThisClass::ResumeGame);
 	if (SettingsButton) SettingsButton->OnClicked.RemoveDynamic(this, &ThisClass::OpenSettings);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.RemoveDynamic(this, &ThisClass::LeaveRoom);
-	if (SettingsPanel)
-	{
-		SettingsPanel->OnBackRequested.Unbind();
-		SettingsPanel->CloseKeyBindings();
-	}
+	if (SettingsHost) SettingsHost->Shutdown();
 	Super::NativeDestruct();
 }
 
@@ -94,11 +93,7 @@ FReply UASInGameMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 	{
 		if (!InKeyEvent.IsRepeat() && !bLeavingRoom)
 		{
-			if (SettingsPanel && MenuScreenSwitcher && MenuScreenSwitcher->GetActiveWidget() == SettingsPanel)
-			{
-				SettingsPanel->RefreshSettings();
-				ShowMainMenu();
-			}
+			if (SettingsHost && SettingsHost->IsOpen()) ShowMainMenu();
 			else ResumeGame();
 		}
 		return FReply::Handled();
@@ -115,29 +110,12 @@ void UASInGameMenuWidget::ResumeGame()
 void UASInGameMenuWidget::OpenSettings()
 {
 	AASPlayerController* Player = GetOwningPlayer<AASPlayerController>();
-	if (bLeavingRoom || !Player || !MenuScreenSwitcher) return;
-	if (!SettingsPanel)
-	{
-		if (!Player->GetInGameSettingsWidgetClass())
-		{
-			UE_LOG(LogTemp, Warning, TEXT("[Menu] Set InGameSettingsWidgetClass on the player controller."));
-			return;
-		}
-		SettingsPanel = CreateWidget<UASSettingsWidget>(Player, Player->GetInGameSettingsWidgetClass());
-		if (!SettingsPanel) return;
-		SettingsPanel->OnBackRequested.BindUObject(this, &ThisClass::ShowMainMenu);
-		MenuScreenSwitcher->AddChild(SettingsPanel);
-	}
-	MenuScreenSwitcher->SetActiveWidget(SettingsPanel);
-	SettingsPanel->RefreshSettings();
-	SetKeyboardFocus();
+	if (!bLeavingRoom && Player && SettingsHost) SettingsHost->Open(Player->GetInGameSettingsWidgetClass());
 }
 
 void UASInGameMenuWidget::ShowMainMenu()
 {
-	if (SettingsPanel) SettingsPanel->CloseKeyBindings();
-	if (MenuScreenSwitcher) MenuScreenSwitcher->SetActiveWidgetIndex(0);
-	SetKeyboardFocus();
+	if (SettingsHost) SettingsHost->Close();
 }
 
 void UASInGameMenuWidget::LeaveRoom()

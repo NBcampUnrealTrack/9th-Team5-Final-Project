@@ -1,4 +1,5 @@
 #include "Items/UI/ASInventoryBarWidget.h"
+#include "Core/Settings/ASFrontendSettings.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -16,7 +17,6 @@
 UASInventoryBarWidget::UASInventoryBarWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	DefaultSlotWidgetClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_InventorySlot.WBP_InventorySlot_C"));
 }
 
 void UASInventoryBarWidget::NativePreConstruct()
@@ -27,7 +27,7 @@ void UASInventoryBarWidget::NativePreConstruct()
 
 UASInventorySlotWidget* UASInventoryBarWidget::CreateSlotWidget(int32 Index)
 {
-	const TSubclassOf<UASInventorySlotWidget> Class = SlotWidgetClass ? SlotWidgetClass.Get() : DefaultSlotWidgetClass.LoadSynchronous();
+	const TSubclassOf<UASInventorySlotWidget> Class = SlotWidgetClass ? SlotWidgetClass.Get() : GetDefault<UASFrontendSettings>()->InventorySlotWidgetClass.LoadSynchronous();
 	if (!Class) return nullptr;
 	UASInventorySlotWidget* Entry = nullptr;
 	if (IsDesignTime())

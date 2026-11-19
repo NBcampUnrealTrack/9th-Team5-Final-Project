@@ -1,7 +1,6 @@
 """Create reusable host-driven quest-spawner presets, without editing any maps.
 
 Run via Unreal Python commandlet. -QuestSpawnerValidateOnly reads existing presets.
-Add -QuestSpawnerUpdateTestMap to replace the generated test map's fixed quest monsters.
 """
 import unreal
 
@@ -11,30 +10,6 @@ PRESETS = [
     ('BP_QuestSpawner_Chapter04_VenomSpider', 4, 'RecoverStabilizer', 'VenomSpider', 1),
     ('BP_QuestSpawner_Chapter05_ArmoredSpiders', 5, 'ObserveArmoredSpiders', 'ArmoredSpider', 2),
 ]
-
-
-def install_test_spawners():
-    path = '/Game/ApocalypseSurvival/Maps/Test/Map_MainQuest_Story_Test'
-    assert unreal.EditorLoadingAndSavingUtils.load_map(path)
-    subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    actors = {a.get_actor_label(): a for a in subsystem.get_all_level_actors()}
-    for label in ['MQ04_VenomSpider', 'MQ05_ArmoredSpider_1', 'MQ05_ArmoredSpider_2']:
-        if label in actors:
-            assert isinstance(actors[label], unreal.ASMonsterCharacter)
-            subsystem.destroy_actor(actors[label])
-    for name, label, position in [
-        (PRESETS[0][0], 'MQ02_QuestSpawner', (-900, 1000, 0)),
-        (PRESETS[1][0], 'MQ04_QuestSpawner', (-900, 2000, 0)),
-        (PRESETS[2][0], 'MQ05_QuestSpawner', (-900, 2400, 0)),
-    ]:
-        if label not in actors:
-            bp = unreal.load_asset(ROOT + '/World/' + name)
-            actor = subsystem.spawn_actor_from_class(bp.generated_class(), unreal.Vector(*position))
-            assert actor, label
-            actor.set_actor_label(label)
-            actor.set_folder_path('MainQuest/Chapters03To05')
-    assert unreal.EditorLoadingAndSavingUtils.save_current_level()
-    print('QUEST_TEST_SPAWNERS_INSTALLED', path)
 
 
 def main():
@@ -75,8 +50,6 @@ def main():
     count, results = unreal.get_editor_subsystem(unreal.EditorValidatorSubsystem).validate_assets_with_settings(assets, settings)
     assert count == 0, str(results)
     print('QUEST_SPAWNER_PRESETS_VALID', len(assets))
-    if not readonly and '-QuestSpawnerUpdateTestMap' in unreal.SystemLibrary.get_command_line():
-        install_test_spawners()
 
 
 if __name__ == '__main__':

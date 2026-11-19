@@ -19,6 +19,7 @@
 #include "Components/UniformGridPanel.h"
 #include "InputCoreTypes.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "Items/UI/ViewModels/ASInventoryViewModel.h"
 #include "Items/UI/ASInventorySlotWidget.h"
@@ -91,7 +92,12 @@ void UASInventoryPanelWidget::NativeDestruct()
 FReply UASInventoryPanelWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
-	if (Event.GetKey() == EKeys::L && PC)
+	if (PC && PC->IsCraftingToggleKey(Event.GetKey()))
+	{
+		if (!Event.IsRepeat()) PC->ToggleCrafting();
+		return FReply::Handled();
+	}
+	if (PC && PC->IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Event.GetKey()))
 	{
 		if (!Event.IsRepeat()) PC->ToggleQuestJournal();
 		return FReply::Handled();
