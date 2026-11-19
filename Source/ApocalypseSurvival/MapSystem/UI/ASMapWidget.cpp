@@ -439,6 +439,7 @@ int32 UASMapWidget::NativePaint(
 	// 3. 구역: 공유 위험도 채우기, 경계선, 구역 액터의 이름.
 	const int32 FillLayer = ++Layer;
 	const int32 BorderLayer = ++Layer;
+	++Layer; // BorderLayer + 1: 예고 구역 경계선은 이웃 구역 경계선 위에 그린다.
 	const int32 LabelLayer = ++Layer;
 	DrawZones(Context, *MapState, *Subsystem, FillLayer, BorderLayer, LabelLayer);
 
@@ -473,13 +474,21 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 	}
 
 	const FASMapStateSnapshot& Snapshot = MapState.GetSnapshot();
+	const float Pulse = Context.bCanDrawCustomVerts
+		? static_cast<float>(0.5 + 0.5 * FMath::Sin(UE_DOUBLE_TWO_PI * FSlateApplication::Get().GetCurrentTime()
+			/ FMath::Max(PendingRisePulseSeconds, 0.1f)))
+		: 1.0f;
 	for (const AASMapZone* Zone : Zones)
 	{
 		const FASZoneRuntimeState* State = Snapshot.FindZone(Zone->GetZoneId());
 		const int32 Danger = State ? State->DangerLevel : ASMap::MinDangerLevel;
+		const bool bRisePending = State && State->bDangerRisePending;
+		const FLinearColor DangerColor = Context.Definition.GetDangerColor(Danger);
 
 		FZoneAreaCache& Area = GetCachedZoneArea(Zone);
-		FLinearColor Fill = Context.Definition.GetDangerColor(Danger);
+		FLinearColor Fill = bRisePending
+			? FMath::Lerp(DangerColor, Context.Definition.GetDangerColor(Danger + 1), Pulse)
+			: DangerColor;
 		Fill.A = ZoneFillOpacity;
 		const FColor VertexColor = (Fill * Context.ColorAndOpacityTint).ToFColor(true);
 		if (Context.bCanDrawCustomVerts)
@@ -510,15 +519,18 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 
 		if (ZoneBorderThickness > 0.0f && ZoneBorderOpacity > 0.0f)
 		{
-			FLinearColor Border = Context.Definition.GetDangerColor(Danger);
+			FLinearColor Border = bRisePending ? PendingRiseColor : DangerColor;
+			// 예고 경계선은 이웃 구역 경계선을 덮도록 불투명도를 유지하고 굵기로 깜빡인다.
 			Border.A = ZoneBorderOpacity;
+			const float BorderThickness = bRisePending ? ZoneBorderThickness * FMath::Lerp(1.5f, 2.5f, Pulse) : ZoneBorderThickness;
+			const int32 SegmentLayer = bRisePending ? BorderLayer + 1 : BorderLayer;
 			for (int32 Index = 0; Index + 1 < Area.WorldBorderSegments.Num(); Index += 2)
 			{
 				const TArray<FVector2f> Points = {
 					FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index], 0.0))),
 					FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index + 1], 0.0))) };
-				FSlateDrawElement::MakeLines(Context.Out, BorderLayer, Context.Geometry.ToPaintGeometry(), Points,
-					ESlateDrawEffect::None, Border * Context.ColorAndOpacityTint, true, ZoneBorderThickness);
+				FSlateDrawElement::MakeLines(Context.Out, SegmentLayer, Context.Geometry.ToPaintGeometry(), Points,
+					ESlateDrawEffect::None, Border * Context.ColorAndOpacityTint, true, BorderThickness);
 			}
 		}
 
@@ -526,12 +538,17 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 		{
 			const FVector2D Center = Context.WorldToLocal(Zone->GetZoneCenter());
 			const FText DisplayName = Zone->GetDisplayName();
-			const bool bLabelChanged = Area.DangerLevel != Danger || !Area.DisplayName.EqualTo(DisplayName);
+			const bool bLabelChanged = Area.DangerLevel != Danger || Area.bRisePending != bRisePending
+				|| !Area.DisplayName.EqualTo(DisplayName);
 			if (bLabelChanged)
 			{
 				Area.DangerLevel = Danger;
+				Area.bRisePending = bRisePending;
 				Area.DisplayName = DisplayName;
-				Area.Label = FText::Format(LOCTEXT("ZoneLabel", "{0} [{1}]"), DisplayName, FText::AsNumber(Danger));
+				Area.Label = bRisePending
+					? FText::Format(LOCTEXT("ZoneLabelPending", "{0} [{1}→{2}]"), DisplayName, FText::AsNumber(Danger),
+						FText::AsNumber(FMath::Min(Danger + 1, ASMap::MaxDangerLevel)))
+					: FText::Format(LOCTEXT("ZoneLabel", "{0} [{1}]"), DisplayName, FText::AsNumber(Danger));
 			}
 			if (bLabelChanged || !Area.Font.IsIdenticalTo(Context.Font))
 			{
