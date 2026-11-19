@@ -65,6 +65,11 @@ struct APOCALYPSESURVIVAL_API FASCombatTargetQuery
 	bool bHitAllTeams = false;
 	bool bRequireAlive = true;
 	bool bRequireVisibleToLocalTeam = false;
+	/**
+	 * Damage geometry is planar. For tall instigators, lower the collision broadphase by the instigator's
+	 * capsule half-height so it still reaches shorter targets' capsules.
+	 */
+	bool bBroadphaseFromInstigatorFeet = false;
 };
 
 /** Actor와 Mass Entity를 호출부에 같은 형태로 전달하는 단일 타겟 참조. */
@@ -121,6 +126,8 @@ struct APOCALYPSESURVIVAL_API FASCombatApplyResult
  * 현재 Non-Actor Backend는 Mass 몬스터이며, 이후 다른 Backend가 생겨도 이 Subsystem 내부에서만 확장한다.
  */
 DECLARE_MULTICAST_DELEGATE_OneParam(FASNonTargetedSkillCommitted, const FASCombatTargetQuery&);
+/** Instigator, player target, and whether invulnerability will reject the damage. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FASPlayerDamageContact, AActor*, AActor*, bool);
 
 UCLASS()
 class APOCALYPSESURVIVAL_API UASCombatTargetSubsystem : public UWorldSubsystem
@@ -130,6 +137,8 @@ class APOCALYPSESURVIVAL_API UASCombatTargetSubsystem : public UWorldSubsystem
 public:
 	/** Server-only notification after an untargeted damaging skill is committed. */
 	FASNonTargetedSkillCommitted OnNonTargetedSkillCommitted;
+	/** Server: a damaging effect reached a player, broadcast before invulnerability filtering (contact is observable even when immune). */
+	FASPlayerDamageContact OnPlayerDamageContact;
 	/** Preserve the caller's hit/lifetime logic while waiting for a writable Mass phase. */
 	bool DeferUntilMassIdle(FTimerHandle& PendingTimer, FTimerDelegate Callback);
 	void AddMassTickPrerequisites(FTickFunction& TickFunction);

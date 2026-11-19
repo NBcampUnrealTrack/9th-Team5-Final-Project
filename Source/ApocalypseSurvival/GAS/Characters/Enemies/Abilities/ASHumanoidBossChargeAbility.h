@@ -20,6 +20,10 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossChargeConfig : public FASBossSpider
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutDamage = 30;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutLaunchSpeed = 600;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MissRecoveryTime = 0.3f;
+	/** Giant footstep dust Cue during the charge. Empty plays nothing; the Spider's Cues are no longer inherited. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (Categories = "GameplayCue")) FGameplayTag MoveCueTag;
+	/** Giant Cue when the charge stops. Empty plays nothing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (Categories = "GameplayCue")) FGameplayTag StopCueTag;
 	bool IsValid() const;
 };
 
@@ -44,6 +48,8 @@ protected:
 	virtual bool MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End) override;
 	virtual float GetChargeRecoveryDuration() const override;
 	virtual void ApplyLockedFacing() override;
+	virtual FGameplayTag GetChargeMoveCueTag() const override { return Config.MoveCueTag; }
+	virtual FGameplayTag GetChargeStopCueTag() const override { return Config.StopCueTag; }
 private:
 	friend class FASHumanoidBossChargeTest;
 	bool LoadConfig();

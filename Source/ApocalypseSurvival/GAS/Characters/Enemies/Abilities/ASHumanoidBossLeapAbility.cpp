@@ -136,6 +136,7 @@ void UASHumanoidBossLeapAbility::Land()
 	Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -(Config.Damage + Power));
 	FASCombatTargetQuery Query; Query.Shape = EASCombatTargetShape::Radius; Query.Domain = EASCombatTargetDomain::ActorOnly;
 	Query.Instigator = Character; Query.bCanHitPlayers = true; Query.SearchOrigin = Character->GetActorLocation(); Query.SearchRadius = ChargedRadius;
+	Query.bBroadphaseFromInstigatorFeet = true;
 	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy; Impact.HitDirection = Facing; Impact.HitLocation = Character->GetActorLocation();
 	const TArray<FGameplayEffectSpecHandle> Effects{Damage};
 	if (auto* Targets = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>()) Targets->ResolveAndApply(Query, MakeArrayView(Effects), Impact);

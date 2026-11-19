@@ -148,6 +148,7 @@ bool UASHumanoidBossMeleeAbility::ExecuteTelegraphedPattern()
 	Query.SearchRadius = ActiveConfig.HitRadius;
 	Query.AngleDegrees = ActiveConfig.HitAngleDegrees;
 	Query.Instigator = Monster;
+	Query.bBroadphaseFromInstigatorFeet = true;
 	Query.Domain = EASCombatTargetDomain::ActorOnly;
 	Query.bCanHitPlayers = true;
 	FASCombatImpactContext Impact;

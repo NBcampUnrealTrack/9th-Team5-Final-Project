@@ -4,7 +4,6 @@
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
-#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
@@ -640,10 +639,9 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        AttackPower = ResolvedStats.GetValue(ASMonsterStatTags::AttackPower, AttackPower);
     }
 
-    if (Cast<UASBossSpiderPatternSet>(MonsterDefinition->PatternSet))
+    if (const UASMonsterPatternSet* PatternSet = MonsterDefinition->PatternSet)
     {
-       constexpr float BossSpiderMoveSpeedMultiplier = 1.3f;
-       MoveSpeed *= BossSpiderMoveSpeedMultiplier;
+       MoveSpeed *= FMath::Max(0.01f, PatternSet->Behavior.MoveSpeedMultiplier);
     }
 
     OwnedHealthAttributeSet->InitMaxHealth(MaxHealth);
@@ -738,6 +736,7 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
     }
     CombatComponent->ConfigurePatterns(ResolvedPatterns, PatternAbilityHandles, SelectionPolicy);
     CombatComponent->SetInterPatternDelay(InterPatternDelay);
+    CombatComponent->SetPatternBehavior(MonsterDefinition->PatternSet ? MonsterDefinition->PatternSet->Behavior : FASMonsterPatternBehavior());
 }
 
 void AASMonsterCharacter::OnRep_MonsterDisplayName()

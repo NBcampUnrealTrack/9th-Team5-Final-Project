@@ -1004,7 +1004,8 @@ int32 ConfigureHumanoidCombatTuning(UBlueprint* Boss, UASHumanoidBossPatternSet*
 	for (auto* Node : Boss->SimpleConstructionScript->GetAllNodes())
 		if (auto* Component = Cast<UASHumanoidBossPhaseComponent>(Node->ComponentTemplate)) Phase = Component;
 	if (!Phase) return 1;
-	Phase->WalkSpeed = 360; Phase->RunSpeed = Phase->WalkSpeed * 1.8f;
+	// Multipliers of DA_HumanoidBoss Move Speed (180): walk 360, run 1.8x walk = 648.
+	Phase->WalkSpeedMultiplier = 2.0f; Phase->RunSpeedMultiplier = Phase->WalkSpeedMultiplier * 1.8f;
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Boss);
 	FKismetEditorUtilities::CompileBlueprint(Boss);
 	return Boss->Status != BS_Error && SavePhaseAsset(Boss) && SavePhaseAsset(Patterns) ? 0 : 1;
