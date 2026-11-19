@@ -36,10 +36,55 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 	}
 	ProcessedPhaseKeys.Add(PhaseKey);
 	State.CurrentPhase = Context;
-	const int32 Quota = Rule.MaxRaisedZonesDay;
-	if (Context.DayPhase != EASDayPhase::Day || Context.Day <= 1 || Quota <= 0)
+
+	const bool bPreRoll = Context.DayPhase == EASDayPhase::Night && Context.Day >= 1;
+	const bool bDayRise = Context.DayPhase == EASDayPhase::Day && Context.Day >= 2;
+	if (!bPreRoll && !bDayRise)
 	{
 		return true;
+	}
+
+	bool bApplyPending = false;
+	if (bDayRise)
+	{
+		FASMapPhaseContext PreviousNight;
+		PreviousNight.Day = Context.Day - 1;
+		PreviousNight.DayPhase = EASDayPhase::Night;
+		bApplyPending = ProcessedPhaseKeys.Contains(PreviousNight.GetPhaseKey());
+	}
+	for (FASZoneRuntimeState& Zone : State.Zones)
+	{
+		if (bApplyPending && Zone.bDangerRisePending)
+		{
+			Zone.DangerLevel = FMath::Min(Zone.DangerLevel + 1, ASMap::MaxDangerLevel);
+		}
+		Zone.bDangerRisePending = false;
+	}
+
+	if (!bApplyPending)
+	{
+		DrawDangerRises(State, PhaseKey, Rule, ZonesWithPlayers, [bPreRoll](FASZoneRuntimeState& Zone)
+		{
+			if (bPreRoll)
+			{
+				Zone.bDangerRisePending = true;
+			}
+			else
+			{
+				++Zone.DangerLevel;
+			}
+		});
+	}
+	return true;
+}
+
+void FASMapRuleEngine::DrawDangerRises(FASMapStateSnapshot& State, FName PhaseKey, const FASZoneDangerScheduleRow& Rule,
+	const TSet<FName>& ZonesWithPlayers, TFunctionRef<void(FASZoneRuntimeState&)> OnSelected) const
+{
+	const int32 Quota = Rule.MaxRaisedZonesDay;
+	if (Quota <= 0)
+	{
+		return;
 	}
 
 	TArray<FASZoneRuntimeState*> EligibleZones;
@@ -73,7 +118,7 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 		const float Chance = ZonesWithPlayers.Contains(Zone->ZoneId) ? Rule.PlayerZoneChance : Rule.BaseChance;
 		if (Stream.FRand() < Chance)
 		{
-			++Zone->DangerLevel;
+			OnSelected(*Zone);
 			++RaisedZoneCount;
 			if (RaisedZoneCount == Quota)
 			{
@@ -81,5 +126,4 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 			}
 		}
 	}
-	return true;
 }

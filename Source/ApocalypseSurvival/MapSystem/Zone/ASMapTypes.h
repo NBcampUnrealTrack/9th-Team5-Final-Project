@@ -54,10 +54,15 @@ struct APOCALYPSESURVIVAL_API FASZoneRuntimeState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	int32 DangerLevel = ASMap::MinDangerLevel;
 
+	/** 다음 낮 시작에 위험도가 1 오를 구역. 밤 시작에 추첨한다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bDangerRisePending = false;
+
 	bool operator==(const FASZoneRuntimeState& Other) const
 	{
 		return ZoneId == Other.ZoneId
-			&& DangerLevel == Other.DangerLevel;
+			&& DangerLevel == Other.DangerLevel
+			&& bDangerRisePending == Other.bDangerRisePending;
 	}
 
 	bool operator!=(const FASZoneRuntimeState& Other) const { return !(*this == Other); }

@@ -233,10 +233,11 @@ void UASMapGameFlowComponent::HandlePhaseChanged(const FASMapPhaseContext& Phase
 		return;
 	}
 
-	const FASZoneDangerScheduleRow* Rule = MapDefinition->FindDangerScheduleRow(PhaseContext.Day);
+	const int32 RuleDay = PhaseContext.DayPhase == EASDayPhase::Night ? PhaseContext.Day + 1 : PhaseContext.Day;
+	const FASZoneDangerScheduleRow* Rule = MapDefinition->FindDangerScheduleRow(RuleDay);
 	if (!Rule)
 	{
-		UE_LOG(LogApocalypseSurvival, Error, TEXT("No danger schedule row for day %d; phase was not processed."), PhaseContext.Day);
+		UE_LOG(LogApocalypseSurvival, Error, TEXT("No danger schedule row for day %d; phase was not processed."), RuleDay);
 		return;
 	}
 
@@ -398,7 +399,7 @@ void UASMapGameFlowComponent::DumpState() const
 	const TSet<FName> ZonesWithPlayers = BuildZonesWithPlayers();
 	for (const FASZoneRuntimeState& Zone : Snapshot.Zones)
 	{
-		UE_LOG(LogApocalypseSurvival, Log, TEXT("  %-12s danger=%d hasPlayers=%d"),
-			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZonesWithPlayers.Contains(Zone.ZoneId) ? 1 : 0);
+		UE_LOG(LogApocalypseSurvival, Log, TEXT("  %-12s danger=%d hasPlayers=%d pending=%d"),
+			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZonesWithPlayers.Contains(Zone.ZoneId) ? 1 : 0, Zone.bDangerRisePending ? 1 : 0);
 	}
 }
