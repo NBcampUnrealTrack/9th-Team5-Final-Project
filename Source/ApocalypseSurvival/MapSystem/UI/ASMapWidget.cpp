@@ -14,6 +14,7 @@
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "MapSystem/UI/ASZoneHudViewModel.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
@@ -510,15 +511,26 @@ bool UASMapWidget::DrawIcon(const FPaintContext& Context, EASMapIconType Type, c
 
 	const FPaintGeometry Geometry = ASMapWidgetPrivate::MakeGeometry(Context.Geometry, Center - FVector2D(Size) * 0.5, FVector2D(Size));
 	const FLinearColor Tint = (Style->bTintIcon ? Color : FLinearColor::White) * Context.ColorAndOpacityTint;
-	if (AngleRadians != 0.0f)
+	const auto DrawBrush = [&](const FPaintGeometry& DrawGeometry, int32 DrawLayer, const FLinearColor& DrawTint)
 	{
-		FSlateDrawElement::MakeRotatedBox(Context.Out, Layer, Geometry, &Style->Icon, ESlateDrawEffect::None,
-			AngleRadians, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Tint);
-	}
-	else
+		if (AngleRadians != 0.0f)
+		{
+			FSlateDrawElement::MakeRotatedBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None,
+				AngleRadians, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, DrawTint);
+		}
+		else
+		{
+			FSlateDrawElement::MakeBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None, DrawTint);
+		}
+	};
+	if (Style->bTintIcon && MarkerOutlineThickness > 0.0f)
 	{
-		FSlateDrawElement::MakeBox(Context.Out, Layer, Geometry, &Style->Icon, ESlateDrawEffect::None, Tint);
+		// 흰 실루엣 아이콘은 조금 크게 어둡게 한 번 더 그려 테두리로 쓴다(밝은 지도 위 가독성).
+		const float OutlineSize = Size + 2.0f * MarkerOutlineThickness;
+		DrawBrush(ASMapWidgetPrivate::MakeGeometry(Context.Geometry, Center - FVector2D(OutlineSize) * 0.5, FVector2D(OutlineSize)),
+			Layer - 1, MarkerOutlineColor * FLinearColor(1.0f, 1.0f, 1.0f, Color.A) * Context.ColorAndOpacityTint);
 	}
+	DrawBrush(Geometry, Layer, Tint);
 	return true;
 }
 
@@ -628,7 +640,89 @@ int32 UASMapWidget::NativePaint(
 	DrawQuestMarkers(Context, Layer);
 	Layer += 2;
 	DrawPlayers(Context, *World, Layer);
-	return Layer + 7;
+	Layer += 7;
+	if (Mode == EASMapWidgetMode::Minimap && bShowMinimapHeader)
+	{
+		DrawMinimapHeader(Context, *MapState, Layer);
+		Layer += 3;
+	}
+	return Layer;
+}
+
+float UASMapWidget::GetPendingPulse(bool bCanDrawCustomVerts) const
+{
+	// 예고 구역은 밤 내내 고정 표시(중간값)하고, 낮이 오기 전 마지막 PendingRisePulseLastSeconds초만 깜빡인다.
+	if (!bCanDrawCustomVerts)
+	{
+		return 1.0f;
+	}
+	const AASGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+	const bool bPulseNow = PendingRisePulseLastSeconds <= 0.0f || !GameState
+		|| GameState->GetPhaseRemainingTime() <= PendingRisePulseLastSeconds;
+	return bPulseNow
+		? static_cast<float>(0.5 + 0.5 * FMath::Sin(UE_DOUBLE_TWO_PI * FSlateApplication::Get().GetCurrentTime()
+			/ FMath::Max(PendingRisePulseSeconds, 0.1f)))
+		: 0.5f;
+}
+
+void UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const
+{
+	using namespace ASMapWidgetPrivate;
+
+	// 구역 HUD 뷰모델 값(경계에서 잠깐 유지하는 처리 포함)을 그대로 보여 준다.
+	const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+	const UASZoneHudViewModel* ZoneHud = Subsystem ? Subsystem->GetZoneHudViewModel() : nullptr;
+	if (!ZoneHud)
+	{
+		return;
+	}
+	const FASZoneHudInfo& Info = ZoneHud->GetInfo();
+	const FVector2D LocalSize = FVector2D(Context.Geometry.GetLocalSize());
+	constexpr double Height = 22.0;
+	DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, FVector2D::ZeroVector, FVector2D(LocalSize.X, Height),
+		FLinearColor(0.0f, 0.0f, 0.0f, 0.7f) * Context.ColorAndOpacityTint);
+
+	const FText Name = Info.bInZone ? Info.DisplayName : LOCTEXT("MinimapHeaderOutside", "구역 밖");
+	const bool bMeasure = Context.bCanDrawCustomVerts;
+	const auto Measure = [&Context, bMeasure](const FText& Text)
+	{
+		return bMeasure
+			? FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Context.Font))
+			: FVector2D(80.0, 12.0);
+	};
+	double X = 4.0;
+	if (Info.bInZone)
+	{
+		const FASZoneRuntimeState* State = MapState.GetSnapshot().FindZone(Info.ZoneId);
+		const int32 Danger = Info.DangerLevel;
+		const bool bRisePending = State && State->bDangerRisePending;
+		const int32 NextDanger = FMath::Min(Danger + 1, ASMap::MaxDangerLevel);
+		const FText Badge = bRisePending
+			? FText::Format(LOCTEXT("ZoneBadgePending", "{0}→{1}"), FText::AsNumber(Danger), FText::AsNumber(NextDanger))
+			: FText::AsNumber(Danger);
+		const FVector2D BadgeTextSize = Measure(Badge);
+		const FVector2D BadgeSize(BadgeTextSize.X + 8.0, Height - 4.0);
+		const FVector2D BadgePos(X, 2.0);
+		FLinearColor BadgeColor = bRisePending
+			? FMath::Lerp(Context.Definition.GetDangerColor(Danger), Context.Definition.GetDangerColor(NextDanger),
+				GetPendingPulse(Context.bCanDrawCustomVerts))
+			: Context.Definition.GetDangerColor(Danger);
+		BadgeColor.A = 1.0f;
+		if (bRisePending)
+		{
+			// 다음 낮 상승 예고는 구역 테두리와 같은 색으로 배지를 두른다.
+			DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, BadgePos - FVector2D(1.5, 1.5),
+				BadgeSize + FVector2D(3.0, 3.0), PendingRiseColor * Context.ColorAndOpacityTint);
+		}
+		DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, BadgePos, BadgeSize, BadgeColor * Context.ColorAndOpacityTint);
+		const FLinearColor BadgeTextColor = BadgeColor.GetLuminance() > 0.5f ? FLinearColor(0.05f, 0.05f, 0.05f, 1.0f) : FLinearColor::White;
+		DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, Badge, Context.Font, BadgeTextSize,
+			BadgePos + BadgeSize * 0.5, BadgeTextColor * Context.ColorAndOpacityTint);
+		X += BadgeSize.X + 5.0;
+	}
+	const FVector2D NameSize = Measure(Name);
+	DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, Name, Context.Font, NameSize,
+		FVector2D(X + NameSize.X * 0.5, Height * 0.5), FLinearColor::White * Context.ColorAndOpacityTint);
 }
 
 void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
@@ -647,14 +741,7 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 
 	const bool bUseLabelPlate = bShowZoneLabelPlates && Context.bCanDrawCustomVerts;
 	const FASMapStateSnapshot& Snapshot = MapState.GetSnapshot();
-	// 예고 구역은 밤 내내 고정 표시(중간값)하고, 낮이 오기 전 마지막 PendingRisePulseLastSeconds초만 깜빡인다.
-	const AASGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
-	const bool bPulseNow = PendingRisePulseLastSeconds <= 0.0f || !GameState
-		|| GameState->GetPhaseRemainingTime() <= PendingRisePulseLastSeconds;
-	const float Pulse = !Context.bCanDrawCustomVerts ? 1.0f
-		: !bPulseNow ? 0.5f
-		: static_cast<float>(0.5 + 0.5 * FMath::Sin(UE_DOUBLE_TWO_PI * FSlateApplication::Get().GetCurrentTime()
-			/ FMath::Max(PendingRisePulseSeconds, 0.1f)));
+	const float Pulse = GetPendingPulse(Context.bCanDrawCustomVerts);
 	for (const AASMapZone* Zone : Zones)
 	{
 		const FASZoneRuntimeState* State = Snapshot.FindZone(Zone->GetZoneId());
