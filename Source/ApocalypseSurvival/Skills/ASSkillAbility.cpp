@@ -19,6 +19,7 @@
 #include "Skills/ASSkillTags.h"
 #include "Skills/Debug/ASSkillDamageDebug.h"
 #include "Skills/Data/ASSkillData.h"
+#include "Skills/Upgrade/ASSkillUpgradeComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GAS/ASAbilityTags.h"
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
@@ -1094,7 +1095,43 @@ void UASSkillAbility::FinishSkill(bool bWasCancelled)
 
 const FASSkillStatsRow* UASSkillAbility::FindSkillStats() const
 {
-	return SkillData ? SkillData->FindStats() : nullptr;
+	const FASSkillStatsRow* BaseStats = SkillData ? SkillData->FindStats() : nullptr;
+	if (!BaseStats)
+	{
+		return nullptr;
+	}
+
+	//강화가 없으면 DT 원본 그대로
+	const UASSkillUpgradeComponent* Upgrades = FindSkillUpgradeComponent();
+	if (!Upgrades || !Upgrades->HasUpgradesFor(SkillData))
+	{
+		return BaseStats;
+	}
+
+	//원본 복사 -> 장부 수치 적용 (클라이언트도 장부를 복제받아 같은 값으로 예측)
+	UpgradedStatsCache = *BaseStats;
+	Upgrades->ApplyStatModifiers(SkillData, UpgradedStatsCache);
+	return &UpgradedStatsCache;
+}
+
+const UASSkillUpgradeComponent* UASSkillAbility::FindSkillUpgradeComponent() const
+{
+	//ASC가 PlayerState에 있으므로 OwnerActor = PlayerState
+	const FGameplayAbilityActorInfo* Info = GetCurrentActorInfo();
+	const AActor* Owner = Info ? Info->OwnerActor.Get() : nullptr;
+	return Owner ? Owner->FindComponentByClass<UASSkillUpgradeComponent>() : nullptr;
+}
+
+bool UASSkillAbility::HasSkillUpgrade(FGameplayTag UpgradeTag) const
+{
+	const UASSkillUpgradeComponent* Upgrades = FindSkillUpgradeComponent();
+	return Upgrades && Upgrades->HasUpgradeTag(UpgradeTag);
+}
+
+float UASSkillAbility::GetUpgradedValue(FName StatName, float BaseValue) const
+{
+	const UASSkillUpgradeComponent* Upgrades = FindSkillUpgradeComponent();
+	return Upgrades ? Upgrades->GetModifiedValue(SkillData, StatName, BaseValue) : BaseValue;
 }
 
 void UASSkillAbility::ApplySkillStats(const FASSkillStatsRow& Stats)
