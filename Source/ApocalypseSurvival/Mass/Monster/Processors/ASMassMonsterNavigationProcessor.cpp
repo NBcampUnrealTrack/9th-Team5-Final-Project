@@ -3,8 +3,10 @@
 #include "ApocalypseSurvival.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
+#include "Mass/Monster/Processors/ASMassMonsterRangedAttackProcessor.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
@@ -277,6 +279,7 @@ UASMassMonsterNavigationProcessor::UASMassMonsterNavigationProcessor()
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Tasks;
 	ExecutionOrder.ExecuteAfter.Add(UASMassMonsterBehaviorProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteAfter.Add(UASMassMonsterRangedAttackProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UMassNavMeshPathFollowProcessor::StaticClass()->GetFName());
 	bRequiresGameThreadExecution = true;
 }
@@ -387,6 +390,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				|| bUseFallbackMelee;
 			const bool bMeleeMovementLocked = bUsesMelee && ASMassMonsterMelee::IsMovementLocked(Combat, CurrentTime);
 			const bool bLocksMovementForPattern = bMeleeMovementLocked
+				|| (Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile
+					&& ASMassMonsterRanged::IsMovementLocked(Combat, CurrentTime))
 				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Charge
 					&& (Combat.AttackState == EASMassMonsterAttackState::Windup
 						|| Combat.AttackState == EASMassMonsterAttackState::Executing))

@@ -10,8 +10,10 @@
 
 class UAnimSequence;
 class UMaterialInstanceDynamic;
+class UNiagaraComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
+struct FASMassMonsterRangedConfigFragment;
 
 /**
  * Mass Entity의 근거리 외형만 담당하는 풀링 Actor.
@@ -45,6 +47,9 @@ public:
 	void PreparePresentationPose();
 	bool IsVisualReady() const;
 	void SetPresentationVisible(bool bVisible);
+	void UpdateRangedCharge(const FASMassMonsterRangedConfigFragment* Config, uint8 AttackSequence,
+		float ElapsedSeconds, bool bCharging);
+	UNiagaraComponent* TakeRangedCharge(uint8 AttackSequence);
 
 	virtual bool CanBePooled_Implementation() override;
 	virtual void PrepareForPooling_Implementation() override;
@@ -89,6 +94,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> DynamicMaterial;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> RangedCharge;
+
 	EAnimationState CurrentAnimationState = EAnimationState::None;
 	FVector PreviousEntityLocation = FVector::ZeroVector;
 	float AttackTimeRemaining = 0.0f;
@@ -99,6 +107,7 @@ private:
 	FLinearColor BaseColor = FLinearColor::White;
 	FLinearColor HitFlashColor = FLinearColor(1.0f, 0.03f, 0.03f, 1.0f);
 	uint8 PreviousAttackSequence = 0;
+	uint8 RangedChargeAttackSequence = 0;
 	uint8 PreviousHitReactionSequence = 0;
 	float PreviousHealth = 0.0f;
 	bool bHasPreviousEntityLocation = false;

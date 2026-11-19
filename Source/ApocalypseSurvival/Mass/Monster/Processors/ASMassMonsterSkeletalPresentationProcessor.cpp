@@ -6,6 +6,7 @@
 #include "MassRepresentationFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Presentation/ASMassMonsterSkeletalPresentationActor.h"
 #include "Mass/Monster/Processors/ASMassMonsterVisualizationProcessors.h"
@@ -39,6 +40,7 @@ void UASMassMonsterSkeletalPresentationProcessor::ConfigureQueries(
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterVATPlaybackFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterPresentationConfigFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterRangedConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
 }
 
@@ -70,6 +72,8 @@ void UASMassMonsterSkeletalPresentationProcessor::Execute(
 			QueryContext.GetFragmentView<FASMassMonsterVATPlaybackFragment>();
 		const FASMassMonsterPresentationConfigFragment& Config =
 			QueryContext.GetConstSharedFragment<FASMassMonsterPresentationConfigFragment>();
+		const FASMassMonsterRangedConfigFragment* RangedConfig =
+			QueryContext.GetConstSharedFragmentPtr<FASMassMonsterRangedConfigFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = QueryContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
@@ -112,10 +116,17 @@ void UASMassMonsterSkeletalPresentationProcessor::Execute(
 			const bool bWaitingForISM = Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance
 				&& Representation.PrevRepresentation == EMassRepresentationType::HighResSpawnedActor
 				&& VATPlayback && !VATPlayback->bSubmittedISMThisFrame;
-			PresentationActor->SetPresentationVisible(!Representation.bIsPendingDestruction
+			const bool bVisible = !Representation.bIsPendingDestruction
 				&& FogVisibility[EntityIt].bVisibleToLocalTeam
 				&& (bActiveActor || bWaitingForISM)
-				&& PresentationActor->IsVisualReady());
+				&& PresentationActor->IsVisualReady();
+			PresentationActor->SetPresentationVisible(bVisible);
+			const FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
+			const float AttackElapsed = static_cast<float>(FMath::Max(0.0, CurrentServerTime - Combat.AttackStartTimeSeconds));
+			PresentationActor->UpdateRangedCharge(RangedConfig, Combat.AttackSequence, AttackElapsed,
+				bVisible && Healths[EntityIt].CurrentHealth > 0.0f
+				&& Combat.AttackState == EASMassMonsterAttackState::Windup
+				&& !HitReactions[EntityIt].IsControlActive(CurrentServerTime));
 		}
 	});
 }

@@ -5,8 +5,12 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterPresentationSettingsSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterSkeletalPresentationActor)
 
@@ -46,6 +50,11 @@ void AASMassMonsterSkeletalPresentationActor::PostInitializeComponents()
 
 void AASMassMonsterSkeletalPresentationActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (IsValid(RangedCharge))
+	{
+		RangedCharge->DestroyComponent();
+		RangedCharge = nullptr;
+	}
 	if (UASMassMonsterPresentationSettingsSubsystem* Settings =
 		UASMassMonsterPresentationSettingsSubsystem::GetForWorld(GetWorld()))
 	{
@@ -262,6 +271,61 @@ void AASMassMonsterSkeletalPresentationActor::SetPresentationVisible(const bool 
 		EvaluatePresentationPose();
 	}
 	Mesh->SetHiddenInGame(!bVisible);
+	if (!bVisible && IsValid(RangedCharge) && RangedCharge->IsActive())
+	{
+		RangedCharge->DeactivateImmediate();
+	}
+}
+
+void AASMassMonsterSkeletalPresentationActor::UpdateRangedCharge(
+	const FASMassMonsterRangedConfigFragment* Config, const uint8 AttackSequence, const float ElapsedSeconds,
+	const bool bCharging)
+{
+	if (!bCharging || !Config || !Config->ProjectileVFX || ElapsedSeconds >= Config->Windup)
+	{
+		if (IsValid(RangedCharge) && RangedCharge->IsActive())
+		{
+			RangedCharge->DeactivateImmediate();
+		}
+		return;
+	}
+
+	const FVector MuzzleLocation = Config->GetMuzzleLocation(GetActorTransform());
+	if (!IsValid(RangedCharge))
+	{
+		// The component belongs to the world so a projectile can take it from a pooled presentation actor.
+		RangedCharge = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Config->ProjectileVFX,
+			MuzzleLocation, GetActorRotation(), FVector::OneVector, false, false);
+		if (!RangedCharge)
+		{
+			return;
+		}
+	}
+	if (RangedCharge->GetAsset() != Config->ProjectileVFX)
+	{
+		RangedCharge->SetAsset(Config->ProjectileVFX);
+	}
+	RangedChargeAttackSequence = AttackSequence;
+	RangedCharge->SetWorldLocationAndRotation(MuzzleLocation, GetActorRotation());
+	const float Progress = FMath::Clamp(ElapsedSeconds / Config->Windup, 0.0f, 1.0f);
+	const float Scale = Config->ProjectileScale * FMath::Lerp(0.35f, 1.0f, FMath::SmoothStep(0.0f, 0.75f, Progress));
+	RangedCharge->SetWorldScale3D(FVector(Scale));
+	if (!RangedCharge->IsActive())
+	{
+		RangedCharge->Activate(true);
+	}
+}
+
+UNiagaraComponent* AASMassMonsterSkeletalPresentationActor::TakeRangedCharge(const uint8 AttackSequence)
+{
+	if (RangedChargeAttackSequence != AttackSequence || !IsValid(RangedCharge) || !RangedCharge->IsActive())
+	{
+		return nullptr;
+	}
+
+	UNiagaraComponent* Charge = RangedCharge.Get();
+	RangedCharge = nullptr;
+	return Charge;
 }
 
 bool AASMassMonsterSkeletalPresentationActor::CanBePooled_Implementation()

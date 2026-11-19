@@ -6,6 +6,7 @@
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Processors/ASMassMonsterVisualizationProcessors.h"
 #include "MassCommonFragments.h"
@@ -40,6 +41,7 @@ void UASMassMonsterVATProcessor::ConfigureQueries(const TSharedRef<FMassEntityMa
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterPresentationConfigFragment>();
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>();
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterMeleeConfigFragment>(EMassFragmentPresence::Optional);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterRangedConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -64,9 +66,13 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		const FASMassMonsterConfigFragment& MonsterConfig = ChunkContext.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 		const FASMassMonsterMeleeConfigFragment* MeleeConfig = MonsterConfig.AttackPattern == EASMassMonsterAttackPattern::Melee
 			? ChunkContext.GetConstSharedFragmentPtr<FASMassMonsterMeleeConfigFragment>() : nullptr;
+		const FASMassMonsterRangedConfigFragment* RangedConfig =
+			ChunkContext.GetConstSharedFragmentPtr<FASMassMonsterRangedConfigFragment>();
 		const UAnimToTextureDataAsset& VAT = *Config.VertexAnimation;
 		const float AttackDuration = Config.AttackAnimation ? Config.AttackAnimation->GetPlayLength() : 0.0f;
-		const float AttackPlaybackWindow = MeleeConfig
+		const float RangedPlaybackWindow = RangedConfig ? RangedConfig->Windup + RangedConfig->Recovery : 0.0f;
+		const bool bTimedRangedAttack = RangedPlaybackWindow > UE_SMALL_NUMBER;
+		const float AttackPlaybackWindow = bTimedRangedAttack ? RangedPlaybackWindow : MeleeConfig
 			? MeleeConfig->WindupDuration + MeleeConfig->RecoveryDuration : AttackDuration;
 		const float WalkReferenceSpeed = FMath::Max(1.0f, MonsterConfig.MoveSpeed);
 		const float MovementThresholdSq = FMath::Square(Config.WalkSpeedThreshold * DeltaTime);
@@ -111,7 +117,10 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 			const bool bAttackActive = Combat.AttackState == EASMassMonsterAttackState::Windup
 				|| Combat.AttackState == EASMassMonsterAttackState::Executing;
 			const float AttackTime = static_cast<float>(FMath::Max(0.0, ServerTime - Combat.AttackStartTimeSeconds));
-			const bool bAttackInProgress = AttackTime < AttackPlaybackWindow || (MeleeConfig && bAttackActive);
+			const bool bAttackInProgress = bTimedRangedAttack
+				? Combat.AttackState == EASMassMonsterAttackState::Windup
+					|| (Combat.AttackState == EASMassMonsterAttackState::Recovering && AttackTime < AttackPlaybackWindow)
+				: AttackTime < AttackPlaybackWindow || (MeleeConfig && bAttackActive);
 			const bool bAttackPlaying = AttackDuration > UE_SMALL_NUMBER && (Combat.AttackStartTimeSeconds > 0.0 || bAttackActive)
 				&& bAttackInProgress && !Playback.bAttackInterrupted
 				&& !Reaction.IsControlActive(ServerTime);
