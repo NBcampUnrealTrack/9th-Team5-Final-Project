@@ -273,7 +273,6 @@ void UASElementStatusLibrary::ApplyElementStatusToMass(FMassEntityManager& Entit
 			// 진행 중인 공격 패턴(돌진 등)을 끊는다. 경직 처리와 같은 방식.
 			Combat->AttackState = EASMassMonsterAttackState::Ready;
 			Combat->PhaseEndTimeSeconds = 0.0;
-			Combat->bPrimaryEffectApplied = false;
 		}
 		break;
 	}
