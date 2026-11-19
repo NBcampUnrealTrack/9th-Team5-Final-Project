@@ -8,6 +8,7 @@
 
 class AASMonsterCharacter;
 class AASMonsterSpawnPoint;
+class APawn;
 class UDataTable;
 class UMassEntityConfigAsset;
 struct FASDayMonsterGroupSelectionEntry;
@@ -64,10 +65,16 @@ private:
 	void GenerateWaveSpawnPoints();
 	bool IsNearAnyLivingPlayer(const FVector& Location) const;
 	AASMonsterCharacter* SpawnMonster(TSubclassOf<AASMonsterCharacter> MonsterClass, const FTransform& SpawnTransform,
-		bool bCanAggroDuringDay, const AASMonsterSpawnPoint* HomeSpawnPoint = nullptr, bool bAlwaysRelevant = false);
+		bool bCanAggroDuringDay, const AASMonsterSpawnPoint* HomeSpawnPoint = nullptr, APawn* InitialBossTarget = nullptr);
 	int32 SpawnMassMonsters(UMassEntityConfigAsset& EntityConfig, TConstArrayView<FTransform> SpawnTransforms,
 		EASMassMonsterWorldBehavior WorldBehavior, const AASMonsterSpawnPoint* HomeSpawnPoint = nullptr);
 	int32 CountAliveManagedActorMonsters();
+
+	UPROPERTY(Config, EditAnywhere, Category = "Spawn|Boss", meta = (ClampMin = "0.0", Units = "cm"))
+	float BossSpawnPreferredMinDistance = 1200.0f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Spawn|Boss", meta = (ClampMin = "0.0", Units = "cm"))
+	float BossSpawnMaxDistance = 2000.0f;
 
 	/** 플레이어와 충분히 떨어진 곳에 만들 밤 웨이브 후보 위치 설정. */
 	UPROPERTY(Config, EditAnywhere, Category = "Spawn|Wave", meta = (ClampMin = "0.0", Units = "cm"))

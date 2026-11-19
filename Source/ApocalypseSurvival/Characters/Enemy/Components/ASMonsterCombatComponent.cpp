@@ -671,8 +671,6 @@ bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double Curren
 
     const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
     const FPatternRuntime& Runtime = PatternRuntime[PatternIndex];
-    const float MinimumHealthPercent = FMath::Min(Pattern.MinOwnerHealthPercent, Pattern.MaxOwnerHealthPercent);
-    const float MaximumHealthPercent = FMath::Max(Pattern.MinOwnerHealthPercent, Pattern.MaxOwnerHealthPercent);
     const float OwnerHealthPercent = GetHealthPercent();
     const auto* Phase = GetOwner() ? GetOwner()->FindComponentByClass<UASHumanoidBossPhaseComponent>() : nullptr;
     return Pattern.bEnabled
@@ -680,8 +678,7 @@ bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double Curren
        && (!bRequireSelectionWeight || Pattern.SelectionWeight > 0.0f)
        && Runtime.AbilityHandle.IsValid()
        && CurrentTime >= Runtime.CooldownEndTime
-       && OwnerHealthPercent >= MinimumHealthPercent
-       && OwnerHealthPercent <= MaximumHealthPercent;
+       && Pattern.IsOwnerHealthInRange(OwnerHealthPercent);
 }
 
 int32 UASMonsterCombatComponent::FindPatternIndexById(const FGameplayTag PatternId) const
