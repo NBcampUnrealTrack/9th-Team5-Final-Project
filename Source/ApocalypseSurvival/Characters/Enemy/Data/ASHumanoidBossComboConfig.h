@@ -1,0 +1,77 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Characters/Enemy/Data/ASHumanoidBossPatternSet.h"
+#include "ASHumanoidBossComboConfig.generated.h"
+
+class UAnimMontage;
+class UCurveVector;
+
+UENUM(BlueprintType)
+enum class EASHumanoidBossComboMode : uint8 { Attacks, Guard, Dodge };
+
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASHumanoidBossComboStep
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> Montage;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> EnragedMontage;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Duration = 2.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Windup = 0.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float EnragedWindup = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float EnragedDuration = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float SecondHitDelay = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RecoveryTimeScale = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WindupTimeScale = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Radius = 450.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Angle = 100.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Damage = 20.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BoxLength = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BoxWidth = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float EnragedBoxLength = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float EnragedBoxWidth = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float EnragedDamageMultiplier = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TravelDistance = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LaunchHeight = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bMovingDamage = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bMoveUntilHit = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bRequirePreviousHit = false;
+	bool IsValid() const;
+};
+
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASHumanoidBossComboConfig : public FASMonsterPatternRuntimeConfig
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EASHumanoidBossComboMode Mode = EASHumanoidBossComboMode::Attacks;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) uint8 RequiredPhase = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bEnragedOnly = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSubclassOf<UGameplayEffect> DamageEffectClass;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FASHumanoidBossComboStep> Steps;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> GuardBegin;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> GuardEnd;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> GuardBreak;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> StunLoop;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> StunEnd;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> GuardHit;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> JumpBegin;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> JumpLoop;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardDuration = 6.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardReduction = 0.6f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardBreakHealthFraction = 0.08f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float StunDuration = 2.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardWalkSpeedMultiplier = 0.45f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardJogSpeedMultiplier = 0.75f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardJogEnterDistance = 1000.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardJogExitDistance = 750.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardFlinchHealthFraction = 0.025f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardFlinchCooldown = 1.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float JumpDuration = 1.6f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float JumpTrackFraction = 0.6f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float JumpMaxDistance = 1200.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UCurveVector> JumpPathCurve;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<TObjectPtr<UAnimMontage>> DodgeMontages;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DodgeDistance = 260.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DodgeDuration = 0.45f;
+	bool IsValid() const;
+};

@@ -5,6 +5,8 @@
 #include "GameplayTagContainer.h"
 #include "ASPlayerController.generated.h"
 
+class STextBlock;
+class SWidget;
 class AASPlayerCameraManager;
 class AASBossEncounter;
 class UASAbilitySystemComponent;
@@ -160,6 +162,10 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	void UpdateHumanoidDistance(bool bRecord);
+	float HumanoidDistanceRefresh = 0;
+	TSharedPtr<SWidget> HumanoidDistanceOverlay;
+	TSharedPtr<STextBlock> HumanoidDistanceText;
 	bool bBossIntroInputBlocked = false;
 	bool bFullTickBeforeBossIntro = false;
 	bool bTickWhenPausedBeforeBossIntro = false;
