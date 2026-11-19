@@ -478,12 +478,13 @@ void UASSkillUpgradeComponent::TryOpenTempToggleUI()
 		return;
 	}
 
-	//이 PlayerState가 이 화면의 플레이어 것인지 확인 (다른 플레이어 것은 무시)
-	APlayerController* LocalPC = World->GetFirstPlayerController();
-	APlayerState* LocalPlayerState = LocalPC ? LocalPC->PlayerState.Get() : nullptr;
-	if (!LocalPC || !LocalPlayerState)
+	//이 PlayerState 주인 컨트롤러가 이 화면의 플레이어인지 확인 (다른 플레이어 것은 무시)
+	//GetFirstPlayerController는 리슨 서버에서 원격 클라이언트 컨트롤러를 돌려줄 수 있어서 쓰지 않음
+	const APlayerState* OwnerPlayerState = Cast<APlayerState>(GetOwner());
+	APlayerController* LocalPC = OwnerPlayerState ? OwnerPlayerState->GetPlayerController() : nullptr;
+	if (!LocalPC || LocalPC->PlayerState != OwnerPlayerState)
 	{
-		//클라이언트는 컨트롤러·PlayerState 연결이 늦을 수 있어 잠시 후 다시 확인
+		//컨트롤러·PlayerState 연결이 늦을 수 있어 잠시 후 다시 확인 (다른 플레이어 것은 클라이언트에서 끝까지 비어 있음)
 		if (++TempToggleUIRetryCount <= MaxRetryCount)
 		{
 			World->GetTimerManager().SetTimer(TempToggleUITimerHandle, this, &ThisClass::TryOpenTempToggleUI, RetryInterval, false);
@@ -491,7 +492,7 @@ void UASSkillUpgradeComponent::TryOpenTempToggleUI()
 		return;
 	}
 
-	if (LocalPlayerState != GetOwner() || !LocalPC->IsLocalController())
+	if (!LocalPC->IsLocalController())
 	{
 		return;
 	}
@@ -535,7 +536,8 @@ namespace ASSkillUpgradePrivate
 {
 	UASSkillUpgradeComponent* FindLocalComponent(const UWorld* World)
 	{
-		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		//리슨 서버에서도 이 화면의 플레이어 컨트롤러
+		const APlayerController* PC = World && GEngine ? GEngine->GetFirstLocalPlayerController(World) : nullptr;
 		const APlayerState* PS = PC ? PC->PlayerState.Get() : nullptr;
 		return PS ? PS->FindComponentByClass<UASSkillUpgradeComponent>() : nullptr;
 	}
