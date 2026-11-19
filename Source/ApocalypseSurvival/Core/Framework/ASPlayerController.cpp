@@ -11,6 +11,7 @@
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Core/Cheats/ASCheatManager.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
+#include "Core/Combat/ASElementTags.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASBossEncounter.h"
 #include "Core/Input/ASInputConfig.h"
@@ -502,7 +503,8 @@ bool AASPlayerController::IsPawnCombatControlBlocked() const
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound)
-			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked));
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen));
 }
 
 UASAbilitySystemComponent* AASPlayerController::GetPawnAbilitySystemComponent() const
