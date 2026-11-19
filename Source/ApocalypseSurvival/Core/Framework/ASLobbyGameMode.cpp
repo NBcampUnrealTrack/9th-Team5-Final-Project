@@ -149,6 +149,11 @@ void AASLobbyGameMode::TryStartGame(APlayerController* RequestingPlayer)
 		}
 	}
 	RefreshLobby();
+	if (!bUseMatchCharacterSelection)
+	{
+		FinishCharacterSelection();
+		return;
+	}
 	GetGameState<AASLobbyGameState>()->BeginCharacterSelection(CharacterRoster, CharacterSelectionDuration);
 	GetWorldTimerManager().SetTimer(CharacterSelectionTimer,
 		FTimerDelegate::CreateWeakLambda(this, [this]() { FinishCharacterSelection(); }), CharacterSelectionDuration, false);
@@ -205,7 +210,9 @@ void AASLobbyGameMode::TryFinishCharacterSelection(AController* ExcludedPlayer)
 void AASLobbyGameMode::FinishCharacterSelection(AController* ExcludedPlayer)
 {
 	AASLobbyGameState* State = GetGameState<AASLobbyGameState>();
-	if (!State || State->LobbyPhase != EASLobbyPhase::CharacterSelection) return;
+	const bool bStartingFromLobby = !bUseMatchCharacterSelection && bStartingGame
+		&& State && State->LobbyPhase == EASLobbyPhase::Waiting;
+	if (!State || (State->LobbyPhase != EASLobbyPhase::CharacterSelection && !bStartingFromLobby)) return;
 	UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	if (!Sessions) return;
 	if (Sessions->IsLeavingRoom())

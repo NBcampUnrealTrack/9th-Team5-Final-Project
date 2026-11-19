@@ -11,14 +11,24 @@
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Core/Cheats/ASCheatManager.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
+#include "Core/Combat/ASElementTags.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASBossEncounter.h"
 #include "Core/Input/ASInputConfig.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "InputCoreTypes.h"
+#include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "Components/CapsuleComponent.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Layout/SBox.h"
 #include "InputKeyEventArgs.h"
 #include "GAS/ASAbilitySystemComponent.h"
 #include "GAS/Abilities/ASGameplayAbility_CharacterPrimaryAttack.h"
@@ -41,9 +51,15 @@
 #include "NiagaraFunctionLibrary.h"
 #include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
+#include "Items/UI/ViewModels/ASPlayerMenuTypes.h"
+#include "Interaction/ASInteractable.h"
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (HumanoidDistanceOverlay && GetLocalPlayer() && GetWorld()->GetGameViewport())
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef());
+	HumanoidDistanceText.Reset();
+	HumanoidDistanceOverlay.Reset();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
 		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
@@ -110,6 +126,13 @@ void AASPlayerController::ToggleCrafting()
 bool AASPlayerController::PrepareForModuleMenu()
 {
 	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return false;
+	ResetGameplayInputForMenu();
+	FlushPressedKeys();
+	return true;
+}
+
+void AASPlayerController::ResetGameplayInputForMenu()
+{
 	ItemInteractionComponent->CloseInventory();
 	CraftingComponent->CloseCrafting();
 	ItemInteractionComponent->CloseLoot();
@@ -124,8 +147,6 @@ bool AASPlayerController::PrepareForModuleMenu()
 			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
 				Abilities->AbilityInputTagReleased(Entry.InputTag);
 	}
-	FlushPressedKeys();
-	return true;
 }
 
 void AASPlayerController::ToggleInventory()
@@ -133,6 +154,16 @@ void AASPlayerController::ToggleInventory()
 	if (bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
 	OnMoveCompleted();
 	ItemInteractionComponent->ToggleInventory();
+}
+
+void AASPlayerController::ToggleQuestJournal()
+{
+	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()) return;
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
+	OnMoveCompleted();
+	if (ItemInteractionComponent->IsQuestJournalOpen()) ItemInteractionComponent->CloseInventory();
+	else ItemInteractionComponent->OpenInventoryMenuTab(EASPlayerMenuTab::Quest);
 }
 
 void AASPlayerController::PostInitializeComponents()
@@ -238,7 +269,23 @@ void AASPlayerController::SetupInputComponent()
 
 bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+#if !UE_BUILD_SHIPPING
+	if (IsLocalController() && Params.Event == IE_Pressed && (Params.Key == EKeys::Zero || Params.Key == EKeys::NumPadZero))
+	{
+		UpdateHumanoidDistance(true);
+	}
+#endif
 	if (bBossIntroInputBlocked) return true;
+	if (IsLocalController() && IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Params.Key))
+	{
+		if (Params.Event == IE_Pressed) ToggleQuestJournal();
+		return true;
+	}
+	if (IsLocalController() && IsCraftingToggleKey(Params.Key))
+	{
+		if (Params.Event == IE_Pressed) ToggleCrafting();
+		return true;
+	}
 	if (IsLocalController() && Params.Key == EKeys::Escape && Params.Event == IE_Pressed && !IsResultPhase())
 	{
 		if (ItemInteractionComponent->IsInventoryOpen())
@@ -271,9 +318,33 @@ TArray<FKey> AASPlayerController::GetMappedActionKeys(const UInputAction* Action
 	return Keys;
 }
 
+FKey AASPlayerController::GetAbilityInputKey(FGameplayTag InputTag) const
+{
+	if (AbilityInputConfig)
+		for (const auto& Entry : AbilityInputConfig->AbilityInputActions)
+			if (Entry.InputTag == InputTag)
+				for (const FKey& Key : GetMappedActionKeys(Entry.InputAction))
+					if (Key.IsValid() && !Key.IsGamepadKey()) return Key;
+	return FKey();
+}
+
 bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
 {
 	return GetMappedActionKeys(ToggleInventoryAction).Contains(Key);
+}
+
+bool AASPlayerController::IsCraftingToggleKey(FKey Key) const
+{
+	return IsMenuShortcutKey(EASMenuShortcut::ToggleCrafting, Key);
+}
+
+bool AASPlayerController::IsMenuShortcutKey(EASMenuShortcut ShortcutId, FKey Key) const
+{
+	const auto* Local = GetLocalPlayer();
+	const auto* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+	const FKey Shortcut = Settings ? Settings->GetMenuShortcutKey(ShortcutId)
+		: GetDefault<UASFrontendSettings>()->GetShortcutDefault(ShortcutId);
+	return Key.IsValid() && Key == Shortcut;
 }
 
 FKey AASPlayerController::GetQuickSlotKey(int32 SlotIndex) const
@@ -299,6 +370,7 @@ void AASPlayerController::OnToggleItemNames()
 
 void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 {
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) return;
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (bBossIntroInputBlocked || IsResultPhase()) return;
 	if (IsInGameMenuOpen()) return;
@@ -430,7 +502,9 @@ bool AASPlayerController::IsPawnCombatControlBlocked() const
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
-			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound));
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen));
 }
 
 UASAbilitySystemComponent* AASPlayerController::GetPawnAbilitySystemComponent() const
@@ -573,10 +647,26 @@ void AASPlayerController::ServerDebugGiveItem_Implementation(FName ItemName, int
 #endif
 }
 
+void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName RelicId, int32 Value)
+{
+#if !UE_BUILD_SHIPPING
+	UASCheatManager::HandleRelicCommand(this, Action, RelicId, Value);
+#endif
+}
+
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
+#if !UE_BUILD_SHIPPING
+	if (IsLocalController())
+	{
+		HumanoidDistanceRefresh -= DeltaTime;
+		if (HumanoidDistanceRefresh <= 0) { HumanoidDistanceRefresh = 0.1f; UpdateHumanoidDistance(false); }
+	}
+#endif
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
 	if (IsResultPhase())
 	{
 		ItemInteractionComponent->CloseInventory();
@@ -618,24 +708,7 @@ void AASPlayerController::ToggleInGameMenu()
 	ULocalPlayer* Local = GetLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
-	ItemInteractionComponent->CloseInventory();
-	CraftingComponent->CloseCrafting();
-	OnMoveCompleted();
-	OnStop();
-	bHasPendingAttackMoveRequest = false;
-	OnCameraCenterCompleted();
-	ItemInteractionComponent->CloseLoot();
-	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent())
-	{
-		if (Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
-		if (AbilityInputConfig)
-		{
-			for (const FASInputTagAction& Entry : AbilityInputConfig->AbilityInputActions)
-			{
-				Abilities->AbilityInputTagReleased(Entry.InputTag);
-			}
-		}
-	}
+	ResetGameplayInputForMenu();
 	UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20);
 }
 
@@ -947,6 +1020,21 @@ void AASPlayerController::SetBossIntroInputBlocked(bool bBlocked)
 	bBossIntroInputBlocked = bBlocked;
 }
 
+bool AASPlayerController::RequestNpcInteraction(AActor* Npc)
+{
+	if (!IsLocalController() || !IsValid(Npc) || Npc->GetWorld() != GetWorld()
+		|| !Npc->Implements<UASInteractable>() || !IsValid(GetPawn())
+		|| bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked()
+		|| CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()
+		|| ItemInteractionComponent->IsLootOpen()) return false;
+	if (const ULocalPlayer* Local = GetLocalPlayer())
+		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return false;
+	if (UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent();
+		Abilities && Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Targeting)) Abilities->LocalInputCancel();
+	AttackMoveComponent->NotifyExternalMoveRequested();
+	return ItemInteractionComponent->TryInteractWith(Npc);
+}
+
 void AASPlayerController::OnMoveStarted()
 {
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
@@ -987,7 +1075,8 @@ void AASPlayerController::OnMoveStarted()
 			bRightClickAttackEnabled = LocalSettings->IsRightClickAttackEnabled();
 		}
 	}
-	if (bRightClickAttackEnabled && AttackMoveComponent->StartTargetAttack(Destination))
+	if (bRightClickAttackEnabled && !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())
+		&& AttackMoveComponent->StartTargetAttack(Destination))
 	{
 		return;
 	}
@@ -1178,4 +1267,50 @@ void AASPlayerController::UpdateCameraEdgeScroll(const float DeltaTime)
 	}
 
 	CameraManager->AddPanInput(PanDirection, DeltaTime);
+}
+
+void AASPlayerController::UpdateHumanoidDistance(bool bRecord)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* CharacterPawn = Cast<ACharacter>(GetPawn());
+	const auto* Capsule = CharacterPawn ? CharacterPawn->GetCapsuleComponent() : nullptr;
+	AASMonsterCharacter* Boss = nullptr;
+	float Nearest = TNumericLimits<float>::Max();
+	if (Capsule)
+	{
+		for (TActorIterator<AASMonsterCharacter> It(GetWorld()); It; ++It)
+		{
+			const auto* Phase = It->FindComponentByClass<UASHumanoidBossPhaseComponent>();
+			if (!Phase || Phase->GetStage() == EASHumanoidBossStage::Dead) continue;
+			const float Squared = FVector::DistSquared2D(Capsule->GetComponentLocation(), It->GetCapsuleComponent()->GetComponentLocation());
+			if (Squared < Nearest) { Nearest = Squared; Boss = *It; }
+		}
+	}
+	FString Message;
+	if (Boss)
+	{
+		const FVector From = Capsule->GetComponentLocation();
+		const FVector To = Boss->GetCapsuleComponent()->GetComponentLocation();
+		Message = FString::Printf(TEXT("[BossDistance] Boss=%s Player=%s XY=%.2f m  3D=%.2f m"),
+			*Boss->GetName(), *CharacterPawn->GetName(), FVector::Dist2D(From, To) / 100, FVector::Dist(From, To) / 100);
+	}
+	else Message = TEXT("[BossDistance] No humanoid boss or player");
+	if (!HumanoidDistanceText && GetLocalPlayer() && GetWorld()->GetGameViewport())
+	{
+		HumanoidDistanceOverlay = SNew(SBox).HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(20, 180))
+			[SAssignNew(HumanoidDistanceText, STextBlock).ColorAndOpacity(FLinearColor::White)];
+		HumanoidDistanceOverlay->SetVisibility(EVisibility::HitTestInvisible);
+		GetWorld()->GetGameViewport()->AddViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef(), 100);
+	}
+	if (HumanoidDistanceText)
+	{
+		HumanoidDistanceText->SetText(FText::FromString(Message + TEXT("  [0: record]")));
+		HumanoidDistanceOverlay->SetVisibility(Boss ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+	if (bRecord)
+	{
+		UE_LOG(LogApocalypseSurvival, Display, TEXT("%s"), *Message);
+		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 100.0f, FColor::Yellow, Message);
+	}
+#endif
 }

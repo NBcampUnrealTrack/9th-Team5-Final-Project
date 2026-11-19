@@ -34,6 +34,10 @@ public:
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+private:
+	/** 탑다운 카메라 높이 대신 실제 전투 타깃과의 2D 거리를 Presentation LOD 입력에 반영한다. */
+	FMassEntityQuery CombatDistanceQuery;
 };
 
 /** 일반 Mass 몬스터의 Representation 상태와 ISM Instance를 갱신한다. */
@@ -50,6 +54,6 @@ protected:
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
-	/** Super::Execute 직전에 안개 밖 Entity의 LOD만 임시로 Off로 바꾼다. */
+	/** 기본 Representation 갱신에 사용할 로컬 시야 상태와 임시 LOD를 계산한다. */
 	FMassEntityQuery FogVisibilityQuery;
 };

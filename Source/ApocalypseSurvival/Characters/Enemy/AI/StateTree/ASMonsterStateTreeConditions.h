@@ -7,6 +7,48 @@
 class UASMonsterCombatComponent;
 class UASMonsterTargetingComponent;
 
+USTRUCT()
+struct FASElitePatternConditionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UASMonsterCombatComponent> CombatComponent;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UASMonsterTargetingComponent> TargetingComponent;
+};
+
+USTRUCT(meta = (DisplayName = "AS Elite Can Select Pattern", Category = "AS|Monster|Elite"))
+struct APOCALYPSESURVIVAL_API FASEliteCanSelectPatternCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FASElitePatternConditionInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+};
+
+USTRUCT()
+struct FASEliteShouldApproachInstanceData : public FASElitePatternConditionInstanceData
+{
+	GENERATED_BODY()
+
+	/** 타깃이 유효하고 더 이상 접근할 필요가 없을 때 true로 평가한다. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+};
+
+USTRUCT(meta = (DisplayName = "AS Elite Should Approach", Category = "AS|Monster|Elite"))
+struct APOCALYPSESURVIVAL_API FASEliteShouldApproachCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FASEliteShouldApproachInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+};
+
 /** 타깃 유효성 Condition 의 인스턴스 데이터. */
 USTRUCT()
 struct FASMonsterHasValidTargetInstanceData

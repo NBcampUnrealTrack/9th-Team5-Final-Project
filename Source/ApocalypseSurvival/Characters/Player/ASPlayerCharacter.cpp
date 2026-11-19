@@ -10,10 +10,12 @@
 #include "Mass/Monster/Targeting/ASMonsterTargetableComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
+#include "Core/Combat/ASElementTags.h"
 #include "Core/Testing/ASCombatImpactTestLibrary.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Relics/ASRelicComponent.h"
 #include "Core/Team/ASTeamTypes.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
 #include "Core/Framework/ASGameState.h"
@@ -394,6 +396,18 @@ void AASPlayerCharacter::LoadVisualMeshAsync()
 		AssetsToLoad, FStreamableDelegate::CreateUObject(this, &AASPlayerCharacter::OnVisualMeshLoaded));
 }
 
+bool AASPlayerCharacter::IsVisualReady() const
+{
+	if (!HasActorBegunPlay()) return false;
+	const auto* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
+	if (!VisualMesh) VisualMesh = GetMesh();
+	if (!VisualMesh || !VisualMesh->IsRegistered() || !VisualMesh->GetSkeletalMeshAsset()) return false;
+	if (!VisualMeshAsset.IsNull() && (!VisualMeshAsset.IsValid()
+		|| VisualMesh->GetSkeletalMeshAsset() != VisualMeshAsset.Get())) return false;
+	return VisualAnimClass.IsNull() || (VisualAnimClass.IsValid() && VisualMesh->GetAnimInstance()
+		&& VisualMesh->GetAnimInstance()->IsA(VisualAnimClass.Get()));
+}
+
 void AASPlayerCharacter::OnVisualMeshLoaded()
 {
 	USkeletalMeshComponent* VisualMesh = FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
@@ -492,6 +506,24 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	WebBoundTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleWebBoundTagChanged);
+	
+	FrozenTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::Debuff_Element_Frozen, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleFrozenTagChanged);
+		
+	
+	// 속성 상태이상 아이콘: 화상·빙결·표식·약화 태그를 감시한다.
+	const FGameplayTag ElementStatusTags[] = {
+		ASGameplayTags::Debuff_Element_Burn,
+		ASGameplayTags::Debuff_Element_Frozen,
+		ASGameplayTags::Debuff_Element_Marked,
+		ASGameplayTags::Debuff_Element_Weakened };
+	for (const FGameplayTag& StatusTag : ElementStatusTags)
+	{
+		ElementStatusTagHandles.Add(StatusTag, ASC
+			->RegisterGameplayTagEvent(StatusTag, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AASPlayerCharacter::HandleElementStatusTagChanged));
+	}
 
 	// 늦게 접속한 클라이언트는 이미 죽어 있는 플레이어를 받을 수 있다. 태그 알림은 그때 오지 않는다.
 	if (IsDead())
@@ -521,6 +553,17 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	if (IsWebBound())
 	{
 		HandleWebBoundTagChanged(ASGameplayTags::State_WebBound, 1);
+	}
+	
+	
+	// 늦게 접속하거나 리스폰한 경우, 이미 붙어 있는 상태이상 아이콘을 맞춘다.
+	for (const TPair<FGameplayTag, FDelegateHandle>& Pair : ElementStatusTagHandles)
+	{
+		const int32 StatusCount = ASC->GetTagCount(Pair.Key);
+		if (StatusCount > 0)
+		{
+			HandleElementStatusTagChanged(Pair.Key, StatusCount);
+		}
 	}
 
 	// 늦은 ASC 초기화나 리스폰 뒤에도 서버 Registry가 현재 상태와 일치해야 한다.
@@ -603,6 +646,18 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
 				.Remove(WebBoundTagChangedHandle);
 		}
+		
+		if (FrozenTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::Debuff_Element_Frozen, EGameplayTagEventType::NewOrRemoved)
+				.Remove(FrozenTagChangedHandle);
+		}
+		
+		for (const TPair<FGameplayTag, FDelegateHandle>& Pair : ElementStatusTagHandles)
+		{
+			ASC->RegisterGameplayTagEvent(Pair.Key, EGameplayTagEventType::NewOrRemoved).Remove(Pair.Value);
+		}
 	}
 
 	HealthChangedHandle.Reset();
@@ -612,6 +667,8 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 	StaggeredTagChangedHandle.Reset();
 	InvulnerableTagChangedHandle.Reset();
 	WebBoundTagChangedHandle.Reset();
+	FrozenTagChangedHandle.Reset();
+	ElementStatusTagHandles.Reset();
 }
 
 void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
@@ -659,7 +716,15 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 		return;
 	}
 	LastHitReactTime = Now;
-
+	
+	if (AASPlayerState* PS = GetPlayerState<AASPlayerState>())
+	{
+		if (UASRelicComponent* RelicComp = PS->GetRelicComponent())
+		{
+			RelicComp->OnRelicEvent_TakeDamage(Damage);
+		}
+	}
+	
 	OnHitReact(Damage);
 }
 
@@ -774,6 +839,14 @@ float AASPlayerCharacter::ResolveAttackRange(const AActor* Avatar, const UASItem
 
 void AASPlayerCharacter::OnRep_LyingDown()
 {
+	// 부활(누운 자세 해제) 이펙트. 쓰러진 채 죽으면 bLyingDown이 켜진 채라 여기 오지 않는다.
+	// 아래 몽타주 확인보다 먼저 둬서 애니가 없어도 이펙트는 나오게 한다.
+	if (!bLyingDown && ReviveEffect && GetNetMode() != NM_DedicatedServer)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
+			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+	}
+
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !DownedMontage)
 	{
@@ -856,11 +929,11 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 		EGameplayTagReplicationState::TagAndCountToAll);
 	ASC->AddLooseGameplayTag(ASGameplayTags::State_StaggerProtected, 1,
 		EGameplayTagReplicationState::TagAndCountToAll);
-
+	
 	GetWorldTimerManager().SetTimer(ImpactReactionTimerHandle, this, &AASPlayerCharacter::ClearImpactReaction,
 		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerReactionDuration(Reaction)), false);
 	GetWorldTimerManager().SetTimer(StaggerProtectionTimerHandle, this, &AASPlayerCharacter::ClearStaggerProtection,
-		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->PlayerProtectionDuration), false);
+		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerProtectionDuration(Reaction)), false);
 }
 
 void AASPlayerCharacter::EnterDowned()
@@ -974,6 +1047,47 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 		}
 		OnStaggerChanged(false);
 	}
+}
+
+
+void AASPlayerCharacter::HandleFrozenTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (NewCount > 0)
+	{
+		// 빙결: 진행 중인 이동을 멈춘다. 새 입력은 컨트롤러의 IsPawnCombatControlBlocked가 막는다.
+		if (AController* OwnController = GetController())
+		{
+			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
+			{
+				PlayerController->CancelMovementForCommittedAbility();
+			}
+			OwnController->StopMovement();
+		}
+		if (MoveComp)
+		{
+			MoveComp->StopMovementImmediately();
+		}
+		// 얼어붙은 표현: 그 자세로 애니메이션을 멈춘다.
+		if (USkeletalMeshComponent* MeshComp = GetMesh())
+		{
+			MeshComp->GlobalAnimRateScale = 0.0f;
+		}
+	}
+	else
+	{
+		if (USkeletalMeshComponent* MeshComp = GetMesh())
+		{
+			MeshComp->GlobalAnimRateScale = 1.0f;
+		}
+	}
+}
+
+
+void AASPlayerCharacter::HandleElementStatusTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	// 머리 위 상태 아이콘 표시용. 태그는 GE로 복제되므로 모든 머신에서 불린다.
+	OnElementStatusChanged(Tag, NewCount > 0);
 }
 
 void AASPlayerCharacter::HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount)
@@ -1365,7 +1479,9 @@ void AASPlayerCharacter::Revive()
 	GetWorldTimerManager().ClearTimer(BleedOutTimerHandle);
 	ClearReviver();
 	bBeingRevived = false;
+	bReviveCompleting = true;	// 서버: 이번 종료는 부활 완료 (부활자 일어나기 동작)
 	OnRep_BeingRevived();
+	bReviveCompleting = false;
 
 	// 체력을 먼저 채운 뒤 쓰러짐 태그를 뗀다. 체력이 0 인 채로 태그가 떨어지면 다시 쓰러질 수 있다.
 	const float MaxHealth = ASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute());
@@ -1390,7 +1506,49 @@ void AASPlayerCharacter::Revive()
 
 void AASPlayerCharacter::OnRep_BeingRevived()
 {
+	if (HasAuthority())
+	{
+		if (AASPlayerState* State = GetPlayerState<AASPlayerState>())
+		{
+			State->SetTeamBeingRevived(bBeingRevived);
+		}
+	}
 	OnBeingRevivedChanged(bBeingRevived);
+	UpdateReviverAnimation();
+}
+
+void AASPlayerCharacter::UpdateReviverAnimation()
+{
+	if (bBeingRevived)
+	{
+		AASPlayerCharacter* Reviver = ReplicatedReviver;
+		if (Reviver && ReviverMontage)
+		{
+			ReviverAnimTarget = Reviver;
+			// 아이템 사용 동작을 재사용한다: 무기를 숨기고 맨손 자세. 이동은 막지 않는다(움직이면 부활 취소).
+			Reviver->PlayItemUseMontage(ReviverMontage, false);
+		}
+		return;
+	}
+	// 부활 완료: 일어나기 섹션으로 / 취소: 몽타주를 바로 끝낸다.
+	// 완료 여부: 서버는 Revive()가 세운 표시, 클라이언트는 같이 복제된 누운 자세(완료면 이미 false)로 판단한다.
+	AASPlayerCharacter* Reviver = ReviverAnimTarget.Get();
+	ReviverAnimTarget.Reset();
+	UAnimInstance* AnimInstance = Reviver && Reviver->GetMesh() ? Reviver->GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !ReviverMontage || !AnimInstance->Montage_IsPlaying(ReviverMontage))
+	{
+		return;
+	}
+
+	const bool bReviveCompleted = HasAuthority() ? bReviveCompleting : !bLyingDown;
+	if (bReviveCompleted)
+	{
+		AnimInstance->Montage_JumpToSection(ReviverStandSection, ReviverMontage);
+	}
+	else
+	{
+		AnimInstance->Montage_Stop(0.2f, ReviverMontage);
+	}
 }
 
 void AASPlayerCharacter::OnSpectateNextPressed()
@@ -1689,4 +1847,91 @@ void AASPlayerCharacter::HandleLevelChanged(int32 NewLevel)
 	}
 	
 	OnLevelUp(NewLevel);
+}
+
+
+void AASPlayerCharacter::PlayItemUseMontage(UAnimMontage* Montage, bool bLockMovement)
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Montage || !AnimInstance || IsDead())
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+
+	// 이미 아이템을 쓰는 중이면 태그를 또 붙이지 않는다 (개수가 쌓이면 끝나도 안 떨어진다)
+	if (ASC && !ActiveItemUseMontage.IsValid())
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_UsingItem);
+	}
+
+	// 줍기처럼 제자리에서 하는 동작은 이동과 입력을 잠그고, 진행 중인 이동을 멈춘다
+	if (ASC && bLockMovement && !bItemUseLocksMovement)
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_ItemUseLocked);
+		bItemUseLocksMovement = true;
+
+		if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetController()))
+		{
+			PlayerController->CancelMovementForCommittedAbility();
+			PlayerController->StopMovement();
+		}
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+
+	ActiveItemUseMontage = Montage;
+	SetEquippedWeaponVisible(false);
+
+	if (AnimInstance->Montage_Play(Montage) <= 0.0f)
+	{
+		FinishItemUse();
+		return;
+	}
+
+	FOnMontageEnded EndDelegate = FOnMontageEnded::CreateUObject(this, &AASPlayerCharacter::HandleItemUseMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
+}
+
+bool AASPlayerCharacter::IsUsingItem() const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	return ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_UsingItem);
+}
+
+void AASPlayerCharacter::HandleItemUseMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 같은 아이템을 연달아 써서 새 몽타주가 이전 것을 끊은 경우는 아직 사용 중이다
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (AnimInstance && ActiveItemUseMontage.IsValid() && AnimInstance->Montage_IsPlaying(ActiveItemUseMontage.Get()))
+	{
+		return;
+	}
+	FinishItemUse();
+}
+
+void AASPlayerCharacter::FinishItemUse()
+{
+	ActiveItemUseMontage.Reset();
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_UsingItem);
+		if (bItemUseLocksMovement)
+		{
+			ASC->RemoveLooseGameplayTag(ASGameplayTags::State_ItemUseLocked);
+		}
+	}
+	bItemUseLocksMovement = false;
+	SetEquippedWeaponVisible(true);
+}
+
+void AASPlayerCharacter::SetEquippedWeaponVisible(bool bVisible)
+{
+	// 장비 데이터(인벤토리·퀵슬롯)는 그대로 두고 이 머신 화면에서만 숨긴다
+	const UASEquipmentComponent* Equipment = FindComponentByClass<UASEquipmentComponent>();
+	AActor* Weapon = Equipment ? Equipment->GetEquippedActor() : nullptr;
+	if (Weapon && Weapon->GetRootComponent())
+	{
+		Weapon->GetRootComponent()->SetVisibility(bVisible, true);
+	}
 }

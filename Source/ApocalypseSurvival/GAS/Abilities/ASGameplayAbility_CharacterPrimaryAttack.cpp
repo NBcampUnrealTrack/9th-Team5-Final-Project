@@ -35,6 +35,7 @@ UASGameplayAbility_CharacterPrimaryAttack::UASGameplayAbility_CharacterPrimaryAt
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Dodging);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Casting);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_UsingItem);
 }
 
 float UASGameplayAbility_CharacterPrimaryAttack::GetCurrentAttackRange() const
@@ -654,6 +655,9 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 
 	bAttackStarted = true;
 	bHitPerformed = false;
+	// Weapon executions pay their own cost instead of calling CommitAbility.
+	// Publish the same success signal only after server validation and payment.
+	if (CurrentActorInfo->IsNetAuthority()) Context.AbilitySystem->NotifyAbilityCommit(this);
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(CurrentActorInfo->PlayerController.Get()))
 	{
 		PlayerController->StartPrimaryAttackCooldown(Context.Definition->AttackInterval);

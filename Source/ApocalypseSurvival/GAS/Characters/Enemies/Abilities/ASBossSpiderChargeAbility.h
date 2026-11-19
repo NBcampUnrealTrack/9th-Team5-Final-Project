@@ -33,6 +33,14 @@ public:
         bool bReplicatedEndAbility, bool bWasCancelled) override;
 
 protected:
+	/** Optional follow-up hooks; the Spider and CaptureCharge retain their default recovery. */
+	virtual void OnChargeContact(AActor* Target) {}
+	virtual float GetChargeRecoveryDuration() const;
+	virtual void ApplyLockedFacing();
+	float GetResolvedChargeDistance() const { return ResolvedTravelDistance; }
+	void BeginRecovery();
+	virtual void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
+	virtual bool MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End);
     /** CaptureCharge는 CombatComponent가 이번 Pattern 요청에 실어 준 WebBound 타깃을 반환하도록 재정의한다. */
     virtual AActor* ResolveChargeTarget() const;
 
@@ -53,12 +61,10 @@ private:
     void BeginChargeMovement();
     void StartChargeMovement();
     void TickChargeMovement();
-    void BeginRecovery();
     void FinishCharge();
     void CancelCharge();
     void CleanupCharge(bool bWasCancelled);
 
-    void ApplyLockedFacing();
     void RestoreAIFacing();
     void StopAIMovement();
     void RestoreCharacterMovement();
@@ -69,6 +75,8 @@ private:
     bool ResolveTravelDistance(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster,
         AActor& Target);
     bool ApplyInitialBlockerSweep(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
+    bool FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
+        const FVector& End, FHitResult& OutHit) const;
     FVector ProjectChargeLocationToGround(const FVector& CandidateLocation,
         const FASBossSpiderChargeConfig& Config, const AASMonsterCharacter& Monster) const;
     void EmitChargeFootstepDust(const FASBossSpiderChargeConfig& Config,
@@ -76,7 +84,6 @@ private:
 
     void SpawnChargeIndicator(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void DestroyChargeIndicator();
-    void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void ApplyPlayerKnockback(AActor& Target, const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredStatusSpec(const FASBossSpiderChargeConfig& Config) const;
@@ -104,6 +111,7 @@ private:
     uint8 PreviousCustomMovementMode = 0;
     bool bMovementModeChanged = false;
     bool bRecoveryStarted = false;
+    bool bBlockedByWall = false;
     bool bCleanupComplete = true;
     TWeakObjectPtr<UActorComponent> SuspendedOverlapGuard;
     bool bOverlapGuardTickWasEnabled = false;

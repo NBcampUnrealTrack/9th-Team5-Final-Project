@@ -9,6 +9,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Skills/ASSkillTags.h"
+#include "Modules/GAS/ASModuleStatEffect.h"
+#include "Relics/ASRelicComponent.h"
 
 UASItemInstance* UASItemAbilityLibrary::GetItemFromSourceObject(UObject* SourceObject)
 {
@@ -60,8 +62,14 @@ TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpec
 	Context.AddSourceObject(SourceObject);
 	FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(DamageClass, 1.0f, Context);
 	if (!Spec.IsValid()) return Result;
+	// [2번 유물] 평타 1회 = 이 함수 1회(같은 프레임 반복 호출은 1회로 묶음). 3타째 배율을 스펙에 굽는다.
+	float BasicAttackMultiplier = 1.0f;
+	if (UASRelicComponent* Relics = UASRelicComponent::FindRelicComponent(SourceASC->GetOwnerActor()))
+	{
+		BasicAttackMultiplier = Relics->ConsumeBasicAttackMultiplier();
+	}
 	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage,
-		-FMath::Max(0.0f, Definition->BaseDamage + AdditionalDamage));
+		-FMath::Max(0.0f, Definition->BaseDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage) * BasicAttackMultiplier);
 	Result.Add(Spec);
 	return Result;
 }

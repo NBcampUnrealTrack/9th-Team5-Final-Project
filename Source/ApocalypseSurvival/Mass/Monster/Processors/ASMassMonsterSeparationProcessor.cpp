@@ -5,6 +5,7 @@
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
 #include "MassExecutionContext.h"
+#include "MassNavigationFragments.h"
 #include "Movement/MassMovementProcessors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterSeparationProcessor)
@@ -16,6 +17,7 @@ namespace ASMassMonsterSeparation
 		FMassEntityHandle Entity;
 		FVector Location = FVector::ZeroVector;
 		float Radius = 0.0f;
+		bool bMovementLocked = false;
 	};
 
 	static FVector MakeFallbackNormal(const FMassEntityHandle A, const FMassEntityHandle B)
@@ -41,6 +43,7 @@ void UASMassMonsterSeparationProcessor::ConfigureQueries(const TSharedRef<FMassE
 	EntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
@@ -59,6 +62,7 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 		const TConstArrayView<FAgentRadiusFragment> Radii = Context.GetFragmentView<FAgentRadiusFragment>();
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterCombatFragment> Combats = Context.GetFragmentView<FASMassMonsterCombatFragment>();
+		const TConstArrayView<FMassMoveTargetFragment> MoveTargets = Context.GetFragmentView<FMassMoveTargetFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 
@@ -66,10 +70,8 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const bool bIgnoresSeparation =
-				(Config.AttackPattern == EASMassMonsterAttackPattern::Charge
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing)
-				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Suicide
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Windup);
+				Config.AttackPattern == EASMassMonsterAttackPattern::Charge
+				&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing;
 			if (Behaviors[EntityIt].State == EASMassMonsterState::Dead
 				|| bIgnoresSeparation || HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
@@ -80,6 +82,8 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 			Agent.Entity = Context.GetEntity(EntityIt);
 			Agent.Location = Transforms[EntityIt].GetTransform().GetLocation();
 			Agent.Radius = FMath::Max(1.0f, Radii[EntityIt].Radius);
+			Agent.bMovementLocked = !MoveTargets.IsEmpty()
+				&& MoveTargets[EntityIt].GetCurrentAction() == EMassMovementAction::Animate;
 		}
 	});
 
@@ -141,6 +145,11 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 						}
 
 						const FAgent& Other = Agents[OtherIndex];
+						if (Agent.bMovementLocked && Other.bMovementLocked)
+						{
+							continue;
+						}
+
 						FVector Delta = Agent.Location - Other.Location;
 						Delta.Z = 0.0f;
 						const float MinimumDistance = Agent.Radius + Other.Radius + SeparationPadding;
@@ -154,9 +163,11 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 						const FVector Normal = Distance > KINDA_SMALL_NUMBER
 							? Delta / Distance
 							: MakeFallbackNormal(Agent.Entity, Other.Entity);
-						const FVector PairCorrection = Normal * ((MinimumDistance - Distance) * 0.5f);
-						Corrections[AgentIndex] += PairCorrection;
-						Corrections[OtherIndex] -= PairCorrection;
+						const FVector PairCorrection = Normal * (MinimumDistance - Distance);
+						// 제자리에 고정된 개체 주변에서는 이동 중인 이웃만 위치를 조정한다.
+						const float AgentShare = Agent.bMovementLocked ? 0.0f : Other.bMovementLocked ? 1.0f : 0.5f;
+						Corrections[AgentIndex] += PairCorrection * AgentShare;
+						Corrections[OtherIndex] -= PairCorrection * (1.0f - AgentShare);
 					}
 				}
 			}

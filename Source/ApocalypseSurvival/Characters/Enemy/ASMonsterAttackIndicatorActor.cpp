@@ -2,11 +2,15 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
+#include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "AbilitySystemInterface.h"
@@ -27,20 +31,6 @@ AASMonsterAttackIndicatorActor::AASMonsterAttackIndicatorActor()
     IndicatorDecal->SetupAttachment(SceneRoot);
     IndicatorDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
     SetActorEnableCollision(false);
-
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> CircleMaterialFinder(
-        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/MI_Telegraph_Radial.MI_Telegraph_Radial"));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> RectangleMaterialFinder(
-        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/MI_Telegraph_Charge.MI_Telegraph_Charge"));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> SectorMaterialFinder(
-        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/M_Telegraph_Sector.M_Telegraph_Sector"));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> RingMaterialFinder(
-        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Indicators/Materials/M_Telegraph_Ring.M_Telegraph_Ring"));
-
-    CircleMaterial = CircleMaterialFinder.Object;
-    RectangleMaterial = RectangleMaterialFinder.Object;
-    SectorMaterial = SectorMaterialFinder.Object;
-    RingMaterial = RingMaterialFinder.Object;
 }
 
 void AASMonsterAttackIndicatorActor::BeginPlay()
@@ -55,7 +45,7 @@ void AASMonsterAttackIndicatorActor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
-    if (bIndicatorInitialized)
+    if (bIndicatorInitialized && !bImpactFinished)
     {
        const float Progress = GetProgress();
        UpdateCommonIndicatorProgress(Progress);
@@ -97,6 +87,51 @@ void AASMonsterAttackIndicatorActor::InitializeIndicator(EASMonsterAttackIndicat
     StartServerTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
     SetLifeSpan(Duration + 0.2f);
     ForceNetUpdate();
+}
+
+void AASMonsterAttackIndicatorActor::FinishWithImpact(
+    UNiagaraSystem* ImpactVFX, TSubclassOf<AActor> ImpactVFXActorClass,
+    const float Scale, const float ImpactVFXActorLifetime)
+{
+    if (HasAuthority() && !bImpactFinished)
+    {
+        MulticastFinishWithImpact(ImpactVFX, ImpactVFXActorClass, Scale, ImpactVFXActorLifetime);
+        SetLifeSpan(0.2f);
+    }
+}
+
+void AASMonsterAttackIndicatorActor::MulticastFinishWithImpact_Implementation(
+    UNiagaraSystem* ImpactVFX, TSubclassOf<AActor> ImpactVFXActorClass,
+    const float Scale, const float ImpactVFXActorLifetime)
+{
+    bImpactFinished = true;
+    if (GetNetMode() == NM_DedicatedServer)
+    {
+        return;
+    }
+
+    UpdateCommonIndicatorProgress(1.0f);
+    BP_OnIndicatorProgress(1.0f);
+    if (ImpactVFXActorClass)
+    {
+        FActorSpawnParameters SpawnParameters;
+        SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        const FTransform ImpactTransform(GetActorRotation(), GetActorLocation(), FVector(Scale));
+        if (AActor* ImpactActor = GetWorld()->SpawnActor<AActor>(ImpactVFXActorClass, ImpactTransform, SpawnParameters))
+        {
+            // A Blueprint-created root can keep its template scale during construction.
+            ImpactActor->SetActorScale3D(FVector(Scale));
+            ImpactActor->SetLifeSpan(FMath::Max(0.01f, ImpactVFXActorLifetime));
+            IndicatorDecal->SetVisibility(false);
+            return;
+        }
+    }
+    if (ImpactVFX)
+    {
+        IndicatorDecal->SetVisibility(false);
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, GetActorLocation(),
+            GetActorRotation(), FVector(Scale));
+    }
 }
 
 // --- 패턴 기반 장판 초기화 및 데미지 타격 구현 ---
@@ -224,7 +259,7 @@ void AASMonsterAttackIndicatorActor::OnRep_IndicatorConfig()
 
 void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
 {
-    if (Duration <= 0.0f)
+    if (bImpactFinished || Duration <= 0.0f)
     {
        return;
     }
@@ -238,40 +273,49 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
     BP_OnIndicatorProgress(Progress);
 }
 
+UMaterialInterface* AASMonsterAttackIndicatorActor::GetShapeMaterial(EASMonsterAttackIndicatorShape InShape) const
+{
+    switch (InShape)
+    {
+    case EASMonsterAttackIndicatorShape::Circle: return CircleMaterial.Get();
+    case EASMonsterAttackIndicatorShape::Rectangle: return RectangleMaterial.Get();
+    case EASMonsterAttackIndicatorShape::Sector: return SectorMaterial.Get();
+    case EASMonsterAttackIndicatorShape::Ring: return RingMaterial.Get();
+    default: return nullptr;
+    }
+}
+
 void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
 {
-    if (!IsValid(IndicatorDecal))
+    if (GetNetMode() == NM_DedicatedServer || !IsValid(IndicatorDecal))
     {
         return;
     }
 
-    UMaterialInterface* SelectedMaterial = nullptr;
+    UMaterialInterface* SelectedMaterial = GetShapeMaterial(Shape);
+    if (!SelectedMaterial)
+    {
+        const UASMonsterAttackIndicatorSettings* Settings = GetDefault<UASMonsterAttackIndicatorSettings>();
+        if (const UClass* DefaultClass = Settings->DefaultIndicatorClass.LoadSynchronous())
+        {
+            const AASMonsterAttackIndicatorActor* Defaults = DefaultClass->GetDefaultObject<AASMonsterAttackIndicatorActor>();
+            SelectedMaterial = Defaults->GetShapeMaterial(Shape);
+        }
+    }
     FVector DecalSize(ProjectionDepth, 1.0f, 1.0f);
 
     switch (Shape)
     {
     case EASMonsterAttackIndicatorShape::Circle:
-        SelectedMaterial = CircleMaterial;
+    case EASMonsterAttackIndicatorShape::Sector:
+    case EASMonsterAttackIndicatorShape::Ring:
         DecalSize.Y = FMath::Max(Radius, 1.0f);
-        DecalSize.Z = FMath::Max(Radius, 1.0f);
+        DecalSize.Z = DecalSize.Y;
         break;
 
     case EASMonsterAttackIndicatorShape::Rectangle:
-        SelectedMaterial = RectangleMaterial;
         DecalSize.Y = FMath::Max(Width * 0.5f, 1.0f);
         DecalSize.Z = FMath::Max(Length * 0.5f, 1.0f);
-        break;
-
-    case EASMonsterAttackIndicatorShape::Sector:
-        SelectedMaterial = SectorMaterial;
-        DecalSize.Y = FMath::Max(Radius, 1.0f);
-        DecalSize.Z = FMath::Max(Radius, 1.0f);
-        break;
-
-    case EASMonsterAttackIndicatorShape::Ring:
-        SelectedMaterial = RingMaterial;
-        DecalSize.Y = FMath::Max(Radius, 1.0f);
-        DecalSize.Z = FMath::Max(Radius, 1.0f);
         break;
 
     default:
@@ -303,39 +347,9 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
 
 bool AASMonsterAttackIndicatorActor::PositionIndicatorOnGround()
 {
-    UWorld* World = GetWorld();
-    if (!World || !IsValid(IndicatorDecal))
-    {
-        return false;
-    }
-
-    const FVector ActorLocation = GetActorLocation();
-    const FVector TraceStart = ActorLocation + FVector::UpVector * GroundTraceStartHeight;
-    const FVector TraceEnd = ActorLocation - FVector::UpVector * GroundTraceDepth;
-
-    FHitResult GroundHit;
-    FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MonsterIndicatorGround), false, this);
-    if (const AActor* IndicatorOwner = GetOwner())
-    {
-        QueryParams.AddIgnoredActor(IndicatorOwner);
-    }
-
-    FCollisionObjectQueryParams ObjectQueryParams;
-    ObjectQueryParams.AddObjectTypesToQuery(ECC_WorldStatic);
-    ObjectQueryParams.AddObjectTypesToQuery(ECC_WorldDynamic);
-    if (!World->LineTraceSingleByObjectType(GroundHit, TraceStart, TraceEnd, ObjectQueryParams, QueryParams))
-    {
-        return false;
-    }
-
-    // DecalSize.X is the half depth of the projection box. The projector must stay
-    // just above the receiving surface and face down; placing it below the floor
-    // makes the one-way decal projection miss the floor entirely. A shallow box
-    // prevents it from reaching character meshes above the surface.
-    const float SurfaceAllowance = FMath::Clamp(GroundSurfaceAllowance, 0.0f, ProjectionDepth);
-    const FVector ProjectionCenter = GroundHit.ImpactPoint + FVector::UpVector * SurfaceAllowance;
-    IndicatorDecal->SetWorldLocation(ProjectionCenter);
-    return true;
+    return IsValid(IndicatorDecal)
+        && FASMonsterIndicatorGroundProjection::PositionDecal(*this, *IndicatorDecal, GetActorLocation(),
+            ProjectionDepth, GroundTraceStartHeight, GroundTraceDepth, GroundSurfaceAllowance);
 }
 
 void AASMonsterAttackIndicatorActor::UpdateCommonIndicatorProgress(float Progress)

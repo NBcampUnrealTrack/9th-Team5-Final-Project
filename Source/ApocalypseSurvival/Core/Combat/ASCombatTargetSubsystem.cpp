@@ -2,10 +2,14 @@
 
 #include <GAS/ASAbilityTags.h>
 #include "Core/Combat/ASCombatDiagnostics.h"
-
+#include "Core/Combat/ASCombatImpactSettings.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
+#include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Components/CapsuleComponent.h"
@@ -22,6 +26,7 @@
 #include "Mass/Monster/Targeting/ASMonsterTargetable.h"
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Skills/ASSkillTags.h"
+#include "Relics/ASRelicComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASCombatTargetSubsystem)
 
@@ -194,20 +199,25 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 	if (!TargetASC
 		|| TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
 		|| TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
-		|| TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Monster_Dead)
-		|| TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable))
+		|| TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Monster_Dead))
 	{
 		return 0;
 	}
 
+	// A confirmed contact is observable even when invulnerability rejects its damage.
+	for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+	{
+		if (!EffectSpec.IsValid()) continue;
+		const auto* Giant = Cast<AASMonsterCharacter>(EffectSpec.Data->GetContext().GetInstigator());
+		if (Giant && Giant->FindComponentByClass<UASHumanoidBossPhaseComponent>() && Cast<AASPlayerCharacter>(Target)
+			&& EffectSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0) < 0)
+			Giant->FindComponentByClass<UASHumanoidBossPhaseComponent>()->ReportHit(Target, TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable));
+	}
+	if (TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable)) return 0;
 	int32 AppliedSpecCount = 0;
 	for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
 	{
-		if (!EffectSpec.IsValid())
-		{
-			continue;
-		}
-
+		if (!EffectSpec.IsValid()) continue;
 		TargetASC->ApplyGameplayEffectSpecToSelf(*EffectSpec.Data.Get());
 		++AppliedSpecCount;
 	}
@@ -226,18 +236,67 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 	AActor* Target,
 	const FASCombatImpactContext& ImpactContext)
 {
-	const int32 AppliedSpecCount = ApplyEffectSpecsToActor(EffectSpecs, Target);
+	// 속성 약점: 몬스터가 약점 속성으로 맞으면 피해에 배율을 곱한 사본을 적용한다.
+	// 원본 Spec은 범위 공격에서 여러 대상이 같이 쓰므로 직접 바꾸지 않는다.
+	const AASMonsterCharacter* TargetMonster = Cast<AASMonsterCharacter>(Target);
+	const UASMonsterDefinition* TargetDefinition = TargetMonster ? TargetMonster->GetMonsterDefinition() : nullptr;
+	const UASCombatImpactSettings* ElementSettings = GetDefault<UASCombatImpactSettings>();
+	const float ElementMultiplier = (TargetDefinition && ElementSettings)
+		? ElementSettings->GetElementDamageMultiplier(ImpactContext.Element, TargetDefinition->Element)
+		: 1.0f;
+
+	int32 AppliedSpecCount = 0;
+	if (FMath::IsNearlyEqual(ElementMultiplier, 1.0f))
+	{
+		AppliedSpecCount = ApplyEffectSpecsToActor(EffectSpecs, Target);
+	}
+	else
+	{
+		TArray<FGameplayEffectSpecHandle> ScaledSpecs;
+		for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+		{
+			if (!EffectSpec.IsValid())
+			{
+				continue;
+			}
+			FGameplayEffectSpecHandle ScaledSpec(new FGameplayEffectSpec(*EffectSpec.Data.Get()));
+			const float BaseDamage = ScaledSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f);
+			if (!FMath::IsNearlyZero(BaseDamage))
+			{
+				ScaledSpec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, BaseDamage * ElementMultiplier);
+			}
+			ScaledSpecs.Add(ScaledSpec);
+		}
+		AppliedSpecCount = ApplyEffectSpecsToActor(ScaledSpecs, Target);
+	}
+
 	if (AppliedSpecCount > 0)
 	{
+		// 속성: 대지 경직·넉백 보정과 상태이상 적용. 규칙은 ASElementStatusLibrary 안에서만 정한다.
+		AActor* ElementInstigator = nullptr;
+		for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+		{
+			if (EffectSpec.IsValid())
+			{
+				ElementInstigator = EffectSpec.Data->GetContext().GetInstigator();
+				break;
+			}
+		}
+
 		if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Target))
 		{
-			Monster->ApplyImpactReaction(ImpactContext);
-			Monster->ApplyImpactKnockback(ImpactContext);
+			const FASCombatImpactContext ElementImpact = UASElementStatusLibrary::ResolveElementImpact(ImpactContext,
+				TargetDefinition ? TargetDefinition->StaggerResistance : EASStaggerResistance::Normal, false);
+			Monster->ApplyImpactReaction(ElementImpact);
+			Monster->ApplyImpactKnockback(ElementImpact);
 		}
 		else if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target))
 		{
-			Player->ApplyImpactReaction(ImpactContext);
+			Player->ApplyImpactReaction(
+				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, EASStaggerResistance::Normal, true));
 		}
+
+		UASElementStatusLibrary::ApplyElementStatusToActor(Target, ElementInstigator, ImpactContext.Element);
 	}
 	return AppliedSpecCount;
 }
@@ -283,10 +342,18 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTarget
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ASCombatFindTargets), false,
 		Query.bHitAllTeams ? nullptr : Query.Instigator);
 	const FCollisionObjectQueryParams ObjectParams(ECC_Pawn);
+	FVector CollisionStart = Query.SearchOrigin, CollisionEnd = Query.EndLocation;
+	if (const auto* Giant = Cast<AASMonsterCharacter>(Query.Instigator); Giant && Giant->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+	{
+		// Damage geometry is planar; broadphase must reach players' capsules even for a taller boss.
+		CollisionStart.Z -= Giant->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		CollisionEnd.Z -= Giant->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	}
+
 	if (Query.Shape == EASCombatTargetShape::Segment && !Query.SearchOrigin.Equals(Query.EndLocation))
 	{
 		TArray<FHitResult> Hits;
-		World->SweepMultiByObjectType(Hits, Query.SearchOrigin, Query.EndLocation, FQuat::Identity,
+		World->SweepMultiByObjectType(Hits, CollisionStart, CollisionEnd, FQuat::Identity,
 			ObjectParams, FCollisionShape::MakeSphere(Query.SearchRadius), Params);
 		for (const FHitResult& Hit : Hits)
 		{
@@ -311,7 +378,7 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTarget
 		const FCollisionShape QueryShape = bIsBox
 			? FCollisionShape::MakeBox(Query.BoxHalfExtent)
 			: FCollisionShape::MakeSphere(Query.SearchRadius);
-		World->OverlapMultiByObjectType(Overlaps, Query.SearchOrigin, QueryRotation, ObjectParams, QueryShape, Params);
+		World->OverlapMultiByObjectType(Overlaps, CollisionStart, QueryRotation, ObjectParams, QueryShape, Params);
 		for (const FOverlapResult& Overlap : Overlaps)
 		{
 			AActor* Actor = Overlap.GetActor();
@@ -946,8 +1013,31 @@ float UASCombatTargetSubsystem::CalculateDamageMagnitude(
 	{
 		if (EffectSpec.IsValid())
 		{
-			Damage += FMath::Max(0.0f,
+			float SpecDamage = FMath::Max(0.0f,
 				-EffectSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f));
+			// Mass 대상은 GE 를 거치지 않으므로 공격자 유물의 상태 배율을 여기서 적용한다.
+			// 거리 배율(8·9번)은 대상마다 다르므로 UASMassMonsterSubsystem 의 루프에서 적용한다.
+			if (SpecDamage > 0.0f)
+			{
+				const UAbilitySystemComponent* SourceASC =
+					EffectSpec.Data->GetEffectContext().GetOriginalInstigatorAbilitySystemComponent();
+				if (const UASRelicComponent* Relics = SourceASC
+					? UASRelicComponent::FindRelicComponent(SourceASC->GetOwnerActor()) : nullptr)
+				{
+					const bool bSkill = UASRelicComponent::IsSkillDamageSpec(*EffectSpec.Data.Get());
+					FString Breakdown;
+					const int32 DebugLevel = UASRelicComponent::GetDebugLevel();
+					const float Multiplier = Relics->GetOutgoingStateMultiplier(bSkill, DebugLevel > 0 ? &Breakdown : nullptr);
+					if (DebugLevel >= 2 || (DebugLevel >= 1 && !FMath::IsNearlyEqual(Multiplier, 1.0f)))
+					{
+						Relics->RelicLog(FString::Printf(TEXT("[피해-Mass] %s 기본 %.1f -> %.1f (x%.2f) [%s] (거리 보정은 대상별로 별도)"),
+							bSkill ? TEXT("스킬") : TEXT("일반"), SpecDamage, SpecDamage * Multiplier, Multiplier,
+							Breakdown.IsEmpty() ? TEXT("보정 없음") : *Breakdown), FColor::Yellow);
+					}
+					SpecDamage *= Multiplier;
+				}
+			}
+			Damage += SpecDamage;
 		}
 	}
 	return Damage;

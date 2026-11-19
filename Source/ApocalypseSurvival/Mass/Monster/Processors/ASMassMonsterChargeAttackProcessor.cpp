@@ -3,6 +3,8 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
@@ -70,6 +72,7 @@ void UASMassMonsterChargeAttackProcessor::ConfigureQueries(const TSharedRef<FMas
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterChargeRuntimeFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
@@ -110,6 +113,8 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterTargetFragment> Targets = Context.GetFragmentView<FASMassMonsterTargetFragment>();
 		const TArrayView<FASMassMonsterCombatFragment> Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
+		const TArrayView<FASMassMonsterChargeRuntimeFragment> ChargeRuntimes =
+			Context.GetMutableFragmentView<FASMassMonsterChargeRuntimeFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
@@ -121,6 +126,7 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
+			FASMassMonsterChargeRuntimeFragment& ChargeRuntime = ChargeRuntimes[EntityIt];
 			FTransform& Transform = Transforms[EntityIt].GetMutableTransform();
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
@@ -167,14 +173,12 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					break;
 				}
 
-				Combat.LockedDirection = Direction;
-				// Windup 시작 순간의 최신 위치를 고정한다. 이후에는 경고 표시와 실제 돌진이 같은 방향을 유지한다.
-				Combat.LockedTargetLocation = ChargeTargetLocation;
-				Combat.LockedTarget = Targets[EntityIt].GetActiveTarget();
-				Combat.ChargeDistanceTraveled = 0.0f;
-				Combat.bPrimaryEffectApplied = false;
-				Combat.PhaseEndTimeSeconds = CurrentTime + Config.ChargeWindupDuration;
-				Combat.AttackState = EASMassMonsterAttackState::Windup;
+				ChargeRuntime.LockedDirection = Direction;
+				ChargeRuntime.DistanceTraveled = 0.0f;
+				Combat.BeginAttack(
+					EASMassMonsterAttackState::Windup,
+					CurrentTime,
+					CurrentTime + Config.ChargeWindupDuration);
 				HitTargetsByEntity.Remove(Entity);
 				Transform.SetRotation(Direction.Rotation().Quaternion());
 				ASMassMonsterCharge::SpawnIndicator(*World, Config, Transform.GetLocation(), Direction);
@@ -191,12 +195,12 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 			case EASMassMonsterAttackState::Executing:
 			{
 				const float SafeDuration = FMath::Max(0.01f, Config.ChargeDuration);
-				const float RemainingDistance = FMath::Max(0.0f, Config.ChargeDistance - Combat.ChargeDistanceTraveled);
+				const float RemainingDistance = FMath::Max(0.0f, Config.ChargeDistance - ChargeRuntime.DistanceTraveled);
 				const float StepDistance = FMath::Min(Config.ChargeDistance / SafeDuration * DeltaTime, RemainingDistance);
 				const FVector Start = Transform.GetLocation();
-				const FVector End = Start + Combat.LockedDirection * StepDistance;
+				const FVector End = Start + ChargeRuntime.LockedDirection * StepDistance;
 				Transform.SetLocation(End);
-				Combat.ChargeDistanceTraveled += FVector::Dist2D(Start, End);
+				ChargeRuntime.DistanceTraveled += FVector::Dist2D(Start, End);
 
 				TSet<FASTargetHandle>& HitTargets = HitTargetsByEntity.FindOrAdd(Entity);
 				for (const FASTargetSnapshot& Snapshot : TargetSnapshots)
@@ -211,14 +215,16 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					FASCombatImpactContext ImpactContext;
 					ImpactContext.Preset = Config.AttackImpactPreset;
 					ImpactContext.HitLocation = Snapshot.Location;
-					ImpactContext.HitDirection = Combat.LockedDirection;
-					ASMassMonsterDamage::ApplyToActor(Snapshot.Actor.Get(), RuntimeStats[EntityIt].AttackPower,
+					ImpactContext.HitDirection = ChargeRuntime.LockedDirection;
+					ImpactContext.Element = Config.Element;
+					const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
+						Context, Entity, CurrentTime);
+					ASMassMonsterDamage::ApplyToActor(Snapshot.Actor.Get(), RuntimeStats[EntityIt].AttackPower * DealtMultiplier,
 						Start, Snapshot.Location, nullptr, ImpactContext);
 					HitTargets.Add(Snapshot.Handle);
-					Combat.bPrimaryEffectApplied = true;
 				}
 
-				if (Combat.ChargeDistanceTraveled >= Config.ChargeDistance
+				if (ChargeRuntime.DistanceTraveled >= Config.ChargeDistance
 					|| CurrentTime >= Combat.PhaseEndTimeSeconds)
 				{
 					Combat.NextAttackTimeSeconds = CurrentTime + Config.AttackCooldown;

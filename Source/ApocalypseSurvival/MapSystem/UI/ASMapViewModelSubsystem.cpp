@@ -12,9 +12,14 @@
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Quests/ASQuestComponent.h"
 #include "MVVMGameSubsystem.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASZoneHudViewModel.h"
 
@@ -124,8 +129,68 @@ const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarker
 		const AASFogOfWarManager* FogManager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
 		ASMapViewModelSubsystemPrivate::RefreshMassEnemyMarkerLocations(World, MarkerData.MassEnemyMarkerLocations);
 		ASMapViewModelSubsystemPrivate::RefreshLootChestMarkerLocations(World, FogManager, MarkerData.LootChestMarkerLocations);
+		RefreshCampMarkers();
+		const UGameInstance* Instance = World->GetGameInstance();
+		const APlayerController* Player = Instance ? Instance->GetFirstLocalPlayerController(World) : nullptr;
+		const UASQuestComponent* Quests = Player && Player->PlayerState
+			? Player->PlayerState->FindComponentByClass<UASQuestComponent>() : nullptr;
+		MarkerData.QuestMarkerLocations = Quests ? Quests->GetQuestMapMarkerLocations() : TArray<FVector>();
 	}
 	return MarkerData;
+}
+
+void UASMapViewModelSubsystem::DiscoverCamps()
+{
+	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
+	const UASVisionWorldSubsystem* Vision = UASVisionWorldSubsystem::Get(this);
+	const AASFogOfWarManager* FogManager = Vision ? Vision->GetFogOfWarManager() : nullptr;
+	if (!State)
+	{
+		return;
+	}
+	if (State->GetSnapshot().MatchId != DiscoveredCampsMatchId)
+	{
+		DiscoveredCamps.Reset();
+		DiscoveredCampsMatchId = State->GetSnapshot().MatchId;
+	}
+	// 디버그 맵 공개는 모든 위치를 보이게 하므로 발견으로 남기지 않는다.
+	if (!FogManager || !FogManager->HasLocalVisionMask() || FogManager->IsDebugMapRevealed())
+	{
+		return;
+	}
+	for (const FASCampMarkerState& Camp : State->GetCampMarkers())
+	{
+		const TPair<FName, int32> Key(Camp.ZoneId, Camp.CampId);
+		if (!DiscoveredCamps.Contains(Key) && FogManager->IsLocationVisibleLocally(Camp.Location))
+		{
+			DiscoveredCamps.Add(Key);
+		}
+	}
+}
+
+void UASMapViewModelSubsystem::RefreshCampMarkers()
+{
+	MarkerData.CampMarkers.Reset();
+	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	if (!State || !GameState)
+	{
+		return;
+	}
+	const double Now = GameState->GetServerWorldTimeSeconds();
+	for (const FASCampMarkerState& Camp : State->GetCampMarkers())
+	{
+		if (!DiscoveredCamps.Contains(TPair<FName, int32>(Camp.ZoneId, Camp.CampId)))
+		{
+			continue;
+		}
+		FCampMarker& Marker = MarkerData.CampMarkers.AddDefaulted_GetRef();
+		Marker.Location = Camp.Location;
+		if (Camp.RespawnServerTime > 0.0f)
+		{
+			Marker.RespawnRemainingSeconds = static_cast<float>(FMath::Max(0.0, Camp.RespawnServerTime - Now));
+		}
+	}
 }
 
 bool UASMapViewModelSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -192,6 +257,14 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	RefreshZoneHud();
+	// 맵 위젯이 그려지지 않는 동안에도 시야에 들어온 캠프를 발견으로 남긴다.
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (LastCampDiscoveryTime < 0.0 || Now < LastCampDiscoveryTime
+		|| Now - LastCampDiscoveryTime >= ASMapViewModelSubsystemPrivate::MarkerRefreshInterval)
+	{
+		LastCampDiscoveryTime = Now;
+		DiscoverCamps();
+	}
 }
 
 void UASMapViewModelSubsystem::RefreshZoneHud()

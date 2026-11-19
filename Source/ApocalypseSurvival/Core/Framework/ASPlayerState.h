@@ -13,12 +13,15 @@ class UASItemInstance;
 class UASPlayerAttributeSet;
 class UASCharacterDefinition;
 class UASProgressionComponent;
+class UASSkillUpgradeComponent;
 
 class UASModuleComponent;
 class UASRelicComponent;
 class UASQuestComponent;
 class UASQuestDialogueComponent;
 class UASPlayerProfileComponent;
+
+DECLARE_MULTICAST_DELEGATE(FASOnCharacterDefinitionChanged);
 
 /**
  * 플레이어의 어빌리티 시스템을 소유한다.
@@ -43,6 +46,8 @@ public:
 	// 클라이언트에서 컨트롤러와 연결될 때 호출된다. 여기서 고른 캐릭터를 서버로 보낸다.
 	virtual void ClientInitialize(AController* C) override;
 	virtual void CopyProperties(APlayerState* PlayerState) override;
+	bool IsTeamBeingRevived() const { return bTeamBeingRevived; }
+	void SetTeamBeingRevived(bool bNewBeingRevived);
 
 	// 서버 전용. 이 플레이어의 캐릭터 선택을 받았는가 (선택 없음을 받은 것도 포함)
 	bool HasReceivedCharacterSelection() const { return bCharacterSelectionReceived; }
@@ -94,6 +99,7 @@ public:
 	void SetCharacterDefinition(const UASCharacterDefinition* InDefinition);
 	
 	const UASCharacterDefinition* GetCharacterDefinition() const { return CharacterDefinition; }
+	FASOnCharacterDefinitionChanged OnCharacterDefinitionChanged;
 	
 	/*
 	 * 서버 전용. 캐릭터 정의의 기본 스탯을 어트리뷰트에 한 번만 넣는다.
@@ -104,7 +110,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Progression")
 	UASProgressionComponent* GetProgressionComponent() const { return ProgressionComponent; }
 
+	UFUNCTION(BlueprintPure, Category = "SkillUpgrade")
+	UASSkillUpgradeComponent* GetSkillUpgradeComponent() const { return SkillUpgradeComponent; }
+
 private:
+	// PlayerState remains relevant even when a distant teammate's Pawn does not.
+	UPROPERTY(Replicated)
+	bool bTeamBeingRevived = false;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASQuestComponent> QuestComponent;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|Dialogue", meta = (AllowPrivateAccess = "true"))
@@ -166,5 +178,9 @@ private:
 	/* 레벨, 경험치, 스킬포인트. PlayerState에 있어서 리스폰 시 유지 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Progression", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASProgressionComponent> ProgressionComponent;
+
+	/* 스킬 강화 선택지와 고른 기록. Progression의 강화 단계 알림을 받아 처리 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SkillUpgrade", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UASSkillUpgradeComponent> SkillUpgradeComponent;
 	
 };

@@ -3,66 +3,59 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
-#include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
-#include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
-#include "Mass/Monster/Processors/ASMassMonsterNavigationProcessor.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
+#include "Mass/Monster/Processors/ASMassMonsterDeathProcessor.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
 #include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
+#include "NiagaraSystem.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterSuicideAttackProcessor)
 
-namespace ASMassMonsterSuicide
+namespace
 {
-	static void SpawnIndicator(UWorld& World, const FASMassMonsterConfigFragment& Config, const FVector& Origin)
+	AASMonsterAttackIndicatorActor* SpawnExplosionIndicator(UWorld& World,
+		const FASMassMonsterDeathExplosionConfigFragment& Config, const FVector& Origin)
 	{
-		if (!Config.SuicideIndicatorClass || Config.SuicideWindupDuration <= 0.0f)
+		if (!Config.IndicatorClass)
 		{
-			return;
+			return nullptr;
 		}
 
-		const FTransform SpawnTransform(FRotator::ZeroRotator, Origin);
+		const FTransform Transform(FRotator::ZeroRotator, Origin);
 		AASMonsterAttackIndicatorActor* Indicator = World.SpawnActorDeferred<AASMonsterAttackIndicatorActor>(
-			Config.SuicideIndicatorClass, SpawnTransform, nullptr, nullptr,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (!Indicator)
+			Config.IndicatorClass, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (Indicator)
 		{
-			return;
+			Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Circle, Config.Radius, 0.0f, 0.0f, Config.Delay);
+			Indicator->FinishSpawning(Transform);
 		}
-
-		Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Circle, Config.SuicideRadius,
-			0.0f, 0.0f, Config.SuicideWindupDuration);
-		Indicator->FinishSpawning(SpawnTransform);
-		Indicator->SetLifeSpan(Config.SuicideWindupDuration);
+		return Indicator;
 	}
 }
 
 UASMassMonsterSuicideAttackProcessor::UASMassMonsterSuicideAttackProcessor()
 	: EntityQuery(*this)
 {
+	bAutoRegisterWithProcessingPhases = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Tasks;
-	ExecutionOrder.ExecuteAfter.Add(UASMassMonsterBehaviorProcessor::StaticClass()->GetFName());
-	ExecutionOrder.ExecuteBefore.Add(UASMassMonsterNavigationProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteAfter.Add(UASMassMonsterDeathProcessor::StaticClass()->GetFName());
 	bRequiresGameThreadExecution = true;
 }
 
 void UASMassMonsterSuicideAttackProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
-	EntityQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::None);
+	EntityQuery.AddRequirement<FASMassMonsterDeathExplosionRuntimeFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterDeathExplosionConfigFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::All);
+	EntityQuery.AddTagRequirement<FASMassMonsterPendingDestroyTag>(EMassFragmentPresence::None);
 }
 
 void UASMassMonsterSuicideAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -71,98 +64,63 @@ void UASMassMonsterSuicideAttackProcessor::Execute(FMassEntityManager& EntityMan
 	CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterSuicideAttackProcessor);
 
 	UWorld* World = GetWorld();
-	UASMonsterTargetSubsystem* TargetSubsystem = World ? World->GetSubsystem<UASMonsterTargetSubsystem>() : nullptr;
-	if (!World || !TargetSubsystem)
+	if (!World)
 	{
 		return;
 	}
 
-	const double CurrentTime = World->GetTimeSeconds();
-	TArray<FASTargetSnapshot> TargetSnapshots;
-	TargetSubsystem->FindTargetsInRange(FVector::ZeroVector, TNumericLimits<float>::Max(),
-		EASMonsterTargetCapability::PrimaryTarget, TargetSnapshots);
-	TArray<FASTargetSnapshot> BlockingSnapshots;
-	TargetSubsystem->FindTargetsInRange(FVector::ZeroVector, TNumericLimits<float>::Max(),
-		EASMonsterTargetCapability::BlockingTarget, BlockingSnapshots);
-	for (const FASTargetSnapshot& Snapshot : BlockingSnapshots)
+	const UASMonsterTargetSubsystem* TargetSubsystem = World->GetSubsystem<UASMonsterTargetSubsystem>();
+	const double Now = World->GetTimeSeconds();
+	TArray<FASTargetSnapshot> Targets;
+	EntityQuery.ForEachEntityChunk(Context, [World, TargetSubsystem, Now, &Targets](FMassExecutionContext& Context)
 	{
-		if (!TargetSnapshots.ContainsByPredicate([&Snapshot](const FASTargetSnapshot& Existing)
-			{ return Existing.Handle == Snapshot.Handle; }))
-		{
-			TargetSnapshots.Add(Snapshot);
-		}
-	}
-	EntityQuery.ForEachEntityChunk(Context, [World, CurrentTime, TargetSnapshots](FMassExecutionContext& Context)
-	{
-		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
-		const TArrayView<FASMassMonsterHealthFragment> Healths = Context.GetMutableFragmentView<FASMassMonsterHealthFragment>();
-		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
-		const TConstArrayView<FASMassMonsterTargetFragment> Targets = Context.GetFragmentView<FASMassMonsterTargetFragment>();
-		const TArrayView<FASMassMonsterCombatFragment> Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
-		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
-		const TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
-		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
+		const auto Transforms = Context.GetFragmentView<FTransformFragment>();
+		const auto Explosions = Context.GetMutableFragmentView<FASMassMonsterDeathExplosionRuntimeFragment>();
+		const auto& Config = Context.GetConstSharedFragment<FASMassMonsterDeathExplosionConfigFragment>();
 
-		if (Config.AttackPattern != EASMassMonsterAttackPattern::Suicide)
+		for (FMassExecutionContext::FEntityIterator It = Context.CreateEntityIterator(); It; ++It)
 		{
-			return;
-		}
-
-		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
-		{
-			FASMassMonsterHealthFragment& Health = Healths[EntityIt];
-			FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
-			if (Health.CurrentHealth <= 0.0f)
+			FASMassMonsterDeathExplosionRuntimeFragment& Explosion = Explosions[It];
+			if (Explosion.ExplosionTimeSeconds < 0.0)
+			{
+				Explosion.Origin = Transforms[It].GetTransform().GetLocation();
+				Explosion.ExplosionTimeSeconds = Now + Config.Delay;
+				Explosion.Indicator = SpawnExplosionIndicator(*World, Config, Explosion.Origin);
+				continue;
+			}
+			if (Now < Explosion.ExplosionTimeSeconds)
 			{
 				continue;
 			}
-			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
-			{
-				Combat.AttackState = EASMassMonsterAttackState::Ready;
-				continue;
-			}
 
-			if (Combat.AttackState == EASMassMonsterAttackState::Ready)
+			if (AASMonsterAttackIndicatorActor* Indicator = Explosion.Indicator.Get())
 			{
-				if (Behaviors[EntityIt].State != EASMassMonsterState::Attack || !Targets[EntityIt].HasTarget())
+				Indicator->FinishWithImpact(Config.ImpactVFX, Config.ImpactVFXActorClass,
+					Config.ImpactVFXScale, Config.ImpactVFXActorLifetime);
+			}
+			if (TargetSubsystem && Config.Damage > 0.0f)
+			{
+				TargetSubsystem->FindTargetsInRange(Explosion.Origin, Config.Radius,
+					EASMonsterTargetCapability::None, Targets);
+				for (const FASTargetSnapshot& Target : Targets)
 				{
-					continue;
+					if (!Target.bAttackable || !Target.Actor.IsValid()
+						|| !EnumHasAnyFlags(Target.Capabilities,
+							EASMonsterTargetCapability::PrimaryTarget | EASMonsterTargetCapability::BlockingTarget))
+					{
+						continue;
+					}
+
+					FASCombatImpactContext Impact;
+					Impact.Preset = Config.ImpactPreset;
+					Impact.HitLocation = Target.Location;
+					Impact.HitDirection = (Target.Location - Explosion.Origin).GetSafeNormal2D();
+					ASMassMonsterDamage::ApplyToActor(Target.Actor.Get(), Config.Damage,
+						Explosion.Origin, Target.Location, nullptr, Impact);
 				}
-
-				Combat.PhaseEndTimeSeconds = CurrentTime + Config.SuicideWindupDuration;
-				Combat.bPrimaryEffectApplied = false;
-				Combat.AttackState = EASMassMonsterAttackState::Windup;
-				ASMassMonsterSuicide::SpawnIndicator(*World, Config,
-					Transforms[EntityIt].GetTransform().GetLocation());
-				continue;
 			}
 
-			if (Combat.AttackState != EASMassMonsterAttackState::Windup || CurrentTime < Combat.PhaseEndTimeSeconds)
-			{
-				continue;
-			}
-
-			const FVector ExplosionOrigin = Transforms[EntityIt].GetTransform().GetLocation();
-			for (const FASTargetSnapshot& Snapshot : TargetSnapshots)
-			{
-				if (!Snapshot.bAlive || !Snapshot.bAttackable || !Snapshot.Actor.IsValid()
-					|| FVector::DistSquared2D(ExplosionOrigin, Snapshot.Location) > FMath::Square(Config.SuicideRadius))
-				{
-					continue;
-				}
-
-				FASCombatImpactContext ImpactContext;
-				ImpactContext.Preset = Config.AttackImpactPreset;
-				ImpactContext.HitLocation = Snapshot.Location;
-				ImpactContext.HitDirection = (Snapshot.Location - ExplosionOrigin).GetSafeNormal();
-				ASMassMonsterDamage::ApplyToActor(Snapshot.Actor.Get(), RuntimeStats[EntityIt].AttackPower,
-					ExplosionOrigin, Snapshot.Location, nullptr, ImpactContext);
-			}
-
-			Combat.bPrimaryEffectApplied = true;
-			Combat.NextAttackTimeSeconds = TNumericLimits<double>::Max();
-			Combat.AttackState = EASMassMonsterAttackState::Recovering;
-			Health.CurrentHealth = 0.0f;
+			Context.Defer().DestroyEntity(Context.GetEntity(It));
 		}
 	});
 }

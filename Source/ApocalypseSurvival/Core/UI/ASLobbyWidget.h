@@ -8,6 +8,7 @@ class UButton;
 class UTextBlock;
 class UASLeaveRoomConfirmationWidget;
 class UASLobbyViewModel;
+class UASPlayerProfileComponent;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASLobbyWidget : public UUserWidget
@@ -26,12 +27,15 @@ public:
 	AASLobbyGameState* GetLobbyState() const;
 	UFUNCTION(BlueprintPure, Category = "Lobby")
 	bool IsLocalHost() const;
+	UFUNCTION(BlueprintCallable, Category = "Lobby")
+	void CloseMatchmaking();
 
 protected:
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Lobby|MVVM")
 	TObjectPtr<UASLobbyViewModel> LobbyViewModel;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Lobby")
 	void OnLobbyUpdated();
@@ -57,6 +61,8 @@ private:
 	UFUNCTION()
 	void HandleLobbyUpdated();
 	void HandleGameStateSet(AGameStateBase* State);
+	void BindLocalProfile();
+	UPROPERTY(Transient) TObjectPtr<UASPlayerProfileComponent> BoundProfile;
 	UPROPERTY(Transient)
 	TObjectPtr<AASLobbyGameState> BoundState;
 };

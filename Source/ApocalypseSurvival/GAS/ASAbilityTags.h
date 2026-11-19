@@ -55,6 +55,15 @@ namespace ASGameplayTags
 
 	/** 실제 플레이어 경직 직후 연속 경직만 막는 짧은 보호 상태. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_StaggerProtected);
+	
+	/** 아이템 사용 연출 중. 평타를 막고 무기를 숨긴다. 머신마다 로컬로 붙는다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_UsingItem);
+	
+	/** 바닥 아이템을 주웠을 때 줍기 동작 GameplayCue. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Player_Pickup);
+	
+	/** 줍기처럼 제자리 아이템 동작 중. 이동·공격·스킬·퀵슬롯 입력을 막는다. 머신마다 로컬로 붙는다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_ItemUseLocked);
 
 	/** 체력이 0 이 되었을 때 ASC 에 보내는 이벤트. 사망 어빌리티가 이 태그로 켜진다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayEvent_Death);

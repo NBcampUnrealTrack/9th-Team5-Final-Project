@@ -182,3 +182,9 @@ Plugins/**/Intermediate/*
 /Docs/
 
 /Content/FAB/
+
+# Local module authoring tools, design references and source artwork.
+# Runtime DataTables and imported icon assets remain versioned.
+/Tools/Modules/
+/Tools/UI/import_module_art.py
+/Content/Resources/Modules/Source/

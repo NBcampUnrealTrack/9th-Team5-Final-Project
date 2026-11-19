@@ -1,4 +1,5 @@
 #include "Items/UI/ASLootWidget.h"
+#include "Core/Settings/ASFrontendSettings.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
@@ -29,7 +30,6 @@
 UASLootWidget::UASLootWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	DefaultEntryWidgetClass = FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_LootEntry.WBP_LootEntry_C"));
 }
 
 TSharedRef<SWidget> UASLootWidget::RebuildWidget()
@@ -42,7 +42,7 @@ void UASLootWidget::NativePreConstruct()
 	if (IsDesignTime() && ItemList)
 	{
 		ItemList->ClearChildren();
-		const TSubclassOf<UASLootEntryWidget> Class = EntryWidgetClass ? EntryWidgetClass.Get() : DefaultEntryWidgetClass.LoadSynchronous();
+		const TSubclassOf<UASLootEntryWidget> Class = EntryWidgetClass ? EntryWidgetClass.Get() : GetDefault<UASFrontendSettings>()->LootEntryWidgetClass.LoadSynchronous();
 		if (Class) for (int32 Index = 0; Index < 12; ++Index)
 		{
 			UASLootEntryWidget* Entry = NewObject<UASLootEntryWidget>(WidgetTree, Class);
@@ -223,7 +223,7 @@ void UASLootWidget::RefreshLoot()
 	{
 		ItemList->ClearChildren();
 		RenderedSlotCount = CurrentSlotCount;
-		const TSubclassOf<UASLootEntryWidget> EntryClass = EntryWidgetClass ? EntryWidgetClass.Get() : DefaultEntryWidgetClass.LoadSynchronous();
+		const TSubclassOf<UASLootEntryWidget> EntryClass = EntryWidgetClass ? EntryWidgetClass.Get() : GetDefault<UASFrontendSettings>()->LootEntryWidgetClass.LoadSynchronous();
 		if (EntryClass)
 		{
 			for (UASItemSlotViewModel* SlotModel : ViewModel->ContainerSlots)

@@ -2,6 +2,7 @@
 
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
@@ -62,6 +63,7 @@ void UASMassMonsterDeathProcessor::ConfigureQueries(const TSharedRef<FMassEntity
 	NewlyDeadQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::None);
 
 	DeadQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadWrite);
+	DeadQuery.AddRequirement<FASMassMonsterDeathExplosionRuntimeFragment>(EMassFragmentAccess::None, EMassFragmentPresence::None);
 	DeadQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::All);
 	DeadQuery.AddTagRequirement<FASMassMonsterPendingDestroyTag>(EMassFragmentPresence::None);
 

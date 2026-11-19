@@ -3,6 +3,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "AbilitySystemComponent.h"
 #include "ApocalypseSurvival.h"
+#include "Core/Framework/ASGameState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Controller.h"
@@ -118,7 +119,9 @@ void UASZoneEffectComponent::UpdateEffects()
 	TGuardValue<bool> UpdatingGuard(bUpdating, true);
 	UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
 	BindMapState(State);
-	if (!State || !State->GetSnapshot().bMapReady || !State->GetSnapshot().bMapRunning || !IsValid(ZoneEffectDefinition))
+	const AASGameState* GameState = World->GetGameState<AASGameState>();
+	if (!State || !State->GetSnapshot().bMapReady || !State->GetSnapshot().bMapRunning || !IsValid(ZoneEffectDefinition)
+		|| (GameState && GameState->GetCurrentPhase() == EGamePhase::Ready))
 	{
 		RemoveAllEffects();
 		return;

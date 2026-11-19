@@ -5,6 +5,7 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
+#include "MapSystem/Spawn/ASZoneLootSpawnSubsystem.h"
 #include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "Core/Framework/ASPlayerRecordComponent.h"
 #include "Core/Framework/ASRespawnPoint.h"
@@ -37,6 +38,7 @@
 
 AASGameMode::AASGameMode()
 {
+	BossClassOverrides.Add(5, TSoftClassPtr<AASMonsterCharacter>(FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/BP_HumanoidBoss.BP_HumanoidBoss_C"))));
 	GameStateClass = AASGameState::StaticClass();
 	MapFlow = CreateDefaultSubobject<UASMapGameFlowComponent>(TEXT("MapFlow"));
 	VisionSetup = CreateDefaultSubobject<UASVisionSetupComponent>(TEXT("VisionSetup"));
@@ -48,7 +50,9 @@ bool AASGameMode::ReturnToLobby()
 	if (!HasAuthority() || !IsGameEnded() || LobbyMapPath.IsEmpty()) return false;
 	const bool bPreviousSeamlessTravel = bUseSeamlessTravel;
 	bUseSeamlessTravel = true;
-	if (!GetWorld()->ServerTravel(LobbyMapPath + TEXT("?listen"), true))
+	const FString Destination = LobbyMapPath == TEXT("/Game/ApocalypseSurvival/Maps/Lobby_Proto")
+		? TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto") : LobbyMapPath;
+	if (!GetWorld()->ServerTravel(Destination + TEXT("?listen"), true))
 	{
 		bUseSeamlessTravel = bPreviousSeamlessTravel;
 		return false;
@@ -71,6 +75,16 @@ float AASGameMode::GetNightDuration(int32 Day) const
 bool AASGameMode::IsBossDay(int32 Day) const
 {
 	return BossDays.Contains(Day);
+}
+
+TSoftClassPtr<AASMonsterCharacter> AASGameMode::GetBossClassForDay(int32 Day) const
+{
+	if (!IsBossDay(Day)) return {};
+	if (const auto* Override = BossClassOverrides.Find(Day); Override && !Override->IsNull())
+	{
+		return *Override;
+	}
+	return BossClass;
 }
 
 bool AASGameMode::IsFinalBossDay(int32 Day) const
@@ -175,11 +189,19 @@ void AASGameMode::StartDay(int32 Day)
 			SpawnSubsystem->HandleDayStarted(Day, DaySpawnDataTable, MonsterSpawnGroupDataTable);
 		}
 	}
-	if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
+	UASZoneLootSpawnSubsystem* ZoneLoot = GetWorld()->GetSubsystem<UASZoneLootSpawnSubsystem>();
+	if (ZoneLoot)
 	{
-		LootSpawnSubsystem->HandleDayStarted(Day, LootDaySpawnScheduleDataTable, Duration);
+		ZoneLoot->HandleDayStarted(Day);
 	}
-	
+	if (!ZoneLoot || !ZoneLoot->IsActive())
+	{
+		if (UASLootDaySpawnSubsystem* LootSpawnSubsystem = GetWorld()->GetSubsystem<UASLootDaySpawnSubsystem>())
+		{
+			LootSpawnSubsystem->HandleDayStarted(Day, LootDaySpawnScheduleDataTable, Duration);
+		}
+	}
+
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnDayTimeUp, Duration, false);
 }
 
@@ -224,7 +246,7 @@ void AASGameMode::StartNight()
 		}
 		if (bBossNight)
 		{
-			ActiveBoss = SpawnSubsystem->SpawnNightBoss(BossClass.LoadSynchronous());
+			ActiveBoss = SpawnSubsystem->SpawnNightBoss(GetBossClassForDay(Day).LoadSynchronous());
 			if (ActiveBoss)
 			{
 				ReportWaveSpawned(1);

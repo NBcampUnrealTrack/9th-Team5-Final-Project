@@ -14,6 +14,51 @@
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 
+namespace
+{
+ FString MenuShortcutId(EASMenuShortcut Shortcut)
+ {
+  for (const auto& Definition : UASFrontendSettings::GetMenuShortcuts())
+   if (Definition.Shortcut == Shortcut) return Definition.SaveId;
+  return FString();
+ }
+}
+
+FKey UASLocalSettingsSubsystem::GetMenuShortcutKey(EASMenuShortcut Shortcut) const
+{
+ if (Settings)
+  if (const FKey* Key = Settings->KeyOverrides.Find(MenuShortcutId(Shortcut)); Key && Key->IsValid()) return *Key;
+ return GetDefault<UASFrontendSettings>()->GetShortcutDefault(Shortcut);
+}
+
+bool UASLocalSettingsSubsystem::SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error)
+{
+ Error = FText::GetEmpty();
+ if (!Settings || MenuShortcutId(Shortcut).IsEmpty() || !Key.IsValid() || Key.IsGamepadKey() || Key.IsMouseButton() || Key.IsAnalog() || Key.IsModifierKey() || Key == EKeys::Escape)
+ {
+  Error = NSLOCTEXT("MenuInput", "KeyboardOnly", "Esc와 보조키를 제외한 키보드 키를 선택해 주세요.");
+  return false;
+ }
+ for (const auto& Other : UASFrontendSettings::GetMenuShortcuts())
+  if (UASFrontendSettings::ShortcutsConflict(Other.Shortcut, Shortcut) && GetMenuShortcutKey(Other.Shortcut) == Key)
+  {
+   Error = FText::Format(NSLOCTEXT("MenuInput", "ConflictingShortcut", "{0}에 사용 중인 키입니다. 다른 키를 지정해 주세요."), Other.Label);
+   return false;
+  }
+ Settings->KeyOverrides.Add(MenuShortcutId(Shortcut), Key);
+ SaveSettings();
+ OnKeyMappingsChanged.Broadcast();
+ return true;
+}
+
+void UASLocalSettingsSubsystem::ResetMenuShortcutKeys()
+{
+ if (!Settings) return;
+ for (const auto& Definition : UASFrontendSettings::GetMenuShortcuts()) Settings->KeyOverrides.Remove(Definition.SaveId);
+ SaveSettings();
+ OnKeyMappingsChanged.Broadcast();
+}
+
 void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);

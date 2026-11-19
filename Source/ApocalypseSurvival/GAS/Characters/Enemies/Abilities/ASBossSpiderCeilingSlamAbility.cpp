@@ -7,6 +7,7 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/BossSpider/ASBossSpiderCeilingWebTether.h"
+#include "Characters/Enemy/BossSpider/ASBossSpiderStoneRupture.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
@@ -349,11 +350,8 @@ void UASBossSpiderCeilingSlamAbility::LandAndApplyImpact()
     StartActionPresentation();
     OnCeilingSlamLanded(LockedLandingLocation);
 
-    FGameplayCueParameters CueParameters;
-    CueParameters.Location = LockedLandingLocation;
-    CueParameters.Normal = FVector::UpVector;
-    CueParameters.RawMagnitude = ActiveConfig.LandingRadius;
-    ExecutePresentationCue(ASBossSpiderPresentationTags::CeilingSlam_Land, CueParameters);
+    AASBossSpiderStoneRupture::Spawn(ActiveConfig.StoneRuptureClass, *Monster, LockedLandingLocation,
+        ActiveConfig.LandingRadius * 0.68f, ActiveConfig.LandingRadius * 0.33f, true);
 
     ApplyRadialDamage(ActiveConfig.LandingRadius, 1.0f, true);
 	if (bFinishAfterLanding)
@@ -545,7 +543,7 @@ void UASBossSpiderCeilingSlamAbility::RestoreElevatedMeshShadow()
 
 void UASBossSpiderCeilingSlamAbility::SpawnCeilingWebTether()
 {
-    if (ActiveWebTether.IsValid())
+    if (ActiveWebTether.IsValid() || !ActiveConfig.CeilingWebTetherClass)
     {
         return;
     }
@@ -560,7 +558,7 @@ void UASBossSpiderCeilingSlamAbility::SpawnCeilingWebTether()
     const FVector CeilingAnchor = RiseOrigin + FVector::UpVector * ActiveConfig.RiseHeight;
     const FTransform SpawnTransform(FRotator::ZeroRotator, RiseOrigin);
     AASBossSpiderCeilingWebTether* Tether = World->SpawnActorDeferred<AASBossSpiderCeilingWebTether>(
-        AASBossSpiderCeilingWebTether::StaticClass(), SpawnTransform, Monster, Monster,
+        ActiveConfig.CeilingWebTetherClass, SpawnTransform, Monster, Monster,
         ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
     if (!Tether)
     {

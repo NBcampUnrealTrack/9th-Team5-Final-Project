@@ -1,6 +1,7 @@
 ﻿#include "ASSkillAbility.h"
 
 #include "AbilitySystemComponent.h"
+#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -18,6 +19,7 @@
 #include "Skills/ASSkillTags.h"
 #include "Skills/Debug/ASSkillDamageDebug.h"
 #include "Skills/Data/ASSkillData.h"
+#include "Skills/Upgrade/ASSkillUpgradeComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GAS/ASAbilityTags.h"
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
@@ -173,6 +175,29 @@ void UASSkillAbility::StartSkill(const FVector& AimDirection, const FVector& Tar
 	CachedAimDirection = AimDirection;
 	CachedTargetLocation = TargetLocation;
 	bHasCachedAim = true;
+	// Notify only confirmed server casts, never targeting previews or actor-snapped skills.
+	if (HasSkillAuthority() && DamageEffectClass && !bCanHitPlayers && !bSnapToActorTarget)
+	{
+		const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+		if (Pawn && Pawn->IsPlayerControlled())
+		{
+			const FASSkillIndicatorSettings Settings = GetIndicatorSettings();
+			FASCombatTargetQuery Threat;
+			Threat.Instigator = Pawn; Threat.Domain = EASCombatTargetDomain::ActorOnly;
+			Threat.Direction = AimDirection.GetSafeNormal2D();
+			Threat.SearchOrigin = TargetingType == EASSkillTargetingType::Location ? TargetLocation
+				: Pawn->GetActorLocation() + Threat.Direction * Settings.ForwardOffset;
+			Threat.SearchRadius = Settings.Radius; Threat.AngleDegrees = Settings.Angle;
+			Threat.Shape = Settings.Shape == EASSkillIndicatorShape::Cone ? EASCombatTargetShape::Cone : EASCombatTargetShape::Radius;
+			if (Settings.Shape == EASSkillIndicatorShape::Line)
+			{
+				Threat.Shape = EASCombatTargetShape::Segment;
+				Threat.EndLocation = Threat.SearchOrigin + Threat.Direction * Settings.Length;
+				Threat.SearchRadius = Settings.Width * 0.5f;
+			}
+			if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>()) Combat->OnNonTargetedSkillCommitted.Broadcast(Threat);
+		}
+	}
 
 	//시전 중 이동 막기 (몽타주가 있을 때만, 끝나면 EndAbility에서 해제)
 	if (bStopMovementWhileCasting && bHasMontage)
@@ -277,7 +302,8 @@ float UASSkillAbility::CalculateDamage_Implementation() const
 		}
 	}
 
-	return FMath::Max(0.0f, BaseDamage + AttackPower * AttackPowerScale);
+	const float ModuleBonus = UASModulePercentStatEffect::GetAttackBonusRatio(GetAbilitySystemComponentFromActorInfo());
+	return FMath::Max(0.0f, BaseDamage * (1.0f + ModuleBonus) + AttackPower * AttackPowerScale);
 }
 
 FVector UASSkillAbility::GetAimDirection_Implementation() const
@@ -1069,7 +1095,43 @@ void UASSkillAbility::FinishSkill(bool bWasCancelled)
 
 const FASSkillStatsRow* UASSkillAbility::FindSkillStats() const
 {
-	return SkillData ? SkillData->FindStats() : nullptr;
+	const FASSkillStatsRow* BaseStats = SkillData ? SkillData->FindStats() : nullptr;
+	if (!BaseStats)
+	{
+		return nullptr;
+	}
+
+	//강화가 없으면 DT 원본 그대로
+	const UASSkillUpgradeComponent* Upgrades = FindSkillUpgradeComponent();
+	if (!Upgrades || !Upgrades->HasUpgradesFor(SkillData))
+	{
+		return BaseStats;
+	}
+
+	//원본 복사 -> 장부 수치 적용 (클라이언트도 장부를 복제받아 같은 값으로 예측)
+	UpgradedStatsCache = *BaseStats;
+	Upgrades->ApplyStatModifiers(SkillData, UpgradedStatsCache);
+	return &UpgradedStatsCache;
+}
+
+const UASSkillUpgradeComponent* UASSkillAbility::FindSkillUpgradeComponent() const
+{
+	//ASC가 PlayerState에 있으므로 OwnerActor = PlayerState
+	const FGameplayAbilityActorInfo* Info = GetCurrentActorInfo();
+	const AActor* Owner = Info ? Info->OwnerActor.Get() : nullptr;
+	return Owner ? Owner->FindComponentByClass<UASSkillUpgradeComponent>() : nullptr;
+}
+
+bool UASSkillAbility::HasSkillUpgrade(FGameplayTag UpgradeTag) const
+{
+	const UASSkillUpgradeComponent* Upgrades = FindSkillUpgradeComponent();
+	return Upgrades && Upgrades->HasUpgradeTag(UpgradeTag);
+}
+
+float UASSkillAbility::GetUpgradedValue(FName StatName, float BaseValue) const
+{
+	const UASSkillUpgradeComponent* Upgrades = FindSkillUpgradeComponent();
+	return Upgrades ? Upgrades->GetModifiedValue(SkillData, StatName, BaseValue) : BaseValue;
 }
 
 void UASSkillAbility::ApplySkillStats(const FASSkillStatsRow& Stats)

@@ -22,6 +22,12 @@ struct FASInventoryPresentation
 	UPROPERTY(BlueprintReadOnly) FText Feedback;
 	UPROPERTY(BlueprintReadOnly) FText Title;
 	UPROPERTY(BlueprintReadOnly) FLinearColor TitleColor = FLinearColor(0.35f, 0.73f, 0.92f);
+	UPROPERTY(BlueprintReadOnly) bool bShowWeaponAmmo = false;
+	UPROPERTY(BlueprintReadOnly) bool bLowWeaponAmmo = false;
+	UPROPERTY(BlueprintReadOnly) bool bInsufficientWeaponAmmo = false;
+	UPROPERTY(BlueprintReadOnly) int32 WeaponAmmoCount = 0;
+	UPROPERTY(BlueprintReadOnly) FText WeaponAmmoText;
+	UPROPERTY(BlueprintReadOnly) FText WeaponAmmoStatus;
 	bool operator==(const FASInventoryPresentation& Other) const;
 };
 
@@ -59,6 +65,7 @@ private:
 	bool MatchesSlot(int32 Slot, FGuid Expected) const;
 	bool IsPlayerSource() const;
 	bool IsExposedSlot(int32 Index) const;
+	void UpdateWeaponAmmo(FASInventoryPresentation& Value) const;
 	TWeakObjectPtr<UASInventoryComponent> Inventory;
 	TWeakObjectPtr<APlayerController> Player;
 	TWeakObjectPtr<UASItemInteractionComponent> Interaction;

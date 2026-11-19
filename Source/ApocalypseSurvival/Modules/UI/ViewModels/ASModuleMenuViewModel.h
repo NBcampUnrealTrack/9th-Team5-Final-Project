@@ -10,6 +10,7 @@ class UASModuleComponent;
 class UASModuleCollectionSubsystem;
 class UASPlayerProfileComponent;
 class UASModuleEntryViewModel;
+class UASLocalSettingsSubsystem;
 DECLARE_MULTICAST_DELEGATE(FASModuleMenuChanged);
 USTRUCT(BlueprintType)
 struct FASModuleMenuPresentation
@@ -38,6 +39,7 @@ public:
  UFUNCTION(BlueprintCallable) void SelectModule(FGuid InstanceId);
  UFUNCTION(BlueprintCallable) void SelectSlot(int32 SlotIndex);
  UFUNCTION(BlueprintCallable) void EquipSelectedModule();
+ UFUNCTION(BlueprintCallable) void ActivateSelection();
  UFUNCTION(BlueprintCallable) void Unequip() { Equip(FGuid()); }
  FGuid GetSelectedModuleId() const { return SelectedModuleId; }
  int32 GetSelectedSlot() const { return SelectedSlot; }
@@ -51,6 +53,8 @@ public:
 private:
  APlayerController* GetOwningPlayer() const { return OwnerController.Get(); }
  FText GetSelectedEquipBlockReason() const;
+ int32 GetEquipTargetSlot() const;
+ bool IsInspectingEquippedSlot() const;
  bool CanEquipSelectedModule() const;
  bool CanUnequipSelectedSlot() const;
  void Equip(FGuid InstanceId);
@@ -59,11 +63,13 @@ private:
  TWeakObjectPtr<UASModuleComponent> Modules;
  TWeakObjectPtr<AASLobbyGameState> Lobby;
  TWeakObjectPtr<UASPlayerProfileComponent> Profile;
+ TWeakObjectPtr<UASLocalSettingsSubsystem> InputSettings;
  TArray<FASModuleInstanceData> CachedAvailable;
  TArray<FASModuleInstanceData> CachedEquipped;
  bool bCurrentEditable=false;
  bool bCanUnequip=false;
  int32 SelectedSlot=0;
  FGuid SelectedModuleId;
+ bool bSelectedFromLoadout=false;
  FText Error;
 };

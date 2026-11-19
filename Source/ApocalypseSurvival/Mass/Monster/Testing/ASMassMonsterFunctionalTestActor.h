@@ -60,6 +60,8 @@ private:
 	bool BuildSpawnTransforms();
 	void GrantPlayerInvulnerability();
 	void RemoveGrantedInvulnerability();
+	void CheckMeleeVerification();
+	void FinishMeleeVerification(bool bSuccess, const FString& Detail);
 
 	UPROPERTY(EditAnywhere, Category = "Mass Functional Test")
 	TObjectPtr<UMassEntityConfigAsset> EntityConfig;
@@ -158,6 +160,17 @@ private:
 	FTimerHandle CsvCaptureTimer;
 	FTimerHandle BetweenCaptureTimer;
 	FTimerHandle TraceCaptureTimer;
+	FTimerHandle MeleeVerificationTimer;
 	bool bCsvCaptureActive = false;
 	bool bTraceCaptureActive = false;
+	bool bCommandLineMeleeVerification = false;
+	bool bMeleeVerificationSawAttack = false;
+	bool bMeleeVerificationSawMovement = false;
+	bool bMeleeVerificationSawHighRepresentation = false;
+	bool bMeleeVerificationSawReadySkeletalActor = false;
+	bool bMeleeVerificationSawAlignedSkeletalActor = false;
+	bool bMeleeVerificationSawMaterialConfig = false;
+	bool bMeleeVerificationHasInitialLocation = false;
+	FVector MeleeVerificationInitialLocation = FVector::ZeroVector;
+	double MeleeVerificationDeadline = 0.0;
 };

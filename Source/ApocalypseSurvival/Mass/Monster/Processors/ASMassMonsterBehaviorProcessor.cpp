@@ -1,6 +1,8 @@
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 
 #include "ApocalypseSurvival.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Engine/World.h"
@@ -268,16 +270,17 @@ namespace ASMassMonsterBehavior
 	static void SetCombatApproachState(
 		const FVector& EntityLocation,
 		const FASMassMonsterConfigFragment& Config,
-		const FASMassMonsterCombatFragment& Combat,
+		const FASMassMonsterMeleeConfigFragment* MeleeConfig,
+		const bool bUseFallbackMelee,
 		const FASMassMonsterTargetFragment& Target,
 		FASMassMonsterBehaviorFragment& Behavior)
 	{
 		const float DistanceSquared = FVector::DistSquared2D(EntityLocation, Target.GetActiveTargetLocation());
 		// HitRadius는 근접 유닛의 중심점-대상 거리 보정용이다.
 		// 원거리/돌진 유닛에 더하면 사거리보다 멀리서 Attack 상태가 되어 이동을 멈출 수 있다.
-		const float EffectiveAttackRange = Combat.bUseFallbackMelee
-			? Config.FallbackMeleeAttackRange
-			: Config.AttackPattern == EASMassMonsterAttackPattern::Melee
+		const float EffectiveAttackRange = bUseFallbackMelee && MeleeConfig
+			? MeleeConfig->FallbackAttackRange
+			: ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
 				? Config.AttackRange + Config.HitRadius
 				: Config.AttackRange;
 		Behavior.State = DistanceSquared <= FMath::Square(EffectiveAttackRange)
@@ -305,7 +308,10 @@ void UASMassMonsterBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterThreatFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterSummonRuntimeFragment>(
+		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterMeleeConfigFragment>(EMassFragmentPresence::Optional);
 }
 
 void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -331,13 +337,19 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 		const TArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetMutableFragmentView<FASMassMonsterBehaviorFragment>();
 		const TArrayView<FASMassMonsterTargetFragment> Targets = Context.GetMutableFragmentView<FASMassMonsterTargetFragment>();
 		const TArrayView<FASMassMonsterThreatFragment> Threats = Context.GetMutableFragmentView<FASMassMonsterThreatFragment>();
+		const TConstArrayView<FASMassMonsterSummonRuntimeFragment> SummonRuntimes =
+			Context.GetFragmentView<FASMassMonsterSummonRuntimeFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
+		const FASMassMonsterMeleeConfigFragment* MeleeConfig =
+			Context.GetConstSharedFragmentPtr<FASMassMonsterMeleeConfigFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FASMassMonsterBehaviorFragment& Behavior = Behaviors[EntityIt];
 			FASMassMonsterTargetFragment& Target = Targets[EntityIt];
 			FASMassMonsterThreatFragment& Threat = Threats[EntityIt];
+			const bool bUseFallbackMelee = !SummonRuntimes.IsEmpty()
+				&& SummonRuntimes[EntityIt].bUseFallbackMelee;
 			const FASMassMonsterHomeFragment& Home = Homes[EntityIt];
 			const FVector EntityLocation = Transforms[EntityIt].GetTransform().GetLocation();
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
@@ -380,7 +392,8 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 					continue;
 				}
 
-				ASMassMonsterBehavior::SetCombatApproachState(EntityLocation, Config, Combats[EntityIt], Target, Behavior);
+				ASMassMonsterBehavior::SetCombatApproachState(
+					EntityLocation, Config, MeleeConfig, bUseFallbackMelee, Target, Behavior);
 				continue;
 			}
 
@@ -427,7 +440,8 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 				continue;
 			}
 
-			ASMassMonsterBehavior::SetCombatApproachState(EntityLocation, Config, Combats[EntityIt], Target, Behavior);
+			ASMassMonsterBehavior::SetCombatApproachState(
+				EntityLocation, Config, MeleeConfig, bUseFallbackMelee, Target, Behavior);
 		}
 	});
 }

@@ -22,10 +22,21 @@ class APOCALYPSESURVIVAL_API UASMapViewModelSubsystem : public UTickableWorldSub
 
 public:
 	/** 이 월드의 로컬 팀 시야로 필터링한 공유 마커 위치. */
+	struct FCampMarker
+	{
+		FVector Location = FVector::ZeroVector;
+		/** 전멸한 캠프가 다시 나올 때까지 남은 초. 살아 있는 캠프는 음수다. */
+		float RespawnRemainingSeconds = -1.0f;
+	};
+
 	struct FMarkerData
 	{
 		TArray<FVector> MassEnemyMarkerLocations;
 		TArray<FVector> LootChestMarkerLocations;
+		/** Personal active objective regions, visible through fog for navigation. */
+		TArray<FVector> QuestMarkerLocations;
+		/** 로컬 팀 시야에 한 번이라도 들어온 캠프. */
+		TArray<FCampMarker> CampMarkers;
 	};
 
 	/** 요청할 때만 수집하며, 0.1초 동안 모든 맵 위젯이 같은 결과를 읽는다. */
@@ -51,9 +62,18 @@ protected:
 private:
 	void RefreshZoneHud();
 	void UnregisterViewModels();
+	/** 로컬 팀 시야에 들어온 캠프를 발견 목록에 넣는다(Tick, 0.1초 간격). */
+	void DiscoverCamps();
+	/** 발견한 캠프의 위치와 남은 재등장 시간을 모은다. */
+	void RefreshCampMarkers();
 
 	FMarkerData MarkerData;
 	double LastMarkerRefreshTime = -1.0;
+
+	/** 이 클라이언트가 발견한 (구역, CampId). 새 매치(MatchId 변경)에서 비운다. */
+	TSet<TPair<FName, int32>> DiscoveredCamps;
+	int32 DiscoveredCampsMatchId = INDEX_NONE;
+	double LastCampDiscoveryTime = -1.0;
 
 	/** 모든 구역을 잠시 벗어났을 때 HUD에 유지할 마지막 구역. */
 	FName HeldZoneId;

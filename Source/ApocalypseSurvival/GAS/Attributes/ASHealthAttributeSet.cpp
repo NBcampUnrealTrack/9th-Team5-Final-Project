@@ -4,6 +4,11 @@
 #include "GAS/ASAbilityTags.h"
 #include "Net/UnrealNetwork.h"
 #include "Core/Framework/ASGameState.h"
+#include "AbilitySystemComponent.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
+#include "Core/Combat/ASCombatEvents.h"
+#include "Modules/ASModuleComponent.h"
+#include "Relics/ASRelicComponent.h"
 
 namespace
 {
@@ -62,8 +67,29 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 			return false;
 		}
 
+		// 공격자 유물 보정 (Actor 대상 피해의 단일 진입점). 자해성 피해는 제외한다.
+		if (const UAbilitySystemComponent* SourceASC = Data.EffectSpec.GetEffectContext().GetOriginalInstigatorAbilitySystemComponent())
+		{
+			if (SourceASC != &Data.Target)
+			{
+				if (const UASRelicComponent* Relics = UASRelicComponent::FindRelicComponent(SourceASC->GetOwnerActor()))
+				{
+					Data.EvaluatedData.Magnitude = -Relics->ModifyOutgoingDamage(
+						-Data.EvaluatedData.Magnitude, Data.EffectSpec, Data.Target.GetAvatarActor());
+				}
+			}
+		}
+
 		const float Reduction = FMath::Clamp(GetDamageReduction(), 0.0f, MaxDamageReduction);
 		Data.EvaluatedData.Magnitude *= (1.0f - Reduction);
+		
+		// 속성: 표식(받는 피해 증가), 약화(주는 피해 감소)
+		Data.EvaluatedData.Magnitude *= UASElementStatusLibrary::GetDamageTakenMultiplier(&Data.Target)
+			* UASElementStatusLibrary::GetDamageDealtMultiplier(
+				Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent());
+		if (AActor* Owner = Data.Target.GetOwnerActor())
+			if (UASModuleComponent* Modules = Owner->FindComponentByClass<UASModuleComponent>())
+				Data.EvaluatedData.Magnitude = -Modules->AbsorbDamage(-Data.EvaluatedData.Magnitude);
 	}
 
 	return true;
@@ -78,6 +104,14 @@ void UASHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.0f, GetMaxHealth()));
+	}
+	
+	// 속성: Actor 몬스터의 공격이면 그 몬스터 속성의 상태이상을 건다.
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute() && Data.EvaluatedData.Magnitude < 0.0f)
+	{
+		UASElementStatusLibrary::HandleDamageEffectExecuted(Data.EffectSpec, Data.Target.GetAvatarActor());
+		if (UAbilitySystemComponent* Source = Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent())
+			ASCombatEvents::ReportDamageDealt(Source->GetAvatarActor(), Data.Target.GetAvatarActor(), -Data.EvaluatedData.Magnitude);
 	}
 }
 

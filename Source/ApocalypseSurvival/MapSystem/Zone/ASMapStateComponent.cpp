@@ -16,6 +16,7 @@ void UASMapStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 
 	DOREPLIFETIME(UASMapStateComponent, Snapshot);
 	DOREPLIFETIME(UASMapStateComponent, MapDefinition);
+	DOREPLIFETIME(UASMapStateComponent, CampMarkers);
 }
 
 bool UASMapStateComponent::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
@@ -51,6 +52,14 @@ void UASMapStateComponent::ServerWriteSnapshot(const FASMapStateSnapshot& NewSna
 	BroadcastDifference(OldSnapshot, Snapshot);
 }
 
+void UASMapStateComponent::ServerWriteCampMarkers(const TArray<FASCampMarkerState>& NewCampMarkers)
+{
+	if (GetOwner() && GetOwner()->HasAuthority() && CampMarkers != NewCampMarkers)
+	{
+		CampMarkers = NewCampMarkers;
+	}
+}
+
 void UASMapStateComponent::OnRep_Snapshot(const FASMapStateSnapshot& OldSnapshot)
 {
 	BroadcastDifference(OldSnapshot, Snapshot);
@@ -61,20 +70,6 @@ void UASMapStateComponent::BroadcastDifference(const FASMapStateSnapshot& OldSna
 	if (OldSnapshot.MatchId != NewSnapshot.MatchId)
 	{
 		OnMatchReset.Broadcast();
-	}
-
-	for (const FASZoneRuntimeState& NewState : NewSnapshot.Zones)
-	{
-		const FASZoneRuntimeState* OldState = OldSnapshot.FindZone(NewState.ZoneId);
-		if (!OldState || *OldState != NewState)
-		{
-			OnZoneStateChanged.Broadcast(NewState.ZoneId, NewState);
-		}
-	}
-
-	if (!OldSnapshot.bMapReady && NewSnapshot.bMapReady)
-	{
-		OnMapReady.Broadcast();
 	}
 
 	OnMapStateUpdated.Broadcast();

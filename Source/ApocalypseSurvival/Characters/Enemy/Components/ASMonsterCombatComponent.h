@@ -47,7 +47,7 @@ public:
      * 가중치 기반 일반 선택에 참여하는 Pattern의 유효 최대 표면 사거리다.
 	 * false면 StateTree 명시 요청 전용 Pattern뿐이므로 기존 Definition 기반 이동 거리를 유지한다.
      */
-    bool TryGetAutonomousPatternApproachRange(float& OutRange) const;
+    bool TryGetAutonomousPatternApproachRange(float& OutRange, const AActor* Target = nullptr) const;
 
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     FGameplayTag GetAttackAbilityTag() const { return AttackAbilityTag; }
@@ -82,6 +82,12 @@ public:
      */
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     bool CanRequestPatternById(FGameplayTag PatternId, const AActor* Target) const;
+
+	/** 현재 실행 가능한 패턴 중 엘리트 우선순위가 가장 높은 ID를 반환한다. */
+	FGameplayTag SelectElitePattern(const AActor* Target) const;
+
+	/** 실행 가능한 패턴이 없고 타깃이 접근 기준 거리 밖에 있으면 true. */
+	bool ShouldApproachForElitePattern(const AActor* Target) const;
 
     /**
      * 현재 즉시 실행 가능한 AllowedPatternIds 중 하나를 서버 가중 선택한다.
@@ -145,6 +151,7 @@ public:
 	 */
 	void UpdateCloseEscapePressure(AActor* Target, float EnterDistance, float ExitDistance,
 		float RequiredDuration);
+	void UpdateConfiguredCloseCounterPressure(AActor* Target);
 
 	bool IsCloseEscapeReady() const { return bCloseEscapeReady; }
 
@@ -191,6 +198,7 @@ private:
 	void FinishPatternAttackLifecycle();
 
     double GetWorldTimeSeconds() const;
+	float GetPatternSelectionWeight(const FASMonsterPatternEntry& Pattern) const;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
     float AttackRange = 180.0f;
@@ -235,6 +243,7 @@ private:
 	double NextCloseEscapeAllowedTime = 0.0;
 	bool bClosePressureActive = false;
 	bool bCloseEscapeReady = false;
+	int32 CloseCounterPatternIndex = INDEX_NONE;
 	bool bPatternFacingPreparationActive = false;
 
     // --- 장판 인디케이터 관리용 변수 ---

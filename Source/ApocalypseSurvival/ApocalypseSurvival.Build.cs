@@ -7,6 +7,9 @@ public class ApocalypseSurvival : ModuleRules
 	public ApocalypseSurvival(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		bool WithSteamAvatars = Target.Platform == UnrealTargetPlatform.Win64 && Target.Type != TargetType.Server;
+		PrivateDefinitions.Add("AS_WITH_STEAM_AVATARS=" + (WithSteamAvatars ? "1" : "0"));
+		if (WithSteamAvatars) AddEngineThirdPartyPrivateStaticDependencies(Target, "Steamworks");
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
@@ -61,8 +64,12 @@ public class ApocalypseSurvival : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"AnimToTexture",
+			"AssetRegistry",
 			"MoviePlayer",
 			"RenderCore",
+			"GeometryCore",
+			"GeometryFramework",
 			"CoreOnline",
 			"EngineSettings",
 			"SlateCore",

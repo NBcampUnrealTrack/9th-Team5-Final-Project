@@ -9,13 +9,34 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "Engine/LocalPlayer.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
+#include "AbilitySystemGlobals.h"
+
+namespace
+{
+bool SameModuleType(const FASModuleInstanceData& Left,const FASModuleInstanceData& Right)
+{
+ if(Left.IsEmpty() || Right.IsEmpty())return false;
+ const auto* Settings=GetDefault<UASModuleSettings>();
+ FString Reason;
+ const auto* A=Settings->FindModule(Left.ModuleId,Reason);
+ const auto* B=Settings->FindModule(Right.ModuleId,Reason);
+ return A && B && A->GetCoreEffectIdentity()==B->GetCoreEffectIdentity();
+}
+}
 void UASModuleMenuViewModel::Initialize(APlayerController* Player)
 {
- Shutdown(); OwnerController=Player; ObserveSources(); Refresh();
+ Shutdown(); OwnerController=Player;
+ InputSettings = Player && Player->GetLocalPlayer() ? Player->GetLocalPlayer()->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+ if (InputSettings.IsValid()) InputSettings->OnKeyMappingsChanged.AddUObject(this, &ThisClass::Refresh);
+ ObserveSources(); Refresh();
 }
 UWorld* UASModuleMenuViewModel::GetWorld() const { return OwnerController.IsValid()?OwnerController->GetWorld():nullptr; }
 void UASModuleMenuViewModel::Shutdown()
 {
+ if (InputSettings.IsValid()) InputSettings->OnKeyMappingsChanged.RemoveAll(this);
+ InputSettings.Reset();
  if (Collection.IsValid()) Collection->OnCollectionChanged.RemoveDynamic(this,&ThisClass::Refresh);
  if (Modules.IsValid()) Modules->OnLoadoutChanged.RemoveDynamic(this,&ThisClass::Refresh);
  if (Lobby.IsValid()) Lobby->OnLobbyStateChanged.RemoveDynamic(this,&ThisClass::Refresh);
@@ -46,22 +67,34 @@ void UASModuleMenuViewModel::Refresh()
  if(!EmptySelection) EmptySelection=NewObject<UASModuleEntryViewModel>(this);
  EmptySelection->SetModule(FASModuleInstanceData(),false,false,false);
  SelectedEntry=EmptySelection;
+ UAbilitySystemComponent* OptionASC=OwnerController.IsValid()?UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(OwnerController->PlayerState):nullptr;
  for (int32 Index=0;Index<InventoryEntries.Num();++Index)
  {
   const auto& Item=CachedAvailable[Index];
   const bool bEquipped=CachedEquipped.ContainsByPredicate([&Item](const auto& Equipped){return Item.InstanceId==Equipped.InstanceId;});
+  InventoryEntries[Index]->SetOptionAbilitySystem(OptionASC);
   InventoryEntries[Index]->SetModule(Item,Item.InstanceId==SelectedModuleId,bEquipped,true);
   if (Item.InstanceId==SelectedModuleId) SelectedEntry=InventoryEntries[Index];
  }
  const FText Reason=GetSelectedEquipBlockReason();
  Presentation.bCanEquip=Reason.IsEmpty(); Presentation.bCanUnequip=CanUnequipSelectedSlot();
  Presentation.EditVisibility=bCurrentEditable?ESlateVisibility::Visible:ESlateVisibility::Collapsed;
- Presentation.EquipLabel=Presentation.bCanEquip?FText::Format(NSLOCTEXT("Modules","EquipSelectedShortcut","[F] 슬롯 {0}에 장착"),FText::AsNumber(SelectedSlot+1)):Reason;
+ const int32 TargetSlot=GetEquipTargetSlot();
+ const bool bReplacing=CachedEquipped.IsValidIndex(TargetSlot) && !CachedEquipped[TargetSlot].IsEmpty();
+ const auto* Defaults = GetDefault<UASFrontendSettings>();
+ const FText ActionKey = (InputSettings.IsValid() ? InputSettings->GetMenuShortcutKey(EASMenuShortcut::ActivateModule) : Defaults->ModuleActionKey).GetDisplayName();
+ const FText MenuKey = (InputSettings.IsValid() ? InputSettings->GetMenuShortcutKey(EASMenuShortcut::ToggleModules) : Defaults->ModuleMenuKey).GetDisplayName();
+ Presentation.EquipLabel=Presentation.bCanEquip?(IsInspectingEquippedSlot()
+  ? FText::Format(NSLOCTEXT("Modules","UnequipMappedShortcut","[{0}] 장착 해제"),ActionKey) : FText::Format(bReplacing
+  ? NSLOCTEXT("Modules","ReplaceMappedShortcut","[{0}] 슬롯 {1} 교체")
+  : NSLOCTEXT("Modules","EquipMappedShortcut","[{0}] 슬롯 {1}에 장착"),ActionKey,FText::AsNumber(TargetSlot+1))):Reason;
  Presentation.Subtitle=bCurrentEditable?NSLOCTEXT("Modules","LayoutSubtitle","장착 슬롯과 보유 모듈을 비교해 출격을 준비하세요."):NSLOCTEXT("Modules","LayoutLockedSubtitle","이번 출격에 적용된 모듈과 효과를 확인하세요.");
  Presentation.InventoryTitle=bCurrentEditable?NSLOCTEXT("Modules","OwnedGrid","보유 모듈"):NSLOCTEXT("Modules","RunGrid","이번 출격 모듈");
  Presentation.Count=FText::Format(NSLOCTEXT("Modules","OwnedCount","{0}개"),FText::AsNumber(InventoryEntries.Num()));
  Presentation.Status=!Error.IsEmpty()?Error:bCurrentEditable && Profile.IsValid()?Profile->GetModuleSyncMessage():FText::GetEmpty();
- Presentation.Controls=bCurrentEditable?NSLOCTEXT("Modules","CardControls","왼쪽 모듈칸 선택  →  모듈 선택  →  F 장착       U / Esc · 닫기"):NSLOCTEXT("Modules","LayoutReadOnly","장착 변경은 로비에서만 가능합니다.       U / Esc · 닫기");
+ Presentation.Controls=bCurrentEditable
+  ? FText::Format(NSLOCTEXT("Modules","MappedControls","슬롯 선택 → 보유 모듈 선택 → {0} 장착 / 장착 슬롯의 모듈 선택 → {0} 해제       {1} / Esc · 닫기"),ActionKey,MenuKey)
+  : FText::Format(NSLOCTEXT("Modules","MappedReadOnly","장착 변경은 로비에서만 가능합니다.       {0} / Esc · 닫기"),MenuKey);
  UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Presentation);
  OnChanged.Broadcast();
 }
@@ -112,26 +145,48 @@ TArray<FASModuleInstanceData> UASModuleMenuViewModel::GetDisplayedLoadout() cons
 			return Profile->GetLobbyDisplayModules();
 		return Collection->GetEquippedModules();
 	}
-	return Modules.IsValid() ? Modules->GetEquippedModules() : TArray<FASModuleInstanceData>();
+	return Modules.IsValid() ? Modules->GetDisplayModules() : TArray<FASModuleInstanceData>();
 }
 
 void UASModuleMenuViewModel::SelectModule(FGuid InstanceId)
 {
 	if (!CachedAvailable.ContainsByPredicate([InstanceId](const auto& Item) { return Item.InstanceId == InstanceId; })) return;
 	SelectedModuleId = InstanceId;
+	bSelectedFromLoadout = false;
 	Error = FText();
 	Refresh();
 }
 
 void UASModuleMenuViewModel::SelectSlot(int32 SlotIndex)
 {
-	if (!UASModuleMenuSubsystem::CanEditLoadout(GetOwningPlayer())
-		|| SlotIndex < 0 || SlotIndex >= GetDefault<UASModuleSettings>()->GetSlotCount()) return;
+	if (SlotIndex < 0 || SlotIndex >= GetDefault<UASModuleSettings>()->GetSlotCount()) return;
 	SelectedSlot = SlotIndex;
+	bSelectedFromLoadout = CachedEquipped.IsValidIndex(SlotIndex) && !CachedEquipped[SlotIndex].IsEmpty();
 	if (CachedEquipped.IsValidIndex(SlotIndex) && !CachedEquipped[SlotIndex].IsEmpty()) SelectedModuleId = CachedEquipped[SlotIndex].InstanceId;
 	Error = FText();
 	bCanUnequip = CanUnequipSelectedSlot();
 	Refresh();
+}
+
+int32 UASModuleMenuViewModel::GetEquipTargetSlot() const
+{
+ if(!SelectedModuleId.IsValid())return SelectedSlot;
+ const auto* Settings=GetDefault<UASModuleSettings>();
+ const auto IsEmpty=[this](int32 Index){return !CachedEquipped.IsValidIndex(Index) || CachedEquipped[Index].IsEmpty();};
+ // Empty selection always stays selected; duplicates elsewhere must be rejected, never redirected.
+ if(IsEmpty(SelectedSlot))return SelectedSlot;
+ const auto* Selected=CachedAvailable.FindByPredicate([this](const auto& Item){return Item.InstanceId==SelectedModuleId;});
+ // A same-type module replaces only the selected slot, even when other slots are empty.
+ if(Selected && SameModuleType(*Selected,CachedEquipped[SelectedSlot]))return SelectedSlot;
+ for(int32 Index=0;Index<Settings->GetSlotCount();++Index)if(IsEmpty(Index))return Index;
+ // Different type and no empty slots: replace the selection after validating all remaining slots.
+ return SelectedSlot;
+}
+
+bool UASModuleMenuViewModel::IsInspectingEquippedSlot() const
+{
+ return bSelectedFromLoadout && CachedEquipped.IsValidIndex(SelectedSlot) && !CachedEquipped[SelectedSlot].IsEmpty()
+  && CachedEquipped[SelectedSlot].InstanceId==SelectedModuleId;
 }
 
 FText UASModuleMenuViewModel::GetSelectedEquipBlockReason() const
@@ -140,11 +195,18 @@ FText UASModuleMenuViewModel::GetSelectedEquipBlockReason() const
 		return NSLOCTEXT("Modules", "ReadOnlyLoadout", "모듈은 게임 시작 전 로비에서만 변경할 수 있습니다.");
 	if (!SelectedModuleId.IsValid()) return NSLOCTEXT("Modules", "SelectAnItem", "장착할 모듈을 선택하세요.");
 	if (!Profile.IsValid()) return NSLOCTEXT("Modules", "ProfileNotReady", "프로필을 준비 중입니다.");
+	FString Reason;
+	if (IsInspectingEquippedSlot())
+		return Profile->CanEquipModule(SelectedSlot, FGuid(), Reason) ? FText::GetEmpty() : FText::FromString(Reason);
 	if (Profile->GetModuleSyncState() != EASModuleLoadoutSyncState::Failed
 		&& CachedEquipped.ContainsByPredicate([this](const auto& Item) { return Item.InstanceId == SelectedModuleId; }))
 		return NSLOCTEXT("Modules", "AlreadyEquipped", "이미 장착 중");
-	FString Reason;
-	return Profile->CanEquipModule(SelectedSlot, SelectedModuleId, Reason) ? FText::GetEmpty() : FText::FromString(Reason);
+	const int32 Target=GetEquipTargetSlot();
+	const auto* Selected=CachedAvailable.FindByPredicate([this](const auto& Item){return Item.InstanceId==SelectedModuleId;});
+	if (Selected) for (int32 Index=0;Index<CachedEquipped.Num();++Index)
+		if (Index!=Target && SameModuleType(*Selected,CachedEquipped[Index]))
+			return NSLOCTEXT("Modules","DuplicateTypeInOtherSlot","같은 종류의 모듈이 다른 슬롯에 장착되어 있습니다.");
+	return Profile->CanEquipModule(Target, SelectedModuleId, Reason) ? FText::GetEmpty() : FText::FromString(Reason);
 }
 
 bool UASModuleMenuViewModel::CanEquipSelectedModule() const
@@ -154,7 +216,20 @@ bool UASModuleMenuViewModel::CanEquipSelectedModule() const
 
 void UASModuleMenuViewModel::EquipSelectedModule()
 {
-	if (CanEquipSelectedModule()) Equip(SelectedModuleId);
+	if (!IsInspectingEquippedSlot() && CanEquipSelectedModule())
+	{
+		SelectedSlot=GetEquipTargetSlot();
+		Equip(SelectedModuleId);
+	}
+}
+
+void UASModuleMenuViewModel::ActivateSelection()
+{
+	if (IsInspectingEquippedSlot())
+	{
+		if (CanUnequipSelectedSlot()) Unequip();
+	}
+	else EquipSelectedModule();
 }
 
 bool UASModuleMenuViewModel::CanUnequipSelectedSlot() const

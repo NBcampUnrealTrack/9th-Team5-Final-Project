@@ -98,6 +98,38 @@ float UASCombatImpactSettings::GetPlayerReactionDuration(const EASResolvedHitRea
 	}
 }
 
+float UASCombatImpactSettings::GetPlayerProtectionDuration(const EASResolvedHitReaction Reaction) const
+{
+	return Reaction == EASResolvedHitReaction::Knockdown
+		? FMath::Max(0.0f, PlayerKnockdownProtectionDuration)
+		: FMath::Max(0.0f, PlayerProtectionDuration);
+}
+
+EASElement UASCombatImpactSettings::GetWeaknessOf(const EASElement DefenderElement)
+{
+	// 상성: 불 > 얼음 > 대지 > 불, 빛 <-> 어둠. 반환값 = 이 속성을 이기는 속성
+	switch (DefenderElement)
+	{
+	case EASElement::Fire:  return EASElement::Earth;
+	case EASElement::Ice:   return EASElement::Fire;
+	case EASElement::Earth: return EASElement::Ice;
+	case EASElement::Light: return EASElement::Dark;
+	case EASElement::Dark:  return EASElement::Light;
+	case EASElement::None:
+	default:
+		return EASElement::None;
+	}
+}
+
+float UASCombatImpactSettings::GetElementDamageMultiplier(const EASElement AttackElement, const EASElement DefenderElement) const
+{
+	if (AttackElement == EASElement::None || DefenderElement == EASElement::None)
+	{
+		return 1.0f;
+	}
+	return AttackElement == GetWeaknessOf(DefenderElement) ? FMath::Max(1.0f, ElementWeaknessMultiplier) : 1.0f;
+}
+
 float UASCombatImpactSettings::GetMeleeHitStopDuration(const EASImpactPreset ImpactPreset) const
 {
 	switch (ImpactPreset)

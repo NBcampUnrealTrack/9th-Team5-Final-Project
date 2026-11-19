@@ -35,12 +35,26 @@ namespace ASMapShapeUtils
 	 */
 	APOCALYPSESURVIVAL_API bool ComputeInsetOutline(const TArray<FVector2D>& Outline, double Inset, TArray<FVector2D>& OutVertices);
 
+	struct FBoundarySegment
+	{
+		int32 EdgeIndex;
+		double StartAlpha;
+		double EndAlpha;
+	};
+
+	/** 원본 변을 교차점에서 나누고 다른 외곽선 내부의 구간을 제외한다. 닫는 점은 중복하지 않는다. */
+	APOCALYPSESURVIVAL_API TArray<FBoundarySegment> CollectUnionBoundarySegments(
+		const TArray<TArray<FVector2D>>& Outlines, int32 OutlineIndex);
+
 	/**
 	 * 위치가 다각형, 박스, 구, 캡슐 안에 있으면 true를 반환한다.
 	 * 캡슐은 수직 원기둥으로 처리한다 (반지름과 절반 높이, 둥근 끝부분 제외).
 	 * @param bIgnoreHeight 도형을 무한 수직 기둥으로 처리한다 (단층 맵).
 	 */
 	APOCALYPSESURVIVAL_API bool ShapeContainsLocation(const UPrimitiveComponent* Component, const FVector& Location, bool bIgnoreHeight);
+
+	/** 월드 피치와 롤이 허용 오차 이내인지 검사한다. */
+	APOCALYPSESURVIVAL_API bool HasFlatRotation(const UPrimitiveComponent* Component, float ToleranceDegrees = 0.1f);
 
 	/** 다각형과 도형 컴포넌트를 수집한다 ("NotArea" 태그가 있는 컴포넌트는 제외). */
 	APOCALYPSESURVIVAL_API void GatherAreaComponents(const AActor* Actor, TArray<TWeakObjectPtr<UPrimitiveComponent>>& OutComponents);

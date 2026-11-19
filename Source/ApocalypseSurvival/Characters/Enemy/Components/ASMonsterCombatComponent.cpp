@@ -1,10 +1,13 @@
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 
 #include "AIController.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossLeapAbility.h"
 #include "AbilitySystemInterface.h"
 #include "Characters/Enemy/ASMonsterCharacter.h" // 추가됨: 체력 조회를 위한 몬스터 캐릭터 헤더
 #include "GAS/Attributes/ASHealthAttributeSet.h" // 추가됨: 체력 AttributeSet 헤더
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Abilities/GameplayAbilityTypes.h"
@@ -60,6 +63,11 @@ void UASMonsterCombatComponent::ConfigurePatterns(const TArray<FASMonsterPattern
 	bPatternFacingPreparationActive = false;
 	ResetTacticalMovementHistory();
 	ResetCloseEscapePressure();
+	CloseCounterPatternIndex = AttackPatterns.IndexOfByPredicate([](const FASMonsterPatternEntry& Pattern)
+	{
+		const FASBossSpiderCloseEscapeConfig* Config = Pattern.RuntimeConfig.GetPtr<FASBossSpiderCloseEscapeConfig>();
+		return Pattern.bEnabled && Pattern.AbilityClass && Config && Config->CounterMontage;
+	});
 	EnsureAbilityEndedBinding();
 
     for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
@@ -145,6 +153,17 @@ void UASMonsterCombatComponent::UpdateCloseEscapePressure(AActor* Target,
 	}
 }
 
+void UASMonsterCombatComponent::UpdateConfiguredCloseCounterPressure(AActor* Target)
+{
+	if (AttackPatterns.IsValidIndex(CloseCounterPatternIndex))
+	{
+		const FASBossSpiderCloseEscapeConfig& Config =
+			AttackPatterns[CloseCounterPatternIndex].RuntimeConfig.Get<FASBossSpiderCloseEscapeConfig>();
+		UpdateCloseEscapePressure(Target, Config.PressureEnterDistance, Config.PressureExitDistance,
+			Config.RequiredPressureDuration);
+	}
+}
+
 void UASMonsterCombatComponent::ConsumeCloseEscapePressure(const float Cooldown)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority())
@@ -221,7 +240,7 @@ bool UASMonsterCombatComponent::IsTargetInAttackRange(const AActor* Target) cons
     return SurfaceDistance <= AttackRange;
 }
 
-bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutRange) const
+bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutRange, const AActor* Target) const
 {
 	if (PatternSelectionPolicy == EASMonsterPatternSelectionPolicy::StateTreeDriven)
     {
@@ -240,7 +259,10 @@ bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutR
         }
 
         const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
-        if (!Pattern.bEnabled || Pattern.SelectionWeight <= 0.0f
+        // Other phases and cooling-down specials must not make this boss stop out of reach.
+        if (GetOwner() && GetOwner()->FindComponentByClass<UASHumanoidBossPhaseComponent>()
+            && !IsPatternReady(PatternIndex, GetWorldTimeSeconds(), true)) continue;
+        if (!Pattern.bEnabled || !Pattern.bUseForAutonomousApproach || Pattern.SelectionWeight <= 0.0f
             || !PatternRuntime[PatternIndex].AbilityHandle.IsValid())
         {
             continue;
@@ -253,6 +275,12 @@ bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutR
             EffectiveMaxRange = FMath::Min(EffectiveMaxRange, Pattern.MaxGuaranteedTargetSurfaceDistance);
         }
 
+        if (Target && GetOwner()->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+        {
+            // Leave 1m inside the cast boundary so path completion tolerance cannot strand the boss outside it.
+            constexpr float ApproachInset = 100.0f;
+            EffectiveMaxRange = FMath::Max(0.0f, EffectiveMaxRange - ApproachInset - GetCapsuleRadius(GetOwner()) - GetCapsuleRadius(Target));
+        }
         LargestEffectiveMaxRange = FMath::Max(LargestEffectiveMaxRange, EffectiveMaxRange);
         bHasAutonomousPattern = true;
     }
@@ -352,6 +380,56 @@ bool UASMonsterCombatComponent::CanRequestPatternById(FGameplayTag PatternId, co
     return CanRequestPatternAtIndex(FindPatternIndexById(PatternId), Target, false);
 }
 
+FGameplayTag UASMonsterCombatComponent::SelectElitePattern(const AActor* Target) const
+{
+	FGameplayTag SelectedPatternId;
+	int32 BestPriority = 0;
+	for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
+	{
+		const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
+		if (Pattern.EliteSelectionPriority > BestPriority && CanRequestPatternAtIndex(PatternIndex, Target, false))
+		{
+			BestPriority = Pattern.EliteSelectionPriority;
+			SelectedPatternId = Pattern.PatternId;
+		}
+	}
+	return SelectedPatternId;
+}
+
+bool UASMonsterCombatComponent::ShouldApproachForElitePattern(const AActor* Target) const
+{
+	const AActor* Owner = GetOwner();
+	if (!IsValid(Owner) || !Owner->HasAuthority() || !IsValid(Target))
+	{
+		return false;
+	}
+
+	const float SurfaceDistance = FVector::Dist2D(Owner->GetActorLocation(), Target->GetActorLocation())
+		- GetCapsuleRadius(Owner) - GetCapsuleRadius(Target);
+	bool bHasApproachPattern = false;
+	for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
+	{
+		const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
+		if (Pattern.EliteSelectionPriority <= 0 || !Pattern.bUseForAutonomousApproach
+			|| !PatternRuntime.IsValidIndex(PatternIndex) || !PatternRuntime[PatternIndex].AbilityHandle.IsValid())
+		{
+			continue;
+		}
+
+		float MinRange = 0.0f;
+		float MaxRange = 0.0f;
+		if (TryGetPatternRangeById(Pattern.PatternId, MinRange, MaxRange))
+		{
+			if (SurfaceDistance <= MaxRange)
+			{
+				return false;
+			}
+			bHasApproachPattern = true;
+		}
+	}
+	return bHasApproachPattern && !SelectElitePattern(Target).IsValid();
+}
+
 bool UASMonsterCombatComponent::SelectWeightedExecutablePattern(const AActor* Target,
     const TArray<FGameplayTag>& AllowedPatternIds,
     const FGameplayTag InLastStartedPatternId,
@@ -391,7 +469,7 @@ bool UASMonsterCombatComponent::SelectWeightedExecutablePattern(const AActor* Ta
         }
 
         const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
-        float Weight = Pattern.SelectionWeight;
+        float Weight = GetPatternSelectionWeight(Pattern);
         if (!bRequirePositiveSelectionWeight && Weight <= 0.0f)
         {
             // StateTree가 명시적으로 허용한 특수 패턴은 일반 가중치 0이어도 후보가 될 수 있다.
@@ -563,8 +641,16 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
        return false;
     }
 
+    if (AttackPatterns.IsValidIndex(CloseCounterPatternIndex)
+        && Pattern.PatternId == AttackPatterns[CloseCounterPatternIndex].PatternId
+        && (!bCloseEscapeReady || ClosePressureTarget.Get() != Target))
+    {
+        return false;
+    }
+
+    const bool bCenterRange = Owner->FindComponentByClass<UASHumanoidBossPhaseComponent>() != nullptr;
     const float SurfaceDistance = FVector::Dist2D(Owner->GetActorLocation(), Target->GetActorLocation())
-       - GetCapsuleRadius(Owner) - GetCapsuleRadius(Target);
+       - (bCenterRange ? 0.0f : GetCapsuleRadius(Owner) + GetCapsuleRadius(Target));
     const float MinRange = FMath::Max(0.0f, Pattern.MinRange);
     float MaxRange = FMath::Max(MinRange, Pattern.MaxRange);
     if (Pattern.MaxGuaranteedTargetSurfaceDistance > 0.0f)
@@ -572,7 +658,8 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
        MaxRange = FMath::Min(MaxRange, Pattern.MaxGuaranteedTargetSurfaceDistance);
     }
 
-    return SurfaceDistance >= MinRange && SurfaceDistance <= MaxRange;
+    const bool bExclusiveMinimum = bCenterRange && Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>();
+    return (bExclusiveMinimum ? SurfaceDistance > MinRange : SurfaceDistance >= MinRange) && SurfaceDistance <= MaxRange;
 }
 
 bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double CurrentTime, const bool bRequireSelectionWeight) const
@@ -587,7 +674,9 @@ bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double Curren
     const float MinimumHealthPercent = FMath::Min(Pattern.MinOwnerHealthPercent, Pattern.MaxOwnerHealthPercent);
     const float MaximumHealthPercent = FMath::Max(Pattern.MinOwnerHealthPercent, Pattern.MaxOwnerHealthPercent);
     const float OwnerHealthPercent = GetHealthPercent();
+    const auto* Phase = GetOwner() ? GetOwner()->FindComponentByClass<UASHumanoidBossPhaseComponent>() : nullptr;
     return Pattern.bEnabled
+       && (!Phase || Phase->AllowsPattern(Pattern))
        && (!bRequireSelectionWeight || Pattern.SelectionWeight > 0.0f)
        && Runtime.AbilityHandle.IsValid()
        && CurrentTime >= Runtime.CooldownEndTime
@@ -648,6 +737,7 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
 
     const double CurrentTime = GetWorldTimeSeconds();
     FPatternRuntime& Runtime = PatternRuntime[PatternIndex];
+	const double PreviousNextAttackAllowedTime = NextAttackAllowedTime;
 	TGuardValue<TWeakObjectPtr<AActor>> RequestedTargetGuard(RequestedPatternTarget, Target);
 	EnsureAbilityEndedBinding();
 	ActivePatternAbilityHandle = Runtime.AbilityHandle;
@@ -662,12 +752,21 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
        return false;
     }
 
+	// 도약할 공간이 없으면 압박 반격이 동기적으로 취소된다. 이때 평타 후보를 계속 검사한다.
+	if (PatternIndex == CloseCounterPatternIndex && !IsPatternAttackActive())
+	{
+		FinishPatternAttackLifecycle();
+		NextAttackAllowedTime = PreviousNextAttackAllowedTime;
+		Runtime.CooldownEndTime = CurrentTime + 0.5;
+		return false;
+	}
+
 	// 패턴 선택이나 방향 정렬은 아직 커밋이 아니다. 움직이는 타깃을 추격하는 중
 	// 여기서 미리 정지하면 Facing 실패와 재선택마다 Walk/Idle이 반복된다.
 	// Ability 활성화 성공으로 패턴이 실제 커밋된 뒤에만 이동을 끝낸다.
 	if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwner()))
 	{
-		if (AAIController* Controller = Cast<AAIController>(Monster->GetController()))
+		if (AAIController* Controller = Cast<AAIController>(Monster->GetController()); Controller && !Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>())
 		{
 			Controller->StopMovement();
 		}
@@ -676,6 +775,7 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
     const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
     Runtime.CooldownEndTime = CurrentTime + FMath::Max(0.0f, Pattern.Cooldown);
 	LastStartedPatternId = Pattern.PatternId;
+	if (auto* Phase = GetOwner()->FindComponentByClass<UASHumanoidBossPhaseComponent>()) Phase->OnPatternStarted(Pattern.PatternId);
 	++PatternStartSerial;
 
 	// 즉발 Ability가 TryActivateAbility 내부에서 이미 종료됐는데 delegate를 받지 못한 예외도 정리한다.
@@ -721,7 +821,9 @@ void UASMonsterCombatComponent::FinishPatternAttackLifecycle()
 	HideTelegraph();
 	bWaitingForPatternAttackEnd = false;
 	ActivePatternAbilityHandle = FGameplayAbilitySpecHandle();
-	NextAttackAllowedTime = GetWorldTimeSeconds() + FMath::Max(0.0f, PostAttackRecovery);
+	const auto* Phase = GetOwner()->FindComponentByClass<UASHumanoidBossPhaseComponent>();
+	const float Delay = Phase && Phase->IsBasicMelee(LastStartedPatternId) ? 0 : PostAttackRecovery;
+	NextAttackAllowedTime = GetWorldTimeSeconds() + FMath::Max(0.0f, Delay);
 }
 
 bool UASMonsterCombatComponent::TryRequestPatternAttack(AActor* Target)
@@ -731,15 +833,22 @@ bool UASMonsterCombatComponent::TryRequestPatternAttack(AActor* Target)
        return false;
     }
 
+    if (CloseCounterPatternIndex != INDEX_NONE
+        && TryRequestPatternAttackAtIndex(CloseCounterPatternIndex, Target, true))
+    {
+        return true;
+    }
+
     const double CurrentTime = GetWorldTimeSeconds();
     TArray<int32> CandidateIndices;
     float TotalWeight = 0.0f;
     for (int32 PatternIndex = 0; PatternIndex < AttackPatterns.Num(); ++PatternIndex)
     {
-       if (IsPatternReady(PatternIndex, CurrentTime) && IsPatternInRange(AttackPatterns[PatternIndex], Target))
+       if (PatternIndex != CloseCounterPatternIndex && IsPatternReady(PatternIndex, CurrentTime)
+           && IsPatternInRange(AttackPatterns[PatternIndex], Target))
        {
           CandidateIndices.Add(PatternIndex);
-          TotalWeight += AttackPatterns[PatternIndex].SelectionWeight;
+          TotalWeight += GetPatternSelectionWeight(AttackPatterns[PatternIndex]);
        }
     }
 
@@ -749,7 +858,7 @@ bool UASMonsterCombatComponent::TryRequestPatternAttack(AActor* Target)
        int32 SelectedCandidateArrayIndex = CandidateIndices.Num() - 1;
        for (int32 CandidateArrayIndex = 0; CandidateArrayIndex < CandidateIndices.Num(); ++CandidateArrayIndex)
        {
-          const float Weight = AttackPatterns[CandidateIndices[CandidateArrayIndex]].SelectionWeight;
+          const float Weight = GetPatternSelectionWeight(AttackPatterns[CandidateIndices[CandidateArrayIndex]]);
           if (Roll <= Weight)
           {
              SelectedCandidateArrayIndex = CandidateArrayIndex;
@@ -764,7 +873,7 @@ bool UASMonsterCombatComponent::TryRequestPatternAttack(AActor* Target)
           return true;
        }
 
-       TotalWeight -= AttackPatterns[PatternIndex].SelectionWeight;
+       TotalWeight -= GetPatternSelectionWeight(AttackPatterns[PatternIndex]);
        CandidateIndices.RemoveAtSwap(SelectedCandidateArrayIndex);
     }
 
@@ -847,4 +956,11 @@ UASAbilitySystemComponent* UASMonsterCombatComponent::GetOwnerAbilitySystemCompo
     }
 
     return nullptr;
+}
+
+
+float UASMonsterCombatComponent::GetPatternSelectionWeight(const FASMonsterPatternEntry& Pattern) const
+{
+	const auto* Phase = GetOwner() ? GetOwner()->FindComponentByClass<UASHumanoidBossPhaseComponent>() : nullptr;
+	return Phase ? Phase->GetSelectionWeight(Pattern) : Pattern.SelectionWeight;
 }

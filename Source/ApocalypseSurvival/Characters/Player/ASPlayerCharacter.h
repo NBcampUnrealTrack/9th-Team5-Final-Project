@@ -47,6 +47,8 @@ class APOCALYPSESURVIVAL_API AASPlayerCharacter : public AASCharacterBase, publi
 
 public:
 	AASPlayerCharacter();
+	/** True after the local appearance and animation have been applied to the visible mesh. */
+	bool IsVisualReady() const;
 	
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -96,6 +98,18 @@ public:
 	/** 거미줄 등 특수 기믹에 완전히 속박되어 있는가. */
 	UFUNCTION(BlueprintPure, Category = "Combat|Status")
 	bool IsWebBound() const;
+	
+	/**
+	* 아이템 사용 연출. 몽타주를 재생하고, 끝날 때까지 무기를 숨기고 평타를 막는다. GameplayCue에서 모든 머신이 각자 부른다.
+	* bLockMovement면 줍기처럼 제자리 동작: 이동을 멈추고 이동·공격·스킬·퀵슬롯 입력을 막는다.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Item")
+	void PlayItemUseMontage(UAnimMontage* Montage, bool bLockMovement = false);
+
+	/** 아이템 사용 연출 중인가 (State.UsingItem). ABP가 무기 자세를 Unarmed로 보고 왼손 IK를 끌 때 쓴다. */
+	UFUNCTION(BlueprintPure, Category = "Item")
+	bool IsUsingItem() const;
+
 
 	/** 거미줄 Trap이 서버에서 속박을 적용할 때 현재 탈출 입력의 검증 주체를 연결한다. */
 	void SetActiveWebTrap(AASBossSpiderWebTrap* InTrap);
@@ -226,6 +240,10 @@ protected:
 	/** 피격 경직 시작/종료 시 모든 머신에서 호출된다. 넉다운 여부는 IsStaggered와 State.KnockedDown 태그로 확인한다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Impact")
 	void OnStaggerChanged(bool bStaggered);
+	
+	/** 속성 상태이상(화상·빙결·표식·약화)이 붙거나 떨어질 때 모든 머신에서 호출된다. 머리 위 아이콘 표시용. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Element")
+	void OnElementStatusChanged(FGameplayTag StatusTag, bool bActive);
 	
 	/**
 	* 체력이 줄었을 때 모든 머신에서 불린다. 히트 플래시, 추가형 움찔 모션 같은 보이는 것만 BP에서 붙인다.
@@ -384,6 +402,12 @@ private:
 	
 	/** 거미줄 속박 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleWebBoundTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 빙결 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동을 멈추고 애니메이션을 정지한다. */
+	void HandleFrozenTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 속성 상태이상 태그(화상·빙결·표식·약화)가 붙거나 떨어졌을 때. OnElementStatusChanged를 부른다. */
+	void HandleElementStatusTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void OnBreakFreePressed();
 
 	UFUNCTION(Server, Reliable)
@@ -405,6 +429,8 @@ private:
 	FDelegateHandle StaggeredTagChangedHandle;
 	FDelegateHandle InvulnerableTagChangedHandle;
 	FDelegateHandle WebBoundTagChangedHandle;
+	FDelegateHandle FrozenTagChangedHandle;
+	TMap<FGameplayTag, FDelegateHandle> ElementStatusTagHandles;
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;
 	FTimerHandle StaggerProtectionTimerHandle;
@@ -412,6 +438,21 @@ private:
 	TWeakObjectPtr<AASBossSpiderWebTrap> ActiveWebTrap;
 	TWeakObjectPtr<UAnimInstance> HitStopAnimInstance;
 	TWeakObjectPtr<UAnimMontage> HitStopMontage;
+	
+	/** 아이템 사용 몽타주가 끝나거나 끊겼을 때 */
+	void HandleItemUseMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+
+	/** 아이템 사용 상태 해제: 태그 제거, 무기 다시 보이기 */
+	void FinishItemUse();
+
+	/** 장착 무기를 이 머신 화면에서만 숨기거나 보인다. 장비 데이터는 건드리지 않는다. */
+	void SetEquippedWeaponVisible(bool bVisible);
+
+	/** 지금 재생 중인 아이템 사용 몽타주 */
+	TWeakObjectPtr<UAnimMontage> ActiveItemUseMontage;
+	
+	/** 이번 아이템 동작이 이동을 잠갔는가 (State.ItemUseLocked) */
+	bool bItemUseLocksMovement = false;
 
 	/** 서버 전용. 부활 시작 / 취소 / 진행 확인 */
 void StartRevive(AASPlayerCharacter* Reviver);
@@ -445,6 +486,15 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	/** 지금 나를 부활시키는 파티원 (UI용으로 복제). 서버 판정은 ActiveReviver를 쓴다 */
 	UPROPERTY(Replicated)
 	TObjectPtr<AASPlayerCharacter> ReplicatedReviver;
+	
+	/** 모든 머신. 부활 동작을 재생 중인 부활자. 취소 시 ReplicatedReviver가 먼저 비워져서 따로 기억한다 */
+	TWeakObjectPtr<AASPlayerCharacter> ReviverAnimTarget;
+	
+	/** 서버 전용. Revive()가 OnRep_BeingRevived를 부르는 동안만 true (완료/취소 구분용) */
+	bool bReviveCompleting = false;
+
+	/** 모든 머신. 부활 시작·종료에 맞춰 부활자의 몽타주를 재생하거나 일어나기 섹션으로 넘긴다 */
+	void UpdateReviverAnimation();
 	
 	/** 누운 자세. 서버가 정하고 복제한다 */
 	UPROPERTY(ReplicatedUsing = OnRep_LyingDown)
@@ -532,4 +582,16 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Progression|LevelUp")
 	TObjectPtr<USoundBase> LevelUpSound;
+	
+	// 부활해서 일어설 때 이펙트 (사운드 포함 NS). 비어 있으면 생략
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<UNiagaraSystem> ReviveEffect;
+	
+	/** 부활시키는 쪽 동작 몽타주. 섹션 Kneel → Loop(반복) → Stand. 비어 있으면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<UAnimMontage> ReviverMontage;
+
+	/** 부활이 끝나거나 취소될 때 넘어갈 일어나기 섹션 이름 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	FName ReviverStandSection = TEXT("Stand");
 };

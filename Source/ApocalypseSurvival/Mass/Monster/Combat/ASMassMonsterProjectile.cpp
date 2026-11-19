@@ -1,10 +1,19 @@
 #include "Mass/Monster/Combat/ASMassMonsterProjectile.h"
 
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "GameplayEffect.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
+#include "Net/UnrealNetwork.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterProjectile)
@@ -61,9 +70,65 @@ void AASMassMonsterProjectile::BeginPlay()
 	Super::BeginPlay();
 	if (HasAuthority())
 	{
+		OnRep_FlightVisual();
 		GetWorldTimerManager().SetTimer(RangeTimerHandle, this,
 			&AASMassMonsterProjectile::EndProjectile, FlightTime, false);
 	}
+}
+
+void AASMassMonsterProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (IsValid(TransferredChargeVFX))
+	{
+		TransferredChargeVFX->DestroyComponent();
+		TransferredChargeVFX = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AASMassMonsterProjectile::InitializeRangedPattern(
+	const FASMassMonsterRangedConfigFragment& Pattern, UNiagaraComponent* ChargeVFX)
+{
+	FlightVisual.System = Pattern.ProjectileVFX;
+	FlightVisual.Scale = Pattern.ProjectileScale;
+	TransferredChargeVFX = ChargeVFX;
+	OnHitStatusEffect = Pattern.OnHitStatusEffect;
+	if (Pattern.bStopOnWorldStatic)
+	{
+		CollisionComponent->SetSphereRadius(Pattern.CollisionRadius, false);
+		CollisionComponent->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	}
+}
+
+void AASMassMonsterProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AASMassMonsterProjectile, FlightVisual, COND_InitialOnly);
+}
+
+void AASMassMonsterProjectile::OnRep_FlightVisual()
+{
+	if (!FlightVisual.System || GetNetMode() == NM_DedicatedServer || bEnded)
+	{
+		return;
+	}
+
+	const FVector Scale(FlightVisual.Scale);
+	if (IsValid(TransferredChargeVFX))
+	{
+		// SpawnSystemAtLocation uses absolute transforms. Switch to parent-relative transforms before snapping.
+		TransferredChargeVFX->SetAbsolute(false, false, false);
+		if (TransferredChargeVFX->AttachToComponent(CollisionComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale))
+		{
+			TransferredChargeVFX->SetWorldScale3D(Scale);
+			return;
+		}
+		TransferredChargeVFX->DestroyComponent();
+		TransferredChargeVFX = nullptr;
+	}
+
+	UNiagaraFunctionLibrary::SpawnSystemAttached(FlightVisual.System, CollisionComponent, NAME_None,
+		FVector::ZeroVector, FRotator::ZeroRotator, Scale, EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None);
 }
 
 void AASMassMonsterProjectile::HandleOverlap(
@@ -74,32 +139,52 @@ void AASMassMonsterProjectile::HandleOverlap(
 	bool bFromSweep,
 	const FHitResult& SweepResult)
 {
-	if (!HasAuthority() || bEnded)
+	const FVector HitLocation = bFromSweep
+		? static_cast<FVector>(SweepResult.ImpactPoint)
+		: GetActorLocation();
+	if (TryHitTarget(OtherActor, HitLocation))
 	{
-		return;
+		EndProjectile();
+	}
+}
+
+bool AASMassMonsterProjectile::TryHitTarget(AActor* Target, const FVector& HitLocation)
+{
+	if (!HasAuthority() || bEnded || !IsValid(Target))
+	{
+		return false;
 	}
 
 	UASMonsterTargetSubsystem* TargetSubsystem = GetWorld()
 		? GetWorld()->GetSubsystem<UASMonsterTargetSubsystem>()
 		: nullptr;
-	if (!TargetSubsystem || !TargetSubsystem->FindTargetForActor(OtherActor).IsValid())
+	if (!TargetSubsystem || !TargetSubsystem->FindTargetForActor(Target).IsValid())
 	{
-		return;
+		return false;
 	}
 
+	// Reserve this single hit before GameplayEffects can trigger a nested overlap.
+	bEnded = true;
 	const ASMassMonsterDamage::EApplyResult Result =
-		ASMassMonsterDamage::ApplyToActor(OtherActor, Damage, SourceLocation,
-			SweepResult.ImpactPoint, this, ImpactContext);
-	if (Result != ASMassMonsterDamage::EApplyResult::InvalidTarget)
+		ASMassMonsterDamage::ApplyToActor(Target, Damage, SourceLocation, HitLocation, this, ImpactContext);
+	if (Result == ASMassMonsterDamage::EApplyResult::Applied && OnHitStatusEffect && IsValid(Target))
 	{
-		EndProjectile();
+		if (UAbilitySystemComponent* ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Target))
+		{
+			FGameplayEffectContextHandle EffectContext(UAbilitySystemGlobals::Get().AllocGameplayEffectContext());
+			EffectContext.AddOrigin(SourceLocation);
+			ASC->ApplyGameplayEffectToSelf(OnHitStatusEffect->GetDefaultObject<UGameplayEffect>(), 1.0f, EffectContext);
+		}
 	}
+	bEnded = false;
+	return Result != ASMassMonsterDamage::EApplyResult::InvalidTarget;
 }
 
 void AASMassMonsterProjectile::HandleStop(const FHitResult& ImpactResult)
 {
 	if (HasAuthority())
 	{
+		TryHitTarget(ImpactResult.GetActor(), ImpactResult.ImpactPoint);
 		EndProjectile();
 	}
 }

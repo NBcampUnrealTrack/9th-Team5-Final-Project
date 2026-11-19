@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "AttributeSet.h"
+#include "GameplayTagContainer.h"
 #include "ASCharacterDefinition.generated.h"
 
 class AASPlayerCharacter;
@@ -58,6 +59,9 @@ struct FASSkillDisplayEntry
 	// 키 (QWER)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display")
 	FText Key;
+	/** Prefer an input tag so the display follows the player's current key mapping. Key remains a legacy fallback. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display", meta=(Categories="InputTag.Skill"))
+	FGameplayTag InputTag;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display")
 	FText Name;

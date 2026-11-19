@@ -18,6 +18,7 @@ public:
 	virtual void RefreshSlots() override;
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Tabs")
 	void SelectMenuTab(EASPlayerMenuTab Tab);
+	EASPlayerMenuTab GetSelectedMenuTab() const;
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;

@@ -29,7 +29,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	bool ReturnToLobby();
 	UPROPERTY(EditDefaultsOnly, Category = "Lobby")
-	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/Lobby_Proto");
+	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto");
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 		const FString& Options, const FString& Portal = TEXT("")) override;
@@ -72,6 +72,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
 	void OnBossDefeated();
 	bool IsActiveBoss(const AASMonsterCharacter* Monster) const { return ActiveBoss == Monster; }
+	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
+	TSoftClassPtr<AASMonsterCharacter> GetBossClassForDay(int32 Day) const;
 
 	// 밤이 끝날 때 웨이브 결과 (보상 시스템 등이 참조)
 	UPROPERTY(BlueprintAssignable, Category = "GameFlow")
@@ -164,8 +166,12 @@ protected:
 	TArray<int32> BossDays = {3, 5};
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
-	TSoftClassPtr<AASMonsterCharacter> BossClass = TSoftClassPtr<AASMonsterCharacter>(
-		FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Blueprints/BP_BossMonster.BP_BossMonster_C")));
+	TSoftClassPtr<AASMonsterCharacter> BossClass;
+
+	/** Overrides BossClass only on days listed in BossDays. Empty entries use BossClass. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
+	TMap<int32, TSoftClassPtr<AASMonsterCharacter>> BossClassOverrides;
+	friend class FASHumanoidBossFoundationTest;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AASMonsterCharacter> ActiveBoss;

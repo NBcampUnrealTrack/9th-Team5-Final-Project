@@ -7,6 +7,7 @@
 #include "ASSpawnTypes.generated.h"
 
 struct FRandomStream;
+struct FASZoneChestPointEntry;
 
 /** 구역별 캠프 후보. 같은 CampId의 행을 현재 위험도로 필터링한 뒤 가중 추첨한다. */
 USTRUCT(BlueprintType)
@@ -32,6 +33,37 @@ struct APOCALYPSESURVIVAL_API FASZoneCampRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn")
 	TArray<FASMonsterSpawnGroupUnitEntry> Units;
+};
+
+/** 구역별 상자 후보. 같은 GroupId의 행을 현재 위험도로 필터링한 뒤 가중 추첨한다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneChestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1"))
+	int32 GroupId = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 MinDanger = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 MaxDanger = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
+	float Weight = 1.0f;
+
+	/** 상자 등급·클래스·내용물 프리셋. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (RowType = "/Script/ApocalypseSurvival.ASLootChestPresetRow"))
+	FDataTableRowHandle LootPreset;
+
+	/** 이 그룹 지점 중 상자를 놓을 최소 개수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
+	int32 MinCount = 1;
+
+	/** 최대 개수. 그룹 지점 수보다 크면 지점 수만큼만 놓는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
+	int32 MaxCount = 1;
 };
 
 /** 현재 날짜 이하의 가장 큰 Day 행을 사용하며 마지막 행은 이후에도 적용한다. */
@@ -60,6 +92,20 @@ struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
 
 namespace ASSpawnRules
 {
+	/** 한 구역의 그룹별 상자 배치 계획. Row는 입력 배열을 가리킨다. */
+	struct FASZoneChestPlacement
+	{
+		const FASZoneChestRow* Row = nullptr;
+		TArray<FTransform> Transforms;
+	};
+
+	APOCALYPSESURVIVAL_API TArray<FASZoneChestPlacement> PlanZoneChests(TConstArrayView<FASZoneChestRow> Rows,
+		TConstArrayView<FASZoneChestPointEntry> Points, int32 Danger, FRandomStream& Random);
+
+	/** 행이 있는 그룹에 지점이 하나라도 있으면 true. 없으면 그 구역은 상자를 깔 수 없다. */
+	APOCALYPSESURVIVAL_API bool HasPlaceableChestGroup(TConstArrayView<FASZoneChestRow> Rows,
+		TConstArrayView<FASZoneChestPointEntry> Points);
+
 	APOCALYPSESURVIVAL_API bool IsDangerInRange(int32 Danger, int32 Min, int32 Max);
 	/** 위험도 필터링을 마친 후보들에서 가중치로 선택한다. 양수 가중치가 없으면 INDEX_NONE. */
 	APOCALYPSESURVIVAL_API int32 PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random);
@@ -71,9 +117,12 @@ namespace ASSpawnRules
 		int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier);
 	/** 누적 몫에서 지금 내보낼 정수 마릿수. 0.1을 열 번 더한 0.9999…처럼 반복 덧셈 오차로 한 마리를 잃지 않게 보정한다. */
 	APOCALYPSESURVIVAL_API int32 WholeUnitsDue(double Accumulator);
+	/** 지정 수량을 누적 몫이 큰 지점부터 한 마리씩 배정한다. 동률이면 앞쪽 지점을 쓴다. */
+	APOCALYPSESURVIVAL_API TArray<int32> AllocateWholeUnits(TConstArrayView<double> Accumulators, int32 UnitCount);
 	/**
-	 * 후보 지점들의 누적 몫 합계에서 정수 부분을 지점별 마릿수로 나눈다.
-	 * 한 마리씩 누적 몫이 가장 큰 지점(동률이면 앞쪽)에 배정하므로 지점마다 내림해서 잃는 양이 없다.
+	 * 예정 시각 SpawnAt의 캠프가 실제로 나올 시각. 캠프는 낮에만 생성되므로 예정 시각이 밤이면 그 밤이 끝나는 시각이다.
+	 * PhaseEnd는 지금 단계(bDay)가 끝나는 시각이고, 이후 단계는 주어진 낮/밤 길이로 이어진다고 본다.
 	 */
-	APOCALYPSESURVIVAL_API TArray<int32> AllocateWholeUnits(TConstArrayView<double> Accumulators);
+	APOCALYPSESURVIVAL_API double EstimateCampRespawnTime(double SpawnAt, double Now, bool bDay, double PhaseEnd,
+		double DayDuration, double NightDuration);
 }

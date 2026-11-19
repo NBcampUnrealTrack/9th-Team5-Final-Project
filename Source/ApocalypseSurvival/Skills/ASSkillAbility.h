@@ -7,6 +7,7 @@
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "Engine/TimerHandle.h"
 #include "Skills/Indicator/ASSkillIndicatorTypes.h"
+#include "Skills/Data/ASSkillData.h"
 #include "ASSkillAbility.generated.h"
 
 class AASSkillRangeIndicatorActor;
@@ -17,7 +18,7 @@ class UAnimMontage;
 class UGameplayEffect;
 class UTexture2D;
 class UASSkillData;
-struct FASSkillStatsRow;
+class UASSkillUpgradeComponent;
 
 /*
  * Base for Skills
@@ -75,8 +76,20 @@ public:
 	/** Allows other cursor-targeted abilities to share this character's configured indicator visuals. */
 	TSubclassOf<AASSkillRangeIndicatorActor> GetRangeIndicatorClass() const { return RangeIndicatorClass; }
 
-	//SkillData의 DT 행 (없으면 nullptr, 몬스터 등은 BP 값 사용)
+	//SkillData의 DT 행 + 고른 강화 수치 (없으면 nullptr, 몬스터 등은 BP 값 사용)
+	//강화가 있으면 원본 복사본(UpgradedStatsCache)을 돌려줌. DT 원본은 수정하지 않음
 	const FASSkillStatsRow* FindSkillStats() const;
+
+	//이 플레이어의 스킬 강화 컴포넌트 (PlayerState에 있음, 몬스터 등은 nullptr)
+	const UASSkillUpgradeComponent* FindSkillUpgradeComponent() const;
+
+	//강화 태그를 골랐는가 (동작이 바뀌는 강화 분기용)
+	UFUNCTION(BlueprintPure, Category = "AS|Skill|Upgrade")
+	bool HasSkillUpgrade(FGameplayTag UpgradeTag) const;
+
+	//DT에 없는 스킬 전용 값에 강화 적용 (예: SpreadCount). 강화가 없으면 BaseValue 그대로
+	UFUNCTION(BlueprintPure, Category = "AS|Skill|Upgrade")
+	float GetUpgradedValue(FName StatName, float BaseValue) const;
 
 	//쿨타임: 시간은 DT의 Cooldown, 태그는 DA의 CooldownTag를 쿨타임 GE에 넣어서 적용 (SkillData 없으면 GE 그대로)
 	virtual void ApplyCooldown(
@@ -244,6 +257,9 @@ protected:
 	bool bEndAbilityManually = false;
 
 private:
+	//FindSkillStats가 강화 적용 결과를 담아 두는 복사본
+	mutable FASSkillStatsRow UpgradedStatsCache;
+
 	UFUNCTION()
 	void HandleHitEvent(FGameplayEventData Payload);
 

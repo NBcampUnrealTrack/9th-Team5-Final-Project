@@ -55,6 +55,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AnimToTexture",
+			"Enabled": true
+		},
+		{
 			"Name": "MassAI",
 			"Enabled": true
 		},
@@ -95,6 +99,10 @@
 			"TargetAllowList": [
 				"Editor"
 			]
+		},
+		{
+			"Name": "WaveformEditor",
+			"Enabled": true
 		}
 	]
 }

@@ -93,6 +93,10 @@ public:
 	void CancelJoin();
 	void ReturnToMenuWithError(const FText& Message);
 	bool IsLeavingRoom() const { return bLeavingRoom; }
+	UFUNCTION(BlueprintPure, Category = "Session")
+	bool HasActiveRoom() const;
+	/** Begin listening in the already loaded hub; no ServerTravel/OpenLevel. */
+	bool HostCurrentLobby();
 	static bool ShouldEndHostSessionForNetworkFailure(ENetworkFailure::Type FailureType);
 	UPROPERTY(BlueprintReadOnly, Category = "Session")
 	FText ReturnToMenuMessage;
@@ -117,6 +121,7 @@ public:
 	FASSessionOperationCompleted OnSessionDestroyed;
 
 private:
+	friend class FASLobbyPartyHUDTest;
 	friend class FASSessionCleanupTest;
 	friend class FASJoinCancellationTest;
 	friend class FASSteamSessionSettingsTest;

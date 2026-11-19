@@ -69,6 +69,7 @@ void UASBossSpiderChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandl
     const FASBossSpiderChargeConfig* Config = &ActiveConfig;
 
     LockedTarget = Target;
+    bBlockedByWall = false;
     ChargeStartLocation = Monster->GetActorLocation();
     LockedChargeDirection = (Target->GetActorLocation() - ChargeStartLocation).GetSafeNormal2D();
     if (LockedChargeDirection.IsNearlyZero()
@@ -198,7 +199,10 @@ void UASBossSpiderChargeAbility::BeginChargeMovement()
 
     StopAIMovement();
     SuspendOverlapGuard(*Config, *Monster);
-    DestroyChargeIndicator();
+    if (Config->WallImpactRecoveryTime <= 0.0f)
+    {
+        DestroyChargeIndicator();
+    }
     Monster->ForceNetUpdate();
     StartActionPresentation();
 
@@ -234,6 +238,7 @@ void UASBossSpiderChargeAbility::StartChargeMovement()
         return;
     }
 
+    DestroyChargeIndicator();
     OnChargeMovementStarted();
     Monster->GetWorldTimerManager().SetTimer(MovementTimerHandle, this,
         &UASBossSpiderChargeAbility::TickChargeMovement, FMath::Max(0.005f, Config->StepInterval), true);
@@ -268,7 +273,7 @@ void UASBossSpiderChargeAbility::TickChargeMovement()
 
     // 일반 충돌 Sweep은 사용하지 않는다. 플레이어, 알, 몬스터, 트랩을 통과해야 한다.
     NextLocation = ProjectChargeLocationToGround(NextLocation, *Config, *Monster);
-    Monster->SetActorLocation(NextLocation, false, nullptr, ETeleportType::TeleportPhysics);
+    if (!MoveChargeStep(*Monster, CurrentLocation, NextLocation)) return;
 
     const float UpdatedTravelledDistance = FVector::DotProduct(
         NextLocation - ChargeStartLocation, LockedChargeDirection);
@@ -284,6 +289,22 @@ void UASBossSpiderChargeAbility::TickChargeMovement()
 
     ApplyLockedFacing();
     ApplyChargeDamage(*Config, *Monster);
+}
+
+bool UASBossSpiderChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End)
+{
+    FHitResult WallHit;
+    if (ActiveConfig.WallImpactRecoveryTime > 0.0f && FindWorldWall(Monster, Start, End, WallHit))
+    {
+        const float StepDistance = FVector::Dist(Start, End);
+        const float SafeFraction = FMath::Max(0.0f, WallHit.Time - 1.0f / FMath::Max(1.0f, StepDistance));
+        Monster.SetActorLocation(FMath::Lerp(Start, End, SafeFraction), false, nullptr, ETeleportType::TeleportPhysics);
+        bBlockedByWall = true;
+        BeginRecovery();
+        return false;
+    }
+    Monster.SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
+    return true;
 }
 
 void UASBossSpiderChargeAbility::BeginRecovery()
@@ -314,14 +335,20 @@ void UASBossSpiderChargeAbility::BeginRecovery()
     Monster->ForceNetUpdate();
     StartRecoveryPresentation();
     OnChargeRecoveryStarted();
-    if (Config->RecoveryTime <= 0.0f)
+    const float RecoveryDuration = GetChargeRecoveryDuration();
+    if (RecoveryDuration <= 0.0f)
     {
         FinishCharge();
         return;
     }
 
     Monster->GetWorldTimerManager().SetTimer(RecoveryTimerHandle, this,
-        &UASBossSpiderChargeAbility::FinishCharge, Config->RecoveryTime, false);
+        &UASBossSpiderChargeAbility::FinishCharge, RecoveryDuration, false);
+}
+
+float UASBossSpiderChargeAbility::GetChargeRecoveryDuration() const
+{
+    return bBlockedByWall ? FMath::Max(ActiveConfig.RecoveryTime, ActiveConfig.WallImpactRecoveryTime) : ActiveConfig.RecoveryTime;
 }
 
 void UASBossSpiderChargeAbility::FinishCharge()
@@ -374,6 +401,7 @@ void UASBossSpiderChargeAbility::CleanupCharge(const bool bWasCancelled)
     bNextChargeDustRight = false;
     bHasActiveConfig = false;
     bRecoveryStarted = false;
+    bBlockedByWall = false;
     OnChargeFinished(bWasCancelled);
 }
 
@@ -505,9 +533,37 @@ bool UASBossSpiderChargeAbility::ApplyInitialBlockerSweep(const FASBossSpiderCha
         Config.BlockerTraceChannel, Shape, QueryParams))
     {
         ResolvedTravelDistance *= FMath::Clamp(Hit.Time, 0.0f, 1.0f);
+        bBlockedByWall = Config.WallImpactRecoveryTime > 0.0f;
     }
 
+    const FVector ClippedEnd = ChargeStartLocation + LockedChargeDirection * ResolvedTravelDistance;
+    if (Config.WallImpactRecoveryTime > 0.0f && FindWorldWall(Monster, ChargeStartLocation, ClippedEnd, Hit))
+    {
+        ResolvedTravelDistance = FMath::Max(0.0f, ResolvedTravelDistance * Hit.Time - 1.0f);
+        bBlockedByWall = true;
+    }
     return ResolvedTravelDistance > FMath::Max(0.0f, Config.CompletionTolerance);
+}
+
+bool UASBossSpiderChargeAbility::FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
+    const FVector& End, FHitResult& OutHit) const
+{
+    const UWorld* World = Monster.GetWorld();
+    const UCapsuleComponent* Capsule = Monster.GetCapsuleComponent();
+    const UCharacterMovementComponent* Movement = Monster.GetCharacterMovement();
+    if (!World || !Capsule || !Movement || Start.Equals(End))
+    {
+        return false;
+    }
+
+    const float Radius = Capsule->GetScaledCapsuleRadius();
+    const float HalfHeight = FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - 5.0f);
+    const FVector Lift(0.0f, 0.0f, 6.0f);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(ArmoredSpiderChargeWall), false, &Monster);
+    const FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+    return World->SweepSingleByObjectType(OutHit, Start + Lift, End + Lift, FQuat::Identity, Objects,
+        FCollisionShape::MakeCapsule(Radius, HalfHeight), Query)
+        && !Movement->IsWalkable(OutHit);
 }
 
 void UASBossSpiderChargeAbility::ResolveEndOverlap(const FASBossSpiderChargeConfig& Config,
@@ -539,8 +595,13 @@ void UASBossSpiderChargeAbility::ResolveEndOverlap(const FASBossSpiderChargeConf
     }
 
     const FVector CandidateLocation = MonsterLocation + SeparationDirection * (RequiredDistance - CurrentDistance);
-    Monster.SetActorLocation(ProjectChargeLocationToGround(CandidateLocation, Config, Monster), false, nullptr,
-        ETeleportType::TeleportPhysics);
+    const FVector GroundedLocation = ProjectChargeLocationToGround(CandidateLocation, Config, Monster);
+    FHitResult WallHit;
+    if (Config.WallImpactRecoveryTime > 0.0f && FindWorldWall(Monster, MonsterLocation, GroundedLocation, WallHit))
+    {
+        return;
+    }
+    Monster.SetActorLocation(GroundedLocation, false, nullptr, ETeleportType::TeleportPhysics);
     Monster.ForceNetUpdate();
 }
 
@@ -556,9 +617,16 @@ FVector UASBossSpiderChargeAbility::ProjectChargeLocationToGround(const FVector&
     FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(BossSpiderChargeGround), false, &Monster);
     QueryParams.AddIgnoredActor(&Monster);
     FHitResult GroundHit;
-    const FVector TraceStart = CandidateLocation + FVector::UpVector * FMath::Max(0.0f, Config.GroundTraceStartHeight);
-    const FVector TraceEnd = CandidateLocation - FVector::UpVector * FMath::Max(1.0f, Config.GroundTraceDepth);
-    if (!World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, Config.GroundTraceChannel, QueryParams))
+    const bool bUseWorldCollision = Config.WallImpactRecoveryTime > 0.0f;
+    const float StartHeight = bUseWorldCollision ? 25.0f : FMath::Max(0.0f, Config.GroundTraceStartHeight);
+    const float TraceDepth = bUseWorldCollision ? 180.0f : FMath::Max(1.0f, Config.GroundTraceDepth);
+    const FVector TraceStart = CandidateLocation + FVector::UpVector * StartHeight;
+    const FVector TraceEnd = CandidateLocation - FVector::UpVector * TraceDepth;
+    const bool bFoundGround = bUseWorldCollision
+        ? World->LineTraceSingleByObjectType(GroundHit, TraceStart, TraceEnd,
+            FCollisionObjectQueryParams(ECC_WorldStatic), QueryParams)
+        : World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, Config.GroundTraceChannel, QueryParams);
+    if (!bFoundGround)
     {
         return CandidateLocation;
     }
@@ -615,7 +683,9 @@ void UASBossSpiderChargeAbility::SpawnChargeIndicator(const FASBossSpiderChargeC
         return;
     }
 
-    Indicator->InitializeRectangleIndicator(ResolvedTravelDistance, LaneWidth, Config.WindupTime);
+    const float TelegraphDuration = Config.WindupTime
+        + (Config.WallImpactRecoveryTime > 0.0f ? Config.MovementStartDelay : 0.0f);
+    Indicator->InitializeRectangleIndicator(ResolvedTravelDistance, LaneWidth, TelegraphDuration);
     Indicator->FinishSpawning(SpawnTransform);
     ActiveIndicator = Indicator;
 }
@@ -665,8 +735,33 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
     ImpactContext.Preset = Config.ImpactPreset;
     ImpactContext.HitLocation = Monster.GetActorLocation();
     ImpactContext.HitDirection = LockedChargeDirection;
-    const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(
-        Query, MakeArrayView(EffectSpecs), ImpactContext, &HitTargets);
+    FASCombatApplyResult Result;
+    if (Config.WallImpactRecoveryTime > 0.0f)
+    {
+        Query.Domain = EASCombatTargetDomain::ActorOnly;
+        const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+        const FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ArmoredSpiderChargeHit), false, &Monster);
+        for (AActor* Target : CombatTargets->FindActorTargets(Query))
+        {
+            FHitResult Obstruction;
+            if (!IsValid(Target) || HitTargets.ContainsActor(Target)
+                || World->LineTraceSingleByObjectType(Obstruction, Query.SearchOrigin,
+                    Target->GetActorLocation(), Walls, TraceParams))
+            {
+                continue;
+            }
+            if (UASCombatTargetSubsystem::ApplyEffectSpecsToActor(MakeArrayView(EffectSpecs), Target, ImpactContext) > 0)
+            {
+                HitTargets.AddActor(Target);
+                Result.ActorTargets.Add(Target);
+            }
+        }
+    }
+    else
+    {
+        Result = CombatTargets->ResolveAndApply(Query, MakeArrayView(EffectSpecs), ImpactContext, &HitTargets);
+    }
+
     for (AActor* HitActor : Result.ActorTargets)
     {
         if (IsValid(HitActor))
@@ -685,6 +780,7 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
             ExecuteChargeImpactPresentation(ImpactCueParameters);
 
             ApplyPlayerKnockback(*HitActor, Config);
+            OnChargeContact(HitActor);
         }
     }
 }

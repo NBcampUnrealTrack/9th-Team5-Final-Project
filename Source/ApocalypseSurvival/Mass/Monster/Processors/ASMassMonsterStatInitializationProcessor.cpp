@@ -7,7 +7,6 @@
 #include "Mass/Monster/Processors/ASMassMonsterMeleeAttackProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterNavigationProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterRangedAttackProcessor.h"
-#include "Mass/Monster/Processors/ASMassMonsterSuicideAttackProcessor.h"
 #include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
 #include "MassCommonTypes.h"
@@ -24,7 +23,6 @@ UASMassMonsterStatInitializationProcessor::UASMassMonsterStatInitializationProce
 	ExecutionOrder.ExecuteBefore.Add(UASMassMonsterMeleeAttackProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UASMassMonsterRangedAttackProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UASMassMonsterChargeAttackProcessor::StaticClass()->GetFName());
-	ExecutionOrder.ExecuteBefore.Add(UASMassMonsterSuicideAttackProcessor::StaticClass()->GetFName());
 	bRequiresGameThreadExecution = true;
 }
 

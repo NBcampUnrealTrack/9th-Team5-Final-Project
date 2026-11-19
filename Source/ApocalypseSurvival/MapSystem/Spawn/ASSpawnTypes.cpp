@@ -1,6 +1,72 @@
 ﻿#include "MapSystem/Spawn/ASSpawnTypes.h"
 
+#include "MapSystem/Spawn/ASSpawnPointTypes.h"
 #include "Math/RandomStream.h"
+
+TArray<ASSpawnRules::FASZoneChestPlacement> ASSpawnRules::PlanZoneChests(TConstArrayView<FASZoneChestRow> Rows,
+	TConstArrayView<FASZoneChestPointEntry> Points, int32 Danger, FRandomStream& Random)
+{
+	TMap<int32, TArray<const FASZoneChestPointEntry*>> Groups;
+	for (const FASZoneChestPointEntry& Point : Points)
+	{
+		if (Point.GroupId >= 1)
+		{
+			Groups.FindOrAdd(Point.GroupId).Add(&Point);
+		}
+	}
+	TArray<int32> GroupIds;
+	Groups.GetKeys(GroupIds);
+	GroupIds.Sort();
+
+	TArray<FASZoneChestPlacement> Placements;
+	for (int32 GroupId : GroupIds)
+	{
+		TArray<const FASZoneChestRow*> Candidates;
+		TArray<float> Weights;
+		for (const FASZoneChestRow& Row : Rows)
+		{
+			if (Row.GroupId == GroupId && IsDangerInRange(Danger, Row.MinDanger, Row.MaxDanger))
+			{
+				Candidates.Add(&Row);
+				Weights.Add(Row.Weight);
+			}
+		}
+		const int32 Selected = PickWeightedIndex(Weights, Random);
+		if (Selected == INDEX_NONE)
+		{
+			continue;
+		}
+		const FASZoneChestRow* Row = Candidates[Selected];
+		TArray<const FASZoneChestPointEntry*>& GroupPoints = Groups.FindChecked(GroupId);
+		const int32 Count = FMath::Clamp(Random.RandRange(Row->MinCount, Row->MaxCount), 0, GroupPoints.Num());
+		if (Count <= 0)
+		{
+			continue;
+		}
+		for (int32 Index = GroupPoints.Num() - 1; Index > 0; --Index)
+		{
+			GroupPoints.Swap(Index, Random.RandRange(0, Index));
+		}
+		FASZoneChestPlacement& Placement = Placements.AddDefaulted_GetRef();
+		Placement.Row = Row;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			// 월드 위치와 회전만 사용해 구역·지점 스케일을 제거한다.
+			const FTransform& Transform = GroupPoints[Index]->Transform;
+			Placement.Transforms.Emplace(Transform.GetRotation(), Transform.GetLocation());
+		}
+	}
+	return Placements;
+}
+
+bool ASSpawnRules::HasPlaceableChestGroup(TConstArrayView<FASZoneChestRow> Rows,
+	TConstArrayView<FASZoneChestPointEntry> Points)
+{
+	return Points.ContainsByPredicate([Rows](const FASZoneChestPointEntry& Point)
+	{
+		return Point.GroupId >= 1 && Rows.ContainsByPredicate([&Point](const FASZoneChestRow& Row) { return Row.GroupId == Point.GroupId; });
+	});
+}
 
 bool ASSpawnRules::IsDangerInRange(int32 Danger, int32 Min, int32 Max)
 {
@@ -78,17 +144,12 @@ int32 ASSpawnRules::WholeUnitsDue(double Accumulator)
 	return FMath::Max(0, FMath::FloorToInt(Accumulator + 1.0e-6));
 }
 
-TArray<int32> ASSpawnRules::AllocateWholeUnits(TConstArrayView<double> Accumulators)
+TArray<int32> ASSpawnRules::AllocateWholeUnits(TConstArrayView<double> Accumulators, int32 UnitCount)
 {
 	TArray<int32> Counts;
 	Counts.Init(0, Accumulators.Num());
 	TArray<double> Remaining(Accumulators.GetData(), Accumulators.Num());
-	double Sum = 0.0;
-	for (double Accumulator : Accumulators)
-	{
-		Sum += Accumulator;
-	}
-	for (int32 Due = WholeUnitsDue(Sum); Due > 0; --Due)
+	for (int32 Due = UnitCount; Due > 0 && !Remaining.IsEmpty(); --Due)
 	{
 		int32 Best = 0;
 		for (int32 Index = 1; Index < Remaining.Num(); ++Index)
@@ -102,4 +163,23 @@ TArray<int32> ASSpawnRules::AllocateWholeUnits(TConstArrayView<double> Accumulat
 		Remaining[Best] -= 1.0;
 	}
 	return Counts;
+}
+
+double ASSpawnRules::EstimateCampRespawnTime(double SpawnAt, double Now, bool bDay, double PhaseEnd,
+	double DayDuration, double NightDuration)
+{
+	double Start = Now;
+	double End = FMath::Max(PhaseEnd, Now);
+	// 낮/밤을 몇 번 넘기는 재등장 대기만 다루므로 단계 수를 제한한다.
+	for (int32 Step = 0; Step < 8; ++Step)
+	{
+		if (bDay && SpawnAt <= End)
+		{
+			return FMath::Max(SpawnAt, Start);
+		}
+		Start = End;
+		bDay = !bDay;
+		End = Start + FMath::Max(0.0, bDay ? DayDuration : NightDuration);
+	}
+	return FMath::Max(SpawnAt, Start);
 }

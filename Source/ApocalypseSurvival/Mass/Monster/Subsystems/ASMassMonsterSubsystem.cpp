@@ -14,12 +14,17 @@
 #include "MassSpawnerSubsystem.h"
 #include "MassSpawnerTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
-#include "Mass/Monster/TemporaryVisual/ASMassMonsterTemporaryVisualFragment.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
+#include "Core/Combat/ASElementStatusLibrary.h"
+#include "Core/Combat/ASCombatEvents.h"
+#include "Relics/ASRelicComponent.h"
 #include "StructUtils/StructView.h"
 #include "TimerManager.h"
 
@@ -28,7 +33,17 @@
 namespace
 {
 	constexpr int32 MaxMassMonsterSpawnBatchSize = 10000;
-	constexpr float TemporaryVisualHitFlashDuration = 0.12f;
+
+	void QueueModuleHitEvents(UWorld* World, AActor* Instigator, int32 Count, float Damage)
+	{
+		if (!World || !Instigator || Count <= 0) return;
+		World->GetTimerManager().SetTimerForNextTick([WeakInstigator = TWeakObjectPtr<AActor>(Instigator), Count, Damage]()
+		{
+			if (!WeakInstigator.IsValid()) return;
+			for (int32 Index = 0; Index < Count; ++Index)
+				ASCombatEvents::ReportDamageDealt(WeakInstigator.Get(), nullptr, Damage);
+		});
+	}
 
 	float GetPlayerDamageRevealSeconds(UWorld* World)
 	{
@@ -233,13 +248,6 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 		Behavior.State = EASMassMonsterState::Idle;
 		Behavior.WorldBehavior = WorldBehavior;
 
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Entity))
-		{
-			TemporaryVisual->SpawnWorldBehavior = WorldBehavior;
-			TemporaryVisual->HitFlashTimeRemaining = 0.0f;
-			TemporaryVisual->bHasAppliedState = false;
-		}
 	}
 
 	ManagedEntities.Append(SpawnedEntities);
@@ -787,7 +795,21 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 	// 진행 중인 패턴은 즉시 끝내고, 반응 종료 뒤에 AI가 현재 상황을 다시 판단하게 한다.
 	Combat->AttackState = EASMassMonsterAttackState::Ready;
 	Combat->PhaseEndTimeSeconds = 0.0;
-	Combat->bPrimaryEffectApplied = false;
+	if (FASMassMonsterMeleeRuntimeFragment* MeleeRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterMeleeRuntimeFragment>(Entity))
+	{
+		MeleeRuntime->LockedTarget = FASTargetHandle();
+	}
+	if (FASMassMonsterChargeRuntimeFragment* ChargeRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterChargeRuntimeFragment>(Entity))
+	{
+		ChargeRuntime->DistanceTraveled = 0.0f;
+	}
+	if (FASMassMonsterSummonRuntimeFragment* SummonRuntime =
+		EntityManager.GetFragmentDataPtr<FASMassMonsterSummonRuntimeFragment>(Entity))
+	{
+		SummonRuntime->LockedTarget = FASTargetHandle();
+	}
 }
 
 int32 UASMassMonsterSubsystem::ApplyDamageInRadius(
@@ -990,6 +1012,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 	{
 		FMassEntityHandle Entity;
 		float SegmentAlpha = 0.0f;
+		FVector Location = FVector::ZeroVector;
 	};
 
 	TGuardValue<bool> MutationGuard(bMutationInProgress, true);
@@ -1028,6 +1051,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 
 		FCandidate& Candidate = Candidates.AddDefaulted_GetRef();
 		Candidate.Entity = Entity;
+		Candidate.Location = Transform->GetTransform().GetLocation();
 		Candidate.SegmentAlpha = SegmentSizeSquared > SMALL_NUMBER
 			? FMath::Clamp(FVector::DotProduct(Location2D - Start2D, Segment) / SegmentSizeSquared, 0.0f, 1.0f)
 			: 0.0f;
@@ -1041,6 +1065,27 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 	FASTargetSnapshot InstigatorSnapshot;
 	const bool bHasInstigatorSnapshot = FindDamageInstigatorSnapshot(GetWorld(), DamageInstigator, InstigatorSnapshot);
 	const float RevealSeconds = GetPlayerDamageRevealSeconds(GetWorld());
+	// 8·9번 유물(거리 배율)은 대상마다 거리가 달라 여기서 개별 적용한다.
+	const UASRelicComponent* InstigatorRelics = UASRelicComponent::FindRelicComponent(DamageInstigator);
+	const int32 RelicDebugLevel = InstigatorRelics ? UASRelicComponent::GetDebugLevel() : 0;
+	int32 RelicBoostedHits = 0;
+	float RelicMinMultiplier = 0.0f;
+	float RelicMaxMultiplier = 0.0f;
+	auto TrackRelicDistance = [&](const float Multiplier, const FVector& Location, const FString& Breakdown)
+	{
+		if (RelicDebugLevel <= 0 || FMath::IsNearlyEqual(Multiplier, 1.0f))
+		{
+			return;
+		}
+		RelicMinMultiplier = RelicBoostedHits == 0 ? Multiplier : FMath::Min(RelicMinMultiplier, Multiplier);
+		RelicMaxMultiplier = RelicBoostedHits == 0 ? Multiplier : FMath::Max(RelicMaxMultiplier, Multiplier);
+		++RelicBoostedHits;
+		if (RelicDebugLevel >= 2)
+		{
+			InstigatorRelics->RelicLog(FString::Printf(TEXT("[피해-Mass 거리] %s: %.1f -> %.1f [%s]"),
+				*Location.ToCompactString(), Damage, Damage * Multiplier, *Breakdown), FColor::Yellow);
+		}
+	};
 	int32 DamagedCount = 0;
 	for (const FCandidate& Candidate : Candidates)
 	{
@@ -1058,16 +1103,27 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 			continue;
 		}
 
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - Damage);
+		// 유물 8·9번: 거리 배율
+		FString RelicBreakdown;
+		const float RelicDistanceMultiplier = InstigatorRelics
+			? InstigatorRelics->GetDistanceDamageMultiplier(Candidate.Location, RelicDebugLevel > 0 ? &RelicBreakdown : nullptr) : 1.0f;
+		TrackRelicDistance(RelicDistanceMultiplier, Candidate.Location, RelicBreakdown);
+
+		// 속성: 약점 배율 × 표식 배율
+		const UASCombatImpactSettings* ElementSettings = GetDefault<UASCombatImpactSettings>();
+		const float WeaknessMultiplier = ElementSettings
+			? ElementSettings->GetElementDamageMultiplier(ImpactContext.Element, Config->Element)
+			: 1.0f;
+		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
+			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Candidate.Entity, CurrentTime);
+		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Candidate.Entity))
-		{
-			TemporaryVisual->HitFlashTimeRemaining = TemporaryVisualHitFlashDuration;
-		}
 		if (Health->CurrentHealth > 0.0f)
 		{
-			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config, ImpactContext, CurrentTime);
+			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config,
+				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
+			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Candidate.Entity, ImpactContext.Element,
+				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
 		{
@@ -1096,6 +1152,12 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		InOutHitEntityIndices.Add(Candidate.Entity.Index);
 		++DamagedCount;
 	}
+	QueueModuleHitEvents(GetWorld(), DamageInstigator, DamagedCount, Damage);
+	if (RelicBoostedHits > 0)
+	{
+		InstigatorRelics->RelicLog(FString::Printf(TEXT("[피해-Mass 거리] 적중 %d마리 중 %d마리 거리 보정 x%.2f~x%.2f (기본 %.1f)"),
+			DamagedCount, RelicBoostedHits, RelicMinMultiplier, RelicMaxMultiplier, Damage), FColor::Yellow);
+	}
 	return DamagedCount;
 }
 
@@ -1121,6 +1183,27 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 	FASTargetSnapshot InstigatorSnapshot;
 	const bool bHasInstigatorSnapshot = FindDamageInstigatorSnapshot(GetWorld(), DamageInstigator, InstigatorSnapshot);
 	const float RevealSeconds = GetPlayerDamageRevealSeconds(GetWorld());
+	// 8·9번 유물(거리 배율)은 대상마다 거리가 달라 여기서 개별 적용한다.
+	const UASRelicComponent* InstigatorRelics = UASRelicComponent::FindRelicComponent(DamageInstigator);
+	const int32 RelicDebugLevel = InstigatorRelics ? UASRelicComponent::GetDebugLevel() : 0;
+	int32 RelicBoostedHits = 0;
+	float RelicMinMultiplier = 0.0f;
+	float RelicMaxMultiplier = 0.0f;
+	auto TrackRelicDistance = [&](const float Multiplier, const FVector& Location, const FString& Breakdown)
+	{
+		if (RelicDebugLevel <= 0 || FMath::IsNearlyEqual(Multiplier, 1.0f))
+		{
+			return;
+		}
+		RelicMinMultiplier = RelicBoostedHits == 0 ? Multiplier : FMath::Min(RelicMinMultiplier, Multiplier);
+		RelicMaxMultiplier = RelicBoostedHits == 0 ? Multiplier : FMath::Max(RelicMaxMultiplier, Multiplier);
+		++RelicBoostedHits;
+		if (RelicDebugLevel >= 2)
+		{
+			InstigatorRelics->RelicLog(FString::Printf(TEXT("[피해-Mass 거리] %s: %.1f -> %.1f [%s]"),
+				*Location.ToCompactString(), Damage, Damage * Multiplier, *Breakdown), FColor::Yellow);
+		}
+	};
 
 	int32 DamagedCount = 0;
 	for (const FMassEntityHandle Entity : ManagedEntities)
@@ -1140,16 +1223,28 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			continue;
 		}
 
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - Damage);
+		// 유물 8·9번: 거리 배율
+		FString RelicBreakdown;
+		const FVector RelicTargetLocation = Transform->GetTransform().GetLocation();
+		const float RelicDistanceMultiplier = InstigatorRelics
+			? InstigatorRelics->GetDistanceDamageMultiplier(RelicTargetLocation, RelicDebugLevel > 0 ? &RelicBreakdown : nullptr) : 1.0f;
+		TrackRelicDistance(RelicDistanceMultiplier, RelicTargetLocation, RelicBreakdown);
+
+		// 속성: 약점 배율 × 표식 배율
+		const UASCombatImpactSettings* ElementSettings = GetDefault<UASCombatImpactSettings>();
+		const float WeaknessMultiplier = ElementSettings
+			? ElementSettings->GetElementDamageMultiplier(ImpactContext.Element, Config->Element)
+			: 1.0f;
+		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
+			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Entity, CurrentTime);
+		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (FASMassMonsterTemporaryVisualFragment* TemporaryVisual =
-			EntityManager.GetFragmentDataPtr<FASMassMonsterTemporaryVisualFragment>(Entity))
-		{
-			TemporaryVisual->HitFlashTimeRemaining = TemporaryVisualHitFlashDuration;
-		}
 		if (Health->CurrentHealth > 0.0f)
 		{
-			ApplyImpactReactionToMonster(EntityManager, Entity, *Config, ImpactContext, CurrentTime);
+			ApplyImpactReactionToMonster(EntityManager, Entity, *Config,
+				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
+			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Entity, ImpactContext.Element,
+				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
 		{
@@ -1185,6 +1280,12 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 		{
 			break;
 		}
+	}
+	QueueModuleHitEvents(GetWorld(), DamageInstigator, DamagedCount, Damage);
+	if (RelicBoostedHits > 0)
+	{
+		InstigatorRelics->RelicLog(FString::Printf(TEXT("[피해-Mass 거리] 적중 %d마리 중 %d마리 거리 보정 x%.2f~x%.2f (기본 %.1f)"),
+			DamagedCount, RelicBoostedHits, RelicMinMultiplier, RelicMaxMultiplier, Damage), FColor::Yellow);
 	}
 	return DamagedCount;
 }
