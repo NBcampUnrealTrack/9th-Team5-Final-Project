@@ -20,6 +20,14 @@
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "InputCoreTypes.h"
+#include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "Components/CapsuleComponent.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Layout/SBox.h"
 #include "InputKeyEventArgs.h"
 #include "GAS/ASAbilitySystemComponent.h"
 #include "GAS/Abilities/ASGameplayAbility_CharacterPrimaryAttack.h"
@@ -47,6 +55,10 @@
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (HumanoidDistanceOverlay && GetLocalPlayer() && GetWorld()->GetGameViewport())
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef());
+	HumanoidDistanceText.Reset();
+	HumanoidDistanceOverlay.Reset();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
 		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
@@ -251,6 +263,12 @@ void AASPlayerController::SetupInputComponent()
 
 bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+#if !UE_BUILD_SHIPPING
+	if (IsLocalController() && Params.Event == IE_Pressed && (Params.Key == EKeys::Zero || Params.Key == EKeys::NumPadZero))
+	{
+		UpdateHumanoidDistance(true);
+	}
+#endif
 	if (bBossIntroInputBlocked) return true;
 	if (IsLocalController() && Params.Key == EKeys::L)
 	{
@@ -614,6 +632,13 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
+#if !UE_BUILD_SHIPPING
+	if (IsLocalController())
+	{
+		HumanoidDistanceRefresh -= DeltaTime;
+		if (HumanoidDistanceRefresh <= 0) { HumanoidDistanceRefresh = 0.1f; UpdateHumanoidDistance(false); }
+	}
+#endif
 	if (const ULocalPlayer* Local = GetLocalPlayer())
 		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
 	if (IsResultPhase())
@@ -1024,4 +1049,50 @@ void AASPlayerController::UpdateCameraEdgeScroll(const float DeltaTime)
 	}
 
 	CameraManager->AddPanInput(PanDirection, DeltaTime);
+}
+
+void AASPlayerController::UpdateHumanoidDistance(bool bRecord)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* CharacterPawn = Cast<ACharacter>(GetPawn());
+	const auto* Capsule = CharacterPawn ? CharacterPawn->GetCapsuleComponent() : nullptr;
+	AASMonsterCharacter* Boss = nullptr;
+	float Nearest = TNumericLimits<float>::Max();
+	if (Capsule)
+	{
+		for (TActorIterator<AASMonsterCharacter> It(GetWorld()); It; ++It)
+		{
+			const auto* Phase = It->FindComponentByClass<UASHumanoidBossPhaseComponent>();
+			if (!Phase || Phase->GetStage() == EASHumanoidBossStage::Dead) continue;
+			const float Squared = FVector::DistSquared2D(Capsule->GetComponentLocation(), It->GetCapsuleComponent()->GetComponentLocation());
+			if (Squared < Nearest) { Nearest = Squared; Boss = *It; }
+		}
+	}
+	FString Message;
+	if (Boss)
+	{
+		const FVector From = Capsule->GetComponentLocation();
+		const FVector To = Boss->GetCapsuleComponent()->GetComponentLocation();
+		Message = FString::Printf(TEXT("[BossDistance] Boss=%s Player=%s XY=%.2f m  3D=%.2f m"),
+			*Boss->GetName(), *CharacterPawn->GetName(), FVector::Dist2D(From, To) / 100, FVector::Dist(From, To) / 100);
+	}
+	else Message = TEXT("[BossDistance] No humanoid boss or player");
+	if (!HumanoidDistanceText && GetLocalPlayer() && GetWorld()->GetGameViewport())
+	{
+		HumanoidDistanceOverlay = SNew(SBox).HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(20, 180))
+			[SAssignNew(HumanoidDistanceText, STextBlock).ColorAndOpacity(FLinearColor::White)];
+		HumanoidDistanceOverlay->SetVisibility(EVisibility::HitTestInvisible);
+		GetWorld()->GetGameViewport()->AddViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef(), 100);
+	}
+	if (HumanoidDistanceText)
+	{
+		HumanoidDistanceText->SetText(FText::FromString(Message + TEXT("  [0: record]")));
+		HumanoidDistanceOverlay->SetVisibility(Boss ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+	if (bRecord)
+	{
+		UE_LOG(LogApocalypseSurvival, Display, TEXT("%s"), *Message);
+		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 100.0f, FColor::Yellow, Message);
+	}
+#endif
 }

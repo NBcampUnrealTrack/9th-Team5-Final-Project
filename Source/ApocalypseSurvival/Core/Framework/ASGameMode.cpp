@@ -38,6 +38,7 @@
 
 AASGameMode::AASGameMode()
 {
+	BossClassOverrides.Add(5, TSoftClassPtr<AASMonsterCharacter>(FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/BP_HumanoidBoss.BP_HumanoidBoss_C"))));
 	GameStateClass = AASGameState::StaticClass();
 	MapFlow = CreateDefaultSubobject<UASMapGameFlowComponent>(TEXT("MapFlow"));
 	VisionSetup = CreateDefaultSubobject<UASVisionSetupComponent>(TEXT("VisionSetup"));
@@ -74,6 +75,16 @@ float AASGameMode::GetNightDuration(int32 Day) const
 bool AASGameMode::IsBossDay(int32 Day) const
 {
 	return BossDays.Contains(Day);
+}
+
+TSoftClassPtr<AASMonsterCharacter> AASGameMode::GetBossClassForDay(int32 Day) const
+{
+	if (!IsBossDay(Day)) return {};
+	if (const auto* Override = BossClassOverrides.Find(Day); Override && !Override->IsNull())
+	{
+		return *Override;
+	}
+	return BossClass;
 }
 
 bool AASGameMode::IsFinalBossDay(int32 Day) const
@@ -235,7 +246,7 @@ void AASGameMode::StartNight()
 		}
 		if (bBossNight)
 		{
-			ActiveBoss = SpawnSubsystem->SpawnNightBoss(BossClass.LoadSynchronous());
+			ActiveBoss = SpawnSubsystem->SpawnNightBoss(GetBossClassForDay(Day).LoadSynchronous());
 			if (ActiveBoss)
 			{
 				ReportWaveSpawned(1);

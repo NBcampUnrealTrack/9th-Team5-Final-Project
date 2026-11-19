@@ -120,12 +120,16 @@ struct APOCALYPSESURVIVAL_API FASCombatApplyResult
  * 스킬과 무기가 Actor/GAS, Mass Entity 등 실제 대상 Backend를 직접 알지 않게 하는 공통 진입점.
  * 현재 Non-Actor Backend는 Mass 몬스터이며, 이후 다른 Backend가 생겨도 이 Subsystem 내부에서만 확장한다.
  */
+DECLARE_MULTICAST_DELEGATE_OneParam(FASNonTargetedSkillCommitted, const FASCombatTargetQuery&);
+
 UCLASS()
 class APOCALYPSESURVIVAL_API UASCombatTargetSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
+	/** Server-only notification after an untargeted damaging skill is committed. */
+	FASNonTargetedSkillCommitted OnNonTargetedSkillCommitted;
 	/** Preserve the caller's hit/lifetime logic while waiting for a writable Mass phase. */
 	bool DeferUntilMassIdle(FTimerHandle& PendingTimer, FTimerDelegate Callback);
 	void AddMassTickPrerequisites(FTickFunction& TickFunction);

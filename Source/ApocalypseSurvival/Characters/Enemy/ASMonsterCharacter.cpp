@@ -647,9 +647,9 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
     CombatComponent->Configure(MonsterDefinition->AttackRange, MonsterDefinition->AttackAbilityTag);
     TargetingComponent->Configure(MonsterDefinition->DetectionRadius, MonsterDefinition->LoseTargetRadius,
        MonsterDefinition->AggroDecayPerSecond);
-    if (MonsterDefinition->GrantedAbilities.IsEmpty())
+    if (MonsterDefinition->GrantedAbilities.IsEmpty() && !MonsterDefinition->PatternSet && MonsterDefinition->AttackPatterns.IsEmpty())
     {
-       UE_LOG(LogTemp, Warning, TEXT("[Monster] %s has no GrantedAbilities. Configure a monster attack Ability in its Definition."),
+       UE_LOG(LogTemp, Warning, TEXT("[Monster] %s has no GrantedAbilities or attack patterns. Configure an attack in its Definition."),
           *GetNameSafe(MonsterDefinition));
     }
 
