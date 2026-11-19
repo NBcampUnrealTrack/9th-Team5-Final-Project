@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "ASMapTypes.generated.h"
 
 namespace ASMap
@@ -124,6 +125,24 @@ struct APOCALYPSESURVIVAL_API FASCampMarkerState
 	{
 		return ZoneId == Other.ZoneId && CampId == Other.CampId && Location == Other.Location
 			&& RespawnServerTime == Other.RespawnServerTime;
+	}
+};
+
+/** 맵에 표시할 상자 하나. 서버가 쓰고 클라이언트는 발견한 상자만 그린다. 상자가 사라지면 목록에서도 빠진다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASLootChestMarkerState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	int32 ChestId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	bool operator==(const FASLootChestMarkerState& Other) const
+	{
+		return ChestId == Other.ChestId && Location == Other.Location;
 	}
 };
 

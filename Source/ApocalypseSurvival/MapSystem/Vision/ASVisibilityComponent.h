@@ -61,6 +61,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	EASMapMarkerType GetMarkerType() const { return MarkerType; }
 
+	/** 서버 전용. 자동으로 붙은 컴포넌트처럼 애셋에서 정할 수 없는 마커 종류를 바꾼다. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Vision")
+	void SetMarkerType(EASMapMarkerType NewMarkerType);
+
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	bool ShouldShowOnMap() const { return bShowOnMap && MarkerType != EASMapMarkerType::None; }
 
@@ -90,7 +94,7 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
 	bool bHideOwnerWhenNotVisible = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Replicated, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
 	EASMapMarkerType MarkerType = EASMapMarkerType::Enemy;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))

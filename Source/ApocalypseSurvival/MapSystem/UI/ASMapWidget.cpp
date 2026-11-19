@@ -597,7 +597,7 @@ int32 UASMapWidget::NativePaint(
 		View,
 		*Definition,
 		ColorAndOpacityTint,
-		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", 9),
+		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", 11),
 		bCanDrawCustomVerts,
 		bCanDrawCustomVerts ? FSlateApplication::Get().GetRenderer()->GetResourceHandle(SolidBrush) : FSlateResourceHandle()};
 	const FVector2D MapTopLeft = View.UVToLocal(FVector2D::ZeroVector);
@@ -678,10 +678,6 @@ void UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMapS
 	}
 	const FASZoneHudInfo& Info = ZoneHud->GetInfo();
 	const FVector2D LocalSize = FVector2D(Context.Geometry.GetLocalSize());
-	constexpr double Height = 22.0;
-	DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, FVector2D::ZeroVector, FVector2D(LocalSize.X, Height),
-		FLinearColor(0.0f, 0.0f, 0.0f, 0.7f) * Context.ColorAndOpacityTint);
-
 	const FText Name = Info.bInZone ? Info.DisplayName : LOCTEXT("MinimapHeaderOutside", "구역 밖");
 	const bool bMeasure = Context.bCanDrawCustomVerts;
 	const auto Measure = [&Context, bMeasure](const FText& Text)
@@ -690,6 +686,12 @@ void UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMapS
 			? FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Context.Font))
 			: FVector2D(80.0, 12.0);
 	};
+	const FVector2D NameSize = Measure(Name);
+	// 띠 높이는 글자 크기를 따라간다.
+	const double Height = FMath::Max(22.0, FMath::RoundToDouble(NameSize.Y + 8.0));
+	DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, FVector2D::ZeroVector, FVector2D(LocalSize.X, Height),
+		FLinearColor(0.0f, 0.0f, 0.0f, 0.7f) * Context.ColorAndOpacityTint);
+
 	double X = 4.0;
 	if (Info.bInZone)
 	{
@@ -720,7 +722,6 @@ void UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMapS
 			BadgePos + BadgeSize * 0.5, BadgeTextColor * Context.ColorAndOpacityTint);
 		X += BadgeSize.X + 5.0;
 	}
-	const FVector2D NameSize = Measure(Name);
 	DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, Name, Context.Font, NameSize,
 		FVector2D(X + NameSize.X * 0.5, Height * 0.5), FLinearColor::White * Context.ColorAndOpacityTint);
 }
