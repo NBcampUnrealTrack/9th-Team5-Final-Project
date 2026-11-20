@@ -27,6 +27,10 @@ struct APOCALYPSESURVIVAL_API FASModuleBalanceRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Module")
 	EASModuleCategory Category = EASModuleCategory::Attack;
 
+	/** Internal performance tier used for story-gated reward rolls. */
+	UPROPERTY(EditAnywhere, Category = "Module", meta = (ClampMin = "1", ClampMax = "4"))
+	int32 PerformanceTier = 1;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Core")
 	EASModuleStat CoreStat = EASModuleStat::None;
 

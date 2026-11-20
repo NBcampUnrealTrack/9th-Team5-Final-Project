@@ -146,19 +146,20 @@ bool UASModuleSettings::ValidateConfiguration(FString& OutError) const
 		}
 		RedirectSources.Add(Redirect.OldId);
 	}
-	TMap<FName, FName> CoreOwners;
+	TMap<TPair<FName, int32>, FName> CoreOwners;
 	for (const auto& Pair : Modules->GetRowMap())
 	{
 		TArray<FASResolvedModuleOption> Pool;
 		if (!ResolveOptionPool(Pair.Key, Pool, OutError)) return false;
-		const FName Core = FindModule(Pair.Key, OutError)->GetCoreEffectIdentity();
-		if (const FName* Existing = CoreOwners.Find(Core))
+		const FASModuleBalanceRow* Module = FindModule(Pair.Key, OutError);
+		const TPair<FName, int32> CoreAndTier(Module->GetCoreEffectIdentity(), Module->PerformanceTier);
+		if (const FName* Existing = CoreOwners.Find(CoreAndTier))
 		{
-			OutError = FString::Printf(TEXT("Modules %s and %s share core effect %s. Keep one row and redirect the retired ID."),
-				*Existing->ToString(), *Pair.Key.ToString(), *Core.ToString());
+			OutError = FString::Printf(TEXT("Modules %s and %s share core effect %s in tier %d. Keep one row per tier."),
+				*Existing->ToString(), *Pair.Key.ToString(), *CoreAndTier.Key.ToString(), CoreAndTier.Value);
 			return false;
 		}
-		CoreOwners.Add(Core, Pair.Key);
+		CoreOwners.Add(CoreAndTier, Pair.Key);
 		if (!ValidateOptionCountWeights(Pool.Num(), Total, OutError))
 		{
 			OutError = FString::Printf(TEXT("Module %s: %s"), *Pair.Key.ToString(), *OutError);

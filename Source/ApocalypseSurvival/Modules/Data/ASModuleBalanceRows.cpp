@@ -19,6 +19,11 @@ FName FASModuleBalanceRow::GetCoreEffectIdentity() const
 bool FASModuleBalanceRow::Validate(FString& OutError) const
 {
 	OutError.Reset();
+	if (PerformanceTier < 1 || PerformanceTier > 4)
+	{
+		OutError = TEXT("Module performance tier must be between 1 and 4.");
+		return false;
+	}
 	if (!FMath::IsFinite(CoreValue) || static_cast<uint8>(Category) > static_cast<uint8>(EASModuleCategory::Utility)
 		|| static_cast<uint8>(ValueMode) > static_cast<uint8>(EASModuleValueMode::PercentOfBase)
 		|| static_cast<uint8>(CoreStat) > static_cast<uint8>(EASModuleStat::DamageReduction))
