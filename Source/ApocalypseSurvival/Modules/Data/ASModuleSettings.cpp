@@ -14,7 +14,6 @@ const T* FindEquipmentRow(const TSoftObjectPtr<UDataTable>& Reference, FName Id,
 	}
 	const T* Row = Id.IsNone() ? nullptr : Table->FindRow<T>(Id, TEXT("Modules"), false);
 	if (!Row) OutError = FString::Printf(TEXT("Missing equipment row: %s"), *Id.ToString());
-	else if (!Row->Validate(OutError)) return nullptr;
 	return Row;
 }
 }
@@ -32,7 +31,8 @@ const FASModuleBalanceRow* UASModuleSettings::FindModule(FName ModuleId, FString
 		OutError = FString::Printf(TEXT("Invalid or cyclic module ID redirect: %s"), *ModuleId.ToString());
 		return nullptr;
 	}
-	return FindEquipmentRow<FASModuleBalanceRow>(ModuleBalanceTable, Resolved, OutError);
+	const FASModuleBalanceRow* Row = FindEquipmentRow<FASModuleBalanceRow>(ModuleBalanceTable, Resolved, OutError);
+	return Row && Row->Validate(OutError) ? Row : nullptr;
 }
 
 FName UASModuleSettings::ResolveModuleId(FName ModuleId) const
@@ -50,6 +50,13 @@ FName UASModuleSettings::ResolveModuleId(FName ModuleId) const
 
 const FASModuleOptionBalanceRow* UASModuleSettings::FindOption(FName OptionId, FString& OutError) const
 {
+	const FASModuleOptionBalanceRow* Row = FindOptionDefinition(OptionId, OutError);
+	return Row && Row->Validate(OutError) ? Row : nullptr;
+}
+
+const FASModuleOptionBalanceRow* UASModuleSettings::FindOptionDefinition(FName OptionId, FString& OutError) const
+{
+	if (const FName* CurrentId = OptionIdRedirects.Find(OptionId)) OptionId = *CurrentId;
 	return FindEquipmentRow<FASModuleOptionBalanceRow>(OptionBalanceTable, OptionId, OutError);
 }
 
@@ -57,6 +64,11 @@ bool UASModuleSettings::ResolveOptionStat(const FASModuleOptionRoll& Roll, EASMo
 {
 	OutError.Reset();
 	OutStat = Roll.Stat;
+	if (Roll.OptionId.IsNone() || !FMath::IsFinite(Roll.Value))
+	{
+		OutError = TEXT("The saved option ID or value is invalid.");
+		return false;
+	}
 	if (static_cast<uint8>(Roll.ValueMode) > static_cast<uint8>(EASModuleValueMode::PercentOfBase))
 	{
 		OutError = TEXT("The saved option value mode is invalid.");
@@ -64,15 +76,57 @@ bool UASModuleSettings::ResolveOptionStat(const FASModuleOptionRoll& Roll, EASMo
 	}
 	if (OutStat == EASModuleStat::None)
 	{
-		const FASModuleOptionBalanceRow* Option = FindOption(Roll.OptionId, OutError);
+		// Old profiles only need the stat mapping, even if a new drop rule is temporarily invalid.
+		const FASModuleOptionBalanceRow* Option = FindOptionDefinition(Roll.OptionId, OutError);
 		if (!Option) return false;
 		OutStat = Option->Stat;
 	}
-	if (static_cast<uint8>(OutStat) > static_cast<uint8>(EASModuleStat::DamageReduction))
+	if (OutStat == EASModuleStat::None || static_cast<uint8>(OutStat) > static_cast<uint8>(EASModuleStat::DamageReduction))
 	{
 		OutError = TEXT("The saved option stat is invalid.");
 		return false;
 	}
+	return true;
+}
+
+bool UASModuleSettings::ResolveOptionBalanceRule(const FASModuleOptionRoll& Roll, FASResolvedModuleOption& OutRule,
+	FString& OutError) const
+{
+	EASModuleStat Stat;
+	if (!ResolveOptionStat(Roll, Stat, OutError)) return false;
+	const FName* Redirect = OptionIdRedirects.Find(Roll.OptionId);
+	const FName CurrentId = Redirect ? *Redirect : Roll.OptionId;
+	const UDataTable* Table = OptionBalanceTable.LoadSynchronous();
+	if (!Table || Table->GetRowStruct() != FASModuleOptionBalanceRow::StaticStruct())
+	{
+		OutError = TEXT("Configure the module option table before upgrading the profile.");
+		return false;
+	}
+	const FASModuleOptionBalanceRow* Rule = Table->FindRow<FASModuleOptionBalanceRow>(CurrentId, TEXT("Option balance upgrade"), false);
+	FName RuleId = CurrentId;
+	if (!Rule || Rule->Stat != Stat)
+	{
+		Rule = nullptr;
+		for (const auto& Entry : Table->GetRowMap())
+		{
+			const auto* Candidate = reinterpret_cast<const FASModuleOptionBalanceRow*>(Entry.Value);
+			if (Candidate->Stat != Stat || Candidate->Weight <= 0.0f) continue;
+			if (Rule)
+			{
+				OutError = FString::Printf(TEXT("Saved option %s matches more than one current balance rule."), *Roll.OptionId.ToString());
+				return false;
+			}
+			Rule = Candidate;
+			RuleId = Entry.Key;
+		}
+	}
+	if (!Rule)
+	{
+		OutError = FString::Printf(TEXT("Saved option %s has no current balance rule."), *Roll.OptionId.ToString());
+		return false;
+	}
+	if (!Rule->Validate(OutError)) return false;
+	OutRule = {RuleId, *Rule};
 	return true;
 }
 
@@ -110,8 +164,9 @@ bool UASModuleSettings::ResolveOptionPool(FName ModuleId, TArray<FASResolvedModu
 bool UASModuleSettings::ValidateConfiguration(FString& OutError) const
 {
 	OutError.Reset();
+	if (OptionBalanceVersion < 1) { OutError = TEXT("Set a positive module option balance version."); return false; }
 	double Total = 0.0;
-	if (!ValidateOptionCountWeights(3, Total, OutError)) return false;
+	if (!ValidateOptionCountWeights(1, Total, OutError)) return false;
 	if (!FMath::IsFinite(MaxOptionRatio) || MaxOptionRatio < 0.0f || MaxOptionRatio > 0.1f)
 	{
 		OutError = TEXT("Module option ratio cap must be between zero and 0.1.");
@@ -126,6 +181,14 @@ bool UASModuleSettings::ValidateConfiguration(FString& OutError) const
 		return false;
 	}
 	for (const auto& Pair : Options->GetRowMap()) if (!FindOption(Pair.Key, OutError)) return false;
+	for (const auto& Redirect : OptionIdRedirects)
+	{
+		if (Redirect.Key.IsNone() || Options->GetRowMap().Contains(Redirect.Key) || !Options->GetRowMap().Contains(Redirect.Value))
+		{
+			OutError = FString::Printf(TEXT("Option redirect %s must map a removed ID directly to an active row."), *Redirect.Key.ToString());
+			return false;
+		}
+	}
 	for (FName Retired : RetiredModuleIds)
 	{
 		if (Retired.IsNone() || Modules->GetRowMap().Contains(Retired))
@@ -178,7 +241,11 @@ bool UASModuleSettings::ValidateOptionCountWeights(int32 AvailableOptionCount, d
 	{
 		const float Weight = OptionCountWeights[Index];
 		if (!FMath::IsFinite(Weight) || Weight < 0.0f) { OutError = TEXT("Option-count weights must be finite and non-negative."); return false; }
-		if (Weight > 0.0f && Index > AvailableOptionCount) { OutError = TEXT("Option-count weights request more options than the module pool can provide."); return false; }
+		if (Weight > 0.0f && Index > 0 && AvailableOptionCount == 0)
+		{
+			OutError = TEXT("Positive option counts require at least one enabled option in the module pool.");
+			return false;
+		}
 		OutTotal += Weight;
 	}
 	if (OutTotal <= 0.0) { OutError = TEXT("At least one option-count weight must be positive."); return false; }
@@ -207,17 +274,10 @@ bool UASModuleSettings::ResolveInstanceLoadout(const TArray<FASModuleInstanceDat
 			OutError = TEXT("The same module instance or core effect cannot occupy multiple slots.");
 			return false;
 		}
-		TSet<FName> SeenOptions;
 		for (const FASModuleOptionRoll& Roll : Instance.Options)
 		{
 			EASModuleStat Stat;
-			if (Roll.OptionId.IsNone() || SeenOptions.Contains(Roll.OptionId) || !FMath::IsFinite(Roll.Value))
-			{
-				OutError = TEXT("A module has a duplicate option or an invalid rolled value.");
-				return false;
-			}
 			if (!ResolveOptionStat(Roll, Stat, OutError)) return false;
-			SeenOptions.Add(Roll.OptionId);
 		}
 		SeenInstances.Add(Instance.InstanceId);
 		SeenCoreEffects.Add(CoreId);
@@ -231,13 +291,13 @@ bool UASModuleSettings::GenerateInstance(FName ModuleId, int32 OptionCount, FRan
 	if (OptionCount < 0 || OptionCount > 3) { OutError = TEXT("Option count must be between zero and three."); return false; }
 	TArray<FASResolvedModuleOption> Available;
 	if (!ResolveOptionPool(ModuleId, Available, OutError)) return false;
-	if (OptionCount > Available.Num()) { OutError = TEXT("Requested more options than the enabled unique option pool contains."); return false; }
+	if (OptionCount > 0 && Available.IsEmpty()) { OutError = TEXT("The module has no enabled options to roll."); return false; }
+	double TotalWeight = 0.0;
+	for (const FASResolvedModuleOption& Option : Available) TotalWeight += Option.Data.Weight;
 	FASModuleInstanceData Result;
 	Result.InstanceId = FGuid::NewGuid(); Result.ModuleId = ResolveModuleId(ModuleId);
 	for (int32 Index = 0; Index < OptionCount; ++Index)
 	{
-		double TotalWeight = 0.0;
-		for (const FASResolvedModuleOption& Option : Available) TotalWeight += Option.Data.Weight;
 		double Pick = Random.FRand() * TotalWeight;
 		int32 ChosenIndex = Available.Num() - 1;
 		for (int32 Candidate = 0; Candidate < Available.Num(); ++Candidate)
@@ -250,9 +310,7 @@ bool UASModuleSettings::GenerateInstance(FName ModuleId, int32 OptionCount, FRan
 		Roll.OptionId = Chosen.OptionId;
 		Roll.Stat = Chosen.Data.Stat;
 		Roll.ValueMode = Chosen.Data.ValueMode;
-		const double Alpha = Random.FRand();
-		Roll.Value = static_cast<float>((1.0 - Alpha) * Chosen.Data.MinValue + Alpha * Chosen.Data.MaxValue);
-		Available.RemoveAt(ChosenIndex);
+		Roll.Value = Chosen.Data.RollValue(Random);
 	}
 	OutInstance = MoveTemp(Result);
 	return true;

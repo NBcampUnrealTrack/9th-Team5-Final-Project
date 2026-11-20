@@ -56,10 +56,10 @@ FASModulePresentation ASModulePresentation::BuildWithAbilitySystem(const FASModu
 	{
 		const auto& Option = Instance.Options[Effective.RollIndex];
 		const auto* Data = Settings->FindOption(Option.OptionId, Error);
-		FText Label = Data ? Data->DisplayName : FText::FromName(Option.OptionId);
 		const EASModuleStat Stat = Effective.Stat;
+		FText Label = Data && Data->Stat == Stat ? Data->DisplayName : FText::GetEmpty();
 		if (Label.IsEmpty() || Label.ToString() == StaticEnum<EASModuleStat>()->GetNameStringByValue(static_cast<int64>(Stat)))
-			if (const FText Friendly = StatLabel(Stat); !Friendly.IsEmpty()) Label = Friendly;
+			Label = StatLabel(Stat);
 		const FText Value = Stat == EASModuleStat::DamageReduction
 			? FText::AsNumber(Effective.Ratio * 100.0f, &NumberFormat) : FText::AsPercent(Effective.Ratio, &NumberFormat);
 		Result.Options.Add(FText::Format(Effective.Ratio >= 0

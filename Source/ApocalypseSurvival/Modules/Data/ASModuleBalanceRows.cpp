@@ -79,6 +79,34 @@ bool FASModuleBalanceRow::Validate(FString& OutError) const
 	return true;
 }
 
+float FASModuleOptionBalanceRow::RollValue(FRandomStream& Random) const
+{
+	if (ValueStep == 0.0f)
+	{
+		const double Alpha = Random.FRand();
+		return static_cast<float>((1.0 - Alpha) * MinValue + Alpha * MaxValue);
+	}
+
+	int32 MinIndex = 0;
+	int32 MaxIndex = FMath::RoundToInt((static_cast<double>(MaxValue) - MinValue) / ValueStep);
+	if (UpperBandChance > 0.0f)
+	{
+		const int32 UpperBandIndex = FMath::RoundToInt((static_cast<double>(UpperBandMinValue) - MinValue) / ValueStep);
+		if (Random.FRand() < UpperBandChance) MinIndex = UpperBandIndex;
+		else MaxIndex = UpperBandIndex - 1;
+	}
+	const int32 Index = Random.RandRange(MinIndex, MaxIndex);
+	return FMath::Min(MaxValue, static_cast<float>(MinValue + static_cast<double>(ValueStep) * Index));
+}
+
+float FASModuleOptionBalanceRow::SnapValue(double Value) const
+{
+	Value = FMath::Clamp(Value, static_cast<double>(MinValue), static_cast<double>(MaxValue));
+	if (ValueStep <= 0.0f) return static_cast<float>(Value);
+	const double Index = FMath::RoundToDouble((Value - MinValue) / ValueStep);
+	return FMath::Min(MaxValue, static_cast<float>(MinValue + static_cast<double>(ValueStep) * Index));
+}
+
 bool FASModuleOptionBalanceRow::Validate(FString& OutError) const
 {
 	OutError.Reset();
@@ -89,6 +117,25 @@ bool FASModuleOptionBalanceRow::Validate(FString& OutError) const
 		|| !FMath::IsFinite(Weight) || Weight < 0.0f)
 	{
 		OutError = TEXT("Option requires a stat, finite MinValue <= MaxValue, and a finite non-negative Weight.");
+		return false;
+	}
+	if (!FMath::IsFinite(ValueStep) || ValueStep < 0.0f || !FMath::IsFinite(UpperBandChance)
+		|| UpperBandChance < 0.0f || UpperBandChance > 1.0f || !FMath::IsFinite(UpperBandMinValue))
+	{
+		OutError = TEXT("Option value steps and upper band probability are invalid.");
+		return false;
+	}
+	const auto IsAlignedStep = [this](float Value)
+	{
+		if (ValueStep <= 0.0f) return false;
+		const double Steps = (static_cast<double>(Value) - MinValue) / ValueStep;
+		const double Rounded = FMath::RoundToDouble(Steps);
+		return Rounded >= 1.0 && Rounded <= MAX_int32 - 1 && FMath::IsNearlyEqual(Steps, Rounded, 1e-4);
+	};
+	if ((ValueStep > 0.0f && MaxValue > MinValue && !IsAlignedStep(MaxValue)) || (UpperBandChance > 0.0f
+		&& (UpperBandMinValue <= MinValue || UpperBandMinValue > MaxValue || !IsAlignedStep(UpperBandMinValue))))
+	{
+		OutError = TEXT("Option maximum and upper band minimum must align with the steps from the minimum.");
 		return false;
 	}
 	return true;

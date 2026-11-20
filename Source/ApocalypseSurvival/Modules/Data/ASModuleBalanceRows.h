@@ -85,6 +85,18 @@ struct APOCALYPSESURVIVAL_API FASModuleOptionBalanceRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option")
 	float MaxValue = 1.0f;
 
+	/** Zero uses a continuous range. Positive values roll in steps from MinValue. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option", meta = (ClampMin = "0"))
+	float ValueStep = 0.0f;
+
+	/** If enabled, this is the first step in the upper band. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option")
+	float UpperBandMinValue = 0.0f;
+
+	/** Probability of choosing the upper band. Zero rolls uniformly over the full range. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option", meta = (ClampMin = "0", ClampMax = "1"))
+	float UpperBandChance = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option")
 	EASModuleValueMode ValueMode = EASModuleValueMode::Flat;
 
@@ -92,6 +104,8 @@ struct APOCALYPSESURVIVAL_API FASModuleOptionBalanceRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Option", meta = (ClampMin = "0"))
 	float Weight = 1.0f;
 
+	float RollValue(FRandomStream& Random) const;
+	float SnapValue(double Value) const;
 	bool Validate(FString& OutError) const;
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
