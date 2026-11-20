@@ -3,7 +3,6 @@
 #include "Characters/Enemy/AI/StateTree/ASMonsterStateTreeTags.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
-#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
@@ -18,6 +17,23 @@
 #include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogASMonsterAI, Log, All);
+
+namespace
+{
+    /** Read from the definition so it is available before the combat component is configured. */
+    const FASMonsterPatternBehavior& GetPatternBehavior(const AASMonsterCharacter& Monster)
+    {
+       static const FASMonsterPatternBehavior DefaultBehavior;
+       const UASMonsterDefinition* Definition = Monster.GetMonsterDefinition();
+       const UASMonsterPatternSet* PatternSet = Definition ? Definition->PatternSet.Get() : nullptr;
+       return PatternSet ? PatternSet->Behavior : DefaultBehavior;
+    }
+
+    bool UsesUnrestrictedBossTargeting(const AASMonsterCharacter& Monster)
+    {
+       return GetPatternBehavior(Monster).bIgnoreTargetingDistance;
+    }
+}
 
 AASMonsterAIController::AASMonsterAIController()
 {
@@ -274,9 +290,17 @@ void AASMonsterAIController::UpdateAggroAndMovement()
        return;
     }
 
-    // 낮에는 필드 스폰 몬스터만 일반 탐지 거리에서 반응한다.
-    // 단, 밤에 한 번이라도 추격했던 몬스터는 사망 전까지 전장에 남는다.
-    if (!bNightAggressive && !bContinueTrackingNightTarget && !Monster->CanAggroDuringDay())
+    // Once engaged, these bosses retain pursuit even if no pattern is currently in range.
+    if (GetPatternBehavior(*Monster).bRetainPursuitOnceEngaged && Targeting->HasValidTarget())
+    {
+       bContinueTrackingNightTarget = true;
+       bReturningToSpawn = false;
+    }
+
+    // 보스는 배치 스폰이나 준비·낮 시간에도 살아 있는 플레이어를 거리 제한 없이 찾는다.
+    const bool bIgnoreTargetingDistance = bNightAggressive || bContinueTrackingNightTarget
+       || UsesUnrestrictedBossTargeting(*Monster);
+    if (!bIgnoreTargetingDistance && !Monster->CanAggroDuringDay())
     {
        Targeting->ClearTarget();
        StopStateTree(TEXT("DayIdle"));
@@ -287,9 +311,7 @@ void AASMonsterAIController::UpdateAggroAndMovement()
     }
 
     // 낮 필드 몬스터는 홈에서 LeashRadius를 넘으면 즉시 전투를 끊고 귀환한다.
-    // 밤에는 거리 제한 추격 규칙이 우선이므로 귀환시키지 않는다.
-    if (!bNightAggressive && !bContinueTrackingNightTarget
-       && (bReturningToSpawn || Monster->IsOutsideSpawnLeash()))
+    if (!bIgnoreTargetingDistance && (bReturningToSpawn || Monster->IsOutsideSpawnLeash()))
     {
        if (UpdateReturnToSpawn(*Monster, *Targeting))
        {
@@ -297,7 +319,7 @@ void AASMonsterAIController::UpdateAggroAndMovement()
        }
     }
 
-    if (!bNightAggressive && !bContinueTrackingNightTarget)
+    if (!bIgnoreTargetingDistance)
     {
        Targeting->UpdateAggro(AggroUpdateInterval);
     }
@@ -315,32 +337,20 @@ void AASMonsterAIController::UpdateAggroAndMovement()
     // StopMovement는 PathFollowing만 중단하며, 돌진 Ability의 Root Motion 이동은 Ability 쪽에서 계속 제어한다.
     if (const UASMonsterCombatComponent* Combat = Monster->GetCombatComponent(); Combat && Combat->IsPatternAttackActive())
     {
-       if (!Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>()) StopMovement();
+       if (!GetPatternBehavior(*Monster).bAbilityOwnsPatternMovement) StopMovement();
        MoveTarget.Reset();
        return;
     }
 
-    bool bHasTarget = false;
-    if (bNightAggressive)
-    {
-       bHasTarget = Targeting->ValidateTarget(true) || Targeting->AcquireTargetAnywhere();
-    }
-    else if (bContinueTrackingNightTarget)
-    {
-       // 기존 타깃이 죽거나 Pawn이 교체되어도 홈으로 돌아가지 않고, 다른 살아 있는 플레이어를 계속 찾는다.
-       bHasTarget = Targeting->ValidateTarget(true) || Targeting->AcquireTargetAnywhere();
-    }
-    else
-    {
-       bHasTarget = Targeting->ValidateTarget() || Targeting->AcquireTarget();
-    }
+    const bool bHasTarget = Targeting->ValidateTarget(bIgnoreTargetingDistance)
+       || (bIgnoreTargetingDistance ? Targeting->AcquireTargetAnywhere() : Targeting->AcquireTarget());
 
     AActor* Target = bHasTarget ? Targeting->GetTargetActor() : nullptr;
     if (!IsValid(Target))
     {
        StateTreeTarget.Reset();
        // 플레이어가 추적 해제 거리 밖으로 먼저 빠진 경우에도 전투를 끝내고 홈으로 복귀한다.
-       if (!bNightAggressive && !bContinueTrackingNightTarget && bHasEngagedDayTarget && Monster->HasSpawnHome()
+       if (!bIgnoreTargetingDistance && bHasEngagedDayTarget && Monster->HasSpawnHome()
           && FVector::Dist2D(Monster->GetActorLocation(), Monster->GetSpawnHomeLocation()) > Monster->GetReturnAcceptanceRadius())
        {
           UpdateReturnToSpawn(*Monster, *Targeting);
@@ -359,7 +369,7 @@ void AASMonsterAIController::UpdateAggroAndMovement()
        // 밤에 실제 플레이어를 한 번이라도 찾은 순간부터 이 몬스터의 홈 복귀는 영구적으로 비활성화한다.
        bContinueTrackingNightTarget = true;
     }
-    else if (!bContinueTrackingNightTarget)
+    else if (!bIgnoreTargetingDistance)
     {
        bHasEngagedDayTarget = true;
     }
@@ -463,7 +473,7 @@ void AASMonsterAIController::HandleNightEnded(int32 Day)
           // 밤에 이미 추격했거나, 종료 직전에 타깃을 잡고 있으면 이후 낮에도 홈 복귀 없이 추적한다.
           bContinueTrackingNightTarget = bContinueTrackingNightTarget || Targeting->ValidateTarget(true);
           bHasEngagedDayTarget = false;
-          if (bContinueTrackingNightTarget)
+          if (bContinueTrackingNightTarget || UsesUnrestrictedBossTargeting(*Monster))
           {
              UpdateAggroAndMovement();
              return;

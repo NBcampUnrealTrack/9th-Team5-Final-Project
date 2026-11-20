@@ -231,6 +231,7 @@ protected:
 	// 단계 진행
 	void StartDay(int32 Day);
 	void StartNight();
+	void TrySpawnNightBoss();
 	void OnDayTimeUp();
 	void OnNightTimeUp();
 	void EndGame(bool bVictory);
@@ -265,6 +266,7 @@ protected:
 	AASGameState* GetASGameState() const;
 	
 	FTimerHandle PhaseTimerHandle;
+	FTimerHandle BossSpawnRetryHandle;
 
 private:
 	// 서 있는 플레이어(살아 있고 쓰러지지 않음)가 한 명도 없으면 패배

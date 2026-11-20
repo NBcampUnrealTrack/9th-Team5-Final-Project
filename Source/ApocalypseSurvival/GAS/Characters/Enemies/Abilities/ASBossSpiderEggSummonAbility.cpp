@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/BossSpider/ASBossSpiderEgg.h"
+#include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Player/ASPlayerCharacter.h"
@@ -37,12 +38,14 @@ void UASBossSpiderEggSummonAbility::ActivateAbility(const FGameplayAbilitySpecHa
     }
 
     AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+    const UASMonsterCombatComponent* Combat = Monster ? Monster->GetCombatComponent() : nullptr;
     const UASMonsterTargetingComponent* Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
     AActor* Target = Targeting ? Targeting->GetTargetActor() : nullptr;
     FASBossSpiderEggSummonConfig ConfigSnapshot;
     FASMonsterPatternEntry PatternSnapshot;
-    if (!IsValid(Monster) || !IsValid(Target)
+    if (!IsValid(Monster) || !IsValid(Combat) || !IsValid(Target)
         || !ResolveEggSummonConfig(ConfigSnapshot, PatternSnapshot)
+        || !PatternSnapshot.IsOwnerHealthInRange(Combat->GetHealthPercent())
         || !ConfigSnapshot.EggActorClass || !ConfigSnapshot.EliteMinionClass
         || !IsTargetInActivationRange(*Monster, *Target, PatternSnapshot))
     {

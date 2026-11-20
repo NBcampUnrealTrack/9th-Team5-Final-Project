@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "ASMapTypes.generated.h"
 
 namespace ASMap
@@ -54,10 +55,15 @@ struct APOCALYPSESURVIVAL_API FASZoneRuntimeState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	int32 DangerLevel = ASMap::MinDangerLevel;
 
+	/** 다음 낮 시작에 위험도가 1 오를 구역. 밤 시작에 추첨한다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bDangerRisePending = false;
+
 	bool operator==(const FASZoneRuntimeState& Other) const
 	{
 		return ZoneId == Other.ZoneId
-			&& DangerLevel == Other.DangerLevel;
+			&& DangerLevel == Other.DangerLevel
+			&& bDangerRisePending == Other.bDangerRisePending;
 	}
 
 	bool operator!=(const FASZoneRuntimeState& Other) const { return !(*this == Other); }
@@ -119,6 +125,24 @@ struct APOCALYPSESURVIVAL_API FASCampMarkerState
 	{
 		return ZoneId == Other.ZoneId && CampId == Other.CampId && Location == Other.Location
 			&& RespawnServerTime == Other.RespawnServerTime;
+	}
+};
+
+/** 맵에 표시할 상자 하나. 서버가 쓰고 클라이언트는 발견한 상자만 그린다. 상자가 사라지면 목록에서도 빠진다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASLootChestMarkerState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	int32 ChestId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	bool operator==(const FASLootChestMarkerState& Other) const
+	{
+		return ChestId == Other.ChestId && Location == Other.Location;
 	}
 };
 

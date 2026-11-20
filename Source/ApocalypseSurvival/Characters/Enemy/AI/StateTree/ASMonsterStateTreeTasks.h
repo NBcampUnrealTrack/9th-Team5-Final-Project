@@ -182,8 +182,10 @@ struct APOCALYPSESURVIVAL_API FASEliteSelectPatternTask : public FStateTreeTaskC
 	FASEliteSelectPatternTask()
 	{
 		bShouldCallTick = false;
+		#if WITH_EDITORONLY_DATA
 		bConsideredForCompletion = false;
 		bCanEditConsideredForCompletion = false;
+		#endif
 	}
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }

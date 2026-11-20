@@ -1,0 +1,486 @@
+[
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/ABP_HumanoidGiant_Phases",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/ABP_HumanoidGiant_Phases"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_GiantGreatsword_Slash",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_GiantGreatsword_Slash"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_1H_Attack_01",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_1H_Attack_01"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_1H_Attack_01_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_1H_Attack_01_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_1H_Attack_02",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_1H_Attack_02"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_1H_Attack_02_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_1H_Attack_02_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_1H_Attack_03",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_1H_Attack_03"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_1H_Attack_03_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_1H_Attack_03_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_2H_Attack_01",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_2H_Attack_01"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_2H_Attack_01_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_2H_Attack_01_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_2H_Attack_02",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_2H_Attack_02"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_2H_Attack_02_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_2H_Attack_02_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_PhaseTransition",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_PhaseTransition"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_PhaseTransition_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_PhaseTransition_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/AM_Giant_PhaseTransition_Clip1",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/AM_Giant_PhaseTransition_Clip1"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/BS_Giant_1H_B_Directional",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/BS_Giant_1H_B_Directional"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/BS_Giant_2H_B_Directional",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/BS_Giant_2H_B_Directional"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/BS_Giant_Guard",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/BS_Giant_Guard"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/DA_HumanoidBoss",
+    "to": "/Game/ApocalypseSurvival/Data/Enemy/Definitions/DA_HumanoidBoss"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/DA_PatternSet_HumanoidBoss",
+    "to": "/Game/ApocalypseSurvival/Data/Enemy/PatternSets/DA_PatternSet_HumanoidBoss"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/GA_Giant_1H_Attack_01",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Giant_1H_Attack_01"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/GA_Giant_1H_Attack_02",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Giant_1H_Attack_02"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/GA_Giant_1H_Attack_03",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Giant_1H_Attack_03"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/GA_Giant_2H_Attack_01",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Giant_2H_Attack_01"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/GA_Giant_2H_Attack_02",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Giant_2H_Attack_02"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/GA_HumanoidBoss_BasicMelee",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_HumanoidBoss_BasicMelee"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/ST_Combat_HumanoidBoss",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/StateTree/ST_Combat_HumanoidBoss"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_BL_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_BL_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_BL_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_BL_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_BR_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_BR_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_BR_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_BR_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_L_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_L_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_L_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_L_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_R_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_R_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Dodge_01_R_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Dodge_01_R_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Turn-in-place_L_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Turn-in-place_L_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Turn-in-place_L_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Turn-in-place_L_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Turn-in-place_R_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Turn-in-place_R_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H-B_Turn-in-place_R_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H-B_Turn-in-place_R_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_01_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_01_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_01_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_01_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_03_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_03_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_03_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_03_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_04_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_04_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_04_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_04_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_06_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_06_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_06_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_06_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_08_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_08_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_08_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_08_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_09_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_09_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_09_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_09_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_Charge_03_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_Charge_03_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_Charge_03_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_Charge_03_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_Charge_Begin_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_Charge_Begin_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_Charge_Begin_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_Charge_Begin_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_Charge_Loop_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_Charge_Loop_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_1H_Attack_Charge_Loop_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_Charge_Loop_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H-B_Turn-in-place_L_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H-B_Turn-in-place_L_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H-B_Turn-in-place_L_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H-B_Turn-in-place_L_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H-B_Turn-in-place_R_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H-B_Turn-in-place_R_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H-B_Turn-in-place_R_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H-B_Turn-in-place_R_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_01_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_01_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_01_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_01_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_02_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_02_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_02_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_02_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_03_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_03_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_03_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_03_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_05_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_05_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_05_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_05_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_06_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_06_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_06_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_06_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_08_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_08_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_08_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_08_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_09_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_09_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_09_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_09_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_12_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_12_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_12_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_12_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_13_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_13_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Charge_03_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Charge_03_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Charge_03_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Charge_03_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Charge_Begin_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Charge_Begin_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Charge_Begin_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Charge_Begin_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Charge_Loop_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Charge_Loop_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Charge_Loop_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Charge_Loop_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Plunge_01_Begin_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Plunge_01_Begin_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Plunge_01_Begin_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Plunge_01_Begin_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Plunge_01_Landing_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Plunge_01_Landing_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Plunge_01_Landing_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Plunge_01_Landing_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Plunge_01_Loop_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Plunge_01_Loop_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Attack_Plunge_01_Loop_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Attack_Plunge_01_Loop_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Guard_Begin_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Guard_Begin_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Guard_Begin_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Guard_Begin_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Guard_End_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Guard_End_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_2H_Guard_End_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_2H_Guard_End_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Charge1H_Frames0_40",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Charge1H_Frames0_40"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Charge1H_Frames0_40_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Charge1H_Frames0_40_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Charge1H_Recovery40_End",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Charge1H_Recovery40_End"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Charge1H_Recovery40_End_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Charge1H_Recovery40_End_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Guard_Break_Stun_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Guard_Break_Stun_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Guard_Break_Stun_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Guard_Break_Stun_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Guard_Hit_01_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Guard_Hit_01_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Guard_Hit_01_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Guard_Hit_01_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_SpiderCharge_2H_Action",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_SpiderCharge_2H_Action"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Stun_End_2H-B_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Stun_End_2H-B_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Stun_End_2H-B_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Stun_End_2H-B_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Stun_Loop_Seq",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Stun_Loop_Seq"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Stun_Loop_Seq_Clip0",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Stun_Loop_Seq_Clip0"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/C_GiantChargedLeapArc",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Curves/C_GiantChargedLeapArc"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/C_GiantJumpArc",
+    "to": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Curves/C_GiantJumpArc"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Approach1H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Approach1H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_ChargedLeap_1H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_ChargedLeap_1H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_ChargedLeap_2H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_ChargedLeap_2H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Combo2H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Combo2H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Dodge1H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Dodge1H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Guard2H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Guard2H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Kick2H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Kick2H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Slam1H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Slam1H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Slam2H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Slam2H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_SpiderCharge_1H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_SpiderCharge_1H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_SpiderCharge_2H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_SpiderCharge_2H"
+  },
+  {
+    "from": "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/GA_Spin1H",
+    "to": "/Game/ApocalypseSurvival/GAS/Characters/Enemy/Abilities/HumanoidBoss/GA_Spin1H"
+  }
+]

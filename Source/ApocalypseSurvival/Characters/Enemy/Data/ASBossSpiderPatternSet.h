@@ -697,6 +697,8 @@ class APOCALYPSESURVIVAL_API UASBossSpiderPatternSet : public UASMonsterPatternS
     GENERATED_BODY()
 
 public:
+    UASBossSpiderPatternSet();
+
     /** Pattern이 아닌 보스 본체 충돌 보정의 단일 데이터 원본이다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Overlap Resolution")
     FASBossSpiderOverlapResolutionConfig OverlapResolution;

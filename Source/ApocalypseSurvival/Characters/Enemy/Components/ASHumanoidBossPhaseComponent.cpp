@@ -15,11 +15,30 @@
 #include "GameFramework/GameStateBase.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "Net/UnrealNetwork.h"
+#include "NativeGameplayTags.h"
 #include "Characters/Enemy/Data/ASHumanoidBossComboConfig.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossLeapAbility.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossChargeAbility.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossComboAbility.h"
+
+namespace
+{
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(PhaseSpeedMultiplierTag, "Data.HumanoidBoss.PhaseSpeed");
+}
+
+UASHumanoidBossPhaseSpeedEffect::UASHumanoidBossPhaseSpeedEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	auto& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UASCombatAttributeSet::GetMoveSpeedAttribute();
+	// Compound: multiplied after the summed Multiplicitive channel, so guard/slow factors multiply with it.
+	Modifier.ModifierOp = EGameplayModOp::MultiplyCompound;
+	FSetByCallerFloat Value; Value.DataTag = PhaseSpeedMultiplierTag;
+	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(Value);
+}
+
+FGameplayTag UASHumanoidBossPhaseSpeedEffect::GetMultiplierTag() { return PhaseSpeedMultiplierTag; }
 
 UASHumanoidBossPhaseComponent::UASHumanoidBossPhaseComponent()
 {
@@ -83,7 +102,7 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 
 	if (State.Stage == EASHumanoidBossStage::Transition)
 	{
-		if (ServerTime() - State.StartServerTime >= TransitionMontage->GetPlayLength()) SetStage(EASHumanoidBossStage::TwoHand);
+		if (!TransitionMontage || ServerTime() - State.StartServerTime >= TransitionMontage->GetPlayLength()) SetStage(EASHumanoidBossStage::TwoHand);
 		return;
 	}
 	const auto Desired = DesiredStage(Monster->GetCombatComponent()->GetHealthPercent());
@@ -92,7 +111,13 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	{
 		// Finish the committed attack before changing grip or playing the transition.
 		if (Monster->GetCombatComponent()->IsPatternAttackActive()) return;
-		if (!TransitionMontage) return;
+		if (!TransitionMontage)
+		{
+			// Without the presentation, switching grips directly keeps two-hand patterns selectable.
+			UE_LOG(LogTemp, Warning, TEXT("[HumanoidBoss] TransitionMontage is not set on %s; switching to two hands without the transition."), *GetNameSafe(GetOwner()));
+			SetStage(EASHumanoidBossStage::TwoHand);
+			return;
+		}
 		SetStage(EASHumanoidBossStage::Transition);
 	}
 	else if (Desired == EASHumanoidBossStage::OneHandEnraged && State.Stage == EASHumanoidBossStage::OneHand)
@@ -111,14 +136,41 @@ void UASHumanoidBossPhaseComponent::SetStage(EASHumanoidBossStage Stage)
 		StopRecoveryTurn();
 		if (auto* AI = Cast<AAIController>(Monster->GetController())) AI->StopMovement();
 	}
-	if (auto* ASC = Monster->GetAbilitySystemComponent())
-	{
-		const float Speed = Stage == EASHumanoidBossStage::Transition ? 0.0f
-			: Stage == EASHumanoidBossStage::OneHand ? WalkSpeed : Stage == EASHumanoidBossStage::OneHandEnraged ? RunSpeed * 2 : RunSpeed;
-		if (Stage != EASHumanoidBossStage::Dead) ASC->SetNumericAttributeBase(UASCombatAttributeSet::GetMoveSpeedAttribute(), Speed);
-	}
+	if (Stage != EASHumanoidBossStage::Dead) ApplyStageSpeed(Stage);
 	OnRep_State();
 	Monster->ForceNetUpdate();
+}
+
+float UASHumanoidBossPhaseComponent::GetStageSpeedMultiplier(EASHumanoidBossStage Stage) const
+{
+	switch (Stage)
+	{
+	case EASHumanoidBossStage::Transition: return 0.0f;
+	case EASHumanoidBossStage::OneHand: return WalkSpeedMultiplier;
+	default: return RunSpeedMultiplier;
+	}
+}
+
+void UASHumanoidBossPhaseComponent::ApplyStageSpeed(EASHumanoidBossStage Stage)
+{
+	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	UAbilitySystemComponent* ASC = Monster ? Monster->GetAbilitySystemComponent() : nullptr;
+	if (!ASC) return;
+	RemoveStageSpeed();
+	FGameplayEffectContextHandle Context = ASC->MakeEffectContext();
+	Context.AddSourceObject(this);
+	const FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UASHumanoidBossPhaseSpeedEffect::StaticClass(), 1.0f, Context);
+	if (!Spec.IsValid()) return;
+	Spec.Data->SetSetByCallerMagnitude(UASHumanoidBossPhaseSpeedEffect::GetMultiplierTag(), GetStageSpeedMultiplier(Stage));
+	StageSpeedEffect = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
+}
+
+void UASHumanoidBossPhaseComponent::RemoveStageSpeed()
+{
+	if (!StageSpeedEffect.IsValid()) return;
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()))
+		if (UAbilitySystemComponent* ASC = Monster->GetAbilitySystemComponent()) ASC->RemoveActiveGameplayEffect(StageSpeedEffect);
+	StageSpeedEffect.Invalidate();
 }
 
 void UASHumanoidBossPhaseComponent::OnRep_State()
@@ -156,7 +208,17 @@ void UASHumanoidBossPhaseComponent::BeginPlay()
 	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()); Monster && Monster->HasAuthority()) Monster->SetManagedCombatFacingEnabled(true);
 	if (GetOwner()->HasAuthority())
 		if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>())
+		{
 			ThreatDelegate = Combat->OnNonTargetedSkillCommitted.AddUObject(this, &ThisClass::OnSkillThreat);
+#if !UE_BUILD_SHIPPING
+			ContactDelegate = Combat->OnPlayerDamageContact.AddUObject(this, &ThisClass::OnPlayerDamageContact);
+#endif
+		}
+}
+
+void UASHumanoidBossPhaseComponent::OnPlayerDamageContact(AActor* Instigator, AActor* Target, bool bInvulnerable)
+{
+	if (Instigator == GetOwner()) ReportHit(Target, bInvulnerable);
 }
 
 void UASHumanoidBossPhaseComponent::SetGuarding(bool bValue)
@@ -178,6 +240,8 @@ void UASHumanoidBossPhaseComponent::FaceTarget(AActor* Target)
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
 	if (!Monster || !Monster->HasAuthority() || Monster->IsDead() || !IsValid(Target)) return;
 	FacingTarget = Target;
+	// The grip transition is a stationary presentation; keep the remembered target but do not rotate.
+	if (State.Stage == EASHumanoidBossStage::Transition) return;
 	auto* Movement = Monster->GetCharacterMovement();
 	Movement->bOrientRotationToMovement = false;
 	Movement->bUseControllerDesiredRotation = false;
@@ -197,8 +261,13 @@ void UASHumanoidBossPhaseComponent::OnSkillThreat(const FASCombatTargetQuery& Th
 
 void UASHumanoidBossPhaseComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (ThreatDelegate.IsValid())
-		if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>()) Combat->OnNonTargetedSkillCommitted.Remove(ThreatDelegate);
+	if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>())
+	{
+		if (ThreatDelegate.IsValid()) Combat->OnNonTargetedSkillCommitted.Remove(ThreatDelegate);
+		if (ContactDelegate.IsValid()) Combat->OnPlayerDamageContact.Remove(ContactDelegate);
+	}
+	ThreatDelegate.Reset(); ContactDelegate.Reset();
+	if (GetOwner() && GetOwner()->HasAuthority()) RemoveStageSpeed();
 	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()))
 		if (auto* Anim = Monster->GetMesh()->GetAnimInstance(); Anim && TransitionMontage && Anim->Montage_IsPlaying(TransitionMontage)) Anim->Montage_Stop(0.0f, TransitionMontage);
 	Super::EndPlay(Reason);
@@ -222,6 +291,11 @@ void UASHumanoidBossPhaseComponent::OnPatternStarted(FGameplayTag Id)
 	UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
 	MulticastDebugMessage(Message, false);
 #endif
+}
+
+float UASHumanoidBossPhaseComponent::GetPostAttackRecovery(FGameplayTag PatternId, float DefaultRecovery) const
+{
+	return IsBasicMelee(PatternId) ? 0.0f : DefaultRecovery;
 }
 
 float UASHumanoidBossPhaseComponent::GetSelectionWeight(const FASMonsterPatternEntry& Pattern) const
@@ -270,7 +344,9 @@ void UASHumanoidBossPhaseComponent::StopRecoveryTurn()
 {
 	if (!bRecoveryTurning) return;
 	bRecoveryTurning = false;
-	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner())) Monster->GetCharacterMovement()->SetMovementMode(static_cast<EMovementMode>(TurnSavedMode), TurnSavedCustomMode);
+	// Death handling disables movement; restoring the pre-turn mode would re-enable it on the corpse.
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()); Monster && !Monster->IsDead())
+		Monster->GetCharacterMovement()->SetMovementMode(static_cast<EMovementMode>(TurnSavedMode), TurnSavedCustomMode);
 	MulticastRecoveryTurn(nullptr, 1);
 }
 

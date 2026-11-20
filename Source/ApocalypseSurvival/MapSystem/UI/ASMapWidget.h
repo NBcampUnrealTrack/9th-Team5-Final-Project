@@ -22,11 +22,45 @@ enum class EASMapWidgetMode : uint8
 	Minimap
 };
 
+UENUM(BlueprintType)
+enum class EASMapIconType : uint8
+{
+	Enemy,
+	Elite,
+	Objective,
+	LootChest,
+	MassEnemy,
+	Camp,
+	ClearedCamp,
+	Quest,
+	LocalPlayer,
+	Ally,
+	DeadPlayer
+};
+
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASMapMarkerStyle
+{
+	GENERATED_BODY()
+
+	/** 비워 두면 기본 도형으로 그린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+	FSlateBrush Icon;
+
+	/** 픽셀 크기. 0이면 기본 크기를 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "0.0"))
+	float Size = 0.0f;
+
+	/** 아이콘에 마커 색을 곱한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+	bool bTintIcon = true;
+};
+
 /**
- * 최소 구성의 네이티브 맵. 공유 MapState에서 구역 위험도 색상과 라벨을 그린다. 또한
- * 로컬 안개 텍스처, 플레이어 방향 화살표 (사망 시 회색 사각형), 현재 보이는
- * 적과 목표물 (시야 대상), 보이는 Mass 적과 루팅 상자를 그린다. 이 클래스로 Widget Blueprint를
- * 만들고 크기를 지정한다. 자식 위젯은 필요하지 않다.
+ * 최소 구성의 네이티브 맵. 공유 MapState에서 구역 위험도 색상과 위험도 배지가 붙은 라벨을 그린다.
+ * 다음 낮 상승 예고 구역은 깜빡인다. 또한 로컬 안개 텍스처, 플레이어 방향 화살표 (로컬은 시야 방향, 아군은 링,
+ * 사망 시 회색 사각형), 현재 보이는 적과 목표물 (시야 대상), 보이는 Mass 적과 루팅 상자, 캠프 재등장 링을 그린다.
+ * 이 클래스로 Widget Blueprint를 만들고 크기를 지정한다. 자식 위젯은 필요하지 않다.
  * 미니맵은 마우스 휠로 확대·축소한다.
  */
 UCLASS(Blueprintable)
@@ -55,6 +89,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map")
 	TArray<float> GetCampMarkerRespawnSeconds() const;
 
+	/** 캠프 위치와 같은 순서의 재등장 진행률. 살아 있는 캠프는 -1이다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	TArray<float> GetCampMarkerRespawnProgress() const;
+
 	/** MinimapViewRadius를 MinimapZoomRadii의 다음 작은 값으로 옮기며, 한계에서는 false를 반환한다. */
 	bool ZoomMinimapIn();
 
@@ -81,6 +119,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ZoneFillOpacity = 0.35f;
 
+	/** 위험도별 채우기 불투명도(1부터). 비어 있거나 범위를 벗어나면 ZoneFillOpacity를 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	TArray<float> ZoneFillOpacityByDanger = { 0.0f, 0.15f, 0.25f, 0.35f, 0.45f };
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	bool bShowZoneLabelPlates = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor ZoneLabelPlateColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.55f);
+
 	/** 구역 경계선(위험도 색). 0이면 그리지 않는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
 	float ZoneBorderThickness = 1.5f;
@@ -88,14 +136,51 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ZoneBorderOpacity = 0.9f;
 
+	/** 다음 낮에 위험도가 오를 구역의 경계선 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor PendingRiseColor = FLinearColor(1.0f, 0.8f, 0.1f, 1.0f);
+
+	/** 깜빡임 주기(초). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.1"))
+	float PendingRisePulseSeconds = 1.2f;
+
+	/** 다음 낮이 오기 전 이 시간(초) 동안만 깜빡인다. 그 전에는 고정 표시한다. 0이면 밤 내내 깜빡인다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", Units = "s"))
+	float PendingRisePulseLastSeconds = 30.0f;
+
+	/** 미니맵 위쪽에 현재 구역 이름과 위험도 배지를 보여 주는 머리 띠. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	bool bShowMinimapHeader = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
+
+	/** 확장 맵을 반투명 오버레이로 그린다. 배경·지도 그림·안개만 옅게 하고 구역과 마커는 그대로 둔다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	bool bTranslucentExpandedMap = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float TranslucentExpandedOpacity = 0.45f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor LocalPlayerColor = FLinearColor::White;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor AllyColor = FLinearColor(0.2f, 0.8f, 1.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor LocalFacingConeColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.18f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "180.0"))
+	float LocalFacingConeAngle = 70.0f;
+
+	/** 시야 표시 길이(픽셀). 0이면 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float LocalFacingConeLength = 40.0f;
+
+	/** 0이면 아군 링을 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float AllyRingThickness = 1.5f;
 
 	/** 사망한 플레이어(본인 포함) 표시 색. 알파 0이면 숨긴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
@@ -117,9 +202,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor CampColor = FLinearColor(1.0f, 0.55f, 0.1f, 1.0f);
 
-	/** 전멸해 재등장을 기다리는 캠프. 낮에는 남은 시간을 함께 표시한다. */
+	/** 전멸해 재등장을 기다리는 캠프. 낮에는 재등장 진행률을 표시한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor ClearedCampColor = FLinearColor(0.55f, 0.55f, 0.55f, 0.9f);
+
+	/** 0이면 캠프 재등장 링을 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float CampRingThickness = 2.0f;
+
+	/** 남은 시간 숫자도 함께 그린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	bool bShowCampRespawnNumber = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	TMap<EASMapIconType, FASMapMarkerStyle> MarkerStyles;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor MarkerOutlineColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.85f);
+
+	/** 0이면 마커 테두리를 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float MarkerOutlineThickness = 1.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float MarkerSize = 7.0f;
@@ -130,7 +233,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float QuestMarkerSize = 6.0f;
 
-	/** 비워 두면 엔진 기본 폰트를 사용한다. */
+	/** 비워 두면 엔진 기본 굵은 폰트 11pt를 사용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FSlateFontInfo LabelFont;
 
@@ -171,29 +274,43 @@ private:
 		/** 도형 합집합의 바깥 경계 구간. 시작·끝 점을 짝으로 담는다. */
 		TArray<FVector2D> WorldBorderSegments;
 		int32 DangerLevel = INDEX_NONE;
+		bool bRisePending = false;
+		bool bUseLabelPlate = false;
 		FText DisplayName;
 		FText Label;
+		FText BadgeText;
 		FSlateFontInfo Font;
 		FVector2D LabelSize = FVector2D(120.0, 16.0);
+		FVector2D BadgeSize = FVector2D::ZeroVector;
 	};
 
 	FZoneAreaCache& GetCachedZoneArea(const AASMapZone* Zone) const;
 	mutable TMap<TWeakObjectPtr<const AASMapZone>, FZoneAreaCache> ZoneAreaCache;
 
 	bool ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, FMapView& OutView) const;
-	FLinearColor GetMarkerColor(uint8 MarkerType) const;
+	float GetZoneFillOpacity(int32 Danger) const;
+	FLinearColor GetMarkerColor(uint8 MarkerType, EASMapIconType& OutIconType) const;
 
 	/** 한 번의 그리기에서 레이어 함수들이 공유하는 값. */
 	struct FPaintContext;
+	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
+		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
+	void DrawSquareMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
+		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
-	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, const FLinearColor& Color, int32 Layer) const;
-	/** 캠프 마름모와 남은 재등장 시간(밤에는 숨김). Layer부터 세 레이어(테두리, 채우기, 글자)를 쓴다. */
+	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, EASMapIconType Type,
+		const FLinearColor& Color, int32 Layer) const;
+	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
-	/** 사망 Layer, 아군 Layer + 1, 로컬 Layer + 2를 사용한다. */
+	/** Layer부터 사망 마커, 시야 표시, 아군 마커, 로컬 마커를 그린다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
+	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓴다. */
+	void DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const;
+	/** 예고 구역 깜빡임 값(0~1). 밤 마지막 구간이 아니면 0.5로 고정한다. */
+	float GetPendingPulse(bool bCanDrawCustomVerts) const;
 
 	/** 기본 브러시: 사각형과 다각형에 전달한 색상으로 틴트한다. */
 	FSlateBrush SolidBrush;

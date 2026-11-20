@@ -12,6 +12,7 @@
 #include "MapSystem/Shared/ASMapDayRows.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
@@ -423,7 +424,7 @@ TArray<int32> UASZoneSpawnSubsystem::ComputeWaveQuotas(const TArray<FCandidate>&
 			continue;
 		}
 		double& Accumulator = WavePointAccumulators.FindOrAdd(Candidate.Zone).FindOrAdd(Candidate.PointIndex);
-		const double Quota = ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), WavePlayerCount, Candidates.Num(),
+		const double Quota = ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), SpawnDefinition->GetNightPlayerMultiplier(WavePlayerCount), Candidates.Num(),
 			WaveReleaseCount, MapDefinition->GetNightSpawnMultiplier(Danger)) * WavePendingRounds;
 		Accumulator += Quota;
 		WaveQuotaRemaining += Quota;
@@ -796,6 +797,11 @@ void UASZoneSpawnSubsystem::SpawnActorUnit(TSubclassOf<AASMonsterCharacter> Mons
 	{
 		Monster->Destroy();
 		return;
+	}
+	// 스폰 테이블에서 Actor로 나오는 몬스터는 정예다. 시야 컴포넌트는 안개 매니저가 스폰 때 자동으로 붙인다.
+	if (UASVisibilityComponent* Visibility = Monster->FindComponentByClass<UASVisibilityComponent>())
+	{
+		Visibility->SetMarkerType(EASMapMarkerType::Elite);
 	}
 	AddPackMember(Pack, Monster, FMassEntityHandle());
 }

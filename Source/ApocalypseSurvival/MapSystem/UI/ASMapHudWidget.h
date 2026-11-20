@@ -17,8 +17,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
 	TSoftClassPtr<UUserWidget> MinimapWidgetClass;
 
+	/** 미니맵의 가로·세로 크기(정사각형). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map", meta = (ClampMin = "64.0"))
+	float MinimapSize = 320.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
 	TSoftClassPtr<UUserWidget> ZoneHudWidgetClass;
+
+	/** 미니맵 아래에 구역 HUD를 따로 둔다. 미니맵 머리 띠(UASMapWidget::bShowMinimapHeader)와 정보가 겹친다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
+	bool bShowZoneHud = false;
 
 	/** 화면 중앙 레이어에 띄우는 확장 맵. 팀 HUD 인스턴스에서 지정한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")

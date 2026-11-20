@@ -49,15 +49,16 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 			if (UUserWidget* Minimap = WidgetTree->ConstructWidget<UUserWidget>(MinimapClass))
 			{
 				// 미니맵 자체 설정은 유지하고 바깥 상자로 크기만 고정한다.
-				USizeBox* MinimapSize = WidgetTree->ConstructWidget<USizeBox>();
-				MinimapSize->SetWidthOverride(256.0f);
-				MinimapSize->SetHeightOverride(256.0f);
-				MinimapSize->SetContent(Minimap);
-				Root->AddChildToVerticalBox(MinimapSize)->SetHorizontalAlignment(HAlign_Right);
+				USizeBox* MinimapBox = WidgetTree->ConstructWidget<USizeBox>();
+				MinimapBox->SetWidthOverride(MinimapSize);
+				MinimapBox->SetHeightOverride(MinimapSize);
+				MinimapBox->SetContent(Minimap);
+				Root->AddChildToVerticalBox(MinimapBox)->SetHorizontalAlignment(HAlign_Right);
 			}
 		}
 
-		if (UClass* ZoneHudClass = ZoneHudWidgetClass.LoadSynchronous())
+		// 미니맵 머리 띠가 같은 정보를 보여 주므로 기본으로는 아래쪽 구역 HUD를 만들지 않는다.
+		if (UClass* ZoneHudClass = bShowZoneHud ? ZoneHudWidgetClass.LoadSynchronous() : nullptr)
 		{
 			if (UUserWidget* ZoneHud = WidgetTree->ConstructWidget<UUserWidget>(ZoneHudClass))
 			{

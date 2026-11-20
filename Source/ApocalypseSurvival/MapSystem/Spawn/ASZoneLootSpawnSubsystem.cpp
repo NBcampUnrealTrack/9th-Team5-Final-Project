@@ -2,6 +2,7 @@
 
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Items/Loot/ASLootChest.h"
 #include "Items/Loot/ASLootSpawnSubsystem.h"
 #include "MapSystem/Spawn/ASSpawnPointTypes.h"
@@ -9,6 +10,7 @@
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
+#include "TimerManager.h"
 
 bool UASZoneLootSpawnSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -16,11 +18,71 @@ bool UASZoneLootSpawnSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	return World && World->IsGameWorld() && World->GetNetMode() != NM_Client;
 }
 
+void UASZoneLootSpawnSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+
+	if (UASMapFunctionLibrary::LevelHasMapZones(&InWorld))
+	{
+		InWorld.GetTimerManager().SetTimer(LootChestMarkerTimer, this, &UASZoneLootSpawnSubsystem::PublishLootChestMarkers, 0.5f, true);
+	}
+}
+
 void UASZoneLootSpawnSubsystem::Deinitialize()
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(LootChestMarkerTimer);
+	}
+	LootChestMarkerIds.Reset();
 	Zones.Reset();
 	SpawnedChests.Reset();
 	Super::Deinitialize();
+}
+
+void UASZoneLootSpawnSubsystem::PublishLootChestMarkers()
+{
+	UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+	if (!MapState)
+	{
+		return;
+	}
+
+	for (auto It = LootChestMarkerIds.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	TArray<FASLootChestMarkerState> Markers;
+	for (TActorIterator<AASLootChest> It(GetWorld()); It; ++It)
+	{
+		AASLootChest* Chest = *It;
+		// 빈 상자는 게임이 잠시 뒤 제거하므로 상자가 있는 동안만 목록에 둔다.
+		if (!IsValid(Chest) || Chest->IsActorBeingDestroyed())
+		{
+			continue;
+		}
+
+		const TWeakObjectPtr<AASLootChest> ChestKey(Chest);
+		int32& ChestId = LootChestMarkerIds.FindOrAdd(ChestKey);
+		if (ChestId == 0)
+		{
+			ChestId = NextLootChestMarkerId++;
+		}
+
+		FASLootChestMarkerState& Marker = Markers.AddDefaulted_GetRef();
+		Marker.ChestId = ChestId;
+		Marker.Location = Chest->GetActorLocation();
+	}
+
+	Markers.Sort([](const FASLootChestMarkerState& A, const FASLootChestMarkerState& B)
+	{
+		return A.ChestId < B.ChestId;
+	});
+	MapState->ServerWriteLootChestMarkers(Markers);
 }
 
 void UASZoneLootSpawnSubsystem::Activate()

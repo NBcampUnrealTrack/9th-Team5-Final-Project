@@ -112,8 +112,8 @@ namespace ASSpawnRules
 	/** 시야 밖이며 플레이어 원 안에 있는 지점의 원본 인덱스를 항목당 한 번만 반환한다. */
 	APOCALYPSESURVIVAL_API TArray<int32> CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
 		TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen);
-	/** 한 회차의 지점별 몫. 플레이어 수는 밤 시작 시 PlayerArray의 접속 인원이다. */
-	APOCALYPSESURVIVAL_API double GetNightPointQuota(int32 Total, int32 PlayerCount,
+	/** 한 회차의 지점별 몫. 인원 배율은 밤 시작 시 접속 인원에 맞춘 UASSpawnDefinition::GetNightPlayerMultiplier 값이다. */
+	APOCALYPSESURVIVAL_API double GetNightPointQuota(int32 Total, double PlayerMultiplier,
 		int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier);
 	/** 누적 몫에서 지금 내보낼 정수 마릿수. 0.1을 열 번 더한 0.9999…처럼 반복 덧셈 오차로 한 마리를 잃지 않게 보정한다. */
 	APOCALYPSESURVIVAL_API int32 WholeUnitsDue(double Accumulator);

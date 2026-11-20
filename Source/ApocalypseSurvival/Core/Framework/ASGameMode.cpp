@@ -251,16 +251,11 @@ void AASGameMode::StartNight()
 		}
 		if (bBossNight)
 		{
-			ActiveBoss = SpawnSubsystem->SpawnNightBoss(GetBossClassForDay(Day).LoadSynchronous());
-			if (ActiveBoss)
+			GetWorldTimerManager().SetTimer(BossSpawnRetryHandle, this, &AASGameMode::TrySpawnNightBoss, 1.0f, true);
+			TrySpawnNightBoss();
+			if (GetWorldTimerManager().IsTimerActive(BossSpawnRetryHandle))
 			{
-				ReportWaveSpawned(1);
-				BossEncounter = GetWorld()->SpawnActor<AASBossEncounter>();
-				if (BossEncounter) BossEncounter->InitializeBoss(ActiveBoss);
-			}
-			else
-			{
-				UE_LOG(LogTemp, Error, TEXT("[Boss] Day %d boss could not be spawned."), Day);
+				UE_LOG(LogTemp, Warning, TEXT("[Boss] Day %d boss spawn deferred until a reachable position is available."), Day);
 			}
 		}
 	}
@@ -268,8 +263,40 @@ void AASGameMode::StartNight()
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnNightTimeUp, Duration, false);
 }
 
+void AASGameMode::TrySpawnNightBoss()
+{
+	const AASGameState* GS = GetASGameState();
+	if (!GS || GS->GetCurrentPhase() != EGamePhase::Night || ActiveBoss || bBossDefeatedThisNight)
+	{
+		GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
+		return;
+	}
+
+	const int32 Day = GS->GetCurrentDay();
+	const TSubclassOf<AASMonsterCharacter> pBossClass = GetBossClassForDay(Day).LoadSynchronous();
+	if (!pBossClass)
+	{
+		GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
+		UE_LOG(LogTemp, Error, TEXT("[Boss] Day %d boss class could not be loaded."), Day);
+		return;
+	}
+
+	UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
+	ActiveBoss = SpawnSubsystem ? SpawnSubsystem->SpawnNightBoss(pBossClass) : nullptr;
+	if (!ActiveBoss)
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
+	ReportWaveSpawned(1);
+	BossEncounter = GetWorld()->SpawnActor<AASBossEncounter>();
+	if (BossEncounter) BossEncounter->InitializeBoss(ActiveBoss);
+}
+
 void AASGameMode::OnNightTimeUp()
 {
+	GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
 	AASGameState* GS = GetASGameState();
 	if (!GS) return;
 
@@ -350,6 +377,7 @@ void AASGameMode::EndGame(bool bVictory)
 		}
 	}
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
+	GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
 	if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
 	{
 		SpawnSubsystem->StopAllSpawning();

@@ -639,6 +639,11 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        AttackPower = ResolvedStats.GetValue(ASMonsterStatTags::AttackPower, AttackPower);
     }
 
+    if (const UASMonsterPatternSet* PatternSet = MonsterDefinition->PatternSet)
+    {
+       MoveSpeed *= FMath::Max(0.01f, PatternSet->Behavior.MoveSpeedMultiplier);
+    }
+
     OwnedHealthAttributeSet->InitMaxHealth(MaxHealth);
     OwnedHealthAttributeSet->InitHealth(MaxHealth);
     OwnedCombatAttributeSet->InitMoveSpeed(MoveSpeed);
@@ -731,6 +736,7 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
     }
     CombatComponent->ConfigurePatterns(ResolvedPatterns, PatternAbilityHandles, SelectionPolicy);
     CombatComponent->SetInterPatternDelay(InterPatternDelay);
+    CombatComponent->SetPatternBehavior(MonsterDefinition->PatternSet ? MonsterDefinition->PatternSet->Behavior : FASMonsterPatternBehavior());
 }
 
 void AASMonsterCharacter::OnRep_MonsterDisplayName()

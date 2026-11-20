@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
+#include "UObject/SoftObjectPtr.h"
 #include "ASBossSpiderEgg.generated.h"
 
 class UNiagaraSystem;
@@ -21,7 +22,7 @@ enum class EASBossSpiderEggState : uint8
  * 보스 알의 서버 Gameplay 수명주기다. BP 자식은 Mesh, 균열, 부화 연출만 구현한다.
  * 체력과 피격/사망은 AASMonsterCharacter의 공통 경로를 그대로 사용한다.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, Config = Game, DefaultConfig)
 class APOCALYPSESURVIVAL_API AASBossSpiderEgg : public AASMonsterCharacter
 {
     GENERATED_BODY()
@@ -79,6 +80,10 @@ private:
     UPROPERTY(Replicated)
     float HatchEndServerTime = 0.0f;
 
+    /** 서버가 부화할 때 같은 확률로 고르는 엘리트 클래스 후보들이다. */
+    UPROPERTY(GlobalConfig)
+    TArray<TSoftClassPtr<AASMonsterCharacter>> HatchlingClasses;
+
     FASBossSpiderEggSummonConfig ActiveConfig;
     TWeakObjectPtr<AASMonsterCharacter> BossMonster;
     FTimerHandle LandingTimerHandle;
@@ -88,6 +93,7 @@ private:
     FTimerHandle HealthBarRevealTimerHandle;
     float ObservedDescentEndServerTime = 0.0f;
     bool bInitialized = false;
+    bool bHatchStarted = false;
 	bool bEggActiveTagRegistered = false;
     bool bDescentInvulnerable = false;
 };

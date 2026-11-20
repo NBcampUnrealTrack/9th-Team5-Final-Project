@@ -8,7 +8,6 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
-#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
@@ -205,13 +204,16 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 	}
 
 	// A confirmed contact is observable even when invulnerability rejects its damage.
-	for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+	UWorld* TargetWorld = Target->GetWorld();
+	UASCombatTargetSubsystem* Subsystem = TargetWorld ? TargetWorld->GetSubsystem<UASCombatTargetSubsystem>() : nullptr;
+	if (Subsystem && Subsystem->OnPlayerDamageContact.IsBound() && Cast<AASPlayerCharacter>(Target))
 	{
-		if (!EffectSpec.IsValid()) continue;
-		const auto* Giant = Cast<AASMonsterCharacter>(EffectSpec.Data->GetContext().GetInstigator());
-		if (Giant && Giant->FindComponentByClass<UASHumanoidBossPhaseComponent>() && Cast<AASPlayerCharacter>(Target)
-			&& EffectSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0) < 0)
-			Giant->FindComponentByClass<UASHumanoidBossPhaseComponent>()->ReportHit(Target, TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable));
+		const bool bInvulnerable = TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable);
+		for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+		{
+			if (EffectSpec.IsValid() && EffectSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0) < 0)
+				Subsystem->OnPlayerDamageContact.Broadcast(EffectSpec.Data->GetContext().GetInstigator(), Target, bInvulnerable);
+		}
 	}
 	if (TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable)) return 0;
 	int32 AppliedSpecCount = 0;
@@ -343,11 +345,11 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTarget
 		Query.bHitAllTeams ? nullptr : Query.Instigator);
 	const FCollisionObjectQueryParams ObjectParams(ECC_Pawn);
 	FVector CollisionStart = Query.SearchOrigin, CollisionEnd = Query.EndLocation;
-	if (const auto* Giant = Cast<AASMonsterCharacter>(Query.Instigator); Giant && Giant->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+	if (const auto* TallInstigator = Query.bBroadphaseFromInstigatorFeet ? Cast<ACharacter>(Query.Instigator) : nullptr)
 	{
-		// Damage geometry is planar; broadphase must reach players' capsules even for a taller boss.
-		CollisionStart.Z -= Giant->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		CollisionEnd.Z -= Giant->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		// Damage geometry is planar; broadphase must reach players' capsules even for a taller instigator.
+		CollisionStart.Z -= TallInstigator->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		CollisionEnd.Z -= TallInstigator->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	}
 
 	if (Query.Shape == EASCombatTargetShape::Segment && !Query.SearchOrigin.Equals(Query.EndLocation))

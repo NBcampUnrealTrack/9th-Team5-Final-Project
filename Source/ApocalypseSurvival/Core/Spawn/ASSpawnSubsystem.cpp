@@ -1,18 +1,27 @@
 #include "Core/Spawn/ASSpawnSubsystem.h"
 
+#include "AIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Components/CapsuleComponent.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Spawn/ASDaySpawnData.h"
 #include "Core/Spawn/ASMonsterSpawnPoint.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "Core/Spawn/ASWaveData.h"
 #include "Engine/DataTable.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "MassEntityConfigAsset.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
 #include "NavigationSystem.h"
+#include "NavFilters/NavigationQueryFilter.h"
 #include "TimerManager.h"
 
 namespace
@@ -83,9 +92,130 @@ void UASSpawnSubsystem::StopAllSpawning()
 
 AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCharacter> BossClass)
 {
-	TArray<FVector> Locations;
-	if (!BossClass || !FindWaveSpawnLocations(1, Locations) || Locations.IsEmpty()) return nullptr;
-	return SpawnMonster(BossClass, FTransform(FRotator::ZeroRotator, Locations[0]), false, nullptr, true);
+	UWorld* World = GetWorld();
+	const AASMonsterCharacter* BossDefaults = BossClass.GetDefaultObject();
+	const UASMonsterTargetingComponent* Targeting = BossDefaults ? BossDefaults->GetTargetingComponent() : nullptr;
+	const UNavigationSystemV1* NavSys = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	if (!Targeting || !NavSys)
+	{
+		return nullptr;
+	}
+
+	TArray<APawn*> LivingPlayers;
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PlayerController = It->Get();
+		APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+		if (Targeting->IsLivingPlayerTarget(Pawn))
+		{
+			LivingPlayers.Add(Pawn);
+		}
+	}
+
+	const UCapsuleComponent* Capsule = BossDefaults->GetCapsuleComponent();
+	const UCharacterMovementComponent* Movement = BossDefaults->GetCharacterMovement();
+	const FVector CapsuleScale = Capsule->GetRelativeScale3D().GetAbs();
+	const float CapsuleRadius = Capsule->GetUnscaledCapsuleRadius()
+		* static_cast<float>(FMath::Min(CapsuleScale.X, CapsuleScale.Y));
+	const float CapsuleHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight() * static_cast<float>(CapsuleScale.Z);
+	const FCollisionShape SpawnCapsule = FCollisionShape::MakeCapsule(CapsuleRadius, CapsuleHalfHeight);
+	const FVector CapsuleCenterOffset(0.0, 0.0, CapsuleHalfHeight);
+	const FVector GroundProbeOffset(0.0, 0.0, 100.0);
+	const FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(BossSpawnGround), false);
+	FCollisionResponseParams GroundResponse(ECR_Ignore);
+	GroundResponse.CollisionResponse.SetResponse(ECC_WorldStatic, Capsule->GetCollisionResponseToChannel(ECC_WorldStatic));
+
+	const float MinSafeDistance = FMath::Max(600.0f, CapsuleRadius + 300.0f);
+	const float PreferredMinDistance = FMath::Max(MinSafeDistance, BossSpawnPreferredMinDistance);
+	const float MaxDistance = FMath::Max(PreferredMinDistance, BossSpawnMaxDistance);
+	const FNavAgentProperties& NavAgent = BossDefaults->GetNavAgentPropertiesRef();
+	const AAIController* ControllerDefaults = Cast<AAIController>(BossDefaults->AIControllerClass.GetDefaultObject());
+	const TSubclassOf<UNavigationQueryFilter> FilterClass = ControllerDefaults
+		? ControllerDefaults->GetDefaultNavigationFilterClass() : nullptr;
+	constexpr int32 AttemptsPerPlayer = 24;
+	const FVector ProjectionExtent(150.0, 150.0, 250.0);
+
+	// Prefer the configured band for every player before allowing a closer spawn in a cramped area.
+	for (const float MinDistance : {PreferredMinDistance, MinSafeDistance})
+	{
+		for (APawn* Player : LivingPlayers)
+		{
+			const FVector PlayerFloor = Player->GetNavAgentLocation();
+			const ANavigationData* NavData = NavSys->GetNavDataForProps(NavAgent, PlayerFloor);
+			if (!NavData)
+			{
+				continue;
+			}
+
+			const FSharedConstNavQueryFilter Filter = UNavigationQueryFilter::GetQueryFilter(*NavData, this, FilterClass);
+			FNavLocation PlayerNavLocation;
+			if (!NavSys->ProjectPointToNavigation(PlayerFloor, PlayerNavLocation, ProjectionExtent, NavData, Filter))
+			{
+				continue;
+			}
+
+			for (int32 Attempt = 0; Attempt < AttemptsPerPlayer; ++Attempt)
+			{
+				const float Angle = FMath::FRandRange(0.0f, 2.0f * PI);
+				const float Distance = FMath::FRandRange(MinDistance, MaxDistance);
+				const FVector Offset(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, 0.0f);
+				FNavLocation Candidate;
+				if (!NavSys->ProjectPointToNavigation(PlayerNavLocation.Location + Offset, Candidate,
+					ProjectionExtent, NavData, Filter))
+				{
+					continue;
+				}
+
+				const double PlayerDistanceSq = FVector::DistSquared2D(Player->GetActorLocation(), Candidate.Location);
+				if (PlayerDistanceSq < FMath::Square(MinDistance) || PlayerDistanceSq > FMath::Square(MaxDistance)
+					|| LivingPlayers.ContainsByPredicate([&Candidate, MinDistance](const APawn* OtherPlayer)
+					{
+						return FVector::DistSquared2D(OtherPlayer->GetActorLocation(), Candidate.Location)
+							< FMath::Square(MinDistance);
+					}))
+				{
+					continue;
+				}
+
+				// NavMesh 좌표에 실제 바닥이 있는지 보스 캡슐을 내려 확인한다.
+				const FVector CandidateCenter = Candidate.Location + CapsuleCenterOffset;
+				FHitResult GroundHit;
+				if (!World->SweepSingleByChannel(GroundHit, CandidateCenter + GroundProbeOffset,
+					CandidateCenter - GroundProbeOffset, FQuat::Identity, Capsule->GetCollisionObjectType(),
+					SpawnCapsule, GroundQuery, GroundResponse) || !Movement->IsWalkable(GroundHit))
+				{
+					continue;
+				}
+
+				const FVector SpawnLocation = GroundHit.Location + FVector(0.0, 0.0, 2.0);
+				const FRotator SpawnRotation(0.0, (Player->GetActorLocation() - SpawnLocation).Rotation().Yaw, 0.0);
+				if (World->EncroachingBlockingGeometry(BossDefaults, SpawnLocation, SpawnRotation))
+				{
+					continue;
+				}
+
+				FPathFindingQuery Query(this, *NavData, Candidate.Location, PlayerNavLocation.Location, Filter);
+				Query.SetNavAgentProperties(NavAgent).SetAllowPartialPaths(false);
+				if (!NavSys->TestPathSync(Query))
+				{
+					continue;
+				}
+
+				if (AASMonsterCharacter* Boss = SpawnMonster(BossClass, FTransform(SpawnRotation, SpawnLocation),
+					false, nullptr, Player))
+				{
+					const AActor* InitialTarget = Boss->GetTargetingComponent()->GetTargetActor();
+					UE_LOG(LogTemp, Log, TEXT("[Boss] Spawned %s Target=%s Distance=%.0fcm"),
+						*GetNameSafe(Boss), *GetNameSafe(InitialTarget), FMath::Sqrt(PlayerDistanceSq));
+					return Boss;
+				}
+			}
+		}
+	}
+
+	UE_LOG(LogTemp, Verbose, TEXT("[Boss] No reachable spawn within %.0fcm of %d living players."),
+		MaxDistance, LivingPlayers.Num());
+	return nullptr;
 }
 
 void UASSpawnSubsystem::SpawnDayUnits(int32 Day, UDataTable* DaySpawnDataTable, UDataTable* MonsterSpawnGroupDataTable)
@@ -793,7 +923,8 @@ bool UASSpawnSubsystem::IsNearAnyLivingPlayer(const FVector& Location) const
 }
 
 AASMonsterCharacter* UASSpawnSubsystem::SpawnMonster(TSubclassOf<AASMonsterCharacter> MonsterClass,
-	const FTransform& SpawnTransform, bool bCanAggroDuringDay, const AASMonsterSpawnPoint* HomeSpawnPoint, bool bAlwaysRelevant)
+	const FTransform& SpawnTransform, bool bCanAggroDuringDay, const AASMonsterSpawnPoint* HomeSpawnPoint,
+	APawn* InitialBossTarget)
 {
 	UWorld* World = GetWorld();
 	if (!World || !MonsterClass)
@@ -801,14 +932,24 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnMonster(TSubclassOf<AASMonsterChara
 		return nullptr;
 	}
 
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	const ESpawnActorCollisionHandlingMethod CollisionHandling = InitialBossTarget
+		? ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding
+		: ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	AASMonsterCharacter* Monster = World->SpawnActorDeferred<AASMonsterCharacter>(
-		MonsterClass, SpawnTransform, nullptr, nullptr, SpawnParams.SpawnCollisionHandlingOverride);
+		MonsterClass, SpawnTransform, nullptr, nullptr, CollisionHandling);
 	if (Monster)
 	{
 		// Vision components cache this flag during BeginPlay; set it before FinishSpawning.
-		if (bAlwaysRelevant) Monster->bAlwaysRelevant = true;
+		if (InitialBossTarget)
+		{
+			Monster->bAlwaysRelevant = true;
+			// StateTree의 첫 상태 선택 전에 경로가 확인된 플레이어를 타깃으로 잡는다.
+			if (!Monster->GetTargetingComponent()->ForceAggro(InitialBossTarget, 1.0f))
+			{
+				Monster->Destroy();
+				return nullptr;
+			}
+		}
 		Monster->SetDayBehavior(bCanAggroDuringDay
 			? EASMonsterDayBehavior::ProximityAggro
 			: EASMonsterDayBehavior::NightOnly);
@@ -821,6 +962,10 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnMonster(TSubclassOf<AASMonsterChara
 				HomeSpawnPoint->ReturnMoveSpeedMultiplier);
 		}
 		Monster->FinishSpawning(SpawnTransform);
+		if (!IsValid(Monster))
+		{
+			return nullptr;
+		}
 		ManagedMonsters.Add(Monster);
 	}
 	return Monster;

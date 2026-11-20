@@ -28,6 +28,15 @@ void UASVisibilityComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(UASVisibilityComponent, VisibleTeamMask);
+	DOREPLIFETIME(UASVisibilityComponent, MarkerType);
+}
+
+void UASVisibilityComponent::SetMarkerType(EASMapMarkerType NewMarkerType)
+{
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		MarkerType = NewMarkerType;
+	}
 }
 
 void UASVisibilityComponent::BeginPlay()

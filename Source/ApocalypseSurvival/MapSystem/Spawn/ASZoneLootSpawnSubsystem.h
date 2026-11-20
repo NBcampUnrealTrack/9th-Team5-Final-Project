@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/TimerHandle.h"
 #include "MapSystem/Spawn/ASSpawnTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASZoneLootSpawnSubsystem.generated.h"
@@ -11,6 +12,7 @@ class AASMapZone;
 /**
  * 서버 전용. 매일 낮 시작에 직접 생성한 상자를 제거하고 구역의 현재 위험도와
  * ChestTable/ChestSpawnPoints에 따라 새로 배치한다. 실제 생성은 UASLootSpawnSubsystem에 위임한다.
+ * 월드에 남아 있는 모든 상자의 마커를 공유 맵 상태에 기록한다.
  */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASZoneLootSpawnSubsystem : public UWorldSubsystem
@@ -28,6 +30,7 @@ public:
 
 protected:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 
 private:
@@ -39,10 +42,14 @@ private:
 
 	void Activate();
 	void DestroySpawnedChests();
+	void PublishLootChestMarkers();
 	bool GetZoneDanger(FName ZoneId, int32& OutDanger) const;
 
 	TArray<FZone> Zones;
 	TArray<TWeakObjectPtr<AASLootChest>> SpawnedChests;
+	FTimerHandle LootChestMarkerTimer;
+	TMap<TWeakObjectPtr<AASLootChest>, int32> LootChestMarkerIds;
+	int32 NextLootChestMarkerId = 1;
 	FRandomStream Random;
 	bool bActivationAttempted = false;
 };

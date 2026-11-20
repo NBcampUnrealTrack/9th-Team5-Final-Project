@@ -34,6 +34,12 @@ public:
         const TArray<FGameplayAbilitySpecHandle>& InAbilityHandles,
         EASMonsterPatternSelectionPolicy InSelectionPolicy = EASMonsterPatternSelectionPolicy::WeightedRandom);
 
+    /** Encounter-level behavior from the definition's PatternSet; shared code reads this instead of checking boss types. */
+    void SetPatternBehavior(const FASMonsterPatternBehavior& InBehavior) { PatternBehavior = InBehavior; }
+    const FASMonsterPatternBehavior& GetPatternBehavior() const { return PatternBehavior; }
+    /** First owner component implementing IASMonsterPatternPolicy, resolved once per pattern configuration. */
+    class IASMonsterPatternPolicy* GetPatternPolicy() const;
+
     /** 기존 Blueprint Telegraph 래퍼의 직렬화 호환용이다. 새 PatternSet Ability는 사용하지 않는다. */
     void ConfigureLegacyTelegraphPatterns(const TArray<FASMonsterAttackPattern>& InPatterns);
 
@@ -199,6 +205,9 @@ private:
 
     double GetWorldTimeSeconds() const;
 	float GetPatternSelectionWeight(const FASMonsterPatternEntry& Pattern) const;
+	FASMonsterPatternBehavior PatternBehavior;
+	mutable TWeakObjectPtr<UActorComponent> PatternPolicyComponent;
+	mutable bool bPatternPolicyResolved = false;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
     float AttackRange = 180.0f;

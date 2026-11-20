@@ -50,6 +50,10 @@ protected:
     /** 일반 Charge와 CaptureCharge가 충돌 연출 Cue를 서로 다르게 실행할 수 있게 한다. */
     virtual void ExecuteChargeImpactPresentation(const FGameplayCueParameters& CueParameters);
 
+    /** Footstep dust and stop Cues. Other bosses reusing this executor replace the Spider tags; an empty tag plays nothing. */
+    virtual FGameplayTag GetChargeMoveCueTag() const;
+    virtual FGameplayTag GetChargeStopCueTag() const;
+
     /** 현재 AbilitySpec의 PatternId로 PatternSet RuntimeConfig를 찾아 실행 중 쓸 스냅샷을 만든다. */
     virtual bool ResolveChargeConfig(FASBossSpiderChargeConfig& OutConfig) const;
 

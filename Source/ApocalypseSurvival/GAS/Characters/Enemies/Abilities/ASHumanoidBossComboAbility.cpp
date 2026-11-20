@@ -286,6 +286,7 @@ void UASHumanoidBossComboAbility::ApplyHit(const FVector& Start, const FVector& 
 	Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -((Step.Damage + Power) * StepDamageScale));
 	FASCombatTargetQuery Query;
 	Query.Instigator = GetOwnerCharacter(); Query.bCanHitPlayers = true; Query.Domain = EASCombatTargetDomain::ActorOnly;
+	Query.bBroadphaseFromInstigatorFeet = true;
 	Query.SearchOrigin = Start; Query.EndLocation = End; Query.Direction = Facing; Query.SearchRadius = Step.Radius; Query.AngleDegrees = Step.Angle;
 	Query.Shape = bMoving ? EASCombatTargetShape::Segment : Step.Angle >= 360 ? EASCombatTargetShape::Radius : EASCombatTargetShape::Cone;
 	if (!bMoving && Step.BoxLength > 0 && Step.BoxWidth > 0)
@@ -370,6 +371,12 @@ void UASHumanoidBossComboAbility::TickExecution()
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
 	if (!Monster || Monster->IsDead() || !Target.IsValid()) { FinishPattern(true); return; }
 	const float Elapsed = Now() - StartTime;
+	if (Execution == EExecution::Guard && Now() >= ResumePursuit)
+	{
+		const FVector Direction = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+		if (!Direction.IsNearlyZero())
+			Facing = FMath::RInterpConstantTo(Facing.Rotation(), Direction.Rotation(), 0.03f, 360.0f).Vector();
+	}
 	Monster->SetActorRotation(Facing.Rotation());
 	if (Execution == EExecution::Dodge) { if (Elapsed >= Config.DodgeDuration) FinishPattern(false); return; }
 	if (Execution == EExecution::Jump) { TickJump(Elapsed); return; }

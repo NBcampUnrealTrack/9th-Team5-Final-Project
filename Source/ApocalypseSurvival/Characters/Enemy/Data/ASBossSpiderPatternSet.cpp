@@ -1,5 +1,12 @@
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 
+UASBossSpiderPatternSet::UASBossSpiderPatternSet()
+{
+    // Former hard-coded boss checks in the AI controller and monster character.
+    Behavior.bIgnoreTargetingDistance = true;
+    Behavior.MoveSpeedMultiplier = 1.3f;
+}
+
 #if WITH_EDITOR
 
 #include "Characters/Enemy/BossSpider/ASBossSpiderEgg.h"
@@ -108,7 +115,8 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
         }
 
 		TSet<FGameplayTag> GeneralPatternIds;
-		const auto ValidateGeneralPattern = [&ResolvedSet, &Context, &AddError, &GeneralPatternIds](
+		const FGameplayTag EggSummonPatternId = StateTreeConfig->EggSummonPatternId;
+		const auto ValidateGeneralPattern = [&ResolvedSet, &Context, &AddError, &GeneralPatternIds, EggSummonPatternId](
 			const FGameplayTag PatternId, const TCHAR* PatternLabel)
 		{
 			if (!PatternId.IsValid())
@@ -138,8 +146,9 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
 				AddError(FString::Printf(TEXT("Boss Spider general pattern %s '%s' requires a positive SelectionWeight."),
 					PatternLabel, *PatternId.ToString()));
 			}
-			if (Pattern->MinOwnerHealthPercent > KINDA_SMALL_NUMBER
-				|| Pattern->MaxOwnerHealthPercent < 1.0f - KINDA_SMALL_NUMBER)
+			if (!PatternId.MatchesTagExact(EggSummonPatternId)
+				&& (Pattern->MinOwnerHealthPercent > KINDA_SMALL_NUMBER
+					|| Pattern->MaxOwnerHealthPercent < 1.0f - KINDA_SMALL_NUMBER))
 			{
 				AddError(FString::Printf(TEXT("Boss Spider general pattern %s '%s' must not use a health gate."),
 					PatternLabel, *PatternId.ToString()));
@@ -152,7 +161,7 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
 		ValidateGeneralPattern(StateTreeConfig->ChargePatternId, TEXT("ChargePatternId"));
 		ValidateGeneralPattern(StateTreeConfig->WebTrapPatternId, TEXT("WebTrapPatternId"));
 		ValidateGeneralPattern(StateTreeConfig->CeilingSlamPatternId, TEXT("CeilingSlamPatternId"));
-		ValidateGeneralPattern(StateTreeConfig->EggSummonPatternId, TEXT("EggSummonPatternId"));
+		ValidateGeneralPattern(EggSummonPatternId, TEXT("EggSummonPatternId"));
 
 		const auto ValidateMeleeRuntimeConfig = [&ResolvedSet, &AddError](
 			const FGameplayTag PatternId, const TCHAR* PatternLabel)
