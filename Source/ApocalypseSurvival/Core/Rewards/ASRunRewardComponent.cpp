@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerState.h"
 #include "Modules/Persistence/ASPlayerProfileComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "Quests/ASQuestComponent.h"
 
 UASRunRewardComponent::UASRunRewardComponent() { PrimaryComponentTick.bCanEverTick = false; SetIsReplicatedByDefault(true); }
 void UASRunRewardComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -49,7 +50,9 @@ void UASRunRewardComponent::FinishRun(bool bVictory)
 		if (bVictory)
 		{
 			const auto* Profile = Player->PlayerState->FindComponentByClass<UASPlayerProfileComponent>();
-			GetDefault<UASRunRewardSettings>()->RollModules(TeamScore, Profile ? Profile->GetPersonalDropModuleIds() : TArray<FName>(), Random, Snapshot.Modules, Snapshot.RewardError);
+			const auto* Quests = Player->PlayerState->FindComponentByClass<UASQuestComponent>();
+			GetDefault<UASRunRewardSettings>()->RollModules(TeamScore, Quests,
+				Profile ? Profile->GetPersonalDropModuleIds() : TArray<FName>(), Random, Snapshot.Modules, Snapshot.RewardError);
 			if (!Snapshot.RewardError.IsEmpty()) UE_LOG(LogTemp, Error, TEXT("[RunRewards] %s"), *Snapshot.RewardError);
 		}
 		Result->SetRunResult(Snapshot);

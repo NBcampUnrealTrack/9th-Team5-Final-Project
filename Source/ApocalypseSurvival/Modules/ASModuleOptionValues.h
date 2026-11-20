@@ -19,4 +19,5 @@ namespace ASModuleOptionValues
 	/** Without a player ASC, preview legacy flat rolls against the attribute set's authored defaults. */
 	bool Resolve(const FASModuleInstanceData& Instance, const UASModuleSettings& Settings,
 		const UAbilitySystemComponent* ASC, TArray<FASModuleEffectiveOption>& OutOptions, FString& OutError);
+	bool RebalanceSavedRoll(FASModuleOptionRoll& Roll, const UASModuleSettings& Settings, FString& OutError);
 }
