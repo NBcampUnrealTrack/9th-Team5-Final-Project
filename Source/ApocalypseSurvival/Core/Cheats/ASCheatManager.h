@@ -18,6 +18,17 @@ public:
 	UFUNCTION(Exec)
 	void DebugGod();
 
+	/** 거미 보스의 패턴 목록을 표시하거나 한 패턴으로 고정한다. Reset으로 해제한다. */
+	UFUNCTION(Exec)
+	void DebugBossPattern(FName Pattern = NAME_None, FName BossActorName = NAME_None);
+
+	/** Pause 또는 Resume으로 낮·밤의 자동 전환 타이머를 제어한다. */
+	UFUNCTION(Exec)
+	void DebugDayNightTimer(FName Mode = NAME_None);
+
+	static void HandleBossPatternCommand(AASPlayerController* PlayerController, FName Pattern, FName BossActorName);
+	static void HandleDayNightTimerCommand(AASPlayerController* PlayerController, FName Mode);
+
 	/** 지정한 무기 1개를 가방에 지급한다. 이름을 생략하면 지원하는 무기 목록을 표시한다. */
 	UFUNCTION(Exec)
 	void DebugGiveWeapon(FName WeaponName = NAME_None);

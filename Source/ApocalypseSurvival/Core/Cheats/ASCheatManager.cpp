@@ -1,6 +1,13 @@
 ﻿#include "Core/Cheats/ASCheatManager.h"
 
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
+#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "Modules/Data/ASModuleSettings.h"
@@ -185,6 +192,117 @@ void UASCheatManager::DebugGod()
 	{
 		PlayerController->ServerDebugGod();
 	}
+#endif
+}
+
+void UASCheatManager::DebugBossPattern(FName Pattern, FName BossActorName)
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugBossPattern(Pattern, BossActorName);
+	}
+#endif
+}
+
+void UASCheatManager::HandleBossPatternCommand(AASPlayerController* PlayerController, FName Pattern, FName BossActorName)
+{
+#if !UE_BUILD_SHIPPING
+	using ASCheatManagerPrivate::Report;
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()) return;
+
+	AASMonsterCharacter* Boss = nullptr;
+	double ClosestDistanceSq = TNumericLimits<double>::Max();
+	const FVector PlayerLocation = PlayerController->GetFocalLocation();
+	for (TActorIterator<AASMonsterCharacter> It(PlayerController->GetWorld()); It; ++It)
+	{
+		AASMonsterCharacter* Monster = *It;
+		const UASMonsterDefinition* Definition = Monster->GetMonsterDefinition();
+		if (!Definition || !Definition->PatternSet || !Definition->PatternSet->IsA<UASBossSpiderPatternSet>()
+			|| !Monster->IsMonsterInitialized() || Monster->IsDead()
+			|| (!BossActorName.IsNone() && Monster->GetFName() != BossActorName))
+		{
+			continue;
+		}
+
+		const double DistanceSq = FVector::DistSquared(PlayerLocation, Monster->GetActorLocation());
+		if (DistanceSq < ClosestDistanceSq)
+		{
+			Boss = Monster;
+			ClosestDistanceSq = DistanceSq;
+		}
+	}
+	UASMonsterCombatComponent* Combat = Boss ? Boss->GetCombatComponent() : nullptr;
+	if (!Combat)
+	{
+		Report(PlayerController, TEXT("[DebugBossPattern] 대상 거미 보스를 찾지 못했습니다."));
+		return;
+	}
+
+	if (Pattern == FName(TEXT("Reset")))
+	{
+		Combat->SetDebugLockedPatternId(FGameplayTag());
+		Report(PlayerController, FString::Printf(TEXT("[DebugBossPattern] %s 일반 패턴 선택 복구"), *Boss->GetName()));
+		return;
+	}
+
+	const TArray<FGameplayTag> PatternIds = Combat->GetDebugAvailablePatternIds();
+	if (Pattern.IsNone() || Pattern == FName(TEXT("List")))
+	{
+		const FGameplayTag LockedPattern = Combat->GetDebugLockedPatternId();
+		Report(PlayerController, FString::Printf(TEXT("[DebugBossPattern] %s | 현재 패턴: %s"), *Boss->GetName(),
+			LockedPattern.IsValid() ? *LockedPattern.ToString() : TEXT("Auto")));
+		Report(PlayerController, TEXT("[DebugBossPattern] DebugBossPattern <PatternId|Reset> [BossActorName]"));
+		for (const FGameplayTag Id : PatternIds)
+		{
+			Report(PlayerController, FString::Printf(TEXT("  %s"), *Id.ToString()));
+		}
+		return;
+	}
+
+	const FGameplayTag PatternId = FGameplayTag::RequestGameplayTag(Pattern, false);
+	if (!PatternIds.Contains(PatternId))
+	{
+		Report(PlayerController, TEXT("[DebugBossPattern] 패턴을 찾지 못했습니다. DebugBossPattern List에서 전체 PatternId를 확인하세요."));
+		return;
+	}
+	Combat->SetDebugLockedPatternId(PatternId);
+	Report(PlayerController, FString::Printf(TEXT("[DebugBossPattern] %s 패턴 고정: %s"),
+		*Boss->GetName(), *PatternId.ToString()));
+#endif
+}
+
+void UASCheatManager::DebugDayNightTimer(FName Mode)
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugDayNightTimer(Mode);
+	}
+#endif
+}
+
+void UASCheatManager::HandleDayNightTimerCommand(AASPlayerController* PlayerController, FName Mode)
+{
+#if !UE_BUILD_SHIPPING
+	using ASCheatManagerPrivate::Report;
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()) return;
+
+	const bool bPause = Mode == FName(TEXT("Pause"));
+	if (!bPause && Mode != FName(TEXT("Resume")))
+	{
+		Report(PlayerController, TEXT("[DebugDayNightTimer] DebugDayNightTimer <Pause|Resume>"));
+		return;
+	}
+
+	AASGameMode* GameMode = PlayerController->GetWorld()->GetAuthGameMode<AASGameMode>();
+	if (!GameMode || !GameMode->SetDebugDayNightTimerPaused(bPause))
+	{
+		Report(PlayerController, TEXT("[DebugDayNightTimer] 현재 매치에서 낮·밤 타이머를 변경할 수 없습니다."));
+		return;
+	}
+	Report(PlayerController, bPause ? TEXT("[DebugDayNightTimer] 낮·밤 자동 전환 타이머 정지")
+		: TEXT("[DebugDayNightTimer] 낮·밤 자동 전환 타이머 재개"));
 #endif
 }
 

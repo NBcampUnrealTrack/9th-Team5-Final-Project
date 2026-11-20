@@ -633,6 +633,20 @@ void AASPlayerController::ServerDebugGod_Implementation()
 #endif
 }
 
+void AASPlayerController::ServerDebugBossPattern_Implementation(FName Pattern, FName BossActorName)
+{
+#if !UE_BUILD_SHIPPING
+	UASCheatManager::HandleBossPatternCommand(this, Pattern, BossActorName);
+#endif
+}
+
+void AASPlayerController::ServerDebugDayNightTimer_Implementation(FName Mode)
+{
+#if !UE_BUILD_SHIPPING
+	UASCheatManager::HandleDayNightTimerCommand(this, Mode);
+#endif
+}
+
 void AASPlayerController::ServerDebugGiveWeapon_Implementation(FName WeaponName)
 {
 #if !UE_BUILD_SHIPPING

@@ -51,6 +51,9 @@ void UASMonsterCombatComponent::ConfigurePatterns(const TArray<FASMonsterPattern
     const EASMonsterPatternSelectionPolicy InSelectionPolicy)
 {
     AttackPatterns = InPatterns;
+#if !UE_BUILD_SHIPPING
+	DebugLockedPatternId = FGameplayTag();
+#endif
     PatternSelectionPolicy = InSelectionPolicy;
     bPatternPolicyResolved = false;
     PatternRuntime.Reset();
@@ -661,6 +664,40 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
     return SurfaceDistance >= MinRange && SurfaceDistance <= MaxRange;
 }
 
+#if !UE_BUILD_SHIPPING
+TArray<FGameplayTag> UASMonsterCombatComponent::GetDebugAvailablePatternIds() const
+{
+	TArray<FGameplayTag> PatternIds;
+	for (int32 Index = 0; Index < AttackPatterns.Num(); ++Index)
+	{
+		const FASMonsterPatternEntry& Pattern = AttackPatterns[Index];
+		if (Pattern.bEnabled && Pattern.PatternId.IsValid() && PatternRuntime.IsValidIndex(Index)
+			&& PatternRuntime[Index].AbilityHandle.IsValid())
+		{
+			PatternIds.AddUnique(Pattern.PatternId);
+		}
+	}
+	return PatternIds;
+}
+
+void UASMonsterCombatComponent::SetDebugLockedPatternId(FGameplayTag PatternId)
+{
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		DebugLockedPatternId = PatternId;
+	}
+}
+#endif
+
+FGameplayTag UASMonsterCombatComponent::GetDebugLockedPatternId() const
+{
+#if !UE_BUILD_SHIPPING
+	return DebugLockedPatternId;
+#else
+	return FGameplayTag();
+#endif
+}
+
 bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double CurrentTime, const bool bRequireSelectionWeight) const
 {
     if (!AttackPatterns.IsValidIndex(PatternIndex) || !PatternRuntime.IsValidIndex(PatternIndex))
@@ -669,6 +706,12 @@ bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double Curren
     }
 
     const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
+#if !UE_BUILD_SHIPPING
+	if (DebugLockedPatternId.IsValid() && Pattern.PatternId != DebugLockedPatternId)
+	{
+		return false;
+	}
+#endif
     const FPatternRuntime& Runtime = PatternRuntime[PatternIndex];
     const float OwnerHealthPercent = GetHealthPercent();
     const IASMonsterPatternPolicy* Policy = GetPatternPolicy();

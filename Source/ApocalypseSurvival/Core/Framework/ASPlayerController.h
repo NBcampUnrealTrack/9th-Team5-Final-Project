@@ -151,6 +151,12 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerDebugGod();
 
+	UFUNCTION(Server, Reliable)
+	void ServerDebugBossPattern(FName Pattern, FName BossActorName);
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugDayNightTimer(FName Mode);
+
 	/** CheatManager가 요청한 무기 1개를 서버에서 검증 후 지급한다. */
 	UFUNCTION(Server, Reliable)
 	void ServerDebugGiveWeapon(FName WeaponName);
