@@ -35,7 +35,8 @@ enum class EASMapIconType : uint8
 	Quest,
 	LocalPlayer,
 	Ally,
-	DeadPlayer
+	DeadPlayer,
+	Boss
 };
 
 USTRUCT(BlueprintType)
@@ -193,6 +194,9 @@ public:
 	FLinearColor EliteColor = FLinearColor(0.85f, 0.2f, 1.0f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor BossColor = FLinearColor(1.0f, 0.25f, 0.1f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor ObjectiveColor = FLinearColor(1.0f, 0.85f, 0.2f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
@@ -226,6 +230,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float MarkerSize = 7.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
+	float BossMarkerSize = 14.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor QuestMarkerColor = FLinearColor(1.0f, 0.85f, 0.0f, 1.0f);
@@ -300,6 +307,8 @@ private:
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
+	/** 보스는 팀 시야와 상관없이 다른 적 마커 위에 그린다. */
+	void DrawBossMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, EASMapIconType Type,
 		const FLinearColor& Color, int32 Layer) const;
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */

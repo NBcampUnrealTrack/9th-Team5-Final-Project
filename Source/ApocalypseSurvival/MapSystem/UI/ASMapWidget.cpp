@@ -422,6 +422,9 @@ FLinearColor UASMapWidget::GetMarkerColor(uint8 MarkerType, EASMapIconType& OutI
 	case EASMapMarkerType::Elite:
 		OutIconType = EASMapIconType::Elite;
 		return EliteColor;
+	case EASMapMarkerType::Boss:
+		OutIconType = EASMapIconType::Boss;
+		return BossColor;
 	case EASMapMarkerType::Objective:
 		OutIconType = EASMapIconType::Objective;
 		return ObjectiveColor;
@@ -636,6 +639,8 @@ int32 UASMapWidget::NativePaint(
 	DrawVisibilityMarkers(Context, *VisionSubsystem, Layer);
 	Layer += 2;
 	DrawLocationMarkers(Context, MarkerData.MassEnemyMarkerLocations, EASMapIconType::MassEnemy, EnemyColor, Layer);
+	Layer += 2;
+	DrawBossMarkers(Context, *VisionSubsystem, Layer);
 	Layer += 2;
 	DrawQuestMarkers(Context, Layer);
 	Layer += 2;
@@ -887,7 +892,9 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 	for (const UASVisibilityComponent* Target : VisionSubsystem.GetVisibilityTargets())
 	{
 		const AActor* Owner = Target->GetOwner();
-		if (!Owner || !Target->ShouldShowOnMap() || !Target->IsVisibleToTeam(LocalTeam))
+		// 보스는 DrawBossMarkers가 따로 그린다.
+		if (!Owner || !Target->ShouldShowOnMap() || Target->GetMarkerType() == EASMapMarkerType::Boss
+			|| !Target->IsVisibleToTeam(LocalTeam))
 		{
 			continue;
 		}
@@ -900,6 +907,21 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 		EASMapIconType IconType;
 		const FLinearColor Color = GetMarkerColor(static_cast<uint8>(Target->GetMarkerType()), IconType);
 		DrawSquareMarker(Context, IconType, Context.WorldToLocal(Owner->GetActorLocation()), MarkerSize, Color, Layer);
+	}
+}
+
+void UASMapWidget::DrawBossMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const
+{
+	EASMapIconType IconType;
+	const FLinearColor Color = GetMarkerColor(static_cast<uint8>(EASMapMarkerType::Boss), IconType);
+	for (const UASVisibilityComponent* Target : VisionSubsystem.GetVisibilityTargets())
+	{
+		const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Target->GetOwner());
+		if (!Monster || Monster->IsDead() || !Target->ShouldShowOnMap() || Target->GetMarkerType() != EASMapMarkerType::Boss)
+		{
+			continue;
+		}
+		DrawSquareMarker(Context, IconType, Context.WorldToLocal(Monster->GetActorLocation()), BossMarkerSize, Color, Layer);
 	}
 }
 
