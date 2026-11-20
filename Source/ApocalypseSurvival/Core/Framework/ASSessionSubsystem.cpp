@@ -1,6 +1,7 @@
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Core/Settings/ASFrontendSettings.h"
 
 #include "Engine/LocalPlayer.h"
 #include "Engine/Engine.h"
@@ -16,6 +17,7 @@
 #include "Interfaces/OnlineExternalUIInterface.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Core/UI/ASSessionInviteWidget.h"
 #include "Characters/Player/Data/ASCharacterDefinition.h"
@@ -510,6 +512,11 @@ void UASSessionSubsystem::LeaveRoom()
 	ReturnToMenuWithError(FText::GetEmpty());
 }
 
+void UASSessionSubsystem::LeaveRoomForPrivateLobby()
+{
+	BeginLeavingRoom(FText::GetEmpty(), true);
+}
+
 void UASSessionSubsystem::CancelJoin()
 {
 	if (bJoiningSession || !PendingRoomCode.IsEmpty()) ReturnToMenuWithError(FText::FromString(TEXT("방 참가를 취소했습니다.")));
@@ -528,8 +535,14 @@ void UASSessionSubsystem::HandleDestroyTimeout()
 
 void UASSessionSubsystem::ReturnToMenuWithError(const FText& Message)
 {
+	BeginLeavingRoom(Message, false);
+}
+
+void UASSessionSubsystem::BeginLeavingRoom(const FText& Message, bool bToPrivateLobby)
+{
 	if (bLeavingRoom || !GetWorld()) return;
 	bLeavingRoom = true;
+	bReturnToPrivateLobby = bToPrivateLobby;
 	ReturnToMenuMessage = Message;
 	if (auto* Flow = GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()) Flow->CancelLoading();
 	const bool bWasJoining = bJoiningSession;
@@ -563,7 +576,20 @@ void UASSessionSubsystem::FinishLeavingRoom()
 	// Leave the current engine/network callback before changing worlds.
 	ReturnToMenuTimer = GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
-		UGameplayStatics::OpenLevel(GetGameInstance(), FName(*UGameMapsSettings::GetGameDefaultMap()), true);
+		FString Destination = UGameMapsSettings::GetGameDefaultMap();
+		if (bReturnToPrivateLobby)
+		{
+			const FString LobbyMap = GetDefault<UASFrontendSettings>()->PrivateLobbyMap.ToSoftObjectPath().GetLongPackageName();
+			if (!LobbyMap.IsEmpty() && FPackageName::DoesPackageExist(LobbyMap)) Destination = LobbyMap;
+			else UE_LOG(LogTemp, Warning, TEXT("[Session] The configured private lobby map is unavailable: %s"), *LobbyMap);
+
+			if (UWorld* World = GetWorld(); World && GEngine)
+			{
+				World->NextURL.Reset();
+				GEngine->CancelPending(World);
+			}
+		}
+		UGameplayStatics::OpenLevel(GetGameInstance(), FName(*Destination), true);
 	}));
 }
 
@@ -808,6 +834,7 @@ void UASSessionSubsystem::HandleMapLoaded(UWorld* World)
 	if (World && World->GetGameInstance() == GetGameInstance() && World->GetNetMode() == NM_Standalone)
 	{
 		bLeavingRoom = false;
+		bReturnToPrivateLobby = false;
 	}
 }
 
@@ -833,6 +860,6 @@ void UASSessionSubsystem::HandleConnectionFailure(UWorld* World, const FString& 
 			? TEXT("이미 시작한 방에는 참가할 수 없습니다. 다른 방을 선택해 주세요.")
 			: World->GetNetMode() == NM_ListenServer ? TEXT("서버 오류로 방을 종료했습니다. 다시 방을 생성해 주세요.")
 			: TEXT("서버와 연결이 종료되었습니다. 방장이 나갔거나 연결이 끊겼습니다."));
-	ReturnToMenuWithError(Message);
+	BeginLeavingRoom(Message, !bWasJoining && World->GetNetMode() == NM_Client);
 	if (bWasJoining) OnSessionJoined.Broadcast(false, Error);
 }

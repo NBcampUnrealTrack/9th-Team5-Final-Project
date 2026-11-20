@@ -89,10 +89,12 @@ public:
 	void DestroySession();
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void LeaveRoom();
+	void LeaveRoomForPrivateLobby();
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void CancelJoin();
 	void ReturnToMenuWithError(const FText& Message);
 	bool IsLeavingRoom() const { return bLeavingRoom; }
+	bool IsReturningToPrivateLobby() const { return bLeavingRoom && bReturnToPrivateLobby; }
 	UFUNCTION(BlueprintPure, Category = "Session")
 	bool HasActiveRoom() const;
 	/** Begin listening in the already loaded hub; no ServerTravel/OpenLevel. */
@@ -124,6 +126,7 @@ private:
 	friend class FASLobbyPartyHUDTest;
 	friend class FASSessionCleanupTest;
 	friend class FASJoinCancellationTest;
+	friend class FASPrivateLobbyReturnTest;
 	friend class FASSteamSessionSettingsTest;
 	friend class FASSteamInviteValidationTest;
 	friend class FASRoomCodeTest;
@@ -148,6 +151,7 @@ private:
 	void HandleDestroyTimeout();
 	void StopJoinAttempt();
 	void HandleConnectionFailure(UWorld* World, const FString& Error);
+	void BeginLeavingRoom(const FText& Message, bool bToPrivateLobby);
 	bool bJoinTravelPending = false;
 	FString HostPassword;
 	FString HostedRoomCode;
@@ -155,6 +159,7 @@ private:
 	FString PendingRoomCodePassword;
 	FString PendingJoinPassword;
 	bool bLeavingRoom = false;
+	bool bReturnToPrivateLobby = false;
 	bool bJoiningSession = false;
 	bool bCreatingSession = false;
 	bool bDestroyingSession = false;

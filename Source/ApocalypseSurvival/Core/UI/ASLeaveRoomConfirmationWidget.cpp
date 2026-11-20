@@ -34,7 +34,7 @@ void UASLeaveRoomConfirmationWidget::NativeOnInitialized()
 	PanelSize->SetContent(Panel);
 	UVerticalBox* Layout = WidgetTree->ConstructWidget<UVerticalBox>();
 	Panel->SetContent(Layout);
-	UTextBlock* Message = WidgetTree->ConstructWidget<UTextBlock>();
+	Message = WidgetTree->ConstructWidget<UTextBlock>();
 	Message->SetText(FText::FromString(TEXT("메인메뉴로 돌아가시겠습니까?")));
 	Message->SetAutoWrapText(true);
 	Layout->AddChildToVerticalBox(Message)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 20.0f));
@@ -57,6 +57,11 @@ void UASLeaveRoomConfirmationWidget::NativeOnInitialized()
 	};
 	AddButton(TEXT("확인"))->OnClicked.AddUniqueDynamic(this, &ThisClass::Confirm);
 	AddButton(TEXT("취소"))->OnClicked.AddUniqueDynamic(this, &ThisClass::Cancel);
+}
+
+void UASLeaveRoomConfirmationWidget::SetMessage(const FText& Text)
+{
+	if (Message) Message->SetText(Text);
 }
 
 void UASLeaveRoomConfirmationWidget::NativeDestruct()

@@ -5,6 +5,7 @@
 #include "ASLeaveRoomConfirmationWidget.generated.h"
 
 class UButton;
+class UTextBlock;
 
 UCLASS()
 class APOCALYPSESURVIVAL_API UASLeaveRoomConfirmationWidget : public UUserWidget
@@ -13,6 +14,7 @@ class APOCALYPSESURVIVAL_API UASLeaveRoomConfirmationWidget : public UUserWidget
 
 public:
 	UASLeaveRoomConfirmationWidget(const FObjectInitializer& ObjectInitializer);
+	void SetMessage(const FText& Text);
 	void SetReturnFocusWidget(UUserWidget* Widget) { ReturnFocusWidget = Widget; }
 	FSimpleDelegate OnConfirmed;
 
@@ -27,6 +29,8 @@ private:
 	void Confirm();
 	UFUNCTION()
 	void Cancel();
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Message;
 	TWeakObjectPtr<UUserWidget> ReturnFocusWidget;
 	bool bResolved = false;
 };
