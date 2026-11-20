@@ -107,6 +107,8 @@ bool IsMultiplayerRules() const;
 	// 디버그 (콘솔에서 입력)
 	UFUNCTION(Exec)
 	void DebugSkipPhase();
+
+	bool SetDebugDayNightTimerPaused(bool bPaused);
 	
 	UFUNCTION(Exec)
 	void DebugAddKillCount();
@@ -269,6 +271,8 @@ protected:
 	FTimerHandle BossSpawnRetryHandle;
 
 private:
+	bool bDebugDayNightTimerPaused = false;
+
 	// 서 있는 플레이어(살아 있고 쓰러지지 않음)가 한 명도 없으면 패배
 	void CheckPartyWipe();
 	

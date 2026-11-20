@@ -62,6 +62,12 @@ public:
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     bool UsesAttackPatterns() const { return !AttackPatterns.IsEmpty(); }
 
+#if !UE_BUILD_SHIPPING
+	TArray<FGameplayTag> GetDebugAvailablePatternIds() const;
+	void SetDebugLockedPatternId(FGameplayTag PatternId);
+#endif
+	FGameplayTag GetDebugLockedPatternId() const;
+
     /** 현재 몬스터의 체력 비율 (0.0 ~ 1.0)을 반환한다. */
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     float GetHealthPercent() const;
@@ -229,6 +235,9 @@ private:
 
     TArray<FASMonsterPatternEntry> AttackPatterns;
     TArray<FPatternRuntime> PatternRuntime;
+#if !UE_BUILD_SHIPPING
+	FGameplayTag DebugLockedPatternId;
+#endif
     TArray<FASMonsterAttackPattern> LegacyTelegraphPatterns;
     double NextAttackAllowedTime = 0.0;
     bool bWaitingForPatternAttackEnd = false;

@@ -58,7 +58,8 @@ void UASHUDViewModel::UpdateGameFlow(const AASGameState* State)
 	if (State)
 	{
 		NewDay = FText::Format(NSLOCTEXT("ASHUD", "Day", "{0}일차"), FText::AsNumber(State->GetCurrentDay()));
-		switch (State->GetCurrentPhase())
+		const EGamePhase Phase = State->GetCurrentPhase();
+		switch (Phase)
 		{
 		case EGamePhase::Ready: NewPhase = NSLOCTEXT("ASHUD", "Ready", "준비 중"); break;
 		case EGamePhase::Day: NewPhase = NSLOCTEXT("ASHUD", "DayPhase", "낮"); break;
@@ -66,9 +67,15 @@ void UASHUDViewModel::UpdateGameFlow(const AASGameState* State)
 		case EGamePhase::Victory: NewPhase = NSLOCTEXT("ASHUD", "Victory", "승리"); break;
 		case EGamePhase::Defeat: NewPhase = NSLOCTEXT("ASHUD", "Defeat", "패배"); break;
 		}
-		const int32 Remaining = FMath::Max(0, FMath::CeilToInt(State->GetPhaseRemainingTime()));
-		NewTime = FText::FromString(FString::Printf(TEXT("%02d:%02d"), Remaining / 60, Remaining % 60));
-
+		if ((Phase == EGamePhase::Day || Phase == EGamePhase::Night) && !State->HasPhaseTimeLimit())
+		{
+			NewTime = FText::FromString(TEXT("--:--"));
+		}
+		else
+		{
+			const int32 Remaining = FMath::Max(0, FMath::CeilToInt(State->GetPhaseRemainingTime()));
+			NewTime = FText::FromString(FString::Printf(TEXT("%02d:%02d"), Remaining / 60, Remaining % 60));
+		}
 	}
 	if (!DayText.EqualTo(NewDay)) UE_MVVM_SET_PROPERTY_VALUE(DayText, NewDay);
 	if (!PhaseText.EqualTo(NewPhase)) UE_MVVM_SET_PROPERTY_VALUE(PhaseText, NewPhase);
