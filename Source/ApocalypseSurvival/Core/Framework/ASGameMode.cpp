@@ -179,7 +179,7 @@ void AASGameMode::StartDay(int32 Day)
 	if (Day == 1) if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->StartRun();
 	const float Duration = GetDayDuration(Day);
 	GS->SetCurrentDay(Day);
-	GS->SetPhase(EGamePhase::Day, Duration);
+	GS->SetPhase(EGamePhase::Day, bDebugDayNightTimerPaused ? 0.0f : Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 낮 시작 (%.0f초)"), Day, Duration);
 
 	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
@@ -208,6 +208,7 @@ void AASGameMode::StartDay(int32 Day)
 	}
 
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnDayTimeUp, Duration, false);
+	if (bDebugDayNightTimerPaused) GetWorldTimerManager().PauseTimer(PhaseTimerHandle);
 }
 
 void AASGameMode::OnDayTimeUp()
@@ -230,7 +231,7 @@ void AASGameMode::StartNight()
 	
 	GS->ResetWaveCounts();
 	bBossDefeatedThisNight = false;
-	GS->SetPhase(EGamePhase::Night, Duration);
+	GS->SetPhase(EGamePhase::Night, bDebugDayNightTimerPaused ? 0.0f : Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 밤 시작 (%.0f초, 보스: %s)"),
 		Day, Duration, bBossNight ? TEXT("O") : TEXT("X"));
 	
@@ -261,6 +262,7 @@ void AASGameMode::StartNight()
 	}
 	
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnNightTimeUp, Duration, false);
+	if (bDebugDayNightTimerPaused) GetWorldTimerManager().PauseTimer(PhaseTimerHandle);
 }
 
 void AASGameMode::TrySpawnNightBoss()
@@ -397,6 +399,35 @@ void AASGameMode::EndGame(bool bVictory)
 }
 
 // 디버그
+
+bool AASGameMode::SetDebugDayNightTimerPaused(bool bPaused)
+{
+	AASGameState* GS = GetASGameState();
+	if (!HasAuthority() || !GS || GS->IsGameEnded()) return false;
+	if (bDebugDayNightTimerPaused == bPaused) return true;
+
+	const EGamePhase Phase = GS->GetCurrentPhase();
+	if (Phase == EGamePhase::Day || Phase == EGamePhase::Night)
+	{
+		FTimerManager& Timers = GetWorldTimerManager();
+		if (!Timers.TimerExists(PhaseTimerHandle)) return false;
+
+		if (bPaused)
+		{
+			Timers.PauseTimer(PhaseTimerHandle);
+			GS->SetPhaseTimeLimit(0.0f);
+		}
+		else
+		{
+			Timers.UnPauseTimer(PhaseTimerHandle);
+			GS->SetPhaseTimeLimit(Timers.GetTimerRemaining(PhaseTimerHandle));
+		}
+		GS->ForceNetUpdate();
+	}
+
+	bDebugDayNightTimerPaused = bPaused;
+	return true;
+}
 
 void AASGameMode::DebugSkipPhase()
 {

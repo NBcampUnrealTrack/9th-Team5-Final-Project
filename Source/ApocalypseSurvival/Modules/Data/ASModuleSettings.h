@@ -38,8 +38,16 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Data", meta = (RequiredAssetDataTags = "RowStructure=/Script/ApocalypseSurvival.ASModuleOptionBalanceRow"))
 	TSoftObjectPtr<UDataTable> OptionBalanceTable;
 
+	/** Increment when saved option ranges or units must be brought up to date. */
+	UPROPERTY(Config, EditAnywhere, Category = "Balance", meta = (ClampMin = "1"))
+	int32 OptionBalanceVersion = 1;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Data")
 	TArray<FASModuleIdRedirect> ModuleIdRedirects;
+
+	/** Removed option row IDs mapped directly to their current definitions. */
+	UPROPERTY(Config, EditAnywhere, Category = "Data")
+	TMap<FName, FName> OptionIdRedirects;
 
 	/** Retired definitions are excluded from acquisition/equipment; old owned records remain in saves. */
 	UPROPERTY(Config, EditAnywhere, Category = "Data")
@@ -47,12 +55,12 @@ public:
 
 	/** Per-option fraction of an unmodified stat, including legacy flat rolls. */
 	UPROPERTY(Config, EditAnywhere, Category = "Balance", meta = (ClampMin = "0", ClampMax = "0.1"))
-	float MaxOptionRatio = 0.01f;
+	float MaxOptionRatio = 0.02f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Save")
 	FString SaveSlotPrefix = TEXT("ModuleProgression");
 
-	/** Weights for 0, 1, 2, and 3 options. Leave empty until design sets drop rates. */
+	/** Weights for 0, 1, 2, and 3 options. */
 	UPROPERTY(Config, EditAnywhere, Category = "Options", meta = (ClampMin = "0.0"))
 	TArray<float> OptionCountWeights;
 
@@ -71,6 +79,10 @@ public:
 	bool GenerateInstance(FName ModuleId, int32 OptionCount, FRandomStream& Random, FASModuleInstanceData& OutInstance, FString& OutError) const;
 	bool GenerateInstanceFromConfiguredWeights(FName ModuleId, FRandomStream& Random, FASModuleInstanceData& OutInstance, FString& OutError) const;
 
-	/** Older rolls resolve their stat from OptionId; new rolls capture stat and value together. */
+	/** Validates saved fields and resolves legacy stats. Drop ranges and probabilities apply only to new rolls. */
 	bool ResolveOptionStat(const FASModuleOptionRoll& Roll, EASModuleStat& OutStat, FString& OutError) const;
+	bool ResolveOptionBalanceRule(const FASModuleOptionRoll& Roll, FASResolvedModuleOption& OutRule, FString& OutError) const;
+
+private:
+	const FASModuleOptionBalanceRow* FindOptionDefinition(FName OptionId, FString& OutError) const;
 };

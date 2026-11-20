@@ -19,6 +19,10 @@ public:
 	UPROPERTY(SaveGame)
 	int32 DataVersion = CurrentVersion;
 
+	/** Missing in existing profiles, which are treated as balance version zero. */
+	UPROPERTY(SaveGame)
+	int32 OptionBalanceVersion = 0;
+
 	UPROPERTY(SaveGame)
 	TArray<FName> UnlockedModuleIds;
 

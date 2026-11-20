@@ -41,10 +41,16 @@ void AASGameState::SetPhase(EGamePhase NewPhase, float Duration)
 	if (!HasAuthority() || IsGameEnded()) return;
 	
 	CurrentPhase = NewPhase;
-	PhaseEndServerTime = (Duration > 0.f) ? GetServerWorldTimeSeconds() + Duration : 0.f;
+	SetPhaseTimeLimit(Duration);
 	
 	// 서버에서는 OnRep가 자동 호출되지 않으므로 직접 호출
 	OnRep_CurrentPhase();
+}
+
+void AASGameState::SetPhaseTimeLimit(float Duration)
+{
+	if (!HasAuthority()) return;
+	PhaseEndServerTime = (Duration > 0.0f) ? GetServerWorldTimeSeconds() + Duration : 0.0f;
 }
 
 void AASGameState::SetCurrentDay(int32 NewDay)

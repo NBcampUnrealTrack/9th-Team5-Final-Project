@@ -70,7 +70,7 @@ private:
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void OnStatusTagChanged(FGameplayTag Tag, int32 Count);
 	bool HasInput(const UGameplayAbility* Ability, const FGameplayTag& Input) const;
-	void RestoreAllies(EASModuleAction Action, float Amount);
+	void RestoreAllies(const FReactionState& State, float Scale);
 	float RecoveryAmount(const FReactionState& State, const UAbilitySystemComponent* Target) const;
 	void TouchCombat();
 

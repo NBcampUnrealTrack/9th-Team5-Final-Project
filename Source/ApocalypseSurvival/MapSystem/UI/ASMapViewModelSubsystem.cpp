@@ -297,7 +297,7 @@ void UASMapViewModelSubsystem::RefreshZoneHud()
 	}
 
 	FASZoneHudInfo Info;
-	if (const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this))
+	if (const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this))
 	{
 		Info = UASMapFunctionLibrary::GetZoneHudInfoAtLocation(this, Pawn->GetActorLocation());
 	}

@@ -10,6 +10,25 @@
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
 
+namespace
+{
+	const APlayerController* FindFirstLocalMapPlayerController(const UObject* WorldContextObject)
+	{
+		const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+		if (World)
+		{
+			for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+			{
+				if (const APlayerController* Controller = It->Get(); Controller && Controller->IsLocalController())
+				{
+					return Controller;
+				}
+			}
+		}
+		return nullptr;
+	}
+}
+
 bool UASMapFunctionLibrary::LevelHasMapZones(const UObject* WorldContextObject)
 {
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
@@ -81,16 +100,16 @@ FASZoneHudInfo UASMapFunctionLibrary::GetZoneHudInfoAtLocation(const UObject* Wo
 
 APawn* UASMapFunctionLibrary::GetLocalPlayerPawn(const UObject* WorldContextObject)
 {
-	const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
-	if (World)
+	const APlayerController* Controller = FindFirstLocalMapPlayerController(WorldContextObject);
+	return Controller ? Controller->GetPawn() : nullptr;
+}
+
+APawn* UASMapFunctionLibrary::GetLocalViewPawn(const UObject* WorldContextObject)
+{
+	const APlayerController* Controller = FindFirstLocalMapPlayerController(WorldContextObject);
+	if (APawn* ViewPawn = Controller ? Cast<APawn>(Controller->GetViewTarget()) : nullptr)
 	{
-		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-		{
-			if (const APlayerController* Controller = It->Get(); Controller && Controller->IsLocalController())
-			{
-				return Controller->GetPawn();
-			}
-		}
+		return ViewPawn;
 	}
-	return nullptr;
+	return GetLocalPlayerPawn(WorldContextObject);
 }
