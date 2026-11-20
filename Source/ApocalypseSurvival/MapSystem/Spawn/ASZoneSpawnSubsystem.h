@@ -108,9 +108,10 @@ private:
 	FSpawnPack SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
 		const FTransform& Anchor, const FASZoneSpawnSettings& Settings,
 		EPackRole Role, TArray<FVector>* BatchLocations = nullptr);
-	/** 유닛의 고정 오프셋 위치를 예약해 다른 유닛의 산개가 피하게 한다. */
+	/** 내비게이션에 투영된 고정 위치를 예약해 다른 유닛의 산개가 피하게 한다. 투영에 실패한 슬롯은 원래 위치만 기록한다. */
 	void ReserveFixedLocations(const FASMonsterSpawnGroupUnitEntry& Unit, const FTransform& Anchor,
-		const UNavigationSystemV1* NavSys, TArray<FVector>& FixedLocations, TArray<FVector>& UsedLocations);
+		const UNavigationSystemV1* NavSys, TMap<int32, FVector>& FixedLocations, TMap<int32, FVector>& UnprojectedLocations,
+		TArray<FVector>& UsedLocations);
 	/** 기준점 주변 NavMesh 위에서 이미 쓴 위치와 가장 멀리 떨어진 자리를 찾는다. 웨이브는 보이는 자리와 간격 미달을 버린다. */
 	bool FindScatterLocation(const FTransform& Anchor, const FASZoneSpawnSettings& Settings, EPackRole Role,
 		const TArray<FVector>& UsedLocations, const UNavigationSystemV1* NavSys, FVector& OutLocation);
