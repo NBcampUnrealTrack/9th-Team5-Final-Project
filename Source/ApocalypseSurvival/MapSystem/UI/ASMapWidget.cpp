@@ -376,7 +376,7 @@ bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinitio
 	if (Mode == EASMapWidgetMode::Minimap)
 	{
 		FVector2D CenterUV(0.5, 0.5);
-		if (const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this))
+		if (const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this))
 		{
 			CenterUV = Definition->WorldToMapUV(Pawn->GetActorLocation());
 		}
