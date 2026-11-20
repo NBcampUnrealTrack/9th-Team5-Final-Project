@@ -156,12 +156,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
 
-	/** 확장 맵을 반투명 오버레이로 그린다. 배경·지도 그림·안개만 옅게 하고 구역과 마커는 그대로 둔다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
-	bool bTranslucentExpandedMap = false;
+	/** 확장 맵에서 구역을 감싸는 범위의 여백이자 바깥 테두리의 너비. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", Units = "cm"))
+	float ExpandedMapZonePadding = 1000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float TranslucentExpandedOpacity = 0.45f;
+	/** 확장 맵의 구역 바깥 테두리 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor ExpandedMapOutlineColor = FLinearColor(0.02f, 0.02f, 0.025f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor LocalPlayerColor = FLinearColor::White;
@@ -300,6 +301,7 @@ private:
 
 	/** 한 번의 그리기에서 레이어 함수들이 공유하는 값. */
 	struct FPaintContext;
+	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
 		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
 	void DrawSquareMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
