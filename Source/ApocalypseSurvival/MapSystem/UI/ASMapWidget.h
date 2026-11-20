@@ -35,7 +35,8 @@ enum class EASMapIconType : uint8
 	Quest,
 	LocalPlayer,
 	Ally,
-	DeadPlayer
+	DeadPlayer,
+	Boss
 };
 
 USTRUCT(BlueprintType)
@@ -155,12 +156,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
 
-	/** 확장 맵을 반투명 오버레이로 그린다. 배경·지도 그림·안개만 옅게 하고 구역과 마커는 그대로 둔다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
-	bool bTranslucentExpandedMap = false;
+	/** 확장 맵에서 구역을 감싸는 범위의 여백이자 바깥 테두리의 너비. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", Units = "cm"))
+	float ExpandedMapZonePadding = 1000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float TranslucentExpandedOpacity = 0.45f;
+	/** 확장 맵의 구역 바깥 테두리 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor ExpandedMapOutlineColor = FLinearColor(0.02f, 0.02f, 0.025f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor LocalPlayerColor = FLinearColor::White;
@@ -191,6 +193,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor EliteColor = FLinearColor(0.85f, 0.2f, 1.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor BossColor = FLinearColor(1.0f, 0.25f, 0.1f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor ObjectiveColor = FLinearColor(1.0f, 0.85f, 0.2f, 1.0f);
@@ -226,6 +231,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float MarkerSize = 7.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
+	float BossMarkerSize = 14.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor QuestMarkerColor = FLinearColor(1.0f, 0.85f, 0.0f, 1.0f);
@@ -293,6 +301,7 @@ private:
 
 	/** 한 번의 그리기에서 레이어 함수들이 공유하는 값. */
 	struct FPaintContext;
+	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
 		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
 	void DrawSquareMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
@@ -300,6 +309,8 @@ private:
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
+	/** 보스는 팀 시야와 상관없이 다른 적 마커 위에 그린다. */
+	void DrawBossMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, EASMapIconType Type,
 		const FLinearColor& Color, int32 Layer) const;
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */

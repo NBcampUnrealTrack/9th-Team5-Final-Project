@@ -17,7 +17,8 @@ enum class EASMapMarkerType : uint8
 	Enemy,
 	Elite,
 	Objective,
-	Interactable
+	Interactable,
+	Boss
 };
 
 /**
