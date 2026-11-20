@@ -7,6 +7,12 @@
 class AASPlayerController;
 class APlayerController;
 
+struct FASCheatItem
+{
+	FName Name;
+	FText DisplayName;
+};
+
 /** 테스트용 콘솔 명령의 진입점. 서버 실행 요청은 소유 PlayerController가 전달한다. */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASCheatManager : public UCheatManager
@@ -17,6 +23,16 @@ public:
 	/** 자신이 조종하는 플레이어의 피해 무적을 켜거나 끈다. */
 	UFUNCTION(Exec)
 	void DebugGod();
+
+	// These two commands also have existing console entry points on the pawn.
+	void DebugAddExp(int32 Amount);
+	void DebugKillSelf();
+
+	UFUNCTION(Exec)
+	void DebugSkipPhase();
+
+	UFUNCTION(Exec)
+	void DebugKillBoss();
 
 	/** 거미 보스의 패턴 목록을 표시하거나 한 패턴으로 고정한다. Reset으로 해제한다. */
 	UFUNCTION(Exec)
@@ -36,6 +52,8 @@ public:
 	/** 지정한 일반 아이템을 지급한다. 이름을 생략하면 지원 목록을 표시한다. */
 	UFUNCTION(Exec)
 	void DebugGiveItem(FName ItemName = NAME_None, int32 Quantity = 1);
+
+	static TArray<FASCheatItem> GetGrantableItems(bool bWeapons);
 
 	/** Grants random rolled modules to this local player's persistent collection; never auto-equips. */
 	UFUNCTION(Exec)

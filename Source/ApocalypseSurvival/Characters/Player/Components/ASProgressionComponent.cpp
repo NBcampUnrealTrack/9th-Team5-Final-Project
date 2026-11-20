@@ -36,20 +36,19 @@ void UASProgressionComponent::AddExperience(int32 Amount)
 		return;
 	}
 	
-	CurrentExp += Amount;
+	// A debug grant can be as large as MAX_int32 even with experience already in the bar.
+	int64 RemainingExp = static_cast<int64>(CurrentExp) + Amount;
 	
 	// 한 번에 많이 받으면 여러 레벨이 오를 수 있다
-	while (!IsMaxLevel() && CurrentExp >= Data->GetExpToNextLevel(Level))
+	while (!IsMaxLevel() && RemainingExp >= Data->GetExpToNextLevel(Level))
 	{
-		CurrentExp -= Data->GetExpToNextLevel(Level);
+		RemainingExp -= Data->GetExpToNextLevel(Level);
+		CurrentExp = static_cast<int32>(FMath::Min<int64>(RemainingExp, MAX_int32));
 		LevelUp();
 	}
 	
 	// 최대 레벨이면 남은 경험치는 버린다
-	if (IsMaxLevel())
-	{
-		CurrentExp = 0;
-	}
+	CurrentExp = IsMaxLevel() ? 0 : static_cast<int32>(RemainingExp);
 	
 	UE_LOG(LogTemp, Log, TEXT("[Progression] 경험치 +%d -> Lv.%d (%d/%d)"), Amount, Level, CurrentExp, GetExpToNextLevel());
 	OnExpChanged.Broadcast(CurrentExp, GetExpToNextLevel());

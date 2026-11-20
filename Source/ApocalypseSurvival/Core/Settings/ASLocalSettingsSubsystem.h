@@ -35,6 +35,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
 	void SetRightClickAttackEnabled(bool bEnabled);
+	bool IsDeveloperModeEnabled() const;
+	void SetDeveloperModeEnabled(bool bEnabled);
+	FSimpleMulticastDelegate OnDeveloperModeChanged;
 	void ResetMappedKeys(UInputMappingContext* Source);
 	UFUNCTION(BlueprintPure, Category="Settings|Input") FKey GetMenuShortcutKey(EASMenuShortcut Shortcut) const;
 	UFUNCTION(BlueprintCallable, Category="Settings|Input") bool SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error);

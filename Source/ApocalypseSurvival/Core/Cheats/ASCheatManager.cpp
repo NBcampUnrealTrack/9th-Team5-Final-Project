@@ -4,6 +4,7 @@
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Engine/World.h"
@@ -13,6 +14,7 @@
 #include "Modules/Data/ASModuleSettings.h"
 #include "Modules/Persistence/ASModuleCollectionSubsystem.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/ARFilter.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Relics/ASRelicComponent.h"
 #include "Relics/ASRelicTags.h"
@@ -22,24 +24,55 @@
 #if !UE_BUILD_SHIPPING
 namespace ASCheatManagerPrivate
 {
-	struct FWeaponEntry
+	TArray<FAssetData> GetItemAssets()
 	{
-		const TCHAR* Name;
-		const TCHAR* AssetPath;
-	};
+		FARFilter Filter;
+		Filter.PackagePaths.Add(TEXT("/Game/ApocalypseSurvival/Items/Definitions"));
+		Filter.ClassPaths.Add(UASItemDefinition::StaticClass()->GetClassPathName());
+		Filter.bRecursiveClasses = true;
 
-	// 서버가 허용한 무기만 지급한다. 클라이언트가 임의 자산 경로를 지정할 수 없다.
-	const FWeaponEntry Weapons[] =
+		TArray<FAssetData> Assets;
+		IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+		return Assets;
+	}
+
+	FName GetItemCommandName(const FAssetData& Asset)
 	{
-		{TEXT("Dagger"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Dagger.PDA_Item_Dagger")},
-		{TEXT("Axe"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Axe.PDA_Item_Axe")},
-		{TEXT("LongSword"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_LongSword.PDA_Item_LongSword")},
-		{TEXT("Scythe"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Scythe.PDA_Item_Scythe")},
-		{TEXT("Pistol"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Pistol.PDA_Item_Pistol")},
-		{TEXT("Shotgun"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Shotgun.PDA_Item_Shotgun")},
-		{TEXT("AssaultRifle"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_AssaultRifle.PDA_Item_AssaultRifle")},
-		{TEXT("SniperRifle"), TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_SniperRifle.PDA_Item_SniperRifle")}
-	};
+		FString Name = Asset.AssetName.ToString();
+		Name.RemoveFromStart(TEXT("PDA_Item_"));
+		return FName(*Name);
+	}
+
+	bool MatchesItemCategory(const UASItemDefinition* Definition, bool bWeapons)
+	{
+		return IsValid(Definition) && Definition->ItemType != EASItemType::Quest
+			&& (Definition->ItemType == EASItemType::Weapon) == bWeapons;
+	}
+
+	UASItemDefinition* ResolveGrantableItem(FName Name, bool bWeapons)
+	{
+		if (!Name.IsNone())
+		{
+			// Resolve the command name against the server's registry, never a client-supplied path.
+			for (const FAssetData& Asset : GetItemAssets())
+			{
+				if (GetItemCommandName(Asset) != Name) continue;
+				UASItemDefinition* Definition = Cast<UASItemDefinition>(Asset.GetAsset());
+				if (MatchesItemCategory(Definition, bWeapons)) return Definition;
+			}
+		}
+		return nullptr;
+	}
+
+	FString GetSupportedItemNames(bool bWeapons)
+	{
+		TArray<FString> Names;
+		for (const FASCheatItem& Item : UASCheatManager::GetGrantableItems(bWeapons))
+		{
+			Names.Add(Item.Name.ToString());
+		}
+		return FString::Join(Names, TEXT(", "));
+	}
 
 	void Report(AASPlayerController* PlayerController, const FString& Message)
 	{
@@ -48,6 +81,24 @@ namespace ASCheatManagerPrivate
 	}
 }
 #endif
+
+TArray<FASCheatItem> UASCheatManager::GetGrantableItems(bool bWeapons)
+{
+	TArray<FASCheatItem> Items;
+#if !UE_BUILD_SHIPPING
+	using namespace ASCheatManagerPrivate;
+	for (const FAssetData& Asset : GetItemAssets())
+	{
+		const UASItemDefinition* Definition = Cast<UASItemDefinition>(Asset.GetAsset());
+		if (!MatchesItemCategory(Definition, bWeapons)) continue;
+
+		const FName Name = GetItemCommandName(Asset);
+		Items.Add({Name, Definition->DisplayName.IsEmpty() ? FText::FromName(Name) : Definition->DisplayName});
+	}
+	Items.Sort([](const FASCheatItem& A, const FASCheatItem& B) { return A.Name.LexicalLess(B.Name); });
+#endif
+	return Items;
+}
 
 void UASCheatManager::DebugGiveRandomModule(int32 Quantity)
 {
@@ -141,22 +192,11 @@ void UASCheatManager::GiveItemToPlayer(AASPlayerController* PlayerController, FN
 	using namespace ASCheatManagerPrivate;
 	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()) return;
 
-	// Resolve only known definition names, never an arbitrary client-supplied asset path.
-	static const FName ItemNames[] = {
-		TEXT("Medkit"), TEXT("ManaPotion"), TEXT("Grenade"), TEXT("Ammo"), TEXT("Barricade"),
-		TEXT("Cloth"), TEXT("Gunpowder"), TEXT("Herbs"), TEXT("Polymer"), TEXT("ScrapMetal"), TEXT("WeaponParts")
-	};
-	FName SelectedName = NAME_None;
-	TArray<FString> SupportedNames;
-	for (const FName Name : ItemNames)
-	{
-		SupportedNames.Add(Name.ToString());
-		if (Name == ItemName) SelectedName = Name;
-	}
-	if (SelectedName.IsNone())
+	UASItemDefinition* Definition = ResolveGrantableItem(ItemName, false);
+	if (!Definition)
 	{
 		Report(PlayerController, FString::Printf(TEXT("[DebugGiveItem] Usage: DebugGiveItem <Name> <Quantity>. Items: %s"),
-			*FString::Join(SupportedNames, TEXT(", "))));
+			*GetSupportedItemNames(false)));
 		return;
 	}
 	if (Quantity <= 0)
@@ -170,18 +210,10 @@ void UASCheatManager::GiveItemToPlayer(AASPlayerController* PlayerController, FN
 		Report(PlayerController, TEXT("[DebugGiveItem] Inventory is not ready. Nothing was granted."));
 		return;
 	}
-	const FString AssetPath = FString::Printf(TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_%s.PDA_Item_%s"),
-		*SelectedName.ToString(), *SelectedName.ToString());
-	UASItemDefinition* Definition = LoadObject<UASItemDefinition>(nullptr, *AssetPath);
-	if (!IsValid(Definition) || Definition->ItemType == EASItemType::Weapon)
-	{
-		Report(PlayerController, TEXT("[DebugGiveItem] Could not load the item. Nothing was granted."));
-		return;
-	}
 	// AddItem also fills existing stacks when every inventory slot is occupied.
 	const int32 Added = Inventory->AddItem(Definition, Quantity);
 	Report(PlayerController, FString::Printf(TEXT("[DebugGiveItem] Granted %s x%d (requested %d)."),
-		*SelectedName.ToString(), Added, Quantity));
+		*ItemName.ToString(), Added, Quantity));
 #endif
 }
 
@@ -191,6 +223,46 @@ void UASCheatManager::DebugGod()
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugGod();
+	}
+#endif
+}
+
+void UASCheatManager::DebugAddExp(int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(GetPlayerController()->GetPawn()))
+	{
+		Character->DebugAddExp(Amount);
+	}
+#endif
+}
+
+void UASCheatManager::DebugKillSelf()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(GetPlayerController()->GetPawn()))
+	{
+		Character->DebugKillSelf();
+	}
+#endif
+}
+
+void UASCheatManager::DebugSkipPhase()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugSkipPhase();
+	}
+#endif
+}
+
+void UASCheatManager::DebugKillBoss()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugKillBoss();
 	}
 #endif
 }
@@ -325,20 +397,11 @@ void UASCheatManager::GiveWeaponToPlayer(AASPlayerController* PlayerController, 
 		return;
 	}
 
-	const FWeaponEntry* SelectedWeapon = nullptr;
-	TArray<FString> WeaponNames;
-	for (const FWeaponEntry& Weapon : Weapons)
-	{
-		WeaponNames.Add(Weapon.Name);
-		if (WeaponName == FName(Weapon.Name))
-		{
-			SelectedWeapon = &Weapon;
-		}
-	}
-	if (!SelectedWeapon)
+	UASItemDefinition* Definition = ResolveGrantableItem(WeaponName, true);
+	if (!Definition)
 	{
 		Report(PlayerController, FString::Printf(TEXT("[DebugGiveWeapon] Usage: DebugGiveWeapon <Name>. Weapons: %s"),
-			*FString::Join(WeaponNames, TEXT(", "))));
+			*GetSupportedItemNames(true)));
 		return;
 	}
 
@@ -357,21 +420,14 @@ void UASCheatManager::GiveWeaponToPlayer(AASPlayerController* PlayerController, 
 		return;
 	}
 
-	UASItemDefinition* Definition = LoadObject<UASItemDefinition>(nullptr, SelectedWeapon->AssetPath);
-	if (!IsValid(Definition) || Definition->ItemType != EASItemType::Weapon)
-	{
-		Report(PlayerController, FString::Printf(TEXT("[DebugGiveWeapon] Could not load weapon '%s'. Nothing was granted."),
-			SelectedWeapon->Name));
-		return;
-	}
-
 	if (Inventory->AddItem(Definition, 1) != 1)
 	{
 		Report(PlayerController, TEXT("[DebugGiveWeapon] Could not add the weapon. Nothing was granted."));
 		return;
 	}
 
-	Report(PlayerController, FString::Printf(TEXT("[DebugGiveWeapon] Granted %s x1."), SelectedWeapon->Name));
+	Report(PlayerController, FString::Printf(TEXT("[DebugGiveWeapon] Granted %s x1."),
+		*WeaponName.ToString()));
 #endif
 }
 

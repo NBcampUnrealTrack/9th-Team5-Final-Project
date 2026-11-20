@@ -152,6 +152,12 @@ public:
 	void ServerDebugGod();
 
 	UFUNCTION(Server, Reliable)
+	void ServerDebugSkipPhase();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugKillBoss();
+
+	UFUNCTION(Server, Reliable)
 	void ServerDebugBossPattern(FName Pattern, FName BossActorName);
 
 	UFUNCTION(Server, Reliable)

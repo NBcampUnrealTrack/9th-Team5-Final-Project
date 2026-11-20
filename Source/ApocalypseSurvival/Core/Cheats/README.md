@@ -2,16 +2,24 @@
 
 이 폴더의 `UASCheatManager`가 제공하는 테스트용 콘솔 명령이다. 플레이 중 콘솔(`~`)을 열어 입력한다. 명령을 처음 추가하거나 변경한 뒤에는 C++ 빌드 후 에디터를 재시작한다.
 
-명령은 자신이 조종하는 플레이어에게 적용된다. 무적과 일반 아이템·무기 지급은 PlayerController의 서버 RPC로 처리한다.
+플레이 중 **ESC → 환경설정 → 개발자 모드**를 체크하면 ESC 메뉴에 **개발자 모드** 버튼이 나타난다. 이 설정은 체크하는 즉시 로컬에 저장된다. 호스트와 클라이언트 모두 자신의 메뉴에서 명령을 실행할 수 있다.
+
+`Core/UI/Developer/WBP_DeveloperMenu`의 Designer에서 명령 목록, 아이템 선택, 수치 입력 화면을 편집한다. `DeveloperPages`의 Active Widget Index를 바꾸면 각 화면을 볼 수 있다. 동적으로 추가되는 무기·아이템 행의 디자인은 같은 폴더의 `WBP_DeveloperItemEntry`에서 편집한다. C++ `BindWidget`에 연결된 위젯의 이름과 타입은 기능 연결에 사용된다.
+
+플레이어와 지급 명령은 요청한 플레이어에게 적용된다. 단계 넘기기와 활성 보스 처치는 서버의 공용 게임 진행에 적용된다.
 모듈 치트는 기존 로컬 협동 프로필 방식에 맞춰 본인의 개인 소유 목록에 저장한다. Shipping 빌드에서는 동작하지 않는다.
 
 | 명령 | 동작 |
 |---|---|
 | `DebugGod` | 플레이어 피해 무적 ON/OFF 토글 |
+| `DebugAddExp <수치>` | 자신에게 양의 정수만큼 경험치 지급. 메뉴에서 1,000 즉시 지급 또는 직접 입력 |
+| `DebugKillSelf` | 자신의 체력을 0으로 설정하고 기존 사망 처리 실행 |
 | `DebugGiveWeapon <무기 이름>` | 지정한 무기를 인벤토리에 1개 지급 |
 | `DebugGiveWeapon` | 사용법과 지원 무기 이름 표시 |
 | `DebugGiveItem <아이템 이름> <수량>` | 지정한 일반 아이템을 인벤토리에 지급. 수량 생략 시 1개 |
 | `DebugGiveItem` | 사용법과 지원 아이템 이름 표시 |
+| `DebugSkipPhase` | 준비·낮·밤을 즉시 종료하고 기존 단계 전환 처리 실행. 보스가 살아 있는 보스 밤에는 기존 패배 조건이 적용됨 |
+| `DebugKillBoss` | 활성 보스의 체력을 0으로 설정하고 기존 처치 처리 실행. 활성 보스가 있을 때 적용 |
 | `DebugGiveRandomModule [수량]` | 랜덤 모듈을 개인 보유 목록에 지급·저장. 기본 1개, 최대 100개 |
 
 **랜덤 모듈 지급**
@@ -69,7 +77,6 @@ DebugGiveWeapon SniperRifle
 | `[DebugGiveWeapon] Inventory is full. Nothing was granted.` | 가방이 가득 차 지급하지 않음 |
 | `[DebugGiveWeapon] Usage: ... Weapons: ...` | 이름 생략 또는 잘못된 이름. 지원 목록 표시 |
 | `[DebugGiveWeapon] Inventory is not ready. Nothing was granted.` | 인벤토리를 사용할 수 없어 지급하지 않음 |
-| `[DebugGiveWeapon] Could not load weapon '...'. Nothing was granted.` | 무기 자산 로드 또는 종류 검증 실패 |
 | `[DebugGiveWeapon] Could not add the weapon. Nothing was granted.` | 인벤토리 추가 실패 |
 
 **일반 아이템 지급**
@@ -80,7 +87,7 @@ DebugGiveItem Grenade 3
 DebugGiveItem Ammo 100
 ```
 
-지원 이름: `Medkit`, `ManaPotion`, `Grenade`, `Ammo`, `Barricade`, `Cloth`, `Gunpowder`, `Herbs`, `Polymer`, `ScrapMetal`, `WeaponParts`.
+콘솔에 `DebugGiveItem`을 입력하면 현재 지원 이름이 표시된다. 개발자 모드의 무기와 일반 아이템 목록은 `Items/Definitions`의 인벤토리 지급용 아이템 정의에서 구성된다.
 
 이름은 대소문자를 구분하지 않는다. 바닥에 생성하지 않고 자신의 인벤토리에 지급한다. 수량은 양의 정수만 허용하며, 무기는 기존 `DebugGiveWeapon`을 사용한다.
 
