@@ -263,20 +263,26 @@ bool UASFogDisplayComponent::HasLocalPlayer() const
 
 const UASVisionSourceComponent* UASFogDisplayComponent::GetLocalVisionSource() const
 {
-	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
 	const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
-	if (!Pawn || !Subsystem || !VisionDefinition)
+	if (!Subsystem || !VisionDefinition)
 	{
 		return nullptr;
 	}
-	// 등록된 소스 중 로컬 팀이면서 사망·비활성이 아닌 것만 쓴다.
+	// 관전 중이면 카메라가 따라가는 팀원을, 아니면 내 폰을 쓴다. 등록된 소스 중 로컬 팀이면서 사망·비활성이 아닌 것만 쓴다.
 	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
-	for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+	for (const APawn* Pawn : { UASMapFunctionLibrary::GetLocalViewPawn(this), UASMapFunctionLibrary::GetLocalPlayerPawn(this) })
 	{
-		if (Source->GetOwner() == Pawn && Source->GetTeamId() == LocalTeam
-			&& Source->IsProvidingVision())
+		if (!Pawn)
 		{
-			return Source;
+			continue;
+		}
+		for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+		{
+			if (Source->GetOwner() == Pawn && Source->GetTeamId() == LocalTeam
+				&& Source->IsProvidingVision())
+			{
+				return Source;
+			}
 		}
 	}
 	return nullptr;

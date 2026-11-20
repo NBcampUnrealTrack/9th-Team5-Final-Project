@@ -120,7 +120,8 @@ void UASMapHudWidget::NativeConstruct()
 				// 맵 아래에 그려지는 메뉴나 패널이 열려 있으면 NativeTick에서 맵을 닫는다.
 				ExpandedMapWidget->AddToViewport(15);
 				// 위치·크기 설정은 앵커를 좌상단으로 되돌리므로 늘이는 앵커만 지정한다.
-				ExpandedMapWidget->SetAnchorsInViewport(FAnchors(0.1f, 0.1f, 0.9f, 0.9f));
+				// 위쪽 낮·밤 표시(약 6%)와 아래쪽 초상화·체력 바(약 88%부터)를 비켜 둔다.
+				ExpandedMapWidget->SetAnchorsInViewport(FAnchors(0.1f, 0.08f, 0.9f, 0.82f));
 				ExpandedMapWidget->SetVisibility(ESlateVisibility::Collapsed);
 			}
 		}

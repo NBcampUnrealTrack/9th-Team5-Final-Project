@@ -164,7 +164,9 @@ bool AASBuildingCutaway::IsLocalPawnInside() const
 		{
 			continue;
 		}
-		const APawn* Pawn = Controller->GetPawn();
+		// 관전 중이면 카메라가 따라가는 팀원을 기준으로 한다.
+		const APawn* ViewPawn = Cast<APawn>(Controller->GetViewTarget());
+		const APawn* Pawn = ViewPawn ? ViewPawn : Controller->GetPawn();
 		if (Pawn && ASMapShapeUtils::ShapeContainsLocation(TriggerArea, Pawn->GetActorLocation(), true))
 		{
 			return true;
