@@ -74,6 +74,11 @@ protected:
 	TObjectPtr<USlider> SFXVolumeSlider;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SFXVolumePercentage;
+	/** 화면 스크롤 속도. WBP에 같은 이름의 슬라이더가 있을 때만 사용한다. 범위는 코드가 정한다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<USlider> CameraScrollSpeedSlider;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CameraScrollSpeedPercentage;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ApplyButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
@@ -103,6 +108,8 @@ private:
 	void HandleBGMVolumeChanged(float Value);
 	UFUNCTION()
 	void HandleSFXVolumeChanged(float Value);
+	UFUNCTION()
+	void HandleCameraScrollSpeedChanged(float Value);
 	void PopulateOptions();
 	TArray<FIntPoint> Resolutions;
 	TArray<float> FrameRates;

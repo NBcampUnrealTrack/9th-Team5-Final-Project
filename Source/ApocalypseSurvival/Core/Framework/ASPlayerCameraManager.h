@@ -31,9 +31,10 @@ public:
 
 	/**
 	 * 포커스를 바닥을 따라 민다.
-	 * @param Direction  화면 기준 방향. X 가 오른쪽, Y 가 위쪽이다.
+	 * @param Direction   화면 기준 방향. X 가 오른쪽, Y 가 위쪽이다.
+	 * @param SpeedScale  PanSpeed 에 곱하는 배율 (플레이어 설정의 스크롤 속도).
 	 */
-	void AddPanInput(const FVector2D& Direction, float DeltaTime);
+	void AddPanInput(const FVector2D& Direction, float DeltaTime, float SpeedScale = 1.0f);
 
 	/** 고정 상태에서는 카메라가 폰을 계속 따라가고 AddPanInput 을 무시한다. */
 	UFUNCTION(BlueprintCallable, Category = "Camera")
@@ -67,6 +68,7 @@ protected:
 private:
 	friend class FASDebugZoomLimitsTest;
 	friend class FASBossCameraRestoreTest;
+	friend class FASCameraPanLeashTest;
 	bool bDebugZoomUnlocked = false;
 	bool IsFollowingPawn() const { return bLockedToPawn || bCentering; }
 	
@@ -119,6 +121,20 @@ private:
 	/** 자유 이동 중에 화면이 포커스를 따라잡는 빠르기. 0 이면 그대로 붙어 다닌다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0.0"))
 	float FocusInterpSpeed = 20.0f;
+
+	/**
+	 * 자유 이동 중 포커스가 폰에서 떨어질 수 있는 최대 수평 거리. 0 이면 제한하지 않는다.
+	 *
+	 * 맵 끝 너머를 들여다보지 못하게 하려는 값이다. 이 거리에 닿으면 더 밀리지 않고,
+	 * 폰이 걸어서 멀어지면 포커스가 그만큼 끌려간다.
+	 * 참고로 최대 줌(3850)에서 화면에 담기는 바닥은 포커스 기준 좌우 약 14m,
+	 * 아래쪽 약 8m, 위쪽 약 11m 다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxPanDistanceFromPawn = 1200.0f;
+
+	/** Focus 를 Center 에서 MaxPanDistanceFromPawn 안으로 당긴다. 수평(XY)만 보고 높이는 그대로 둔다. */
+	FVector ClampFocusAround(const FVector& Focus, const FVector& Center) const;
 
 	// ── 실행 중 상태 ──────────────────────────────────────
 	// "가려는 값"과 "지금 화면에 쓰는 값"을 따로 둔다. 뒤쪽이 앞쪽을 부드럽게 따라간다.

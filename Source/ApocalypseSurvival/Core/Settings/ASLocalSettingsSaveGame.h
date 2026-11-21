@@ -26,4 +26,8 @@ public:
 	/** 몬스터 우클릭 시 공격 여부. false면 우클릭은 항상 이동만 한다. */
 	UPROPERTY()
 	bool bRightClickAttackEnabled = true;
+
+	/** 화면 스크롤(마우스 가장자리, 방향키) 속도 배율. 1 이 기본 속도다. */
+	UPROPERTY()
+	float CameraScrollSpeed = 1.0f;
 };
