@@ -28,6 +28,8 @@ struct FASHumanoidBossPhaseState
 	GENERATED_BODY()
 	UPROPERTY() EASHumanoidBossStage Stage = EASHumanoidBossStage::OneHand;
 	UPROPERTY() float StartServerTime = 0.0f;
+	/** Montage position the transition starts from; skips the hurt clip when the grip change was not caused by a fresh hit. */
+	UPROPERTY() float StartOffset = 0.0f;
 };
 
 /**
@@ -79,6 +81,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.01")) float RunSpeedMultiplier = 3.6f;
 	float GetStageSpeedMultiplier(EASHumanoidBossStage Stage) const;
 	UPROPERTY(EditAnywhere, Category="Phase") TObjectPtr<UAnimMontage> TransitionMontage;
+	/** After an attack that crossed 50 percent, the boss only chases this long waiting for another hit before changing grips without the hurt reaction. */
+	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0")) float DeferredGripWindow = 2.0f;
+	/** Transition montage position where the hurt clip ends and the grip change begins. */
+	float GetTransitionHurtSkipOffset() const;
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -97,7 +103,12 @@ private:
 	float TurnStartYaw = 0, TurnEndYaw = 0, TurnElapsed = 0, TurnDuration = 0;
 	uint8 TurnSavedMode = 0, TurnSavedCustomMode = 0;
 	int32 ConsecutiveBasicAttacks = 0;
-	void SetStage(EASHumanoidBossStage Stage);
+	void SetStage(EASHumanoidBossStage Stage, float StartOffset = 0.0f);
+	/** Set when 50 percent was crossed during an attack past its windup; the grip change waits for the next hit or DeferredGripWindow. */
+	bool bDeferredGrip = false, bDeferredGripWaiting = false;
+	float DeferredGripStart = 0.0f, DeferredGripHealth = 0.0f;
+	/** Cancels the active pattern when it has not reached its first hit yet; true when no pattern remains active. */
+	bool CancelPatternInWindup(class AASMonsterCharacter& Monster);
 	void ApplyStageSpeed(EASHumanoidBossStage Stage);
 	void RemoveStageSpeed();
 	FActiveGameplayEffectHandle StageSpeedEffect;

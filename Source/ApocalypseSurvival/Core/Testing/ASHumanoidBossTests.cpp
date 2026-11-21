@@ -299,11 +299,12 @@ bool FASHumanoidBossGiantTimingTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Basic casting range is 6m"), Pattern->MaxRange, 600.0f);
 		TestEqual(TEXT("Authored basics have no cooldown"), Pattern->Cooldown, 0.0f);
 		TestEqual(TEXT("Authored basic damage radius is 6.5m"), Config->HitRadius, 650.0f);
-		TestEqual(TEXT("Authored one-hand recovery is 1 second"), Config->RecoveryTime, 1.0f);
 		Ability->ActiveConfig = *Config;
 		float Delay = 0.0f;
 		TestTrue(TEXT("Authored hit notify determines hit time"), Ability->ResolveHitDelay(Delay));
 		TestTrue(TEXT("Windup leaves time to dodge"), Delay > 0.0f);
+		TestTrue(TEXT("Authored one-hand recovery plays the rest of the montage at its own speed"), !Config->bFitRecoveryMontageToTime
+			&& FMath::IsNearlyEqual(Config->RecoveryTime, (Ability->AnimMontage->GetPlayLength() - Delay * Config->MontagePlayRate) / Config->MontagePlayRate, 0.001f));
 		Ability->ActiveConfig.MontagePlayRate *= 2.0f;
 		float FasterDelay = 0.0f;
 		TestTrue(TEXT("Faster montage timing resolves"), Ability->ResolveHitDelay(FasterDelay));
@@ -544,7 +545,10 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 		if (Config.Mode == EASHumanoidBossComboMode::Attacks)
 		{
 			const float Scale = Phase->GetAttackWindupScale();
-			TestTrue(TEXT("Each swing windup uses the stage multiplier"), FMath::IsNearlyEqual(Ability->Step.Windup, Config.Steps[0].Windup * Scale));
+			// The step montage's hit notify sets the windup; the stage multiplier then scales it.
+			const TArray<float> HitTimes = UASHumanoidBossPatternAbility::GetMontageHitTimes(Ability->Step.Montage);
+			const float BaseWindup = HitTimes.Num() > 0 ? HitTimes[0] * Ability->OriginalStepDuration / Ability->Step.Montage->GetPlayLength() : Config.Steps[0].Windup;
+			TestTrue(TEXT("Each swing windup uses the stage multiplier"), FMath::IsNearlyEqual(Ability->Step.Windup, BaseWindup * Scale, 0.001f));
 		}
 		return Ability;
 	};
@@ -569,7 +573,7 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 		const float Before = PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
 		Kick->ExecuteTelegraphedPattern(); Kick->StartTime -= 0.5f; Kick->TickExecution();
 		TestTrue(TEXT("Confirmed kick starts stab"), Kick->IsActive() && Kick->StepIndex == 1);
-		Kick->StartTime -= 0.15f; Kick->TickExecution();
+		Kick->StartTime -= Kick->Step.Windup + 0.01f; Kick->TickExecution();
 		TestEqual(TEXT("Kick and stab each deal their own damage"), Before - PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()), 80.0f);
 		Cleanup(Kick);
 	}
@@ -579,7 +583,7 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 		const float Before = PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
 		Kick->ExecuteTelegraphedPattern(); Kick->StartTime -= 0.5f; Kick->TickExecution();
 		TestTrue(TEXT("Immune kick contact still selects the follow-up stab"), Kick->IsActive() && Kick->StepIndex == 1);
-		Kick->StartTime -= 0.15f; Kick->TickExecution();
+		Kick->StartTime -= Kick->Step.Windup + 0.01f; Kick->TickExecution();
 		TestEqual(TEXT("Immunity still blocks damage from both combo hits"), PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()), Before);
 		Cleanup(Kick);
 	}
@@ -600,6 +604,48 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 
 		Cleanup(Spin);
 	}
+	for (const bool bAfterHit : {false, true})
+		if (auto* Slam = Start(TEXT("Slam1H")))
+		{
+			auto* Boss = CastChecked<AASMonsterCharacter>(Slam->GetOwnerCharacter());
+			auto* BossPhase = Boss->FindComponentByClass<UASHumanoidBossPhaseComponent>();
+			auto* BossASC = Boss->GetAbilitySystemComponent();
+			uint64 Frame = GFrameCounter;
+			for (int32 Index = 0; bAfterHit && Index < 20 && Slam->IsInPatternWindup(); ++Index)
+			{
+				TGuardValue<uint64> Counter(GFrameCounter, ++Frame); World->Tick(LEVELTICK_All, 0.02f);
+			}
+			TestEqual(TEXT("Grip test starts in the intended attack state"), Slam->IsInPatternWindup(), !bAfterHit);
+			BossASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), BossASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute()) * 0.5f);
+			BossPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+			if (bAfterHit)
+			{
+				TestTrue(TEXT("An attack past its windup finishes before the grip change"), Slam->IsActive() && BossPhase->GetStage() == EASHumanoidBossStage::OneHandEnraged);
+				BossASC->CancelAllAbilities(); BossPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+				TestTrue(TEXT("After that attack the boss waits for another hit instead of changing grips"), BossPhase->GetStage() == EASHumanoidBossStage::OneHandEnraged);
+				TestTrue(TEXT("The waiting boss cannot start one-hand patterns"), !BossPhase->AllowsPattern(FASMonsterPatternEntry()));
+				const float MaxHealth = BossASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute());
+				BossASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), MaxHealth * 0.45f);
+				BossPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+				TestTrue(TEXT("A hit inside the window starts the full grip change"), BossPhase->GetStage() == EASHumanoidBossStage::Transition && BossPhase->State.StartOffset == 0.0f);
+
+				// Timeout path: no hit within the window changes grips without the hurt clip.
+				BossPhase->State.Stage = EASHumanoidBossStage::OneHandEnraged;
+				BossPhase->bDeferredGrip = true; BossPhase->bDeferredGripWaiting = false;
+				BossPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+				TestTrue(TEXT("No hit keeps the boss waiting"), BossPhase->GetStage() == EASHumanoidBossStage::OneHandEnraged);
+				BossPhase->DeferredGripStart -= BossPhase->DeferredGripWindow + 0.1f;
+				BossPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+				const float SkipOffset = BossPhase->GetTransitionHurtSkipOffset();
+				TestTrue(TEXT("Transition montage has a hurt clip to skip"), SkipOffset > 0.0f);
+				TestTrue(TEXT("Window timeout changes grips without the hurt clip"), BossPhase->GetStage() == EASHumanoidBossStage::Transition && FMath::IsNearlyEqual(BossPhase->State.StartOffset, SkipOffset));
+				BossPhase->State.StartServerTime -= BossPhase->TransitionMontage->GetPlayLength() - SkipOffset + 0.05f;
+				BossPhase->TickComponent(0.1f, LEVELTICK_All, nullptr);
+				TestTrue(TEXT("The shortened transition ends in two hands"), BossPhase->IsTwoHanded());
+			}
+			else TestTrue(TEXT("Dropping to 50 percent during a windup cancels it into the grip change"), !Slam->IsActive() && BossPhase->GetStage() == EASHumanoidBossStage::Transition);
+			BossASC->CancelAllAbilities(); Boss->Destroy();
+		}
 	if (auto* Guard = Start(TEXT("Guard2H")))
 	{
 		auto* Boss = CastChecked<AASMonsterCharacter>(Guard->GetOwnerCharacter()); auto* ASC = Boss->GetAbilitySystemComponent();
@@ -612,6 +658,17 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Guard tracking rotates smoothly instead of snapping"), FMath::Abs(Boss->GetActorRotation().Yaw) > 0 && FMath::Abs(Boss->GetActorRotation().Yaw) < 90);
 		for (int32 Index = 0; Index < 15; ++Index) Guard->TickExecution();
 		TestTrue(TEXT("Guard pursuit faces the moving target"), FVector::DotProduct(Boss->GetActorForwardVector(), FVector::RightVector) > 0.99f);
+		{
+			const FVector At = FVector::ZeroVector;
+			const float Keep = (Guard->Config.GuardKeepMinDistance + Guard->Config.GuardKeepMaxDistance) * 0.5f;
+			const FVector Back = Guard->GetGuardDestination(At, FVector(300, 0, 0), 1);
+			TestTrue(TEXT("Guard backs off from a close target to the keep distance"), Back.X < 0 && FMath::IsNearlyEqual(FVector::Dist2D(Back, FVector(300, 0, 0)), Keep, 1.0f));
+			const FVector Close = Guard->GetGuardDestination(At, FVector(2000, 0, 0), 1);
+			TestTrue(TEXT("Guard approaches a far target only to the keep distance"), Close.X > 0 && FMath::IsNearlyEqual(FVector::Dist2D(Close, FVector(2000, 0, 0)), Keep, 1.0f));
+			const FVector Left = Guard->GetGuardDestination(At, FVector(700, 0, 0), -1), Right = Guard->GetGuardDestination(At, FVector(700, 0, 0), 1);
+			TestTrue(TEXT("Guard circles inside the band at the same distance"), FMath::IsNearlyEqual(FVector::Dist2D(Left, FVector(700, 0, 0)), 700.0f, 1.0f)
+				&& FMath::Abs(Left.Y) > 100 && FMath::Sign(Left.Y) != FMath::Sign(Right.Y));
+		}
 		const FRotator LockedGuardFacing = Boss->GetActorRotation();
 		Guard->Execution = UASHumanoidBossComboAbility::EExecution::GuardRelease;
 		Player->SetActorLocation(Boss->GetActorLocation() + FVector(-1000, 0, 0));
@@ -698,7 +755,7 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 		float FirstHitTime = -1;
 		const auto& First = Approach->Config.Steps[0]; const auto& Second = Approach->Config.Steps[1];
 		const float ExpectedGap = (First.Duration - First.Windup) * First.RecoveryTimeScale + Second.Windup * Approach->WindupScale * Second.WindupTimeScale;
-		for (int32 Index = 0; Index < 150 && Approach->IsActive(); ++Index)
+		for (int32 Index = 0; Index < 300 && Approach->IsActive(); ++Index)
 		{
 			TGuardValue<uint64> Counter(GFrameCounter, ++Frame); World->Tick(LEVELTICK_All, 0.02f);
 			if (Approach->StepIndex == 0 && Approach->bStepHit && FirstHitTime < 0) FirstHitTime = World->GetTimeSeconds();
@@ -844,12 +901,11 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 						{
 							FollowupOrigin = Owner->GetActorLocation();
 							BeforeUppercut = PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
-							Player->SetActorLocation(FVector(3000, 1000, 100));
-							Player->GetCharacterMovement()->StopMovementImmediately();
 							if (auto* Area = Charge->UppercutIndicator.Get())
 							{
 								TestEqual(TEXT("Uppercut announces a circle"), Area->GetShape(), EASMonsterAttackIndicatorShape::Circle);
-								TestEqual(TEXT("Uppercut circle radius is 2m"), Area->GetRadius(), 200.0f);
+								TestEqual(TEXT("Uppercut circle radius is 5m"), Area->GetRadius(), 500.0f);
+								TestTrue(TEXT("Uppercut circle is centered on the first player hit"), FVector::Dist2D(Area->GetActorLocation(), Player->GetActorLocation()) < 1);
 							}
 						}
 						else TestTrue(TEXT("Charge stays stopped during uppercut"), FVector::Dist2D(FollowupOrigin, Owner->GetActorLocation()) < 1);
@@ -867,11 +923,11 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 				else TestTrue(TEXT("Miss travels to the end"), Furthest > 750);
 				TestFalse(TEXT("Charge finishes"), Charge->IsActive());
 				TestEqual(TEXT("Only contact enables uppercut"), bUppercut, bContact);
-				if (Name == FName(TEXT("Charge1H"))) TestEqual(TEXT("Recovery animation is used only on a missed one-hand charge"), bRecovery, !bContact);
-				if (bContact) TestTrue(TEXT("Uppercut hits its contact target even beyond the old radius"), BeforeUppercut > PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()));
+				TestEqual(TEXT("Recovery animation is used only on a missed charge"), bRecovery, !bContact);
+				if (bContact) TestTrue(TEXT("Uppercut hits the contact target"), BeforeUppercut > PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()));
 				if (bContact) TestTrue(TEXT("Charge applies contact damage"), PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()) < Before);
 				else TestEqual(TEXT("Miss applies no damage"), PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()), Before);
-				if (bContact) TestEqual(TEXT("Locked uppercut excludes nearby side player"), SideASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()), SideBefore);
+				if (bContact) TestTrue(TEXT("Uppercut area also hits a nearby side player"), SideASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()) < SideBefore);
 				else TestEqual(TEXT("Missed charge cannot damage the side player"), SideASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()), SideBefore);
 				Cleanup(Charge);
 			}
@@ -883,6 +939,12 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 		const auto* Entry = Resolved.FindPattern(ASHumanoidBossTags::GetSpecialPatternTag(Name));
 		TestEqual(TEXT("Charge starts from 6m"), Entry->MinRange, 600.0f);
 		const auto& Authored = Entry->RuntimeConfig.Get<FASHumanoidBossChargeConfig>();
+		{
+			// Both grips start the run from frame zero so the windup pose flows into the first step.
+			const auto& RunSegment = Authored.ActionMontage->SlotAnimTracks[0].AnimTrack.AnimSegments[0];
+			TestEqual(TEXT("Charge run begins at source frame zero"), RunSegment.AnimStartTime, 0.0f);
+			TestNotNull(TEXT("Missed charge has a return animation"), Authored.MissRecoveryMontage.Get());
+		}
 		if (Name == FName(TEXT("Charge1H")))
 		{
 			auto* Source13 = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Asset170/Animations/Giant170_1H_Attack_13_Seq"));
@@ -1053,8 +1115,8 @@ bool FASHumanoidBossLeapTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Leap reaches 15m"), Entry->MaxRange, 1500.0f);
 		TestEqual(TEXT("Charge is capped at 3.5 seconds"), Authored->GetChargeTime(0), 3.5f);
 		auto* Source = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Asset170/Animations/Giant170_1H_Attack_Charge_03_Seq"));
-		TestTrue(TEXT("Flight lasts exactly 35 frame-equivalents"), FMath::IsNearlyEqual(Authored->FlightDuration, Source->GetTimeAtFrame(50) * 35 / 50));
-		TestEqual(TEXT("Attack uses 50/35 speed before frame-50 impact"), Authored->AttackPlayRate, 50.0f / 35.0f);
+		TestTrue(TEXT("Flight ends on the frame-50 impact at the attack's play rate"), FMath::IsNearlyEqual(Authored->FlightDuration, Source->GetTimeAtFrame(50) / Authored->AttackPlayRate, 0.001f));
+		TestEqual(TEXT("Leap attack plays at original speed"), Authored->AttackPlayRate, 1.0f);
 		for (bool bCancel : {false, true})
 		{
 			Player->SetActorLocation(FVector(1100, 0, 100)); Player->GetCharacterMovement()->StopMovementImmediately();
@@ -1157,16 +1219,27 @@ bool FASHumanoidBossFrameScheduleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("First approach radius matches basic attack"), ApproachConfig.Steps[0].Radius, 650.0f);
 	TestEqual(TEXT("Second approach radius matches first"), ApproachConfig.Steps[1].Radius, 650.0f);
 	TestEqual(TEXT("Second approach covers 200 degrees"), ApproachConfig.Steps[1].Angle, 200.0f);
-	TestEqual(TEXT("First recovery is twice as fast"), ApproachConfig.Steps[0].RecoveryTimeScale, 0.5f);
+	TestEqual(TEXT("First recovery plays at original speed"), ApproachConfig.Steps[0].RecoveryTimeScale, 1.0f);
 	TestEqual(TEXT("Second windup keeps original timing"), ApproachConfig.Steps[1].WindupTimeScale, 1.0f);
-	TestTrue(TEXT("Approach first swing hits frame 50"), FMath::IsNearlyEqual(ApproachConfig.Steps[0].Windup * 0.8f, Time(TEXT("1H_Attack_01_Seq"), 50)));
-	TestTrue(TEXT("Approach second swing hits frame 45"), FMath::IsNearlyEqual(ApproachConfig.Steps[1].Windup * 0.8f, Time(TEXT("1H_Attack_03_Seq"), 45)));
+	// Montage seconds reached at a windup = windup * (montage length / step duration).
+	auto MontageTime = [](const UAnimMontage* Montage, float Seconds, float Duration) { return Montage ? Seconds * Montage->GetPlayLength() / Duration : -1.0f; };
+	auto NotifyAt = [&](const UAnimMontage* Montage, int32 Index, float Expected)
+	{
+		const TArray<float> Hits = UASHumanoidBossPatternAbility::GetMontageHitTimes(Montage);
+		return Hits.IsValidIndex(Index) && FMath::IsNearlyEqual(Hits[Index], Expected, 0.001f);
+	};
+	const auto& First = ApproachConfig.Steps[0]; const auto& Second = ApproachConfig.Steps[1];
+	TestTrue(TEXT("Approach first swing hits frame 50"), FMath::IsNearlyEqual(MontageTime(First.Montage, First.Windup, First.Duration), Time(TEXT("1H_Attack_01_Seq"), 50), 0.001f));
+	TestTrue(TEXT("Approach second swing hits frame 45"), FMath::IsNearlyEqual(MontageTime(Second.Montage, Second.Windup, Second.Duration), Time(TEXT("1H_Attack_03_Seq"), 45), 0.001f));
+	TestTrue(TEXT("Approach hit notifies sit on frames 50 and 45"), NotifyAt(First.Montage, 0, Time(TEXT("1H_Attack_01_Seq"), 50)) && NotifyAt(Second.Montage, 0, Time(TEXT("1H_Attack_03_Seq"), 45)));
 	const auto& SlamStep = Slam->RuntimeConfig.Get<FASHumanoidBossComboConfig>().Steps[0];
-	TestTrue(TEXT("Normal slam hits frame 50"), FMath::IsNearlyEqual(SlamStep.Windup * 0.8f, Time(TEXT("1H_Attack_08_Seq"), 50)));
-	TestTrue(TEXT("Enraged slam hits frame 60 of its own montage"), FMath::IsNearlyEqual(SlamStep.EnragedWindup * 0.8f, Time(TEXT("1H_Attack_09_Seq"), 60)));
+	TestTrue(TEXT("Normal slam hits frame 50"), FMath::IsNearlyEqual(MontageTime(SlamStep.Montage, SlamStep.Windup, SlamStep.Duration), Time(TEXT("1H_Attack_08_Seq"), 50), 0.001f));
+	TestTrue(TEXT("Enraged slam hits frame 60 of its own montage"), FMath::IsNearlyEqual(MontageTime(SlamStep.EnragedMontage, SlamStep.EnragedWindup, SlamStep.EnragedDuration), Time(TEXT("1H_Attack_09_Seq"), 60), 0.001f));
+	TestTrue(TEXT("Slam hit notifies sit on frames 50 and 60"), NotifyAt(SlamStep.Montage, 0, Time(TEXT("1H_Attack_08_Seq"), 50)) && NotifyAt(SlamStep.EnragedMontage, 0, Time(TEXT("1H_Attack_09_Seq"), 60)));
 	const auto& SpinStep = Spin->RuntimeConfig.Get<FASHumanoidBossComboConfig>().Steps[0];
-	TestTrue(TEXT("Spin first pulse hits frame 40"), FMath::IsNearlyEqual(SpinStep.Windup * 0.8f, Time(TEXT("1H_Attack_04_Seq"), 40)));
-	TestTrue(TEXT("Spin second pulse hits frame 60"), FMath::IsNearlyEqual((SpinStep.Windup + SpinStep.SecondHitDelay) * 0.8f, Time(TEXT("1H_Attack_04_Seq"), 60)));
+	TestTrue(TEXT("Spin first pulse hits frame 40"), FMath::IsNearlyEqual(MontageTime(SpinStep.Montage, SpinStep.Windup, SpinStep.Duration), Time(TEXT("1H_Attack_04_Seq"), 40), 0.001f));
+	TestTrue(TEXT("Spin second pulse hits frame 60"), FMath::IsNearlyEqual(MontageTime(SpinStep.Montage, SpinStep.Windup + SpinStep.SecondHitDelay, SpinStep.Duration), Time(TEXT("1H_Attack_04_Seq"), 60), 0.001f));
+	TestTrue(TEXT("Spin hit notifies sit on frames 40 and 60"), NotifyAt(SpinStep.Montage, 0, Time(TEXT("1H_Attack_04_Seq"), 40)) && NotifyAt(SpinStep.Montage, 1, Time(TEXT("1H_Attack_04_Seq"), 60)));
 	return true;
 }
 
@@ -1220,7 +1293,8 @@ bool FASHumanoidBossBasicTempoTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(TEXT("Tempo ability instance"), Ability)) { Boss->Destroy(); continue; }
 		float NormalDelay = 0; Ability->ResolveHitDelay(NormalDelay);
 		const auto& ApproachConfig = Resolved.FindPattern(ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Approach1H")))->RuntimeConfig.Get<FASHumanoidBossComboConfig>();
-		TestTrue(TEXT("All three basic attacks match first approach hit timing"), FMath::IsNearlyEqual(NormalDelay, ApproachConfig.Steps[0].Windup));
+		TestTrue(TEXT("Basic attacks play at original speed"), FMath::IsNearlyEqual(Config.MontagePlayRate, 1.0f));
+		if (Variant == 1) TestTrue(TEXT("First basic attack matches first approach hit timing"), FMath::IsNearlyEqual(NormalDelay, ApproachConfig.Steps[0].Windup, 0.001f));
 		TestTrue(TEXT("Basic startup keeps phase windup modifier"), FMath::IsNearlyEqual(Ability->WindupDuration, NormalDelay * Phase->GetAttackWindupScale()));
 		TestTrue(TEXT("Startup montage matches configured phase speed"), FMath::IsNearlyEqual(Boss->GetMesh()->GetAnimInstance()->Montage_GetPlayRate(Ability->AnimMontage), Config.MontagePlayRate / Phase->GetAttackWindupScale()));
 		float HitTime = -1; uint64 Frame = GFrameCounter;
@@ -1240,14 +1314,13 @@ bool FASHumanoidBossBasicTempoTest::RunTest(const FString& Parameters)
 					const FVector ExpectedWorld = Boss->GetMesh()->GetSocketTransform(TEXT("HandGrip_R")).TransformPosition(ConfiguredGrip);
 					TestTrue(TEXT("Animated attack keeps the authored sword alignment attached to the palm"), FVector::Dist(GripWorld, ExpectedWorld) < 1.0f);
 				}
-				const float ExpectedRate = (Ability->AnimMontage->GetPlayLength() - NormalDelay * Config.MontagePlayRate) / 1.0f;
-				TestTrue(TEXT("Remaining animation is fitted into 1 second"), FMath::IsNearlyEqual(Boss->GetMesh()->GetAnimInstance()->Montage_GetPlayRate(Ability->AnimMontage), ExpectedRate, 0.01f));
+				TestTrue(TEXT("Recovery keeps the configured montage speed"), FMath::IsNearlyEqual(Boss->GetMesh()->GetAnimInstance()->Montage_GetPlayRate(Ability->AnimMontage), Config.MontagePlayRate, 0.01f));
 			}
-			if (HitTime >= 0 && World->GetTimeSeconds() - HitTime < 0.99f)
-				TestFalse(TEXT("No next pattern during the 1 second recovery"), Boss->GetCombatComponent()->CanRequestPatternById(Entry->PatternId, Player));
+			if (HitTime >= 0 && World->GetTimeSeconds() - HitTime < Config.RecoveryTime - 0.01f)
+				TestFalse(TEXT("No next pattern during recovery"), Boss->GetCombatComponent()->CanRequestPatternById(Entry->PatternId, Player));
 		}
 		TestTrue(TEXT("Attack actually hits"), HitTime >= 0);
-		TestTrue(TEXT("Recovery finishes after 1 second"), FMath::IsNearlyEqual(World->GetTimeSeconds() - HitTime, 1.0f, 0.015f));
+		TestTrue(TEXT("Recovery lasts the configured time"), FMath::IsNearlyEqual(World->GetTimeSeconds() - HitTime, Config.RecoveryTime, 0.015f));
 		TestFalse(TEXT("Recovery stops montage and returns to locomotion idle"), Boss->GetMesh()->GetAnimInstance()->Montage_IsActive(Ability->AnimMontage));
 		Boss->Destroy();
 	}
