@@ -32,6 +32,9 @@ public:
         const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
         bool bReplicatedEndAbility, bool bWasCancelled) override;
 
+	/** The charge keeps its own windup timer instead of the pattern base timer. */
+	virtual bool IsInPatternWindup() const override;
+
 protected:
 	/** Optional follow-up hooks; the Spider and CaptureCharge retain their default recovery. */
 	virtual void OnChargeContact(AActor* Target) {}

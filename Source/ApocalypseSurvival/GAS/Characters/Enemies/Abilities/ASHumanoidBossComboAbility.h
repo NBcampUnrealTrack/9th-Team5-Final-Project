@@ -59,6 +59,9 @@ private:
 	void TickJump(float Elapsed);
 	bool ResolveLanding(FVector& Out) const;
 	void SetGuardSpeed(bool bJog);
+	void UpdateGuardSpacing(class AASMonsterCharacter* Monster);
+	/** Where guard movement heads: toward the keep band when outside it, otherwise a short arc around the target. */
+	FVector GetGuardDestination(const FVector& BossLocation, const FVector& TargetLocation, int32 Side) const;
 	float Now() const;
 	UPROPERTY(Transient) FASHumanoidBossComboConfig Config;
 	UPROPERTY(Transient) FASHumanoidBossComboStep Step;
@@ -70,6 +73,8 @@ private:
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	EExecution Execution = EExecution::Steps;
 	int32 StepIndex = 0;
+	int32 StrafeSide = 1;
+	float NextStrafeFlip = 0;
 	float WindupScale = 1, OriginalStepDuration = 1, StepDamageScale = 1;
 	float StartTime = 0, LastPursuit = 0, GuardDamage = 0, NextFlinch = 0, ResumePursuit = 0;
 	bool bStepHit = false, bPreviousHit = false, bJogging = false, bJumpLoop = false, bLandingLocked = false, bInitialEffectStarted = false;

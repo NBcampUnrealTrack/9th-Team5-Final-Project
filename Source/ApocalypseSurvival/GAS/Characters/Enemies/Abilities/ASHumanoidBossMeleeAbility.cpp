@@ -38,16 +38,9 @@ bool UASHumanoidBossMeleeAbility::ResolveHitDelay(float& OutDelay) const
 {
 	OutDelay = ActiveConfig.WindupTime;
 	if (!ActiveConfig.bUseMontageHitTiming) return true;
-	if (!AnimMontage) return false;
-	float HitTime = MAX_flt;
-	for (const FAnimNotifyEvent& Event : AnimMontage->Notifies)
-	{
-		const auto* Notify = Cast<UASSkillEventNotify>(Event.Notify);
-		if (Notify && Notify->GetEventTag().MatchesTagExact(ASGameplayTags::Event_Skill_Hit))
-			HitTime = FMath::Min(HitTime, Event.GetTriggerTime());
-	}
-	if (HitTime == MAX_flt) return false;
-	OutDelay = HitTime / FMath::Max(0.01f, ActiveConfig.MontagePlayRate * FMath::Abs(AnimMontage->RateScale));
+	const TArray<float> HitTimes = GetMontageHitTimes(AnimMontage);
+	if (HitTimes.IsEmpty()) return false;
+	OutDelay = HitTimes[0] /FMath::Max(0.01f, ActiveConfig.MontagePlayRate * FMath::Abs(AnimMontage->RateScale));
 	return OutDelay > 0.0f;
 }
 

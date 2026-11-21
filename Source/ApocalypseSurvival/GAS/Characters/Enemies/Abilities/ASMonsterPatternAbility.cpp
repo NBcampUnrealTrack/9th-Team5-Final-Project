@@ -71,6 +71,12 @@ void UASMonsterPatternAbility::BeginPatternWindup()
 {
 }
 
+bool UASMonsterPatternAbility::IsInPatternWindup() const
+{
+	const ACharacter* Character = GetOwnerCharacter();
+	return IsActive() && Character && Character->GetWorldTimerManager().IsTimerActive(WindupTimerHandle);
+}
+
 bool UASMonsterPatternAbility::ExecutePatternEffect()
 {
 	OnSkillEffect();
