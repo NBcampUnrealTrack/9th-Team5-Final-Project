@@ -148,6 +148,18 @@ void UASLocalSettingsSubsystem::SetRightClickAttackEnabled(const bool bEnabled)
 	SaveSettings();
 }
 
+float UASLocalSettingsSubsystem::GetCameraScrollSpeed() const
+{
+	return Settings ? FMath::Clamp(Settings->CameraScrollSpeed, MinCameraScrollSpeed, MaxCameraScrollSpeed) : 1.0f;
+}
+
+void UASLocalSettingsSubsystem::SetCameraScrollSpeed(const float Speed)
+{
+	if (!Settings) return;
+	Settings->CameraScrollSpeed = FMath::Clamp(Speed, MinCameraScrollSpeed, MaxCameraScrollSpeed);
+	SaveSettings();
+}
+
 void UASLocalSettingsSubsystem::ApplyMasterVolume()
 {
 	UWorld* World = GetLocalPlayer()->GetWorld();

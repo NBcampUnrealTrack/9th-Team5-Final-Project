@@ -23,8 +23,11 @@ bool FASSettingsViewModelTest::RunTest(const FString& Parameters)
 	Values.ResolutionIndex = 1;
 	Values.VSyncState = ECheckBoxState::Checked;
 	Values.RightClickAttackState = ECheckBoxState::Unchecked;
+	Values.CameraScrollSpeed = 5.0f;
 	Model->RefreshValues(Values);
 	TestEqual(TEXT("Master percentage"), Model->GetMasterVolumeText().ToString(), FString(TEXT("60%")));
+	TestEqual(TEXT("Scroll speed clamps to the maximum"), Model->GetSettingsValues().CameraScrollSpeed, 2.0f);
+	TestEqual(TEXT("Scroll speed percentage"), Model->GetCameraScrollSpeedText().ToString(), FString(TEXT("200%")));
 	TestEqual(TEXT("BGM clamps to zero"), Model->GetSettingsValues().BGMVolume, 0.0f);
 	TestEqual(TEXT("SFX clamps to one"), Model->GetSettingsValues().SFXVolume, 1.0f);
 	TestEqual(TEXT("Window mode draft"), Model->GetSettingsValues().WindowModeIndex, 2);
