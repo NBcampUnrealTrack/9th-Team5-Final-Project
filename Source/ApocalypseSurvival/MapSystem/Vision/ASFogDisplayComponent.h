@@ -38,6 +38,9 @@ public:
 	void Configure(UASVisionDefinition* Definition, const FVector2D& WorldMin, const FVector2D& WorldMax);
 	UTexture2D* GetFogTexture() const { return FogTexture; }
 	FASFogMaterialState GetMaterialState() const;
+	/** 로컬 월드 안개의 현재 모래폭풍 강도를 반환한다. */
+	UFUNCTION(BlueprintPure, Category = "AS|Vision")
+	float GetStormFogAlpha() const { return StormAlpha; }
 	/** 로컬 팀 시야 마스크가 적어도 한 번 갱신됐는지 반환한다. */
 	bool HasLocalVisionMask() const { return bDebugMapRevealed || bHasLocalVisionMask; }
 	void SetDebugMapRevealed(bool bEnabled);
@@ -98,6 +101,9 @@ private:
 	bool HasLocalPlayer() const;
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
+	float GetStormFogTarget() const;
+	void ApplyStormFogParameters();
+	void UpdateStormFog(float DeltaTime);
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
 	void UploadLogicalChanges();
@@ -173,6 +179,8 @@ private:
 	FVector2D LocalVisionCenter = FVector2D::ZeroVector;
 	float LocalVisionRadius = 0.0f;
 	float LocalVisionSoftness = 90.0f;
+	float StormAlpha = 0.0f;
+	float StormNightAlpha = 0.0f;
 	bool bMaskDirty = true;
 	/** 첫 RasterizeTeamSources 전에는 VisibleCells가 모두 0이므로 표현 컬링에 사용하면 안 된다. */
 	bool bHasLocalVisionMask = false;
