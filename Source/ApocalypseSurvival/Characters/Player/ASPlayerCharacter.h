@@ -117,6 +117,10 @@ public:
 
 	/** 서버 전용. 피해가 정상 적용된 뒤, ImpactPreset에 따라 제어 반응을 적용한다. */
 	void ApplyImpactReaction(const FASCombatImpactContext& ImpactContext);
+
+	/** 서버 전용. 돌진 피격 시 짧은 공중 넉백을 적용한다. */
+	bool ApplyChargeKnockback(const FVector& Direction, bool bEffectsApplied,
+		float Distance = 160.0f, float Height = 60.0f, float Duration = 0.35f);
 	
 	/* 서버 전용. 멀티 규칙에서 체력이 0이 되면 사망 대신 쓰러진다. */
 	void EnterDowned();

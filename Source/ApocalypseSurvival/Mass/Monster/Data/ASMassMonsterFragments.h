@@ -212,6 +212,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterNavigationFragment : public FMassFra
 {
 	GENERATED_BODY()
 
+	FVector MovementStart = FVector::ZeroVector;
+	uint64 MovementStartFrame = MAX_uint64;
 	FVector LastRequestedGoal = FVector::ZeroVector;
 	FVector LastProgressLocation = FVector::ZeroVector;
 	float PathRefreshTimeRemaining = 0.0f;

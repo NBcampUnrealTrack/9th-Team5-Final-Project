@@ -177,7 +177,7 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	GetAbilitySystemComponentFromActorInfo()->CurrentMontageSetPlayRate(Config.UppercutPlayRate);
 	if (auto* Indicator = UppercutIndicator.Get()) Indicator->Destroy(); UppercutIndicator.Reset();
 	if (!IsActive() || !ContactTarget.IsValid()) return;
-	auto* Target = ContactTarget.Get();
+	auto* Target = Cast<AASPlayerCharacter>(ContactTarget.Get());
 	if (!UASCombatTargetSubsystem::IsValidActorTarget(Target, GetOwnerCharacter(), true)) return;
 	auto* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
 	if (!TargetASC || TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
@@ -191,8 +191,12 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	const bool bApplied = UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Target, Impact) > 0;
 	UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] Uppercut Hit=1 Player=%s EffectApplied=%d Invulnerable=%d"),
 		*Target->GetName(), bApplied, TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable));
-	if (bApplied)
-		if (auto* Character = Cast<ACharacter>(Target)) Character->LaunchCharacter(UppercutFacing * 150 + FVector(0, 0, Config.UppercutLaunchSpeed), true, true);
+	if (const UCharacterMovementComponent* Movement = Target->GetCharacterMovement())
+	{
+		const float Gravity = FMath::Max(1.0f, -Movement->GetGravityZ());
+		const float Height = FMath::Square(Config.UppercutLaunchSpeed) / (2.0f * Gravity);
+		Target->ApplyChargeKnockback(UppercutFacing, bApplied, 140.0f, Height, 0.40f);
+	}
 }
 
 void UASHumanoidBossChargeAbility::EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

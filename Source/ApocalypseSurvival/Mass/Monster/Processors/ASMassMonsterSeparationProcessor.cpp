@@ -1,30 +1,139 @@
 #include "Mass/Monster/Processors/ASMassMonsterSeparationProcessor.h"
 
+#include "Characters/ASCharacterBase.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Mass/Monster/Combat/ASMassMonsterBodyCollision.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Processors/ASMassMonsterActorSeparationProcessor.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
+#include "MassEntityManager.h"
 #include "MassExecutionContext.h"
-#include "MassNavigationFragments.h"
+#include "MassMovementFragments.h"
 #include "Movement/MassMovementProcessors.h"
+#include "NavigationData.h"
+#include "NavigationSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterSeparationProcessor)
 
-namespace ASMassMonsterSeparation
+namespace
 {
-	struct FAgent
+	using ASMassMonsterBodyCollision::FBody;
+
+	struct FAgentMove
 	{
 		FMassEntityHandle Entity;
-		FVector Location = FVector::ZeroVector;
-		float Radius = 0.0f;
-		bool bMovementLocked = false;
+		FBody Body;
+		FVector Destination;
+		bool bCanStopAtContact = false;
 	};
 
-	static FVector MakeFallbackNormal(const FMassEntityHandle A, const FMassEntityHandle B)
+	struct FBodyGrid
 	{
-		const uint32 Hash = HashCombineFast(GetTypeHash(A), GetTypeHash(B));
-		const float Angle = static_cast<float>(Hash % 3600u) * (UE_TWO_PI / 3600.0f);
-		return FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f);
+		explicit FBodyGrid(TArray<FBody>& InBodies)
+			: Bodies(InBodies)
+		{
+			for (const FBody& Body : Bodies)
+			{
+				MaxRadius = FMath::Max(MaxRadius, Body.Radius);
+			}
+			CellSize = FMath::Max(1.0f, MaxRadius * 2.0f);
+			for (int32 Index = 0; Index < Bodies.Num(); ++Index)
+			{
+				Cells.FindOrAdd(GetCell(Bodies[Index].Base)).Add(Index);
+			}
+		}
+
+		bool FindContact(int32 MoverIndex, const FBody& Mover, const FVector& Delta,
+			double& InOutTime, FVector& OutNormal) const
+		{
+			const FVector End = Mover.Base + Delta;
+			const FVector Padding(Mover.Radius + MaxRadius, Mover.Radius + MaxRadius, 0.0);
+			const FIntPoint Min = GetCell(Mover.Base.ComponentMin(End) - Padding);
+			const FIntPoint Max = GetCell(Mover.Base.ComponentMax(End) + Padding);
+			bool bContact = false;
+			for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+			{
+				for (int32 X = Min.X; X <= Max.X; ++X)
+				{
+					const TArray<int32>* Cell = Cells.Find(FIntPoint(X, Y));
+					if (!Cell)
+					{
+						continue;
+					}
+					for (const int32 Index : *Cell)
+					{
+						if (Index != MoverIndex
+							&& ASMassMonsterBodyCollision::FindContact(Mover, Delta, Bodies[Index], InOutTime, OutNormal))
+						{
+							bContact = true;
+						}
+					}
+				}
+			}
+			return bContact;
+		}
+
+		void MoveBody(int32 Index, const FVector& Position)
+		{
+			FBody& Body = Bodies[Index];
+			const FIntPoint OldCell = GetCell(Body.Base);
+			const FIntPoint NewCell = GetCell(Position);
+			if (OldCell != NewCell)
+			{
+				Cells.FindChecked(OldCell).RemoveSingleSwap(Index, EAllowShrinking::No);
+				Cells.FindOrAdd(NewCell).Add(Index);
+			}
+			Body.Base = Position;
+		}
+
+	private:
+		FIntPoint GetCell(const FVector& Location) const
+		{
+			return FIntPoint(FMath::FloorToInt(Location.X / CellSize), FMath::FloorToInt(Location.Y / CellSize));
+		}
+
+		TArray<FBody>& Bodies;
+		TMap<FIntPoint, TArray<int32>> Cells;
+		float MaxRadius = 0.0f;
+		float CellSize = 1.0f;
+	};
+
+	FVector ResolveMovement(const FBodyGrid& Grid, const UNavigationSystemV1* Navigation,
+		const int32 AgentIndex, const FAgentMove& Move, bool& bBlocked)
+	{
+		const FVector Delta = Move.Destination - Move.Body.Base;
+		double ContactTime = 1.0;
+		FVector Normal;
+		if (!Move.bCanStopAtContact || Delta.SizeSquared2D() <= UE_SMALL_NUMBER
+			|| !Grid.FindContact(AgentIndex, Move.Body, Delta, ContactTime, Normal))
+		{
+			return Move.Destination;
+		}
+
+		bBlocked = true;
+		FBody AtContact = Move.Body;
+		AtContact.Base += Delta * ContactTime;
+		FVector Slide = FVector::VectorPlaneProject(Delta * (1.0 - ContactTime), Normal);
+		Slide.Z = 0.0;
+		if (!Navigation || Slide.IsNearlyZero())
+		{
+			return AtContact.Base;
+		}
+
+		double SlideTime = 1.0;
+		FVector SlideNormal;
+		Grid.FindContact(AgentIndex, AtContact, Slide, SlideTime, SlideNormal);
+		const FVector SlideEnd = AtContact.Base + Slide * SlideTime;
+		const FNavAgentProperties AgentProperties(Move.Body.Radius, Move.Body.Height);
+		const ANavigationData* NavData = Navigation->GetNavDataForProps(AgentProperties, AtContact.Base);
+		FVector NavHit;
+		return NavData && !NavData->Raycast(AtContact.Base, SlideEnd, NavHit, NavData->GetDefaultQueryFilter())
+			? SlideEnd : AtContact.Base;
 	}
 }
 
@@ -32,18 +141,22 @@ UASMassMonsterSeparationProcessor::UASMassMonsterSeparationProcessor()
 	: EntityQuery(*this)
 {
 	bAutoRegisterWithProcessingPhases = true;
+	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Movement;
 	ExecutionOrder.ExecuteAfter.Add(UMassApplyMovementProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteAfter.Add(UASMassMonsterActorSeparationProcessor::StaticClass()->GetFName());
 }
 
 void UASMassMonsterSeparationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FAgentHeightFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterNavigationFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
@@ -51,152 +164,101 @@ void UASMassMonsterSeparationProcessor::ConfigureQueries(const TSharedRef<FMassE
 
 void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	using namespace ASMassMonsterSeparation;
-
-	TArray<FAgent> Agents;
-	const UWorld* World = GetWorld();
-	const double CurrentTime = World ? World->GetTimeSeconds() : 0.0;
-	EntityQuery.ForEachEntityChunk(Context, [&Agents, CurrentTime](FMassExecutionContext& Context)
-	{
-		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
-		const TConstArrayView<FAgentRadiusFragment> Radii = Context.GetFragmentView<FAgentRadiusFragment>();
-		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
-		const TConstArrayView<FASMassMonsterCombatFragment> Combats = Context.GetFragmentView<FASMassMonsterCombatFragment>();
-		const TConstArrayView<FMassMoveTargetFragment> MoveTargets = Context.GetFragmentView<FMassMoveTargetFragment>();
-		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
-		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
-
-		Agents.Reserve(Agents.Num() + Context.GetNumEntities());
-		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
-		{
-			const bool bIgnoresSeparation =
-				Config.AttackPattern == EASMassMonsterAttackPattern::Charge
-				&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing;
-			if (Behaviors[EntityIt].State == EASMassMonsterState::Dead
-				|| bIgnoresSeparation || HitReactions[EntityIt].IsControlActive(CurrentTime))
-			{
-				continue;
-			}
-
-			FAgent& Agent = Agents.AddDefaulted_GetRef();
-			Agent.Entity = Context.GetEntity(EntityIt);
-			Agent.Location = Transforms[EntityIt].GetTransform().GetLocation();
-			Agent.Radius = FMath::Max(1.0f, Radii[EntityIt].Radius);
-			Agent.bMovementLocked = !MoveTargets.IsEmpty()
-				&& MoveTargets[EntityIt].GetCurrentAction() == EMassMovementAction::Animate;
-		}
-	});
-
-	if (Agents.Num() < 2)
+	UWorld* World = Context.GetWorld();
+	if (!World)
 	{
 		return;
 	}
 
-	float MaxRadius = 1.0f;
-	for (const FAgent& Agent : Agents)
+	const uint64 CurrentFrame = GFrameCounter;
+	const double CurrentTime = World->GetTimeSeconds();
+	TArray<FAgentMove> Moves;
+	EntityQuery.ForEachEntityChunk(Context, [&Moves, CurrentFrame, CurrentTime](FMassExecutionContext& Chunk)
 	{
-		MaxRadius = FMath::Max(MaxRadius, Agent.Radius);
-	}
-	const float CellSize = FMath::Max(1.0f, MaxRadius * 2.0f + SeparationPadding);
-	const int32 IterationCount = FMath::Clamp(SolverIterations, 1, 8);
-	const float MaxCorrection = FMath::Max(1.0f, MaxCorrectionPerIteration);
+		const auto Transforms = Chunk.GetFragmentView<FTransformFragment>();
+		const auto Radii = Chunk.GetFragmentView<FAgentRadiusFragment>();
+		const auto Heights = Chunk.GetFragmentView<FAgentHeightFragment>();
+		const auto Healths = Chunk.GetFragmentView<FASMassMonsterHealthFragment>();
+		const auto Navigation = Chunk.GetFragmentView<FASMassMonsterNavigationFragment>();
+		const auto Combats = Chunk.GetFragmentView<FASMassMonsterCombatFragment>();
+		const auto HitReactions = Chunk.GetFragmentView<FASMassMonsterHitReactionFragment>();
+		const auto& Config = Chunk.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 
-	TMap<FIntPoint, TArray<int32>> Grid;
-	TArray<FVector> Corrections;
-	Corrections.SetNumZeroed(Agents.Num());
-
-	for (int32 Iteration = 0; Iteration < IterationCount; ++Iteration)
-	{
-		Grid.Reset();
-		for (int32 AgentIndex = 0; AgentIndex < Agents.Num(); ++AgentIndex)
+		Moves.Reserve(Moves.Num() + Chunk.GetNumEntities());
+		for (FMassExecutionContext::FEntityIterator It = Chunk.CreateEntityIterator(); It; ++It)
 		{
-			const FVector& Location = Agents[AgentIndex].Location;
-			const FIntPoint Cell(FMath::FloorToInt(Location.X / CellSize), FMath::FloorToInt(Location.Y / CellSize));
-			Grid.FindOrAdd(Cell).Add(AgentIndex);
-		}
-
-		for (FVector& Correction : Corrections)
-		{
-			Correction = FVector::ZeroVector;
-		}
-
-		for (int32 AgentIndex = 0; AgentIndex < Agents.Num(); ++AgentIndex)
-		{
-			const FAgent& Agent = Agents[AgentIndex];
-			const FIntPoint CenterCell(
-				FMath::FloorToInt(Agent.Location.X / CellSize),
-				FMath::FloorToInt(Agent.Location.Y / CellSize));
-
-			for (int32 CellY = CenterCell.Y - 1; CellY <= CenterCell.Y + 1; ++CellY)
+			if (Healths[It].CurrentHealth <= 0.0f)
 			{
-				for (int32 CellX = CenterCell.X - 1; CellX <= CenterCell.X + 1; ++CellX)
-				{
-					const TArray<int32>* NeighborIndices = Grid.Find(FIntPoint(CellX, CellY));
-					if (!NeighborIndices)
-					{
-						continue;
-					}
-
-					for (const int32 OtherIndex : *NeighborIndices)
-					{
-						if (OtherIndex <= AgentIndex)
-						{
-							continue;
-						}
-
-						const FAgent& Other = Agents[OtherIndex];
-						if (Agent.bMovementLocked && Other.bMovementLocked)
-						{
-							continue;
-						}
-
-						FVector Delta = Agent.Location - Other.Location;
-						Delta.Z = 0.0f;
-						const float MinimumDistance = Agent.Radius + Other.Radius + SeparationPadding;
-						const float DistanceSquared = Delta.SizeSquared2D();
-						if (DistanceSquared >= FMath::Square(MinimumDistance))
-						{
-							continue;
-						}
-
-						const float Distance = FMath::Sqrt(DistanceSquared);
-						const FVector Normal = Distance > KINDA_SMALL_NUMBER
-							? Delta / Distance
-							: MakeFallbackNormal(Agent.Entity, Other.Entity);
-						const FVector PairCorrection = Normal * (MinimumDistance - Distance);
-						// 제자리에 고정된 개체 주변에서는 이동 중인 이웃만 위치를 조정한다.
-						const float AgentShare = Agent.bMovementLocked ? 0.0f : Other.bMovementLocked ? 1.0f : 0.5f;
-						Corrections[AgentIndex] += PairCorrection * AgentShare;
-						Corrections[OtherIndex] -= PairCorrection * (1.0f - AgentShare);
-					}
-				}
+				continue;
 			}
-		}
-
-		for (int32 AgentIndex = 0; AgentIndex < Agents.Num(); ++AgentIndex)
-		{
-			FVector Correction = Corrections[AgentIndex];
-			Correction.Z = 0.0f;
-			Agents[AgentIndex].Location += Correction.GetClampedToMaxSize(MaxCorrection);
-		}
-	}
-
-	TMap<FMassEntityHandle, FVector> ResolvedLocations;
-	ResolvedLocations.Reserve(Agents.Num());
-	for (const FAgent& Agent : Agents)
-	{
-		ResolvedLocations.Add(Agent.Entity, Agent.Location);
-	}
-
-	EntityQuery.ForEachEntityChunk(Context, [&ResolvedLocations](FMassExecutionContext& Context)
-	{
-		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
-		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
-		{
-			if (const FVector* ResolvedLocation = ResolvedLocations.Find(Context.GetEntity(EntityIt)))
-			{
-				Transforms[EntityIt].GetMutableTransform().SetLocation(*ResolvedLocation);
-			}
+			const bool bExecutingCharge = Config.AttackPattern == EASMassMonsterAttackPattern::Charge
+				&& Combats[It].AttackState == EASMassMonsterAttackState::Executing;
+			const bool bCanStopAtContact = Navigation[It].MovementStartFrame == CurrentFrame
+				&& !bExecutingCharge && !HitReactions[It].IsControlActive(CurrentTime);
+			const FVector Destination = Transforms[It].GetTransform().GetLocation();
+			const FVector Start = bCanStopAtContact ? Navigation[It].MovementStart : Destination;
+			Moves.Add({Chunk.GetEntity(It), {Start, FMath::Max(1.0f, Radii[It].Radius), Heights[It].Height},
+				Destination, bCanStopAtContact});
 		}
 	});
+
+	auto* Targets = World->GetSubsystem<UASMassMonsterTargetQuerySubsystem>();
+	if (Moves.IsEmpty())
+	{
+		if (Targets)
+		{
+			Targets->SetBodySnapshot({});
+		}
+		return;
+	}
+
+	// Keep unresolved bodies at their start positions until their moves have been committed.
+	Moves.Sort([](const FAgentMove& A, const FAgentMove& B) { return A.Entity.Index < B.Entity.Index; });
+	TArray<FBody> Bodies;
+	Bodies.Reserve(Moves.Num());
+	for (const FAgentMove& Move : Moves)
+	{
+		Bodies.Add(Move.Body);
+	}
+
+	for (TActorIterator<AASCharacterBase> It(World); It; ++It)
+	{
+		const UCapsuleComponent* Capsule = It->GetCapsuleComponent();
+		if (!It->GetActorEnableCollision() || !Capsule || !Capsule->IsQueryCollisionEnabled()
+			|| Capsule->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block)
+		{
+			continue;
+		}
+
+		const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+		Bodies.Add({Capsule->GetComponentLocation() - FVector(0.0, 0.0, HalfHeight),
+			Capsule->GetScaledCapsuleRadius(), HalfHeight * 2.0f});
+	}
+
+	FBodyGrid Grid(Bodies);
+	const auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const float DeltaTime = FMath::Min(0.1f, Context.GetDeltaTimeSeconds());
+	for (int32 Index = 0; Index < Moves.Num(); ++Index)
+	{
+		const FAgentMove& Move = Moves[Index];
+		bool bBlocked = false;
+		const FVector Position = ResolveMovement(Grid, Navigation, Index, Move, bBlocked);
+		if (bBlocked)
+		{
+			EntityManager.GetFragmentDataChecked<FTransformFragment>(Move.Entity).GetMutableTransform().SetLocation(Position);
+			if (FMassVelocityFragment* Velocity = EntityManager.GetFragmentDataPtr<FMassVelocityFragment>(Move.Entity);
+				Velocity && DeltaTime > UE_SMALL_NUMBER)
+			{
+				Velocity->Value.X = (Position.X - Move.Body.Base.X) / DeltaTime;
+				Velocity->Value.Y = (Position.Y - Move.Body.Base.Y) / DeltaTime;
+			}
+		}
+		Grid.MoveBody(Index, Position);
+	}
+
+	if (Targets)
+	{
+		Bodies.SetNum(Moves.Num(), EAllowShrinking::No);
+		Targets->SetBodySnapshot(MoveTemp(Bodies));
+	}
 }

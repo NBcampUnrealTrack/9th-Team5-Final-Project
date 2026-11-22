@@ -371,6 +371,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			const FASMassMonsterBehaviorFragment& Behavior = Behaviors[EntityIt];
 			const FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
 			const FTransform& Transform = Transforms[EntityIt].GetTransform();
+			NavigationState.MovementStart = Transform.GetLocation();
+			NavigationState.MovementStartFrame = GFrameCounter;
 			const auto StopMovement = [&](const bool bAllowSeparation = false)
 			{
 				ASMassMonsterNavigation::Stop(*World, MoveTarget, CachedPath, ShortPath, Transform, bAllowSeparation);

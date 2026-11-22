@@ -22,7 +22,7 @@ class APOCALYPSESURVIVAL_API AASCharacterBase : public ACharacter, public IAbili
 	GENERATED_BODY()
 
 public:
-	AASCharacterBase();
+	AASCharacterBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** IAbilitySystemInterface. GAS 가 액터에서 ASC 를 찾을 때 쓰는 표준 경로다. */
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
@@ -34,6 +34,7 @@ public:
 	virtual FGenericTeamId GetGenericTeamId() const override { return TeamId; }
 
 protected:
+	virtual void PostInitializeComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/**

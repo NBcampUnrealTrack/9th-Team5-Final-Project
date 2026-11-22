@@ -88,7 +88,6 @@ private:
 
     void SpawnChargeIndicator(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void DestroyChargeIndicator();
-    void ApplyPlayerKnockback(AActor& Target, const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredStatusSpec(const FASBossSpiderChargeConfig& Config) const;
 
