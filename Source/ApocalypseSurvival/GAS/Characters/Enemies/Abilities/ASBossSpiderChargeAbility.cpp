@@ -13,7 +13,6 @@
 #include "Components/ActorComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
-#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -788,17 +787,17 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
 void UASBossSpiderChargeAbility::ExecuteChargeImpactPresentation(
     const FGameplayCueParameters& CueParameters)
 {
-    ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Impact, CueParameters);
+    ExecutePresentationCue(GetClass()->GetDefaultObject<UASBossSpiderChargeAbility>()->ChargeImpactCueTag, CueParameters);
 }
 
 FGameplayTag UASBossSpiderChargeAbility::GetChargeMoveCueTag() const
 {
-    return ASBossSpiderPresentationTags::Charge_Move;
+    return GetClass()->GetDefaultObject<UASBossSpiderChargeAbility>()->ChargeMoveCueTag;
 }
 
 FGameplayTag UASBossSpiderChargeAbility::GetChargeStopCueTag() const
 {
-    return ASBossSpiderPresentationTags::Charge_Stop;
+    return GetClass()->GetDefaultObject<UASBossSpiderChargeAbility>()->ChargeStopCueTag;
 }
 
 FGameplayEffectSpecHandle UASBossSpiderChargeAbility::MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const

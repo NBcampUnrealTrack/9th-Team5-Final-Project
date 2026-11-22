@@ -1,4 +1,5 @@
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Core/Loading/ASMonsterPreloadRequest.h"
 #include "Core/UI/ASLoadingScreenSubsystem.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -39,6 +40,7 @@ void UASLoadingFlowSubsystem::Deinitialize()
 	bActive = false;
 	bAwaitingMatchStart = false;
 	ReleaseDestinationPreload();
+	ReleaseMonsterPreload();
 	Super::Deinitialize();
 }
 
@@ -154,9 +156,13 @@ void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& Destin
 void UASLoadingFlowSubsystem::BeginDestinationPreload()
 {
 	ReleaseDestinationPreload();
+	ReleaseMonsterPreload();
 	if (PreparationDestination.IsEmpty() || !FPackageName::DoesPackageExist(PreparationDestination)) return;
 	PreloadTask = BeginTask(NSLOCTEXT("ASLoading", "PreloadMap", "Loading map..."), this);
 	if (!PreloadTask.IsValid()) return;
+	MonsterPreloadTask = BeginTask(NSLOCTEXT("ASLoading", "PreloadMonsters", "Preparing monsters..."), this);
+	const UASLoadingDefinition* Definition = GetLoadingDefinition();
+	bMonsterDestination = Definition && PreparationDestination == Definition->DefaultGameMap.ToSoftObjectPath().GetLongPackageName();
 	PreloadedDestination = PreparationDestination;
 	PreloadStartedAt = FPlatformTime::Seconds();
 	PendingPreloads = 1;
@@ -180,11 +186,21 @@ void UASLoadingFlowSubsystem::HandleMapPackagePreloaded(const FName& PackageName
 		PreloadedMapObjects.Emplace(LoadedWorld);
 		if (bPersistentMap)
 		{
+			bMonsterDestination |= FASMonsterPreloadRequest::FindGameModeDefaults(*LoadedWorld) != nullptr;
+			if (!bMonsterDestination)
+			{
+				CompleteTask(MonsterPreloadTask);
+				MonsterPreloadTask.Invalidate();
+			}
 			for (const ULevelStreaming* Streaming : LoadedWorld->GetStreamingLevels())
 			{
 				if (!Streaming || !Streaming->ShouldBeAlwaysLoaded()) continue;
 				const FString SubLevel = Streaming->GetWorldAssetPackageName();
-				if (SubLevel.IsEmpty() || !FPackageName::DoesPackageExist(SubLevel)) continue;
+				if (SubLevel.IsEmpty() || !FPackageName::DoesPackageExist(SubLevel))
+				{
+					FailedReadAheadPackage = SubLevel.IsEmpty() ? PackageName.ToString() : SubLevel;
+					continue;
+				}
 				++PendingPreloads;
 				LoadPackageAsync(SubLevel,
 					FLoadPackageAsyncDelegate::CreateUObject(this, &ThisClass::HandleMapPackagePreloaded, Generation, false));
@@ -193,10 +209,14 @@ void UASLoadingFlowSubsystem::HandleMapPackagePreloaded(const FName& PackageName
 	}
 	else
 	{
-		// Read-ahead is only an optimisation: the travel itself loads and reports a broken map.
+		FailedReadAheadPackage = PackageName.ToString();
 		UE_LOG(LogTemp, Warning, TEXT("[LoadingLevel] Could not read ahead %s"), *PackageName.ToString());
 	}
-	if (PendingPreloads <= 0) FinishDestinationPreload(TEXT("done"));
+	if (PendingPreloads <= 0)
+	{
+		StartMonsterPreload();
+		FinishDestinationPreload(TEXT("done"));
+	}
 }
 
 void UASLoadingFlowSubsystem::FinishDestinationPreload(const TCHAR* Reason)
@@ -217,6 +237,66 @@ void UASLoadingFlowSubsystem::ReleaseDestinationPreload()
 	PreloadTask.Invalidate();
 	PreloadedDestination.Empty();
 	PreloadedMapObjects.Reset();
+	FailedReadAheadPackage.Reset();
+}
+
+void UASLoadingFlowSubsystem::StartMonsterPreload()
+{
+	if (!MonsterPreloadTask.IsValid()) return;
+	if (!bMonsterDestination)
+	{
+		CompleteTask(MonsterPreloadTask);
+		MonsterPreloadTask.Invalidate();
+		return;
+	}
+	if (!FailedReadAheadPackage.IsEmpty() || PreloadedMapObjects.IsEmpty())
+	{
+		HandleMonsterPreloadFinished(FailedReadAheadPackage.IsEmpty() ? PreloadedDestination : FailedReadAheadPackage, PreparationId);
+		return;
+	}
+
+	TArray<UWorld*> Worlds;
+	Worlds.Reserve(PreloadedMapObjects.Num());
+	for (const TStrongObjectPtr<UWorld>& World : PreloadedMapObjects) Worlds.Add(World.Get());
+	MonsterPreloadDestination = PreloadedDestination;
+	MonsterPreloadWorldChangesLeft = 2;
+	const TSharedRef<FASMonsterPreloadRequest> Request = MakeShared<FASMonsterPreloadRequest>();
+	MonsterPreload = Request;
+	Request->Start(*Worlds[0], Worlds,
+		FASMonsterPreloadRequest::FOnFinished::CreateUObject(this, &ThisClass::HandleMonsterPreloadFinished, PreparationId));
+}
+
+void UASLoadingFlowSubsystem::HandleMonsterPreloadFinished(const FString& FailedAsset, FGuid TravelId)
+{
+	if (TravelId != PreparationId || !MonsterPreloadTask.IsValid()) return;
+	const FGuid Task = MonsterPreloadTask;
+	MonsterPreloadTask.Invalidate();
+	if (!FailedAsset.IsEmpty())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[MonsterPreload] %s: failed to resolve %s"), *PreparationDestination, *FailedAsset);
+		FailTask(Task, NSLOCTEXT("ASLoading", "MonsterAssetLoadFailed", "Could not prepare a required monster asset."));
+		return;
+	}
+	UE_LOG(LogTemp, Log, TEXT("[MonsterPreload] Ready for %s (%d asset paths, %d Mass configs)"),
+		*MonsterPreloadDestination, MonsterPreload->GetAssetCount(), MonsterPreload->GetMassConfigs().Num());
+	CompleteTask(Task);
+}
+
+void UASLoadingFlowSubsystem::ReleaseMonsterPreload()
+{
+	MonsterPreloadTask.Invalidate();
+	MonsterPreloadDestination.Reset();
+	PreparedMonsterWorld.Reset();
+	MonsterPreloadWorldChangesLeft = 0;
+	bMonsterDestination = false;
+	MonsterPreload.Reset();
+}
+
+const TArray<const UMassEntityConfigAsset*>* UASLoadingFlowSubsystem::GetPreparedMassConfigs(const UWorld& World) const
+{
+	return MonsterPreload && MonsterPreload->IsReady()
+		&& NormalizeMapName(World.GetOutermost()->GetName()) == MonsterPreloadDestination
+		? &MonsterPreload->GetMassConfigs() : nullptr;
 }
 
 void UASLoadingFlowSubsystem::ReportLoadingLevelFailure(const FText& Error)
@@ -227,6 +307,21 @@ void UASLoadingFlowSubsystem::ReportLoadingLevelFailure(const FText& Error)
 void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld* OldWorld, UWorld* NewWorld)
 {
 	if (Instance != GetGameInstance() || OldWorld == NewWorld) return;
+	if (MonsterPreload)
+	{
+		if (OldWorld && PreparedMonsterWorld.Get() == OldWorld)
+		{
+			ReleaseMonsterPreload();
+		}
+		else if (NewWorld && GetPreparedMassConfigs(*NewWorld))
+		{
+			PreparedMonsterWorld = NewWorld;
+		}
+		else if (--MonsterPreloadWorldChangesLeft <= 0)
+		{
+			ReleaseMonsterPreload();
+		}
+	}
 	// The engine owns the read-ahead world once it becomes the current one. Until then the references must
 	// survive the transition world; never hold them past the destination, or the next travel could not unload it.
 	// Releasing also invalidates read-ahead callbacks that are still in flight.
@@ -259,7 +354,11 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 		UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Left loading world; screen stays until the match starts in %s"), *AwaitDestination);
 		return;
 	}
-	if (!bCompleted) ReleaseDestinationPreload();
+	if (!bCompleted)
+	{
+		ReleaseDestinationPreload();
+		ReleaseMonsterPreload();
+	}
 	Status.Phase = bCompleted ? EASLoadingPhase::Completed : EASLoadingPhase::Cancelled;
 	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->HideLoadingScreen();
 	Publish();
@@ -352,6 +451,7 @@ void UASLoadingFlowSubsystem::Fail(const FText& Error)
 	Status.Message = Error;
 	Tasks.Empty();
 	ReleaseDestinationPreload();
+	ReleaseMonsterPreload();
 	UE_LOG(LogTemp, Warning, TEXT("[Loading] %s"), *Error.ToString());
 	Publish();
 	OnLoadingFailed.Broadcast(Error);
@@ -365,6 +465,7 @@ void UASLoadingFlowSubsystem::CancelLoading()
 	AwaitDestination.Empty();
 	Tasks.Empty();
 	ReleaseDestinationPreload();
+	ReleaseMonsterPreload();
 	Status.Phase = EASLoadingPhase::Cancelled;
 	bPreparingInLoadingLevel = false;
 	bPreparationReported = false;

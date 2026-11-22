@@ -8,6 +8,8 @@
 #include "ASLoadingFlowSubsystem.generated.h"
 
 class UASLoadingDefinition;
+class FASMonsterPreloadRequest;
+class UMassEntityConfigAsset;
 class UPackage;
 
 UENUM(BlueprintType)
@@ -73,6 +75,7 @@ public:
 	const FString& GetPendingDestination() const { return PendingDestination; }
 	FGuid GetPendingTravelId() const { return PendingTravelId; }
 	int32 GetExpectedPlayers() const { return ExpectedPlayers; }
+	const TArray<const UMassEntityConfigAsset*>* GetPreparedMassConfigs(const UWorld& World) const;
 private:
 	void BeginLoading(FText Title, float TimeoutSeconds, bool bWaitForPSO);
 	struct FTask { FText Label; TWeakObjectPtr<UObject> Owner; };
@@ -110,7 +113,19 @@ private:
 	double PreloadStartedAt = 0;
 	FString PreloadedDestination;
 	/** Keeps the read-ahead worlds alive across the transition world's garbage collection. */
-	TArray<TStrongObjectPtr<UObject>> PreloadedMapObjects;
+	TArray<TStrongObjectPtr<UWorld>> PreloadedMapObjects;
+	FString FailedReadAheadPackage;
+
+	// The same task barrier gates monster assets, but their handles outlive the map read-ahead.
+	void StartMonsterPreload();
+	void HandleMonsterPreloadFinished(const FString& FailedAsset, FGuid TravelId);
+	void ReleaseMonsterPreload();
+	FGuid MonsterPreloadTask;
+	FString MonsterPreloadDestination;
+	TSharedPtr<FASMonsterPreloadRequest> MonsterPreload;
+	TWeakObjectPtr<UWorld> PreparedMonsterWorld;
+	int32 MonsterPreloadWorldChangesLeft = 0;
+	bool bMonsterDestination = false;
 
 	// Screen kept up in the destination until the server starts the match.
 	void TickAwaitMatchStart(double Now);
