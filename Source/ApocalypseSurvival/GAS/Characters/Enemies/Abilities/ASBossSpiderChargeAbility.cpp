@@ -116,6 +116,12 @@ void UASBossSpiderChargeAbility::EndAbility(const FGameplayAbilitySpecHandle Han
     Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicatedEndAbility, bWasCancelled);
 }
 
+bool UASBossSpiderChargeAbility::IsInPatternWindup() const
+{
+    const ACharacter* Character = GetOwnerCharacter();
+    return IsActive() && Character && Character->GetWorldTimerManager().IsTimerActive(WindupTimerHandle);
+}
+
 void UASBossSpiderChargeAbility::StartWindupPresentation()
 {
     PlayPresentationMontage(WindupPresentationMontage);

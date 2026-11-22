@@ -40,4 +40,8 @@ public:
 	/** 첫 번째 로컬 PlayerController의 Pawn. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map", meta = (WorldContext = "WorldContextObject"))
 	static APawn* GetLocalPlayerPawn(const UObject* WorldContextObject);
+
+	/** 첫 번째 로컬 PlayerController의 시점 대상 Pawn. 대상이 Pawn이 아니면 소유 Pawn을 반환한다. */
+	UFUNCTION(BlueprintPure, Category = "AS|Map", meta = (WorldContext = "WorldContextObject"))
+	static APawn* GetLocalViewPawn(const UObject* WorldContextObject);
 };

@@ -21,6 +21,7 @@
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossChargeAbility.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossComboAbility.h"
+#include "GAS/Characters/Enemies/Abilities/ASMonsterPatternAbility.h"
 
 namespace
 {
@@ -102,15 +103,30 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 
 	if (State.Stage == EASHumanoidBossStage::Transition)
 	{
-		if (!TransitionMontage || ServerTime() - State.StartServerTime >= TransitionMontage->GetPlayLength()) SetStage(EASHumanoidBossStage::TwoHand);
+		if (!TransitionMontage || ServerTime() - State.StartServerTime >= TransitionMontage->GetPlayLength() - State.StartOffset) SetStage(EASHumanoidBossStage::TwoHand);
 		return;
 	}
 	const auto Desired = DesiredStage(Monster->GetCombatComponent()->GetHealthPercent());
 	if (State.Stage == EASHumanoidBossStage::TwoHand) return;
 	if (Desired == EASHumanoidBossStage::TwoHand)
 	{
-		// Finish the committed attack before changing grip or playing the transition.
-		if (Monster->GetCombatComponent()->IsPatternAttackActive()) return;
+		// A pattern still winding up is interrupted by the grip change; one already swinging finishes first,
+		// then the boss only chases until the next hit (hurt + grip change) or DeferredGripWindow (grip change only).
+		if (Monster->GetCombatComponent()->IsPatternAttackActive() && !CancelPatternInWindup(*Monster))
+		{
+			bDeferredGrip = true;
+			return;
+		}
+		float StartOffset = 0.0f;
+		if (bDeferredGrip)
+		{
+			const float Health = Monster->GetCombatComponent()->GetHealthPercent();
+			if (!bDeferredGripWaiting) { bDeferredGripWaiting = true; DeferredGripStart = ServerTime(); DeferredGripHealth = Health; }
+			const bool bHit = Health < DeferredGripHealth;
+			if (!bHit && ServerTime() - DeferredGripStart < DeferredGripWindow) return;
+			bDeferredGrip = bDeferredGripWaiting = false;
+			if (!bHit) StartOffset = GetTransitionHurtSkipOffset();
+		}
 		if (!TransitionMontage)
 		{
 			// Without the presentation, switching grips directly keeps two-hand patterns selectable.
@@ -118,7 +134,7 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 			SetStage(EASHumanoidBossStage::TwoHand);
 			return;
 		}
-		SetStage(EASHumanoidBossStage::Transition);
+		SetStage(EASHumanoidBossStage::Transition, StartOffset);
 	}
 	else if (Desired == EASHumanoidBossStage::OneHandEnraged && State.Stage == EASHumanoidBossStage::OneHand)
 	{
@@ -126,10 +142,30 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	}
 }
 
-void UASHumanoidBossPhaseComponent::SetStage(EASHumanoidBossStage Stage)
+bool UASHumanoidBossPhaseComponent::CancelPatternInWindup(AASMonsterCharacter& Monster)
+{
+	UAbilitySystemComponent* ASC = Monster.GetAbilitySystemComponent();
+	const FGameplayAbilitySpecHandle Handle = Monster.GetCombatComponent()->GetActivePatternAbilityHandle();
+	const FGameplayAbilitySpec* Spec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
+	const auto* Pattern = Spec ? Cast<UASMonsterPatternAbility>(Spec->GetPrimaryInstance()) : nullptr;
+	if (!Pattern || !Pattern->IsInPatternWindup()) return false;
+	ASC->CancelAbilityHandle(Handle);
+	return !Monster.GetCombatComponent()->IsPatternAttackActive();
+}
+
+float UASHumanoidBossPhaseComponent::GetTransitionHurtSkipOffset() const
+{
+	// The transition montage is authored as [hurt][Idle_1H -> 2H]; skipping starts at the last segment.
+	if (!TransitionMontage || TransitionMontage->SlotAnimTracks.IsEmpty()) return 0.0f;
+	const TArray<FAnimSegment>& Segments = TransitionMontage->SlotAnimTracks[0].AnimTrack.AnimSegments;
+	return Segments.Num() > 1 ? Segments.Last().StartPos : 0.0f;
+}
+
+void UASHumanoidBossPhaseComponent::SetStage(EASHumanoidBossStage Stage, float StartOffset)
 {
 	State.Stage = Stage;
 	State.StartServerTime = ServerTime();
+	State.StartOffset = Stage == EASHumanoidBossStage::Transition ? StartOffset : 0.0f;
 	auto* Monster = CastChecked<AASMonsterCharacter>(GetOwner());
 	if (Stage == EASHumanoidBossStage::Transition || Stage == EASHumanoidBossStage::Dead)
 	{
@@ -180,7 +216,7 @@ void UASHumanoidBossPhaseComponent::OnRep_State()
 	if (!Anim || !TransitionMontage) return;
 	if (State.Stage == EASHumanoidBossStage::Transition)
 	{
-		const float Elapsed = FMath::Max(0.0f, ServerTime() - State.StartServerTime);
+		const float Elapsed = State.StartOffset + FMath::Max(0.0f, ServerTime() - State.StartServerTime);
 		if (Elapsed < TransitionMontage->GetPlayLength()) Anim->Montage_Play(TransitionMontage, 1.0f, EMontagePlayReturnType::MontageLength, Elapsed, false);
 	}
 	else if (Anim->Montage_IsPlaying(TransitionMontage)) Anim->Montage_Stop(0.1f, TransitionMontage);

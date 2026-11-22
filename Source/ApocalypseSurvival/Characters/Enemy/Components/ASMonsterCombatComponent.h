@@ -137,6 +137,7 @@ public:
 	/** StateTree가 성공한 패턴만 관찰해 그룹 실행 간격과 교대 상태를 갱신하는 데 사용한다. */
 	uint32 GetPatternStartSerial() const { return PatternStartSerial; }
 	FGameplayTag GetLastStartedPatternId() const { return LastStartedPatternId; }
+	FGameplayAbilitySpecHandle GetActivePatternAbilityHandle() const { return ActivePatternAbilityHandle; }
 
 	/** 쿨다운과 무관하게 해당 PatternId의 거리 조건만 검사한다. */
 	bool IsTargetInPatternRangeById(FGameplayTag PatternId, const AActor* Target) const;

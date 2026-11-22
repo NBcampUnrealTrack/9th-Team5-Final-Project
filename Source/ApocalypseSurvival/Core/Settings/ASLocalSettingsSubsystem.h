@@ -35,6 +35,16 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
 	void SetRightClickAttackEnabled(bool bEnabled);
+
+	/** 화면 스크롤 속도 배율. 1 이 기본 속도, MinCameraScrollSpeed..MaxCameraScrollSpeed 사이다. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Camera")
+	float GetCameraScrollSpeed() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Settings|Camera")
+	void SetCameraScrollSpeed(float Speed);
+
+	static constexpr float MinCameraScrollSpeed = 0.25f;
+	static constexpr float MaxCameraScrollSpeed = 2.0f;
 	void ResetMappedKeys(UInputMappingContext* Source);
 	UFUNCTION(BlueprintPure, Category="Settings|Input") FKey GetMenuShortcutKey(EASMenuShortcut Shortcut) const;
 	UFUNCTION(BlueprintCallable, Category="Settings|Input") bool SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error);

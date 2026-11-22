@@ -43,6 +43,9 @@ public:
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 		bool bReplicatedEndAbility, bool bWasCancelled) override;
 
+	/** True while the pattern is still in its pre-hit windup (nothing has been executed yet). */
+	virtual bool IsInPatternWindup() const;
+
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Monster|Pattern", meta = (ClampMin = "0.0", Units = "s"))
 	float WindupDuration = 0.0f;

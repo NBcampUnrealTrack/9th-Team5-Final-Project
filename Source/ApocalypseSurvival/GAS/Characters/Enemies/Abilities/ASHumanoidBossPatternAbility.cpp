@@ -1,7 +1,23 @@
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossPatternAbility.h"
 
+#include "Animation/AnimMontage.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "Skills/ASSkillEventNotify.h"
+#include "Skills/ASSkillTags.h"
+
+TArray<float> UASHumanoidBossPatternAbility::GetMontageHitTimes(const UAnimMontage* Montage)
+{
+	TArray<float> Times;
+	if (!Montage) return Times;
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		const auto* Notify = Cast<UASSkillEventNotify>(Event.Notify);
+		if (Notify && Notify->GetEventTag().MatchesTagExact(ASGameplayTags::Event_Skill_Hit)) Times.Add(Event.GetTriggerTime());
+	}
+	Times.Sort();
+	return Times;
+}
 
 bool FASHumanoidBossTelegraph::IsValid() const
 {

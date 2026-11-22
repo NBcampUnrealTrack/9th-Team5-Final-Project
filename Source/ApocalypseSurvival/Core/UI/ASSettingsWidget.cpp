@@ -44,6 +44,7 @@ void UASSettingsWidget::NativeConstruct()
 	if (MasterVolumeSlider) MasterVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleVolumeChanged);
 	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleBGMVolumeChanged);
 	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleSFXVolumeChanged);
+	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleCameraScrollSpeedChanged);
 	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
@@ -67,6 +68,7 @@ void UASSettingsWidget::NativeDestruct()
 	if (MasterVolumeSlider) MasterVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleVolumeChanged);
 	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleBGMVolumeChanged);
 	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleSFXVolumeChanged);
+	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleCameraScrollSpeedChanged);
 	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
@@ -152,11 +154,18 @@ void UASSettingsWidget::RefreshSettings()
 			Values.BGMVolume = Local->GetBGMVolume();
 			Values.SFXVolume = Local->GetSFXVolume();
 			Values.RightClickAttackState = Local->IsRightClickAttackEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			Values.CameraScrollSpeed = Local->GetCameraScrollSpeed();
 		}
 	}
 	for (USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get() })
 	{
 		if (Slider) { Slider->SetMinValue(0.0f); Slider->SetMaxValue(1.0f); }
+	}
+	if (CameraScrollSpeedSlider)
+	{
+		CameraScrollSpeedSlider->SetMinValue(UASLocalSettingsSubsystem::MinCameraScrollSpeed);
+		CameraScrollSpeedSlider->SetMaxValue(UASLocalSettingsSubsystem::MaxCameraScrollSpeed);
+		CameraScrollSpeedSlider->SetStepSize(0.05f);
 	}
 	SettingsViewModel->RefreshValues(Values, true);
 	RefreshLegacyDisplay();
@@ -180,6 +189,7 @@ void UASSettingsWidget::CaptureSettingsValues()
 	if (MasterVolumeSlider) Values.MasterVolume = MasterVolumeSlider->GetValue();
 	if (BGMVolumeSlider) Values.BGMVolume = BGMVolumeSlider->GetValue();
 	if (SFXVolumeSlider) Values.SFXVolume = SFXVolumeSlider->GetValue();
+	if (CameraScrollSpeedSlider) Values.CameraScrollSpeed = CameraScrollSpeedSlider->GetValue();
 	TGuardValue<bool> Updating(bUpdatingUI, true);
 	SettingsViewModel->RefreshValues(Values);
 	RefreshLegacyDisplay();
@@ -187,9 +197,13 @@ void UASSettingsWidget::CaptureSettingsValues()
 
 void UASSettingsWidget::RefreshLegacyDisplay()
 {
-	if (bUseViewModelBindings || !SettingsViewModel) return;
+	if (!SettingsViewModel) return;
 	TGuardValue<bool> Updating(bUpdatingUI, true);
 	const FASSettingsValues& Values = SettingsViewModel->GetSettingsValues();
+	// 화면 스크롤 속도 줄은 WBP 의 뷰모델 바인딩(View Bindings)에 들어 있지 않으므로, 바인딩을 쓰는 패널에서도 여기서 채운다.
+	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->SetValue(Values.CameraScrollSpeed);
+	if (CameraScrollSpeedPercentage) CameraScrollSpeedPercentage->SetText(SettingsViewModel->GetCameraScrollSpeedText());
+	if (bUseViewModelBindings) return;
 	if (WindowModeComboBox) WindowModeComboBox->SetSelectedIndex(Values.WindowModeIndex);
 	if (ResolutionComboBox) ResolutionComboBox->SetSelectedIndex(Values.ResolutionIndex);
 	if (MaxFPSComboBox) MaxFPSComboBox->SetSelectedIndex(Values.MaxFPSIndex);
@@ -263,6 +277,11 @@ void UASSettingsWidget::HandleSFXVolumeChanged(const float Value)
 	CaptureSettingsValues();
 }
 
+void UASSettingsWidget::HandleCameraScrollSpeedChanged(const float Value)
+{
+	CaptureSettingsValues();
+}
+
 void UASSettingsWidget::SetStatusText(const FText& Text)
 {
 	if (!SettingsViewModel) return;
@@ -322,6 +341,7 @@ void UASSettingsWidget::ApplyGameSettings()
 			if (BGMVolumeSlider) Local->SetBGMVolume(Values.BGMVolume);
 			if (SFXVolumeSlider) Local->SetSFXVolume(Values.SFXVolume);
 			if (RightClickAttackCheckBox) Local->SetRightClickAttackEnabled((Values.RightClickAttackState == ECheckBoxState::Checked));
+			if (CameraScrollSpeedSlider) Local->SetCameraScrollSpeed(Values.CameraScrollSpeed);
 		}
 	}
 	RefreshSettings();

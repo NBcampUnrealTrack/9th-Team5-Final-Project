@@ -9,6 +9,7 @@ class STextBlock;
 enum class EASMenuShortcut : uint8;
 class SWidget;
 class AASPlayerCameraManager;
+class FViewport;
 class AASBossEncounter;
 class UASAbilitySystemComponent;
 class UASPlayerAttackMoveComponent;
@@ -235,8 +236,14 @@ private:
 	/** 경직·넉다운·속박처럼 전투 상태가 플레이어 조작을 막고 있는가. */
 	bool IsPawnCombatControlBlocked() const;
 
-	/** 커서가 뷰포트 가장자리에 있는 동안 카메라를 그 방향으로 민다. */
+	/**
+	 * 커서가 뷰포트 가장자리에 있거나 방향키를 누르는 동안 카메라를 그 방향으로 민다.
+	 * 속도는 플레이어 설정의 스크롤 속도 배율을 따른다.
+	 */
 	void UpdateCameraEdgeScroll(float DeltaTime);
+
+	/** 커서가 가장자리에 있으면 그 화면 방향(X 오른쪽, Y 위쪽), 아니면 0. */
+	FVector2D GetEdgeScrollDirection(const FViewport& Viewport) const;
 
 	/** 조종 중인 폰이 내비메시 경로를 따라가게 한다. */
 	UPROPERTY(VisibleDefaultsOnly, Category = "AI")

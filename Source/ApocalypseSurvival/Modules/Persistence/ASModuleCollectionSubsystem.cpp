@@ -123,6 +123,8 @@ bool UASModuleCollectionSubsystem::LoadProfile(FString& OutError)
 			Candidate[Slot] = Id;
 			FString Error;
 			if (Settings->ResolveInstanceLoadout(BuildLoadout(LoadedOwned, Candidate), Error)) LoadedEquipped[Slot] = Id;
+			else UE_LOG(LogTemp, Warning, TEXT("[Modules] Could not restore module %s in slot %d: %s"),
+				*Instance->ModuleId.ToString(), Slot, *Error);
 		}
 	}
 	UnlockedModuleIds = MoveTemp(LoadedUnlocked);
@@ -155,6 +157,7 @@ bool UASModuleCollectionSubsystem::CommitPlayerProfile(const TArray<FName>& NewU
 	if (!bModulesChanged && QuestProgress.IsEquivalentTo(NewQuests)) return true;
 	UASModuleSaveGame* Save = NewObject<UASModuleSaveGame>();
 	if (!Save) { OutError = TEXT("Could not create module save data."); return false; }
+	Save->OptionBalanceVersion = GetDefault<UASModuleSettings>()->OptionBalanceVersion;
 	Save->UnlockedModuleIds = NewUnlocked;
 	Save->OwnedModules = NewOwned;
 	Save->EquippedModuleInstanceIds = NewEquipped;

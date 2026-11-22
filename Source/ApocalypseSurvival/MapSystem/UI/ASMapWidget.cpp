@@ -1,6 +1,7 @@
 ﻿#include "MapSystem/UI/ASMapWidget.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameState.h"
 #include "Engine/Texture2D.h"
@@ -9,6 +10,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapCoords.h"
@@ -364,7 +366,7 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 }
 
-bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, FMapView& OutView) const
+bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, double CameraYaw, FMapView& OutView) const
 {
 	if (!Definition || LocalSize.X <= 1.0 || LocalSize.Y <= 1.0)
 	{
@@ -372,26 +374,63 @@ bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinitio
 	}
 
 	const FVector2D WorldSize = Definition->GetMapWorldSize();
+	OutView.Pivot = LocalSize * 0.5;
+	// +U는 월드 +Y, +V는 월드 -X이므로 화면 위쪽을 맞추려면 -Yaw만큼 돌린다.
+	FMath::SinCos(&OutView.RotationSin, &OutView.RotationCos, FMath::DegreesToRadians(-CameraYaw));
 
 	if (Mode == EASMapWidgetMode::Minimap)
 	{
 		FVector2D CenterUV(0.5, 0.5);
-		if (const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this))
+		if (const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this))
 		{
 			CenterUV = Definition->WorldToMapUV(Pawn->GetActorLocation());
 		}
 
-		const FVector2D HalfUV = ASMapCoords::WorldExtentToUV(MinimapViewRadius, WorldSize);
-		const double WidgetAspect = LocalSize.X / LocalSize.Y;
-		OutView.UVMin = CenterUV - FVector2D(HalfUV.X * WidgetAspect, HalfUV.Y);
-		OutView.UVMax = CenterUV + FVector2D(HalfUV.X * WidgetAspect, HalfUV.Y);
-		OutView.Position = FVector2D::ZeroVector;
-		OutView.Size = LocalSize;
+		// 회전한 창이 위젯 모서리까지 덮도록 넓히고, 높이 기준 월드 배율은 유지한다.
+		const FVector2D ViewSize = CameraYaw != 0.0 ? FVector2D(LocalSize.Size()) : LocalSize;
+		const FVector2D HalfUV = ASMapCoords::WorldExtentToUV(MinimapViewRadius, WorldSize) * (ViewSize / LocalSize.Y);
+		OutView.UVMin = CenterUV - HalfUV;
+		OutView.UVMax = CenterUV + HalfUV;
+		OutView.Position = (LocalSize - ViewSize) * 0.5;
+		OutView.Size = ViewSize;
 		return true;
 	}
 
-	// 확장 맵: 월드 비율을 유지하며 전체 맵을 맞춘다.
-	const double MapAspect = WorldSize.Y / WorldSize.X;
+	// 맵 중심을 기준으로 UV를 월드 길이로 바꾼 뒤 회전한 축에서 구역 범위를 구한다.
+	const FVector2D UVWorldSize(WorldSize.Y, WorldSize.X);
+	const FVector2D MapCenterUV(0.5);
+	const FVector2D MapHalfSize = UVWorldSize * 0.5;
+	const double AbsCos = FMath::Abs(OutView.RotationCos);
+	const double AbsSin = FMath::Abs(OutView.RotationSin);
+	const FVector2D RotatedMapHalfSize(AbsCos * MapHalfSize.X + AbsSin * MapHalfSize.Y,
+		AbsSin * MapHalfSize.X + AbsCos * MapHalfSize.Y);
+	FBox2D Bounds(ForceInit);
+	if (const UASMapWorldSubsystem* MapWorld = UASMapWorldSubsystem::Get(this))
+	{
+		for (const AASMapZone* Zone : MapWorld->GetZones())
+		{
+			for (const TArray<FVector2D>& Outline : Zone->GetAreaOutlines())
+			{
+				for (const FVector2D& Point : Outline)
+				{
+					const FVector2D UV = Definition->WorldToMapUV(FVector(Point, 0.0));
+					Bounds += OutView.Rotate((UV - MapCenterUV) * UVWorldSize);
+				}
+			}
+		}
+	}
+	// 여백은 전체 맵 범위까지 표시한다. 구역이 없으면 전체 맵을 맞춘다.
+	FVector2D BoundsMin = -RotatedMapHalfSize;
+	FVector2D BoundsMax = RotatedMapHalfSize;
+	if (Bounds.bIsValid)
+	{
+		Bounds = Bounds.ExpandBy(ExpandedMapZonePadding);
+		BoundsMin = FVector2D::Max(BoundsMin, Bounds.Min);
+		BoundsMax = FVector2D::Min(BoundsMax, Bounds.Max);
+	}
+	const FVector2D UVSize = ((BoundsMax - BoundsMin) / UVWorldSize).ComponentMax(FVector2D(UE_KINDA_SMALL_NUMBER, UE_KINDA_SMALL_NUMBER));
+	const FVector2D BoundsSize = UVSize * UVWorldSize;
+	const double MapAspect = BoundsSize.X / BoundsSize.Y;
 	FVector2D Size = LocalSize;
 	if (LocalSize.X / LocalSize.Y > MapAspect)
 	{
@@ -402,8 +441,10 @@ bool UASMapWidget::ComputeView(const FVector2D& LocalSize, const UASMapDefinitio
 		Size.Y = LocalSize.X / MapAspect;
 	}
 
-	OutView.UVMin = FVector2D::ZeroVector;
-	OutView.UVMax = FVector2D::UnitVector;
+	// 맞춘 범위의 중심을 역회전해 위젯 중심에 놓일 UV를 구한다.
+	const FVector2D CenterUV = MapCenterUV + OutView.Rotate((BoundsMin + BoundsMax) * 0.5, true) / UVWorldSize;
+	OutView.UVMin = CenterUV - UVSize * 0.5;
+	OutView.UVMax = CenterUV + UVSize * 0.5;
 	OutView.Position = (LocalSize - Size) * 0.5;
 	OutView.Size = Size;
 	return true;
@@ -422,6 +463,9 @@ FLinearColor UASMapWidget::GetMarkerColor(uint8 MarkerType, EASMapIconType& OutI
 	case EASMapMarkerType::Elite:
 		OutIconType = EASMapIconType::Elite;
 		return EliteColor;
+	case EASMapMarkerType::Boss:
+		OutIconType = EASMapIconType::Boss;
+		return BossColor;
 	case EASMapMarkerType::Objective:
 		OutIconType = EASMapIconType::Objective;
 		return ObjectiveColor;
@@ -555,6 +599,105 @@ void UASMapWidget::DrawSquareMarker(const FPaintContext& Context, EASMapIconType
 		Color * Context.ColorAndOpacityTint);
 }
 
+int32 UASMapWidget::DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const
+{
+	// 구역 경계에 선을 긋고 지도 그림을 위에 올려 구역 바깥쪽 절반만 남긴다.
+	const double OutlineWidth = (Context.WorldToLocal(FVector(0.0, FMath::Max(0.0f, ExpandedMapZonePadding), 0.0))
+		- Context.WorldToLocal(FVector::ZeroVector)).Size();
+	// Slate 선 두께는 화면 픽셀 단위이므로 위젯 배율을 적용한다.
+	const float OutlineThickness = static_cast<float>(2.0 * FMath::Max(2.0, OutlineWidth))
+		* Context.Geometry.GetAccumulatedLayoutTransform().GetScale();
+	const FLinearColor OutlineColor = ExpandedMapOutlineColor * Context.ColorAndOpacityTint;
+	const FPaintGeometry OutlineGeometry = Context.Geometry.ToPaintGeometry();
+	const int32 OutlineLayer = ++Layer;
+
+	// 선분 끝마다 선 두께만 한 원을 찍어 꺾이는 곳을 둥글게 잇는다.
+	const float JoinRadius = static_cast<float>(FMath::Max(2.0, OutlineWidth));
+	const FColor JoinColor = OutlineColor.ToFColor(true);
+	TSet<FIntPoint> JoinPoints;
+	TArray<FSlateVertex> JoinVertices;
+	TArray<SlateIndex> JoinIndices;
+	const auto AddJoin = [&](const FVector2f& Center)
+	{
+		bool bAlreadyAdded = false;
+		JoinPoints.Add(FIntPoint(FMath::RoundToInt(Center.X), FMath::RoundToInt(Center.Y)), &bAlreadyAdded);
+		if (bAlreadyAdded)
+		{
+			return;
+		}
+		constexpr int32 JoinSides = 12;
+		const SlateIndex CenterIndex = static_cast<SlateIndex>(JoinVertices.Num());
+		JoinVertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+			Context.Geometry.GetAccumulatedRenderTransform(), Center, FVector2f(0.5f, 0.5f), JoinColor));
+		for (int32 Side = 0; Side < JoinSides; ++Side)
+		{
+			const float Angle = UE_TWO_PI * Side / JoinSides;
+			JoinVertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Context.Geometry.GetAccumulatedRenderTransform(),
+				Center + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * JoinRadius, FVector2f(0.5f, 0.5f), JoinColor));
+			JoinIndices.Append({ CenterIndex, static_cast<SlateIndex>(CenterIndex + 1 + Side),
+				static_cast<SlateIndex>(CenterIndex + 1 + (Side + 1) % JoinSides) });
+		}
+	};
+
+	TArray<FSlateVertex> Vertices;
+	TArray<SlateIndex> Indices;
+	const FColor MapColor = Context.ColorAndOpacityTint.ToFColor(true);
+	for (const AASMapZone* Zone : Subsystem.GetZones())
+	{
+		const FZoneAreaCache& Area = GetCachedZoneArea(Zone);
+		for (int32 Index = 0; Index + 1 < Area.WorldBorderSegments.Num(); Index += 2)
+		{
+			const TArray<FVector2f> Points = {
+				FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index], 0.0))),
+				FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index + 1], 0.0))) };
+			FSlateDrawElement::MakeLines(Context.Out, OutlineLayer, OutlineGeometry, Points,
+				ESlateDrawEffect::None, OutlineColor, true, OutlineThickness);
+			AddJoin(Points[0]);
+			AddJoin(Points[1]);
+		}
+
+		for (const TArray<FVector2D>& Triangles : Area.WorldTriangles)
+		{
+			for (const FVector2D& Point : Triangles)
+			{
+				const FVector WorldPoint(Point, 0.0);
+				Indices.Add(static_cast<SlateIndex>(Vertices.Num()));
+				Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+					Context.Geometry.GetAccumulatedRenderTransform(), FVector2f(Context.WorldToLocal(WorldPoint)),
+					FVector2f(Context.Definition.WorldToMapUV(WorldPoint)), MapColor));
+			}
+		}
+	}
+
+	if (!JoinVertices.IsEmpty())
+	{
+		FSlateDrawElement::MakeCustomVerts(Context.Out, OutlineLayer, Context.SolidResource, JoinVertices, JoinIndices, nullptr, 0, 0);
+	}
+	if (Vertices.IsEmpty())
+	{
+		return Layer;
+	}
+
+	// 지도 그림과 안개에 같은 구역 삼각형과 UV를 쓴다.
+	FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
+	if (MapTextureBrush.GetResourceObject())
+	{
+		FSlateDrawElement::MakeCustomVerts(Context.Out, ++Layer, Renderer->GetResourceHandle(MapTextureBrush),
+			Vertices, Indices, nullptr, 0, 0);
+	}
+	if (bDrawFog)
+	{
+		const FColor FogColor = (FLinearColor::Black * Context.ColorAndOpacityTint).ToFColor(true);
+		for (FSlateVertex& Vertex : Vertices)
+		{
+			Vertex.Color = FogColor;
+		}
+		FSlateDrawElement::MakeCustomVerts(Context.Out, ++Layer, Renderer->GetResourceHandle(FogBrush),
+			Vertices, Indices, nullptr, 0, 0);
+	}
+	return Layer;
+}
+
 int32 UASMapWidget::NativePaint(
 	const FPaintArgs& Args,
 	const FGeometry& AllottedGeometry,
@@ -569,11 +712,6 @@ int32 UASMapWidget::NativePaint(
 
 	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	const FLinearColor ColorAndOpacityTint = InWidgetStyle.GetColorAndOpacityTint() * GetColorAndOpacity();
-	FLinearColor TerrainTint = ColorAndOpacityTint;
-	if (Mode == EASMapWidgetMode::Expanded && bTranslucentExpandedMap)
-	{
-		TerrainTint.A *= TranslucentExpandedOpacity;
-	}
 
 	const FVector2D LocalSize = FVector2D(AllottedGeometry.GetLocalSize());
 	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
@@ -582,15 +720,36 @@ int32 UASMapWidget::NativePaint(
 	const UASVisionWorldSubsystem* VisionSubsystem = UASVisionWorldSubsystem::Get(this);
 	const UWorld* World = GetWorld();
 
-	DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &SolidBrush, FVector2D::ZeroVector, LocalSize, BackgroundColor * TerrainTint);
+	DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &SolidBrush, FVector2D::ZeroVector, LocalSize, BackgroundColor * ColorAndOpacityTint);
 
+	const APlayerController* Controller = nullptr;
+	if (World && (bRotateWithCamera || bShowCameraView))
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (const APlayerController* Candidate = It->Get(); Candidate && Candidate->IsLocalController())
+			{
+				Controller = Candidate;
+				break;
+			}
+		}
+	}
+	const double CameraYaw = bRotateWithCamera && Controller && Controller->PlayerCameraManager
+		? FRotator::NormalizeAxis(Controller->PlayerCameraManager->GetCameraRotation().Yaw) : 0.0;
 	FMapView View;
-	if (!ComputeView(LocalSize, Definition, View) || !MapState || !Subsystem || !VisionSubsystem || !World)
+	if (!ComputeView(LocalSize, Definition, CameraYaw, View) || !MapState || !Subsystem || !VisionSubsystem || !World)
 	{
 		return Layer;
 	}
+	// 확장 맵은 여백을 포함한 뷰 범위로 그리기를 제한한다.
+	const bool bClipToView = Mode == EASMapWidgetMode::Expanded;
+	if (bClipToView)
+	{
+		OutDrawElements.PushClip(FSlateClippingZone(MakeGeometry(AllottedGeometry, View.Position, View.Size)));
+	}
 
-	const bool bCanDrawCustomVerts = FSlateApplication::IsInitialized();
+	FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
+	const bool bCanDrawCustomVerts = Renderer != nullptr;
 	const FPaintContext Context{
 		AllottedGeometry,
 		OutDrawElements,
@@ -599,22 +758,55 @@ int32 UASMapWidget::NativePaint(
 		ColorAndOpacityTint,
 		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", 11),
 		bCanDrawCustomVerts,
-		bCanDrawCustomVerts ? FSlateApplication::Get().GetRenderer()->GetResourceHandle(SolidBrush) : FSlateResourceHandle()};
-	const FVector2D MapTopLeft = View.UVToLocal(FVector2D::ZeroVector);
-	const FVector2D MapSize = View.UVToLocal(FVector2D::UnitVector) - MapTopLeft;
+		Renderer ? Renderer->GetResourceHandle(SolidBrush) : FSlateResourceHandle()};
 
-	// 1. 배경 이미지.
-	if (MapTextureBrush.GetResourceObject())
-	{
-		DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &MapTextureBrush, MapTopLeft, MapSize, TerrainTint);
-	}
-
-	// 2. 전장의 안개는 지형만 어둡게 한다. 구역 상태는 공유 맵 데이터이므로 그 위에서 읽을 수 있다.
+	// 1~2. 지도 그림과 전장의 안개. 구역 상태는 안개 위에 그린다.
 	const AASFogOfWarManager* FogManager = VisionSubsystem->GetFogOfWarManager();
 	const UASVisionDefinition* VisionDefinition = FogManager ? FogManager->GetVisionDefinition() : nullptr;
-	if (bShowFog && VisionDefinition && FogBrush.GetResourceObject())
+	const bool bDrawFog = bShowFog && VisionDefinition && FogBrush.GetResourceObject();
+	if (bClipToView && bCanDrawCustomVerts)
 	{
-		DrawRect(OutDrawElements, ++Layer, AllottedGeometry, &FogBrush, MapTopLeft, MapSize, FLinearColor(0, 0, 0, 1) * TerrainTint);
+		Layer = DrawExpandedMap(Context, *Subsystem, bDrawFog, Layer);
+	}
+	else
+	{
+		const auto DrawMapBrush = [&](const FSlateBrush& Brush, const FLinearColor& Tint)
+		{
+			++Layer;
+			if (Renderer && CameraYaw != 0.0)
+			{
+				const FSlateResourceHandle Resource = Renderer->GetResourceHandle(Brush);
+				if (Resource.IsValid())
+				{
+					const FVector2D Corners[] = {
+						FVector2D::ZeroVector, FVector2D(1.0, 0.0), FVector2D::UnitVector, FVector2D(0.0, 1.0) };
+					const FColor VertexColor = Tint.ToFColor(true);
+					TArray<FSlateVertex> Vertices;
+					Vertices.Reserve(UE_ARRAY_COUNT(Corners));
+					for (const FVector2D& UV : Corners)
+					{
+						Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+							AllottedGeometry.GetAccumulatedRenderTransform(), FVector2f(View.UVToLocal(UV)),
+							FVector2f(UV), VertexColor));
+					}
+					const TArray<SlateIndex> Indices = { 0, 1, 2, 0, 2, 3 };
+					FSlateDrawElement::MakeCustomVerts(OutDrawElements, Layer, Resource, Vertices, Indices, nullptr, 0, 0);
+					return;
+				}
+			}
+
+			const FVector2D MapTopLeft = View.UVToLocal(FVector2D::ZeroVector, false);
+			const FVector2D MapSize = View.UVToLocal(FVector2D::UnitVector, false) - MapTopLeft;
+			DrawRect(OutDrawElements, Layer, AllottedGeometry, &Brush, MapTopLeft, MapSize, Tint);
+		};
+		if (MapTextureBrush.GetResourceObject())
+		{
+			DrawMapBrush(MapTextureBrush, ColorAndOpacityTint);
+		}
+		if (bDrawFog)
+		{
+			DrawMapBrush(FogBrush, FLinearColor::Black * ColorAndOpacityTint);
+		}
 	}
 
 	// 3. 구역: 채우기, 경계선, 예고 경계선, 이름표(판·배지·글자).
@@ -623,12 +815,16 @@ int32 UASMapWidget::NativePaint(
 	++Layer; // BorderLayer + 1: 예고 구역 경계선은 이웃 구역 경계선 위에 그린다.
 	const int32 LabelLayer = ++Layer;
 	DrawZones(Context, *MapState, *Subsystem, FillLayer, BorderLayer, LabelLayer);
+	if (Controller)
+	{
+		DrawCameraView(Context, *Controller, LabelLayer + 3); // 이름표 글자 위에 그린다.
+	}
 
 	// 4. 캠프, 상자, 시야 대상, Mass 적, 퀘스트, 플레이어 순으로 테두리와 채우기를 올린다.
 	const UASMapViewModelSubsystem::FMarkerData EmptyMarkerData;
 	UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
 	const UASMapViewModelSubsystem::FMarkerData& MarkerData = ViewModelSubsystem ? ViewModelSubsystem->GetMarkerData() : EmptyMarkerData;
-	Layer = LabelLayer + 3;
+	Layer = LabelLayer + 4;
 	DrawCampMarkers(Context, Layer);
 	Layer += 3;
 	DrawLocationMarkers(Context, MarkerData.LootChestMarkerLocations, EASMapIconType::LootChest, InteractableColor, Layer);
@@ -636,6 +832,8 @@ int32 UASMapWidget::NativePaint(
 	DrawVisibilityMarkers(Context, *VisionSubsystem, Layer);
 	Layer += 2;
 	DrawLocationMarkers(Context, MarkerData.MassEnemyMarkerLocations, EASMapIconType::MassEnemy, EnemyColor, Layer);
+	Layer += 2;
+	DrawBossMarkers(Context, *VisionSubsystem, Layer);
 	Layer += 2;
 	DrawQuestMarkers(Context, Layer);
 	Layer += 2;
@@ -645,6 +843,10 @@ int32 UASMapWidget::NativePaint(
 	{
 		DrawMinimapHeader(Context, *MapState, Layer);
 		Layer += 3;
+	}
+	if (bClipToView)
+	{
+		OutDrawElements.PopClip();
 	}
 	return Layer;
 }
@@ -881,13 +1083,84 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 	}
 }
 
+void UASMapWidget::DrawCameraView(const FPaintContext& Context, const APlayerController& Controller, int32 Layer) const
+{
+	if (!bShowCameraView || CameraViewThickness <= 0.0f || CameraViewMaxDistance <= 0.0f)
+	{
+		return;
+	}
+
+	int32 Width, Height;
+	Controller.GetViewportSize(Width, Height);
+	if (Width <= 0 || Height <= 0)
+	{
+		return;
+	}
+
+	double GroundZ;
+	if (const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this))
+	{
+		GroundZ = ViewPawn->GetActorLocation().Z;
+	}
+	else
+	{
+		// 시점 폰이 없으면 카메라 아래 10m를 기준 평면으로 쓴다.
+		FVector CameraLocation;
+		FRotator CameraRotation;
+		Controller.GetPlayerViewPoint(CameraLocation, CameraRotation);
+		GroundZ = CameraLocation.Z - 1000.0;
+	}
+
+	const FVector2f ViewportSize(static_cast<float>(Width), static_cast<float>(Height));
+	const FVector2f Corners[] = {
+		FVector2f::ZeroVector, FVector2f(ViewportSize.X, 0.0f), ViewportSize, FVector2f(0.0f, ViewportSize.Y) };
+	TArray<FVector2f> Points;
+	Points.Reserve(UE_ARRAY_COUNT(Corners) + 1);
+	for (const FVector2f& Corner : Corners)
+	{
+		FVector RayOrigin, RayDirection;
+		if (!Controller.DeprojectScreenPositionToWorld(Corner.X, Corner.Y, RayOrigin, RayDirection))
+		{
+			return;
+		}
+
+		const double HitDistance = FMath::Abs(RayDirection.Z) > UE_SMALL_NUMBER ? (GroundZ - RayOrigin.Z) / RayDirection.Z : -1.0;
+		// 교차점이 없거나 수평으로 최대 거리보다 멀면 광선의 수평 방향으로 최대 거리까지만 그린다.
+		const FVector Hit = RayOrigin + RayDirection * HitDistance;
+		FVector GroundPoint = HitDistance >= 0.0 && FVector::Dist2D(RayOrigin, Hit) <= CameraViewMaxDistance
+			? Hit
+			: RayOrigin + RayDirection.GetSafeNormal2D() * CameraViewMaxDistance;
+		GroundPoint.Z = GroundZ;
+		Points.Add(FVector2f(Context.WorldToLocal(GroundPoint)));
+	}
+	if (bRotateWithCamera && Controller.PlayerCameraManager)
+	{
+		// 화면 위쪽과 아래쪽 변의 높이, 두 변의 평균 너비로 직사각형을 그린다.
+		const float TopY = (Points[0].Y + Points[1].Y) * 0.5f;
+		const float BottomY = (Points[2].Y + Points[3].Y) * 0.5f;
+		const float CenterX = (Points[0].X + Points[1].X + Points[2].X + Points[3].X) * 0.25f;
+		const float HalfWidth = (FMath::Abs(Points[1].X - Points[0].X) + FMath::Abs(Points[2].X - Points[3].X)) * 0.25f;
+		Points[0] = FVector2f(CenterX - HalfWidth, TopY);
+		Points[1] = FVector2f(CenterX + HalfWidth, TopY);
+		Points[2] = FVector2f(CenterX + HalfWidth, BottomY);
+		Points[3] = FVector2f(CenterX - HalfWidth, BottomY);
+	}
+	Points.Add(FVector2f(Points[0]));
+
+	const float Thickness = CameraViewThickness * Context.Geometry.GetAccumulatedLayoutTransform().GetScale();
+	FSlateDrawElement::MakeLines(Context.Out, Layer, Context.Geometry.ToPaintGeometry(), MoveTemp(Points),
+		ESlateDrawEffect::None, CameraViewColor * Context.ColorAndOpacityTint, true, Thickness);
+}
+
 void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const
 {
 	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
 	for (const UASVisibilityComponent* Target : VisionSubsystem.GetVisibilityTargets())
 	{
 		const AActor* Owner = Target->GetOwner();
-		if (!Owner || !Target->ShouldShowOnMap() || !Target->IsVisibleToTeam(LocalTeam))
+		// 보스는 DrawBossMarkers가 따로 그린다.
+		if (!Owner || !Target->ShouldShowOnMap() || Target->GetMarkerType() == EASMapMarkerType::Boss
+			|| !Target->IsVisibleToTeam(LocalTeam))
 		{
 			continue;
 		}
@@ -900,6 +1173,21 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 		EASMapIconType IconType;
 		const FLinearColor Color = GetMarkerColor(static_cast<uint8>(Target->GetMarkerType()), IconType);
 		DrawSquareMarker(Context, IconType, Context.WorldToLocal(Owner->GetActorLocation()), MarkerSize, Color, Layer);
+	}
+}
+
+void UASMapWidget::DrawBossMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const
+{
+	EASMapIconType IconType;
+	const FLinearColor Color = GetMarkerColor(static_cast<uint8>(EASMapMarkerType::Boss), IconType);
+	for (const UASVisibilityComponent* Target : VisionSubsystem.GetVisibilityTargets())
+	{
+		const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Target->GetOwner());
+		if (!Monster || Monster->IsDead() || !Target->ShouldShowOnMap() || Target->GetMarkerType() != EASMapMarkerType::Boss)
+		{
+			continue;
+		}
+		DrawSquareMarker(Context, IconType, Context.WorldToLocal(Monster->GetActorLocation()), BossMarkerSize, Color, Layer);
 	}
 }
 
