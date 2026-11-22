@@ -171,6 +171,8 @@ void UASZoneEffectComponent::UpdateEffects()
 		if (!ASC->GetSet<UASVisionAttributeSet>() && Pawn->FindComponentByClass<UASVisionSourceComponent>())
 		{
 			ASC->AddSpawnedAttribute(NewObject<UASVisionAttributeSet>(ASC->GetOwner()));
+			// 세트가 없을 때 건너뛴 시야 modifier가 적용되도록 슬롯을 다시 만든다.
+			RemoveEntry(ASC);
 		}
 		const FName ZoneId = UASMapFunctionLibrary::FindZoneIdAtLocation(this, Pawn->GetActorLocation());
 		const FASZoneRuntimeState* Zone = ZoneId.IsNone() ? nullptr : State->GetSnapshot().FindZone(ZoneId);

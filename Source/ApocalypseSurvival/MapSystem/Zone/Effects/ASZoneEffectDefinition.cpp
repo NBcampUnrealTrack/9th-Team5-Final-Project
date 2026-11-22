@@ -15,7 +15,6 @@ namespace ASZoneEffectDefinitionPrivate
 {
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(MoveSpeedTag, "Data.Zone.MoveSpeedMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AttackPowerTag, "Data.Zone.AttackPowerMultiplier");
-	UE_DEFINE_GAMEPLAY_TAG_STATIC(MaxStaminaTag, "Data.Zone.MaxStaminaMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(DamageReductionTag, "Data.Zone.DamageReduction");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(VisionRadiusTag, "Data.Zone.VisionRadiusMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(StaminaDrainTag, "Data.Zone.StaminaDrain");
@@ -47,7 +46,6 @@ UASZoneEffectDefinition::UASZoneEffectDefinition()
 	// 표시 설정을 저장하기 전에 만든 정의 에셋에도 기본 표시를 제공한다.
 	Displays.Add(MoveSpeedTag, { LOCTEXT("MoveSpeed", "이동 속도") });
 	Displays.Add(AttackPowerTag, { LOCTEXT("AttackPower", "공격력") });
-	Displays.Add(MaxStaminaTag, { LOCTEXT("MaxStamina", "최대 스태미나") });
 	Displays.Add(DamageReductionTag, { LOCTEXT("DamageTaken", "받는 피해"), true, true, false });
 	Displays.Add(VisionRadiusTag, { LOCTEXT("VisionRadius", "시야 반경") });
 	Displays.Add(StaminaDrainTag, { LOCTEXT("StaminaDrain", "스태미나"), false, false, true, true, LOCTEXT("PerSecond", "/초") });
@@ -328,7 +326,8 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 			}
 		}
 	}
-	if (!FMath::IsFinite(UpdateInterval) || UpdateInterval <= 0.0f)
+	const bool bValidUpdateInterval = FMath::IsFinite(UpdateInterval) && UpdateInterval > 0.0f;
+	if (!bValidUpdateInterval)
 	{
 		OutErrors.Add(AssetName + TEXT(": UpdateInterval must be finite and greater than 0."));
 	}
@@ -343,6 +342,11 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 	ValidateSandstormTime(TEXT("MaxIntervalSeconds"), Sandstorm.MaxIntervalSeconds);
 	ValidateSandstormTime(TEXT("DurationSeconds"), Sandstorm.DurationSeconds);
 	ValidateSandstormTime(TEXT("WarningSeconds"), Sandstorm.WarningSeconds);
+	if (bValidUpdateInterval && FMath::IsFinite(Sandstorm.DurationSeconds) && Sandstorm.DurationSeconds > 0.0f
+		&& Sandstorm.DurationSeconds < UpdateInterval)
+	{
+		OutErrors.Add(AssetName + TEXT(": Sandstorm.DurationSeconds must be greater than or equal to UpdateInterval."));
+	}
 	if (Sandstorm.MinIntervalSeconds > Sandstorm.MaxIntervalSeconds)
 	{
 		OutErrors.Add(AssetName + TEXT(": Sandstorm.MinIntervalSeconds must be less than or equal to MaxIntervalSeconds."));

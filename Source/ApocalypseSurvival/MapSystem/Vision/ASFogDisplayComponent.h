@@ -79,7 +79,7 @@ private:
 	};
 	void AdvancePendingFade();
 	void ClearPreviousVisibleCells();
-	bool NeedsImmediateLocalMaskRefresh() const;
+	bool NeedsImmediateLocalMaskRefresh(const UASVisionSourceComponent* Source) const;
 	void TraceSource(const AASFogOfWarManager& Manager, const UASVisionSourceComponent* Source,
 		const FVector& Origin, float Radius, float DisplayRadius, const UASVisionSourceComponent* LocalSource);
 	FIntRect RasterizeTeamSources(const UASVisionWorldSubsystem& Subsystem,
@@ -163,6 +163,8 @@ private:
 	FIntRect LocalRegion = FIntRect(0, 0, 0, 0);
 	/** 마지막 전체 갱신의 자기 시야도 G/R로 덮어 A에 남은 밝은 잔상을 가린다. */
 	FIntRect TeamLocalRegion = FIntRect(0, 0, 0, 0);
+	/** 마지막 전체 갱신에서 팀원 마스크 계산 시 제외한 로컬 시야 소스다. */
+	TWeakObjectPtr<const UASVisionSourceComponent> LastFullLocalSource;
 	/** 타이머와 로컬 표시 Tick이 같은 갱신 간격을 공유한다. */
 	double LastLocalRebuildTime = 0.0;
 	float FadeStartTime = 0.0f;

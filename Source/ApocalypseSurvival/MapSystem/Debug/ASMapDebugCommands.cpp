@@ -94,7 +94,7 @@ namespace ASMapDebugCommandsPrivate
 
 	static FAutoConsoleCommandWithWorldAndArgs ZoneSandstormCommand(
 		TEXT("DebugZoneSandstorm"),
-		TEXT("DebugZoneSandstorm <ZoneId> [WarningSeconds=0] [DurationSeconds=Sandstorm.DurationSeconds]: start or replace a sandstorm on the server/host."),
+		TEXT("DebugZoneSandstorm <ZoneId> [WarningSeconds=0] [DurationSeconds=Sandstorm.DurationSeconds]: start or replace a sandstorm on the server/host (DurationSeconds >= UpdateInterval)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UASZoneEffectComponent* Component = FindZoneEffects(World);
@@ -109,7 +109,15 @@ namespace ASMapDebugCommandsPrivate
 				|| (Args.Num() >= 2 && (!FDefaultValueHelper::ParseFloat(Args[1], Warning) || !FMath::IsFinite(Warning) || Warning < 0.0f))
 				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseFloat(Args[2], Duration) || !FMath::IsFinite(Duration) || Duration <= 0.0f)))
 			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneSandstorm <ZoneId> [WarningSeconds >= 0] [DurationSeconds > 0]"));
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneSandstorm <ZoneId> [WarningSeconds >= 0] [DurationSeconds >= UpdateInterval]"));
+				return;
+			}
+
+			const UASZoneEffectDefinition* Definition = Component->ZoneEffectDefinition.Get();
+			if (Args.Num() == 3 && IsValid(Definition) && Duration < Definition->UpdateInterval)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneSandstorm: DurationSeconds must be at least UpdateInterval (%g s)."),
+					Definition->UpdateInterval);
 				return;
 			}
 
