@@ -40,6 +40,15 @@ struct FASSettingsValues
 	/** 화면 스크롤 속도 배율. 1 이 기본 속도다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float CameraScrollSpeed = 1.0f;
+	/** 화면 밝기 배율. 1 이 기본 밝기다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	float Brightness = 1.0f;
+	/** 게임 창이 포커스를 잃으면 소리를 끈다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	ECheckBoxState MuteWhenUnfocusedState = ECheckBoxState::Checked;
+	/** 사거리 밖을 지정하면 걸어가서 시전한다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	ECheckBoxState WalkToCastState = ECheckBoxState::Checked;
 };
 
 UCLASS(BlueprintType)
@@ -50,6 +59,11 @@ class APOCALYPSESURVIVAL_API UASSettingsViewModel : public UMVVMViewModelBase
 public:
 	void RefreshValues(const FASSettingsValues& Values, bool bForceNotify = false);
 	void SetStatusText(const FText& Text);
+	/** 설정창의 현재 탭(0 화면, 1 사운드, 2 조작, 3 키 바인딩). 범위 밖이면 무시한다. */
+	void SetActiveTab(int32 TabIndex);
+	int32 GetActiveTab() const { return ActiveTabIndex; }
+	static constexpr int32 TabCount = 4;
+	const FText& GetBrightnessText() const { return BrightnessText; }
 	const FASSettingsValues& GetSettingsValues() const { return SettingsValues; }
 	const FText& GetMasterVolumeText() const { return MasterVolumeText; }
 	const FText& GetBGMVolumeText() const { return BGMVolumeText; }
@@ -68,6 +82,10 @@ private:
 	FText SFXVolumeText;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FText CameraScrollSpeedText;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	FText BrightnessText;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	int32 ActiveTabIndex = 0;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FText StatusText;
 };

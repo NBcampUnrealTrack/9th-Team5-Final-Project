@@ -30,4 +30,12 @@ public:
 	/** 화면 스크롤(마우스 가장자리, 방향키) 속도 배율. 1 이 기본 속도다. */
 	UPROPERTY()
 	float CameraScrollSpeed = 1.0f;
+
+	/** 화면 밝기 배율. 1 이 기본 밝기(디스플레이 감마 2.2)다. */
+	UPROPERTY()
+	float Brightness = 1.0f;
+
+	/** 게임 창이 포커스를 잃으면 소리를 끈다. 엔진 기본값(UnfocusedVolumeMultiplier=0)과 같게 켜 둔다. */
+	UPROPERTY()
+	bool bMuteWhenUnfocused = true;
 };

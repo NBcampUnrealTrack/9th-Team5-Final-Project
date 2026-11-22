@@ -56,6 +56,7 @@
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ReleaseInGameMenuPause();
 	if (HumanoidDistanceOverlay && GetLocalPlayer() && GetWorld()->GetGameViewport())
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef());
 	HumanoidDistanceText.Reset();
@@ -82,6 +83,7 @@ void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
 {
+	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
 		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
@@ -741,11 +743,30 @@ void AASPlayerController::ToggleInGameMenu()
 	if (!UI) return;
 	ResetGameplayInputForMenu();
 	UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20);
+	// 솔로일 때만 실제로 멈춘다. 이미 다른 이유(보스 연출 등)로 멈춰 있으면 건드리지 않는다.
+	if (CanPauseForInGameMenu() && !IsPaused())
+	{
+		bPausedByInGameMenu = SetPause(true);
+	}
+}
+
+bool AASPlayerController::CanPauseForInGameMenu() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetNetMode() != NM_Client && World->GetNumPlayerControllers() == 1;
+}
+
+void AASPlayerController::ReleaseInGameMenuPause()
+{
+	if (!bPausedByInGameMenu) return;
+	bPausedByInGameMenu = false;
+	SetPause(false);
 }
 
 void AASPlayerController::CloseInGameMenu()
 {
 	if (!IsLocalController()) return;
+	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer())
 	{
 		// The result screen owns focus once the match has ended.
