@@ -2,7 +2,9 @@
 
 #include "AbilitySystemInterface.h"
 #include "GameFramework/Actor.h"
+#include "AbilitySystemComponent.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Vision/ASVisionAttributeSet.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "Net/UnrealNetwork.h"
 
@@ -16,7 +18,14 @@ float UASVisionSourceComponent::GetVisionRadius(const FASVisionSettings& Setting
 {
 	const float DayRadius = DayVisionRadius > 0.0f ? DayVisionRadius : Settings.DayVisionRadius;
 	const float NightRadius = NightVisionRadius > 0.0f ? NightVisionRadius : Settings.NightVisionRadius;
-	return FMath::Lerp(DayRadius, NightRadius, FMath::Clamp(NightAlpha, 0.0f, 1.0f));
+	// 구역 효과(예: 모래바람)가 바꾼 배율. 능력치 세트가 아직 없으면 1이다.
+	const UAbilitySystemComponent* AbilitySystem = ASMapAbilityUtils::FindAbilitySystemComponent(GetOwner());
+	const UASVisionAttributeSet* VisionAttributes = AbilitySystem ? AbilitySystem->GetSet<UASVisionAttributeSet>() : nullptr;
+	const float Multiplier = VisionAttributes
+		? FMath::Clamp(VisionAttributes->GetVisionRadiusMultiplier(), UASVisionAttributeSet::MinVisionRadiusMultiplier,
+			UASVisionAttributeSet::MaxVisionRadiusMultiplier)
+		: 1.0f;
+	return FMath::Lerp(DayRadius, NightRadius, FMath::Clamp(NightAlpha, 0.0f, 1.0f)) * Multiplier;
 }
 
 void UASVisionSourceComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

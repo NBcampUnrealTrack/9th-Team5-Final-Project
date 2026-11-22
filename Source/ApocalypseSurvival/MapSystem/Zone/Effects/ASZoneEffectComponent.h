@@ -3,7 +3,9 @@
 #include "CoreMinimal.h"
 #include "ActiveGameplayEffectHandle.h"
 #include "Components/ActorComponent.h"
+#include "GameplayEffect.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "Math/RandomStream.h"
 #include "ASZoneEffectComponent.generated.h"
 
 class APawn;
@@ -35,36 +37,55 @@ public:
 	/** 서버/호스트 콘솔에서 추적 중인 효과를 출력한다. */
 	void DumpState() const;
 
+#if !UE_BUILD_SHIPPING
+	/** 서버의 현재 일정에서 지정한 구역의 모래폭풍을 즉시 시작하거나 교체한다. */
+	bool StartDebugSandstorm(FName ZoneId, float WarningSeconds, TOptional<float> DurationSeconds);
+#endif
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	/** 각 효과의 대상과 핸들을 독립적으로 보관한다. */
+	/** 기본 효과는 ZoneId가 NAME_None이다. */
+	struct FEffectSlotKey
+	{
+		FName ZoneId;
+		TSubclassOf<UGameplayEffect> Effect;
+
+		bool operator==(const FEffectSlotKey& Other) const
+		{
+			return ZoneId == Other.ZoneId && Effect == Other.Effect;
+		}
+
+		friend uint32 GetTypeHash(const FEffectSlotKey& Key)
+		{
+			return HashCombineFast(GetTypeHash(Key.ZoneId), GetTypeHash(Key.Effect));
+		}
+	};
+
 	struct FEffectSlot
 	{
-		// 선택된 그룹의 키. 기본 효과는 ZoneId가 NAME_None이다.
-		FName ZoneId;
 		EASZoneEffectTarget Target = EASZoneEffectTarget::All;
 		int32 DangerLevel = 0;
-		TSubclassOf<UGameplayEffect> Effect;
 		FActiveGameplayEffectHandle Handle;
 	};
 
 	struct FEntry
 	{
 		TWeakObjectPtr<APawn> Pawn;
-		FEffectSlot DangerEffect;
-		FEffectSlot ZoneEffect;
+		TMap<FEffectSlotKey, FEffectSlot> Slots;
 	};
 
 	void UpdateEffects();
 	void BindMapState(UASMapStateComponent* NewMapState);
 	void WarnUnknownZoneRows();
+	void UpdateSandstorms(UASMapStateComponent& State, double ServerTime);
+	void ResetSandstorms();
 	FActiveGameplayEffectHandle ApplyEffect(UAbilitySystemComponent* ASC,
-		const TArray<const FASZoneEffectRow*>& Rows, int32 DangerLevel);
+		const FASZoneEffectGroup& Rows, int32 DangerLevel);
 	void SyncSlot(UAbilitySystemComponent* ASC, FEffectSlot& Slot,
-		const TArray<const FASZoneEffectRow*>& Rows, int32 DangerLevel);
+		const FASZoneEffectGroup& Rows, int32 DangerLevel);
 	void RemoveSlot(UAbilitySystemComponent* ASC, FEffectSlot& Slot);
 	void ReleaseEntry(UAbilitySystemComponent* ASC, FEntry& Entry);
 	void RemoveEntry(UAbilitySystemComponent* ASC);
@@ -78,6 +99,9 @@ private:
 
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FEntry> Entries;
 	TWeakObjectPtr<UASMapStateComponent> MapState;
+	TArray<FASZoneSandstormState> Sandstorms;
+	FRandomStream SandstormRandom;
+	int32 SandstormMatchId = INDEX_NONE;
 	FTimerHandle UpdateTimer;
 	bool bRunning = false;
 	bool bUpdating = false;
