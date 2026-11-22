@@ -205,6 +205,15 @@ public:
 	/** 서버 전용. CheatManager의 무적 명령에 따라 상태를 변경한다. Shipping에서는 동작하지 않는다. */
 	void ToggleDebugInvulnerability();
 
+#if !UE_BUILD_SHIPPING
+	bool ToggleDebugNoDamage();
+	bool IsDebugNoDamageEnabled() const { return bDebugNoDamageEnabled; }
+#endif
+
+	/** 체력 변화 없이 적중했을 때 Blueprint 피격 애니메이션을 재생한다. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastDebugNoDamageHitReact(float AttemptedDamage);
+
 	// 캐릭터 선택 테스트 (선택 화면 나오기 전까지). Index 는 DebugCharacterRoster 순서
 	UFUNCTION(Exec)
 	void DebugSelectCharacter(int32 Index);
@@ -354,6 +363,10 @@ private:
 	/** 서버에서 이 캐릭터가 추가한 무적 태그 한 개만 추적한다. */
 	bool bDebugGodEnabled = false;
 
+#if !UE_BUILD_SHIPPING
+	bool bDebugNoDamageEnabled = false;
+#endif
+
 	void InitAbilitySystemFromPlayerState();
 	void UnbindDeathDelegates();
 	
@@ -375,6 +388,7 @@ private:
 	
 	/** 모든 머신에서 체력 감소를 보고 피격 연출을 트리거한다. */
 	void HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data);
+	bool TryConsumeHitReactCooldown(float HitStrength);
 
 	FDelegateHandle HitReactHealthHandle;
 	double LastHitReactTime = -1.0;

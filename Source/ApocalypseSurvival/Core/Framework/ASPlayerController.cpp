@@ -633,6 +633,23 @@ void AASPlayerController::ServerDebugGod_Implementation()
 #endif
 }
 
+void AASPlayerController::ServerDebugNoDamage_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
+	if (!PlayerCharacter || !PlayerCharacter->GetAbilitySystemComponent())
+	{
+		ClientMessage(TEXT("[DebugNoDamage] Player character or AbilitySystemComponent is not ready."));
+		return;
+	}
+
+	const bool bEnabled = PlayerCharacter->ToggleDebugNoDamage();
+	const FString Message = bEnabled ? TEXT("[DebugNoDamage] ON") : TEXT("[DebugNoDamage] OFF");
+	UE_LOG(LogTemp, Log, TEXT("%s: %s"), *GetNameSafe(PlayerCharacter), *Message);
+	ClientMessage(Message);
+#endif
+}
+
 void AASPlayerController::ServerDebugBossPattern_Implementation(FName Pattern, FName BossActorName)
 {
 #if !UE_BUILD_SHIPPING

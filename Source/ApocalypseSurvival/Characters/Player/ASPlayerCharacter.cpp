@@ -704,19 +704,11 @@ void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data)
 {
 	const float Damage = Data.OldValue - Data.NewValue;
-	if (Damage < HitReactMinDamage || Data.NewValue <= 0.0f || IsDead() || IsDowned())
+	if (Data.NewValue <= 0.0f || !TryConsumeHitReactCooldown(Damage))
 	{
 		return;
 	}
 
-	const UWorld* World = GetWorld();
-	const double Now = World ? World->GetTimeSeconds() : 0.0;
-	if (LastHitReactTime >= 0.0 && Now - LastHitReactTime < HitReactCooldown)
-	{
-		return;
-	}
-	LastHitReactTime = Now;
-	
 	if (AASPlayerState* PS = GetPlayerState<AASPlayerState>())
 	{
 		if (UASRelicComponent* RelicComp = PS->GetRelicComponent())
@@ -726,6 +718,33 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	}
 	
 	OnHitReact(Damage);
+}
+
+bool AASPlayerCharacter::TryConsumeHitReactCooldown(float HitStrength)
+{
+	if (HitStrength < HitReactMinDamage || IsDead() || IsDowned())
+	{
+		return false;
+	}
+
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (LastHitReactTime >= 0.0 && Now - LastHitReactTime < HitReactCooldown)
+	{
+		return false;
+	}
+	LastHitReactTime = Now;
+	return true;
+}
+
+void AASPlayerCharacter::MulticastDebugNoDamageHitReact_Implementation(float AttemptedDamage)
+{
+#if !UE_BUILD_SHIPPING
+	if (TryConsumeHitReactCooldown(AttemptedDamage))
+	{
+		OnHitReact(0.0f);
+	}
+#endif
 }
 
 void AASPlayerCharacter::RequestDeath(const FGameplayEventData& Payload)
@@ -1766,6 +1785,17 @@ void AASPlayerCharacter::ToggleDebugInvulnerability()
 	}
 #endif
 }
+
+#if !UE_BUILD_SHIPPING
+bool AASPlayerCharacter::ToggleDebugNoDamage()
+{
+	if (HasAuthority())
+	{
+		bDebugNoDamageEnabled = !bDebugNoDamageEnabled;
+	}
+	return bDebugNoDamageEnabled;
+}
+#endif
 
 void AASPlayerCharacter::DebugSelectCharacter(int32 Index)
 {
