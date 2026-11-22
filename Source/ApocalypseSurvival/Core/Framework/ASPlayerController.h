@@ -191,6 +191,13 @@ private:
 	TSharedPtr<SWidget> HumanoidDistanceOverlay;
 	TSharedPtr<STextBlock> HumanoidDistanceText;
 	bool bBossIntroInputBlocked = false;
+
+	/** 솔로 플레이에서 인게임 메뉴를 열며 월드를 일시정지했는지. 메뉴를 닫거나 컨트롤러가 사라질 때 해제한다. */
+	bool bPausedByInGameMenu = false;
+
+	/** 접속자가 이 로컬 플레이어(호스트) 한 명뿐이라 월드를 멈춰도 되는지. */
+	bool CanPauseForInGameMenu() const;
+	void ReleaseInGameMenuPause();
 	bool bFullTickBeforeBossIntro = false;
 	bool bTickWhenPausedBeforeBossIntro = false;
 	bool IsResultPhase() const;
