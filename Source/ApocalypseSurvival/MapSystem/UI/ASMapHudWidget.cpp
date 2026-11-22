@@ -12,6 +12,7 @@
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "MapSystem/UI/ASZoneEffectHudWidget.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 
 namespace
@@ -84,14 +85,14 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 			}
 		}
 
-		// 미니맵 머리 띠가 같은 정보를 보여 주므로 기본으로는 아래쪽 구역 HUD를 만들지 않는다.
-		if (UClass* ZoneHudClass = bShowZoneHud ? ZoneHudWidgetClass.LoadSynchronous() : nullptr)
+		if (bShowZoneEffects)
 		{
-			if (UUserWidget* ZoneHud = WidgetTree->ConstructWidget<UUserWidget>(ZoneHudClass))
+			if (UASZoneEffectHudWidget* ZoneEffects = WidgetTree->ConstructWidget<UASZoneEffectHudWidget>(
+				UASZoneEffectHudWidget::StaticClass(), TEXT("ASZoneEffectHud")))
 			{
-				UVerticalBoxSlot* ZoneHudSlot = Root->AddChildToVerticalBox(ZoneHud);
-				ZoneHudSlot->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
-				ZoneHudSlot->SetHorizontalAlignment(HAlign_Right);
+				UVerticalBoxSlot* ZoneEffectsSlot = Root->AddChildToVerticalBox(ZoneEffects);
+				ZoneEffectsSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+				ZoneEffectsSlot->SetHorizontalAlignment(HAlign_Fill);
 			}
 		}
 	}

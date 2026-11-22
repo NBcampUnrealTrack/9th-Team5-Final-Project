@@ -18,6 +18,7 @@ void UASMapStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(UASMapStateComponent, MapDefinition);
 	DOREPLIFETIME(UASMapStateComponent, CampMarkers);
 	DOREPLIFETIME(UASMapStateComponent, LootChestMarkers);
+	DOREPLIFETIME(UASMapStateComponent, Sandstorms);
 }
 
 bool UASMapStateComponent::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
@@ -28,6 +29,30 @@ bool UASMapStateComponent::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutSt
 		return true;
 	}
 	return false;
+}
+
+bool UASMapStateComponent::GetSandstormState(FName ZoneId, double ServerTime,
+	bool& bWarning, bool& bActive, double& SecondsLeft) const
+{
+	bWarning = false;
+	bActive = false;
+	SecondsLeft = 0.0;
+	const FASZoneSandstormState* Storm = Sandstorms.FindByPredicate([ZoneId](const FASZoneSandstormState& Candidate)
+	{
+		return Candidate.ZoneId == ZoneId;
+	});
+	if (!Storm)
+	{
+		return false;
+	}
+
+	bWarning = ServerTime >= Storm->WarningStartServerTime && ServerTime < Storm->StartServerTime;
+	bActive = ServerTime >= Storm->StartServerTime && ServerTime < Storm->EndServerTime;
+	if (bWarning || bActive)
+	{
+		SecondsLeft = (bWarning ? Storm->StartServerTime : Storm->EndServerTime) - ServerTime;
+	}
+	return bWarning || bActive;
 }
 
 void UASMapStateComponent::ServerSetMapDefinition(UASMapDefinition* InMapDefinition)
@@ -66,6 +91,14 @@ void UASMapStateComponent::ServerWriteLootChestMarkers(const TArray<FASLootChest
 	if (GetOwner() && GetOwner()->HasAuthority() && LootChestMarkers != NewLootChestMarkers)
 	{
 		LootChestMarkers = NewLootChestMarkers;
+	}
+}
+
+void UASMapStateComponent::ServerWriteSandstorms(const TArray<FASZoneSandstormState>& NewSandstorms)
+{
+	if (GetOwner() && GetOwner()->HasAuthority() && Sandstorms != NewSandstorms)
+	{
+		Sandstorms = NewSandstorms;
 	}
 }
 

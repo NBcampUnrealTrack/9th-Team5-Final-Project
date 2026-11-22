@@ -146,6 +146,31 @@ struct APOCALYPSESURVIVAL_API FASLootChestMarkerState
 	}
 };
 
+/** 구역별 모래폭풍 일정. 모든 시각은 GameState의 서버 월드 시간을 기준으로 한다. */
+USTRUCT()
+struct APOCALYPSESURVIVAL_API FASZoneSandstormState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName ZoneId;
+
+	UPROPERTY()
+	double WarningStartServerTime = 0.0;
+
+	UPROPERTY()
+	double StartServerTime = 0.0;
+
+	UPROPERTY()
+	double EndServerTime = 0.0;
+
+	bool operator==(const FASZoneSandstormState& Other) const
+	{
+		return ZoneId == Other.ZoneId && WarningStartServerTime == Other.WarningStartServerTime
+			&& StartServerTime == Other.StartServerTime && EndServerTime == Other.EndServerTime;
+	}
+};
+
 /** HUD 위젯을 위한 특정 위치의 간편 정보. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneHudInfo

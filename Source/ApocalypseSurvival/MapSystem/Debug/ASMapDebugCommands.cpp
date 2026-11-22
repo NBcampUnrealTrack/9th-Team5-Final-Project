@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/DefaultValueHelper.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
@@ -21,6 +22,17 @@ namespace ASMapDebugCommandsPrivate
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Map: no map manager in this world (commands run on the server/host)."));
 		}
 		return Flow;
+	}
+
+	UASZoneEffectComponent* FindZoneEffects(UWorld* World)
+	{
+		const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
+		UASZoneEffectComponent* Component = GameMode ? GameMode->FindComponentByClass<UASZoneEffectComponent>() : nullptr;
+		if (!Component)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: no zone effect component on the GameMode (server/host only)."));
+		}
+		return Component;
 	}
 
 	AASFogOfWarManager* FindFogManager(UWorld* World)
@@ -74,15 +86,37 @@ namespace ASMapDebugCommandsPrivate
 		TEXT("Log tracked zone effects on the server/host."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
-			const UASZoneEffectComponent* Component = GameMode ? GameMode->FindComponentByClass<UASZoneEffectComponent>() : nullptr;
-			if (Component)
+			if (const UASZoneEffectComponent* Component = FindZoneEffects(World))
 			{
 				Component->DumpState();
 			}
-			else
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs ZoneSandstormCommand(
+		TEXT("DebugZoneSandstorm"),
+		TEXT("DebugZoneSandstorm <ZoneId> [WarningSeconds=0] [DurationSeconds=Sandstorm.DurationSeconds]: start or replace a sandstorm on the server/host."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UASZoneEffectComponent* Component = FindZoneEffects(World);
+			if (!Component)
 			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: no zone effect component on the GameMode (server/host only)."));
+				return;
+			}
+
+			float Warning = 0.0f;
+			float Duration = 0.0f;
+			if (Args.Num() < 1 || Args.Num() > 3
+				|| (Args.Num() >= 2 && (!FDefaultValueHelper::ParseFloat(Args[1], Warning) || !FMath::IsFinite(Warning) || Warning < 0.0f))
+				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseFloat(Args[2], Duration) || !FMath::IsFinite(Duration) || Duration <= 0.0f)))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneSandstorm <ZoneId> [WarningSeconds >= 0] [DurationSeconds > 0]"));
+				return;
+			}
+
+			const TOptional<float> DurationSeconds = Args.Num() == 3 ? TOptional<float>(Duration) : TOptional<float>();
+			if (!Component->StartDebugSandstorm(FName(*Args[0]), Warning, DurationSeconds))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: could not start a sandstorm in '%s' (requires an existing zone in a running match)."), *Args[0]);
 			}
 		}));
 
