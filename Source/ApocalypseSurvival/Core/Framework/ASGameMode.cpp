@@ -353,6 +353,7 @@ void AASGameMode::TrySpawnNightBoss()
 	ReportWaveSpawned(1);
 	BossEncounter = GetWorld()->SpawnActor<AASBossEncounter>();
 	if (BossEncounter) BossEncounter->InitializeBoss(ActiveBoss);
+	else if (IsValid(ActiveBoss)) ActiveBoss->SetBossIntroPending(false);
 }
 
 void AASGameMode::OnNightTimeUp()
