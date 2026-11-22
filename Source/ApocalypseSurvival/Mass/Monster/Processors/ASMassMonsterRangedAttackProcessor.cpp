@@ -5,6 +5,7 @@
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterSkeletalPresentationActor.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
@@ -36,6 +37,8 @@ void UASMassMonsterRangedAttackProcessor::ConfigureQueries(const TSharedRef<FMas
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterAttackTimingFragment>(
+		EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
@@ -69,6 +72,7 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterTargetFragment> Targets = Context.GetFragmentView<FASMassMonsterTargetFragment>();
 		const TArrayView<FASMassMonsterCombatFragment> Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
+		const auto Timings = Context.GetMutableFragmentView<FASMassMonsterAttackTimingFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 		const auto Healths = Context.GetFragmentView<FASMassMonsterHealthFragment>();
@@ -88,6 +92,8 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 			}
 
 			FASMassMonsterRangedRuntimeFragment& Runtime = RangedRuntimes[EntityIt];
+			FASMassMonsterAttackTimingFragment* Timing = Timings.IsEmpty() ? nullptr : &Timings[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			FTransform& Transform = Transforms[EntityIt].GetMutableTransform();
 			const FVector EntityLocation = Transform.GetLocation();
 			if (Combat.AttackState == EASMassMonsterAttackState::Recovering)
@@ -134,6 +140,11 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 					continue;
 				}
 
+				if (Timing)
+				{
+					Timing->Request(Entity, Target.Handle, CurrentTime, Config.InitialAttackJitter, Ranged.Windup);
+					continue;
+				}
 				Combat.BeginAttack(EASMassMonsterAttackState::Windup, CurrentTime, CurrentTime + Ranged.Windup);
 			}
 
@@ -144,7 +155,10 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 
 			Combat.AttackState = EASMassMonsterAttackState::Recovering;
 			Combat.PhaseEndTimeSeconds = CurrentTime + Ranged.Recovery;
-			Combat.NextAttackTimeSeconds = CurrentTime + Config.AttackCooldown;
+			const float Cooldown = Timing
+				? ASMassMonsterAttackTiming::GetCooldown(Entity, Combat.AttackSequence, Config.AttackCooldown, Config.AttackCooldownVariance)
+				: Config.AttackCooldown;
+			Combat.NextAttackTimeSeconds = CurrentTime + Cooldown;
 
 			const FVector SpawnLocation = Ranged.GetMuzzleLocation(Transform);
 			const FVector Direction = Runtime.LockedDirection;
@@ -165,8 +179,7 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 			ImpactContext.HitLocation = SpawnLocation;
 			ImpactContext.HitDirection = Direction;
 			ImpactContext.Element = Config.Element;
-			const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
-				Context, Context.GetEntity(EntityIt), CurrentTime);
+			const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(Context, Entity, CurrentTime);
 			const float Damage = (RuntimeStats[EntityIt].AttackPower * Ranged.AttackPowerScale + Ranged.BaseDamage) * DealtMultiplier;
 			Projectile->InitializeProjectile(Damage, EntityLocation, Direction,
 				Config.RangedProjectileSpeed, Config.RangedProjectileMaxRange, ImpactContext);

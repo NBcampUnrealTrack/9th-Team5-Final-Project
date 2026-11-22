@@ -7,6 +7,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterRangedAttackProcessor.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterEngagementSubsystem.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
@@ -36,12 +37,13 @@ namespace ASMassMonsterNavigation
 
 	static void Stop(const UWorld& World, FMassMoveTargetFragment& MoveTarget,
 		FMassNavMeshCachedPathFragment& CachedPath, FMassNavMeshShortPathFragment& ShortPath,
-		const FTransform& Transform)
+		const FTransform& Transform, const bool bAllowSeparation)
 	{
-		// Stand는 정지 목표를 향해 계속 보정한다. 제자리에 서는 상태는 Animate로 고정한다.
-		if (MoveTarget.GetCurrentAction() != EMassMovementAction::Animate)
+		// 공격 모션 중에는 위치를 고정하고, 슬롯에서 대기할 때는 Separation을 허용한다.
+		const EMassMovementAction Action = bAllowSeparation ? EMassMovementAction::Stand : EMassMovementAction::Animate;
+		if (MoveTarget.GetCurrentAction() != Action)
 		{
-			MoveTarget.CreateNewAction(EMassMovementAction::Animate, World);
+			MoveTarget.CreateNewAction(Action, World);
 		}
 
 		MoveTarget.Center = Transform.GetLocation();
@@ -124,6 +126,7 @@ namespace ASMassMonsterNavigation
 		const float EndDistanceThreshold,
 		const float CorridorWidth,
 		const float OffsetFromBoundaries,
+		const bool bRequireFullPath,
 		FMassMoveTargetFragment& MoveTarget,
 		FMassNavMeshCachedPathFragment& CachedPath,
 		FMassNavMeshShortPathFragment& ShortPath)
@@ -152,8 +155,9 @@ namespace ASMassMonsterNavigation
 		}
 
 		FPathFindingQuery Query(NavigationSystem, *NavData, Start, ProjectedGoal.Location);
+		Query.SetAllowPartialPaths(!bRequireFullPath);
 		FPathFindingResult Result = NavData->FindPath(NavAgentProperties, Query);
-		if (!Result.IsSuccessful() || !Result.Path.IsValid())
+		if (!Result.IsSuccessful() || !Result.Path.IsValid() || (bRequireFullPath && Result.Path->IsPartial()))
 		{
 			return false;
 		}
@@ -318,6 +322,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 
 	UWorld* World = GetWorld();
 	UASMonsterTargetSubsystem* TargetSubsystem = World ? World->GetSubsystem<UASMonsterTargetSubsystem>() : nullptr;
+	auto* Engagement = World ? World->GetSubsystem<UASMassMonsterEngagementSubsystem>() : nullptr;
 	if (!World || !TargetSubsystem)
 	{
 		return;
@@ -327,7 +332,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	const double CurrentTime = World->GetTimeSeconds();
 
-	EntityQuery.ForEachEntityChunk(Context, [this, World, TargetSubsystem, DeltaTime, CurrentTime, &RemainingPathRequests](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this, World, TargetSubsystem, Engagement, DeltaTime, CurrentTime,
+		&RemainingPathRequests](FMassExecutionContext& Context)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FAgentRadiusFragment> AgentRadii = Context.GetFragmentView<FAgentRadiusFragment>();
@@ -365,9 +371,9 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			const FASMassMonsterBehaviorFragment& Behavior = Behaviors[EntityIt];
 			const FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
 			const FTransform& Transform = Transforms[EntityIt].GetTransform();
-			const auto StopMovement = [&]()
+			const auto StopMovement = [&](const bool bAllowSeparation = false)
 			{
-				ASMassMonsterNavigation::Stop(*World, MoveTarget, CachedPath, ShortPath, Transform);
+				ASMassMonsterNavigation::Stop(*World, MoveTarget, CachedPath, ShortPath, Transform, bAllowSeparation);
 				DesiredMovement.DesiredVelocity = FVector::ZeroVector;
 				DesiredMovement.DesiredFacing = Transform.GetRotation();
 				Velocities[EntityIt].Value = FVector::ZeroVector;
@@ -406,9 +412,13 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			bool bShouldMove = false;
 
 			FASMassMonsterTargetFragment& Target = Targets[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+			const FASTargetHandle ActiveTarget = Target.GetActiveTarget();
+			const auto* EngagementGoal = Engagement ? Engagement->FindGoal(Entity, ActiveTarget) : nullptr;
+			const bool bFollowingSlot = EngagementGoal && EngagementGoal->HasSlot();
 			if (Behavior.State == EASMassMonsterState::Chase && Target.HasTarget())
 			{
-				Goal = Target.GetActiveTargetLocation();
+				Goal = EngagementGoal ? EngagementGoal->Location : Target.GetActiveTargetLocation();
 				// BehaviorProcessor와 동일한 접근 거리 규칙을 사용해야 원거리 유닛이
 				// HitRadius만큼 이른 Attack 상태로 전환되어 멈추는 일이 없다.
 				const float EffectiveAttackRange = bUseFallbackMelee && MeleeConfig
@@ -416,7 +426,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 					: ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
 						? Config.AttackRange + Config.HitRadius
 						: Config.AttackRange;
-				EndDistanceThreshold = FMath::Max(20.0f, EffectiveAttackRange);
+				EndDistanceThreshold = bFollowingSlot ? 8.0f
+					: EngagementGoal ? 20.0f : FMath::Max(20.0f, EffectiveAttackRange);
 				bShouldMove = true;
 			}
 			else if (Behavior.State == EASMassMonsterState::ReturnHome)
@@ -428,7 +439,16 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 
 			if (!bShouldMove)
 			{
-				StopMovement();
+				StopMovement(bFollowingSlot);
+				continue;
+			}
+
+			const FVector EntityLocation = Transform.GetLocation();
+			if (EngagementGoal && !bFollowingSlot
+				&& FVector::DistSquared2D(EntityLocation, Goal) <= FMath::Square(EndDistanceThreshold)
+				&& FMath::Abs(EntityLocation.Z - Goal.Z) <= 60.0)
+			{
+				StopMovement(true);
 				continue;
 			}
 
@@ -441,13 +461,17 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				MovementParameters.MaxSpeed));
 
 			NavigationState.PathRefreshTimeRemaining = FMath::Max(0.0f, NavigationState.PathRefreshTimeRemaining - DeltaTime);
-			const FVector EntityLocation = Transform.GetLocation();
 			// Dynamic NavMesh tile rebuilds invalidate paths crossing a newly placed obstacle. A valid
 			// TSharedPtr does not mean the FNavigationPath itself is still valid, so stop following the
 			// stale short path and request a replacement before Mass can walk through the obstacle.
 			if (CachedPath.NavPath.IsValid() && !CachedPath.NavPath->IsValid())
 			{
-				StopMovement();
+				StopMovement(EngagementGoal != nullptr);
+				if (bFollowingSlot)
+				{
+					Engagement->ReportPathFailure(Entity, ActiveTarget, CurrentTime);
+					continue;
+				}
 #if !UE_BUILD_SHIPPING
 				UE_LOG(LogApocalypseSurvival, Verbose,
 					TEXT("[MassMonsterNavigation] Entity=%d Reason=PathInvalidated"),
@@ -455,19 +479,22 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 #endif
 			}
 			const bool bProgressStalled = Behavior.State == EASMassMonsterState::Chase
-				&& Target.HasPrimaryTarget() && !Target.HasBlockingTarget()
+				&& !bFollowingSlot && Target.HasPrimaryTarget() && !Target.HasBlockingTarget()
 				&& ASMassMonsterNavigation::IsMovementStalled(
 					NavigationState, EntityLocation, DeltaTime, Config);
 
-			if (ShortPath.IsDone() && ShortPath.bPartialResult
+			const float RepathDistance = EngagementGoal ? 15.0f : FMath::Max(1.0f, Config.TargetMoveRepathDistance);
+			const double GoalDisplacementSquared = EngagementGoal
+				? FVector::DistSquared(Goal, NavigationState.LastRequestedGoal)
+				: FVector::DistSquared2D(Goal, NavigationState.LastRequestedGoal);
+			const bool bGoalMoved = !NavigationState.bHasRequestedGoal
+				|| GoalDisplacementSquared > FMath::Square(RepathDistance);
+			if (ShortPath.IsDone() && ShortPath.bPartialResult && !(EngagementGoal && bGoalMoved)
 				&& ASMassMonsterNavigation::UpdateShortPath(CachedPath, ShortPath, EndDistanceThreshold))
 			{
 				continue;
 			}
 
-			const float RepathDistanceSquared = FMath::Square(FMath::Max(1.0f, Config.TargetMoveRepathDistance));
-			const bool bGoalMoved = !NavigationState.bHasRequestedGoal
-				|| FVector::DistSquared2D(Goal, NavigationState.LastRequestedGoal) > RepathDistanceSquared;
 			const bool bPathUnavailable = !CachedPath.NavPath.IsValid() || ShortPath.IsDone();
 			const bool bRefreshDue = NavigationState.PathRefreshTimeRemaining <= 0.0f;
 			int32 BlockingCandidateCount = 0;
@@ -502,7 +529,6 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			}
 
 			--RemainingPathRequests;
-			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			float RequestedSpeed = FMath::Min3(
 				EffectiveMoveSpeed,
 				DesiredMovement.DesiredMaxSpeedOverride,
@@ -521,9 +547,16 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				EndDistanceThreshold,
 				CorridorWidth,
 				OffsetFromBoundaries,
+				bFollowingSlot,
 				MoveTarget,
 				CachedPath,
 				ShortPath);
+			if (!bPathRequested && bFollowingSlot)
+			{
+				Engagement->ReportPathFailure(Entity, ActiveTarget, CurrentTime);
+				StopMovement(true);
+				continue;
+			}
 			if (!bPathRequested && !CachedPath.NavPath.IsValid())
 			{
 				int32 PathFailureCandidateCount = 0;
@@ -555,7 +588,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				{
 					Target.ClearBlockingTarget();
 				}
-				StopMovement();
+				StopMovement(EngagementGoal != nullptr);
 			}
 
 			NavigationState.LastRequestedGoal = Goal;

@@ -3,11 +3,13 @@
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterNavigationProcessor.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterEngagementSubsystem.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
@@ -117,6 +119,8 @@ void UASMassMonsterMeleeAttackProcessor::ConfigureQueries(const TSharedRef<FMass
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterAttackTimingFragment>(
+		EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterMeleeRuntimeFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterSummonRuntimeFragment>(
 		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
@@ -134,6 +138,7 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 
 	UWorld* World = GetWorld();
 	UASMonsterTargetSubsystem* TargetSubsystem = World ? World->GetSubsystem<UASMonsterTargetSubsystem>() : nullptr;
+	const auto* Engagement = World ? World->GetSubsystem<UASMassMonsterEngagementSubsystem>() : nullptr;
 	if (!World || !TargetSubsystem)
 	{
 		return;
@@ -141,13 +146,14 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 
 	const double CurrentTime = World->GetTimeSeconds();
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
-	EntityQuery.ForEachEntityChunk(Context, [TargetSubsystem, CurrentTime, DeltaTime](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [TargetSubsystem, Engagement, CurrentTime, DeltaTime](FMassExecutionContext& Context)
 	{
 		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterTargetFragment> Targets = Context.GetFragmentView<FASMassMonsterTargetFragment>();
 		const TConstArrayView<FASMassMonsterHealthFragment> Healths = Context.GetFragmentView<FASMassMonsterHealthFragment>();
 		const TArrayView<FASMassMonsterCombatFragment> Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
+		const auto Timings = Context.GetMutableFragmentView<FASMassMonsterAttackTimingFragment>();
 		const TArrayView<FASMassMonsterMeleeRuntimeFragment> MeleeRuntimes =
 			Context.GetMutableFragmentView<FASMassMonsterMeleeRuntimeFragment>();
 		const TConstArrayView<FASMassMonsterSummonRuntimeFragment> SummonRuntimes =
@@ -181,6 +187,9 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 			const FVector SourceLocation = EntityTransform.GetLocation();
 			const float EffectiveAttackRange = ASMassMonsterMelee::GetAttackRange(
 				Config, MeleeConfig, bUseFallbackMelee);
+			const bool bUsesSlots = ASMassMonsterUsesPrimaryMelee(Config.AttackPattern);
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+			FASMassMonsterAttackTimingFragment* Timing = Timings.IsEmpty() ? nullptr : &Timings[EntityIt];
 
 			switch (Combat.AttackState)
 			{
@@ -200,18 +209,44 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 
 				FASTargetSnapshot TargetSnapshot;
 				if (!TargetSubsystem->ResolveTarget(Targets[EntityIt].GetActiveTarget(), TargetSnapshot)
-					|| !TargetSnapshot.bAlive || !TargetSnapshot.bAttackable || !TargetSnapshot.Actor.IsValid()
-					|| FVector::DistSquared2D(SourceLocation, TargetSnapshot.Location)
-						> FMath::Square(EffectiveAttackRange))
+					|| !TargetSnapshot.bAlive || !TargetSnapshot.bAttackable || !TargetSnapshot.Actor.IsValid())
 				{
 					break;
 				}
 
 				const FVector DesiredDirection = (TargetSnapshot.Location - SourceLocation).GetSafeNormal2D();
-				const FVector CurrentDirection = EntityTransform.GetRotation().GetForwardVector().GetSafeNormal2D();
+				FVector CurrentDirection = EntityTransform.GetRotation().GetForwardVector().GetSafeNormal2D();
+				if (bUsesSlots)
+				{
+					const auto* Goal = Engagement ? Engagement->FindGoal(Entity, TargetSnapshot.Handle) : nullptr;
+					if (!Goal || !Goal->bAtSlot)
+					{
+						break;
+					}
+					CurrentDirection = ASMassMonsterMelee::TurnToward2D(CurrentDirection, DesiredDirection,
+						FMath::Max(180.0f, MeleeConfig.TrackingRotationRateDegrees), DeltaTime);
+					EntityTransform.SetRotation(CurrentDirection.Rotation().Quaternion());
+					if (!ASMassMonsterMelee::IsInsideCone(TargetSnapshot, SourceLocation, CurrentDirection,
+							EffectiveAttackRange, MeleeConfig.HitAngleDegrees)
+						|| !Engagement->IsAttackPathClear(Entity, SourceLocation, TargetSnapshot))
+					{
+						break;
+					}
+				}
+				else if (FVector::DistSquared2D(SourceLocation, TargetSnapshot.Location)
+					> FMath::Square(EffectiveAttackRange))
+				{
+					break;
+				}
 				MeleeRuntime.AttackOrigin = SourceLocation;
 				MeleeRuntime.LockedTarget = TargetSnapshot.Handle;
 				MeleeRuntime.LockedDirection = CurrentDirection.IsNearlyZero() ? DesiredDirection : CurrentDirection;
+				if (Timing)
+				{
+					Timing->Request(Entity, TargetSnapshot.Handle, CurrentTime, Config.InitialAttackJitter,
+						MeleeConfig.WindupDuration);
+					break;
+				}
 				Combat.BeginAttack(
 					MeleeConfig.WindupDuration > 0.0f
 						? EASMassMonsterAttackState::Windup
@@ -260,7 +295,8 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 						MeleeRuntime.AttackOrigin,
 						MeleeRuntime.LockedDirection,
 						EffectiveAttackRange,
-						MeleeConfig.HitAngleDegrees))
+						MeleeConfig.HitAngleDegrees)
+					&& (!bUsesSlots || (Engagement && Engagement->IsAttackPathClear(Entity, SourceLocation, Candidate))))
 				{
 					FASCombatImpactContext ImpactContext;
 					ImpactContext.Preset = Config.AttackImpactPreset;
@@ -280,10 +316,14 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 						ImpactContext);
 				}
 
+				const float BaseCooldown = ASMassMonsterMelee::GetAttackCooldown(Config, MeleeConfig, bUseFallbackMelee);
+				const float Cooldown = Timing
+					? ASMassMonsterAttackTiming::GetCooldown(Entity, Combat.AttackSequence, BaseCooldown, Config.AttackCooldownVariance)
+					: BaseCooldown;
 				Combat.PhaseEndTimeSeconds = CurrentTime + MeleeConfig.RecoveryDuration;
 				Combat.NextAttackTimeSeconds = FMath::Max(
 					Combat.PhaseEndTimeSeconds,
-					CurrentTime + ASMassMonsterMelee::GetAttackCooldown(Config, MeleeConfig, bUseFallbackMelee));
+					CurrentTime + Cooldown);
 				Combat.AttackState = EASMassMonsterAttackState::Recovering;
 				MeleeRuntime.LockedTarget = FASTargetHandle();
 				break;
