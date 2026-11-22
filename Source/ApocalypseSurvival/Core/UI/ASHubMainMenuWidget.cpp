@@ -1,4 +1,5 @@
 #include "Core/UI/ASHubMainMenuWidget.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
@@ -62,6 +63,11 @@ void UASHubMainMenuWidget::CloseSettings()
 
 FReply UASHubMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+	if (Event.GetKey() == EKeys::Escape && UASLocalSettingsSubsystem::IsLocalPlayerCapturingKey(GetOwningLocalPlayer()))
+	{
+		// 키 바인딩 입력 대기 중의 Esc 는 입력 취소에 쓰므로 메뉴가 가로채지 않는다.
+		return Super::NativeOnPreviewKeyDown(Geometry, Event);
+	}
 	if (Event.GetKey() == EKeys::Escape && SettingsHost && SettingsHost->IsOpen())
 	{
 		if (!Event.IsRepeat()) CloseSettings();
