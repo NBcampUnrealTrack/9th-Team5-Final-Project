@@ -169,7 +169,7 @@ bool UASBossSpiderChargeAbility::ResolveChargeConfig(FASBossSpiderChargeConfig& 
         return false;
     }
 
-    for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+    for (const FGameplayTag& PatternId : CurrentSpec->GetDynamicSpecSourceTags())
     {
         FASMonsterPatternEntry PatternEntry;
         if (Definition->PatternSet->ResolvePatternConfig(PatternId, PatternEntry))

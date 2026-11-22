@@ -743,7 +743,7 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        }
 
        FGameplayAbilitySpec PatternSpec(Pattern.AbilityClass, 1);
-       PatternSpec.DynamicAbilityTags.AddTag(Pattern.PatternId);
+       PatternSpec.GetDynamicSpecSourceTags().AddTag(Pattern.PatternId);
        PatternAbilityHandles.Add(OwnedAbilitySystemComponent->GiveAbility(PatternSpec));
     }
 

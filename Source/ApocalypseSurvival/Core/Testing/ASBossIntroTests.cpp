@@ -6,8 +6,8 @@
 #include "Core/Framework/ASPlayerController.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
-#include "Slate/SGameLayerManager.h"
-#include "Widgets/SOverlay.h"
+#include "Slate/SceneViewport.h"
+#include "Widgets/SViewport.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -134,8 +134,9 @@ bool FASBossIntroReplicationRecoveryTest::RunTest(const FString& Parameters)
 		UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
 		Instance->GetWorldContext()->GameViewport = Viewport;
 		Viewport->Init(*Instance->GetWorldContext(), Instance, false);
-		Viewport->SetGameLayerManager(SNew(SGameLayerManager));
-		Viewport->SetViewportOverlayWidget(nullptr, SNew(SOverlay));
+		const TSharedRef<SViewport> ViewportWidget = SNew(SViewport);
+		const TSharedRef<FSceneViewport> SceneViewport = Viewport->CreateViewport(ViewportWidget);
+		TestTrue(TEXT("The viewport client is bound to the test viewport"), Viewport->GetGameViewport() == &SceneViewport.Get());
 		FString Error;
 		ULocalPlayer* Local = Instance->CreateLocalPlayer(0, Error, false);
 		if (TestNotNull(TEXT("Local player"), Local) && TestNotNull(TEXT("Local controller"), LocalController))
@@ -145,6 +146,7 @@ bool FASBossIntroReplicationRecoveryTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Completion without start recovers the health bar once the viewport is ready"), Encounter->HealthProgress.IsValid());
 			TestTrue(TEXT("Recovered health bar does not intercept gameplay input"), Encounter->HealthBar.IsValid() && Encounter->HealthBar->GetVisibility() == EVisibility::HitTestInvisible);
 		}
+		Encounter->Destroy();
 	}
 
 	Instance->Shutdown();

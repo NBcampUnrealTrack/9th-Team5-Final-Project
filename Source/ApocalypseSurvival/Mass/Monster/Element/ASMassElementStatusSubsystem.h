@@ -1,8 +1,8 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
-#include "MassEntityHandle.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASMassElementStatusSubsystem.generated.h"
 

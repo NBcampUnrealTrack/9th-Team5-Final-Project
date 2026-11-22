@@ -71,7 +71,7 @@ bool UASMonsterSlowFieldAbility::ApplyPatternConfigFromCurrentSpec()
 		return false;
 	}
 
-	for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+	for (const FGameplayTag& PatternId : CurrentSpec->GetDynamicSpecSourceTags())
 	{
 		FASMonsterPatternEntry Pattern;
 		if (!Definition->PatternSet->ResolvePatternConfig(PatternId, Pattern))
