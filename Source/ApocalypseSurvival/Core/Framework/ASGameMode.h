@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameMode.h"
 #include "Core/Framework/ASGameTypes.h"
+#include "UObject/SoftObjectPath.h"
 #include "ASGameMode.generated.h"
 
 class AASGameState;
 class AASRespawnPoint;
 class UASPlayerRecordComponent;
 class UASMapGameFlowComponent;
+class UASMapDefinition;
 class UASVisionSetupComponent;
 class UASZoneEffectComponent;
 class UDataTable;
@@ -74,6 +76,8 @@ public:
 	bool IsActiveBoss(const AASMonsterCharacter* Monster) const { return ActiveBoss == Monster; }
 	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
 	TSoftClassPtr<AASMonsterCharacter> GetBossClassForDay(int32 Day) const;
+	const UASMapDefinition* GetConfiguredMapDefinition() const;
+	void GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn, bool bHasLegacySpawnPoints) const;
 
 	// 밤이 끝날 때 웨이브 결과 (보상 시스템 등이 참조)
 	UPROPERTY(BlueprintAssignable, Category = "GameFlow")

@@ -97,6 +97,29 @@ void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     DOREPLIFETIME(AASMonsterCharacter, MonsterDisplayName);
 }
 
+void AASMonsterCharacter::SetBossIntroPending(const bool bPending)
+{
+    if (!HasAuthority() || bBossIntroPending == bPending)
+    {
+       return;
+    }
+
+    bBossIntroPending = bPending;
+    const FGameplayTagContainer AttackTags(ASGameplayTags::Ability_Monster_Attack);
+    if (bPending)
+    {
+       OwnedAbilitySystemComponent->BlockAbilitiesWithTags(AttackTags);
+    }
+    else
+    {
+       OwnedAbilitySystemComponent->UnBlockAbilitiesWithTags(AttackTags);
+       if (AASMonsterAIController* AIController = Cast<AASMonsterAIController>(GetController()))
+       {
+          AIController->TryStartAI();
+       }
+    }
+}
+
 void AASMonsterCharacter::BeginPlay()
 {
     Super::BeginPlay();
@@ -720,7 +743,7 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        }
 
        FGameplayAbilitySpec PatternSpec(Pattern.AbilityClass, 1);
-       PatternSpec.DynamicAbilityTags.AddTag(Pattern.PatternId);
+       PatternSpec.GetDynamicSpecSourceTags().AddTag(Pattern.PatternId);
        PatternAbilityHandles.Add(OwnedAbilitySystemComponent->GiveAbility(PatternSpec));
     }
 

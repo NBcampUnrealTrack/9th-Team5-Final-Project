@@ -4,8 +4,10 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
@@ -115,7 +117,9 @@ void UASZoneSpawnSubsystem::Activate()
 
 	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
 	GatherCamps();
-	PreloadNightWaves();
+	const UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const UASLoadingFlowSubsystem* Loading = Instance ? Instance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
+	if (!Loading || !Loading->GetPreparedMassConfigs(*GetWorld())) PreloadNightWaves();
 }
 
 void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
@@ -155,8 +159,7 @@ void UASZoneSpawnSubsystem::PreloadNightWaves()
 	{
 		for (const FASMonsterSpawnGroupUnitEntry& Unit : Row->Units)
 		{
-			const FSoftObjectPath Path = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass
-				? Unit.MassEntityConfig.ToSoftObjectPath() : Unit.MonsterClass.ToSoftObjectPath();
+			const FSoftObjectPath Path = Unit.GetSpawnAssetPath();
 			if (Unit.Count > 0 && !Path.IsNull())
 			{
 				Paths.AddUnique(Path);

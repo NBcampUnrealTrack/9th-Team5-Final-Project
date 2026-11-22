@@ -36,7 +36,7 @@ protected:
 	virtual FVector GetAimDirection_Implementation() const override;
 
 	/** 돌진 이동이 끝난 뒤의 후속 동작. 기본 돌진은 즉시 Ability를 종료한다. */
-	virtual void OnChargeFinished();
+	virtual void HandleChargeMovementFinished();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Monster|Charge", meta = (ClampMin = "1.0", Units = "cm"))
 	float ChargeDistance = 800.0f;

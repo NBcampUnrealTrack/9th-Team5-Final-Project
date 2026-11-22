@@ -293,6 +293,7 @@ void AASBossEncounter::MulticastEndIntro_Implementation()
 	EnsureHealthBar();
 	if (HealthProgress) HealthProgress->SetPercent(1.0f);
 	FinishLocalIntro();
+	if (HasAuthority() && IsValid(Boss)) Boss->SetBossIntroPending(false);
 	UE_LOG(LogTemp, Log, TEXT("[Boss] Introduction finished; camera and world restored."));
 }
 
@@ -358,6 +359,10 @@ void AASBossEncounter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 #endif
 	FinishLocalIntro();
 	RemoveHealthBar();
-	if (HasAuthority() && IsValid(Boss)) Boss->bAlwaysRelevant = bBossWasAlwaysRelevant;
+	if (HasAuthority() && IsValid(Boss))
+	{
+		Boss->bAlwaysRelevant = bBossWasAlwaysRelevant;
+		if (EndPlayReason == EEndPlayReason::Destroyed) Boss->SetBossIntroPending(false);
+	}
 	Super::EndPlay(EndPlayReason);
 }
