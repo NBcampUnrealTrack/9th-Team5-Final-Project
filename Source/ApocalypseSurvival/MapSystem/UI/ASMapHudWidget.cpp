@@ -87,8 +87,13 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 
 		if (bShowZoneEffects)
 		{
+			UClass* ZoneHudClass = ZoneHudWidgetClass.LoadSynchronous();
+			if (!ZoneHudClass)
+			{
+				ZoneHudClass = UASZoneEffectHudWidget::StaticClass();
+			}
 			if (UASZoneEffectHudWidget* ZoneEffects = WidgetTree->ConstructWidget<UASZoneEffectHudWidget>(
-				UASZoneEffectHudWidget::StaticClass(), TEXT("ASZoneEffectHud")))
+				ZoneHudClass, TEXT("ASZoneEffectHud")))
 			{
 				UVerticalBoxSlot* ZoneEffectsSlot = Root->AddChildToVerticalBox(ZoneEffects);
 				ZoneEffectsSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));

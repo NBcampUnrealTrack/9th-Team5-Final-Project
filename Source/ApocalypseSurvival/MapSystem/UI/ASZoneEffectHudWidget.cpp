@@ -17,6 +17,8 @@
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogASZoneEffectHud, Log, All);
+
 #define LOCTEXT_NAMESPACE "ASZoneEffectHud"
 
 namespace ASZoneEffectHudWidgetPrivate
@@ -44,6 +46,16 @@ TSharedRef<SWidget> UASZoneEffectHudWidget::RebuildWidget()
 		Panel->SetContent(List);
 		WidgetTree->RootWidget = Panel;
 	}
+	else if (WidgetTree && !List)
+	{
+		SetVisibility(ESlateVisibility::Collapsed);
+		if (!bWarnedAboutMissingList)
+		{
+			bWarnedAboutMissingList = true;
+			UE_LOG(LogASZoneEffectHud, Warning, TEXT("%s has a widget tree but no UVerticalBox named 'List'."),
+				*GetClass()->GetPathName());
+		}
+	}
 	return Super::RebuildWidget();
 }
 
@@ -51,7 +63,7 @@ void UASZoneEffectHudWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	UWorld* World = GetWorld();
-	if (!IsDesignTime() && World && World->IsGameWorld())
+	if (List && !IsDesignTime() && World && World->IsGameWorld())
 	{
 		Refresh();
 		// 효과가 없어 접혀 있는 동안에도 새 효과를 감지한다.
