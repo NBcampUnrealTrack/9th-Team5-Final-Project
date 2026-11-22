@@ -1,5 +1,6 @@
 #include "Core/UI/ASInGameMenuWidget.h"
 
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -89,6 +90,11 @@ void UASInGameMenuWidget::NativeDestruct()
 
 FReply UASInGameMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (InKeyEvent.GetKey() == EKeys::Escape && UASLocalSettingsSubsystem::IsLocalPlayerCapturingKey(GetOwningLocalPlayer()))
+	{
+		// 키 바인딩 입력 대기 중의 Esc 는 입력 취소에 쓰므로 메뉴가 가로채지 않는다.
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
 	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
 		if (!InKeyEvent.IsRepeat() && !bLeavingRoom)

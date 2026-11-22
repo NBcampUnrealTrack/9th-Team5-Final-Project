@@ -4,6 +4,8 @@
 #include "Components/CheckBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/UI/ASKeyBindingsWidget.h"
 #include "Core/UI/ASVideoModeConfirmationWidget.h"
@@ -45,13 +47,22 @@ void UASSettingsWidget::NativeConstruct()
 	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleBGMVolumeChanged);
 	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleSFXVolumeChanged);
 	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleCameraScrollSpeedChanged);
+	if (BrightnessSlider) BrightnessSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleBrightnessChanged);
+	if (DisplayTabButton) DisplayTabButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDisplayTab);
+	if (AudioTabButton) AudioTabButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleAudioTab);
+	if (ControlsTabButton) ControlsTabButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleControlsTab);
+	if (KeyBindingsTabButton) KeyBindingsTabButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyBindingsTab);
+	if (MuteWhenUnfocusedCheckBox) MuteWhenUnfocusedCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (WalkToCastCheckBox) WalkToCastCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
 	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
 	}
 	if (VSyncCheckBox) VSyncCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
 	if (RightClickAttackCheckBox) RightClickAttackCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (KeyBindingsPanel) KeyBindingsPanel->SetMappingContext(KeyMappingContext);
 	RefreshSettings();
+	ShowTab(0);
 }
 
 void UASSettingsWidget::NativeDestruct()
@@ -69,6 +80,13 @@ void UASSettingsWidget::NativeDestruct()
 	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleBGMVolumeChanged);
 	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleSFXVolumeChanged);
 	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleCameraScrollSpeedChanged);
+	if (BrightnessSlider) BrightnessSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleBrightnessChanged);
+	if (DisplayTabButton) DisplayTabButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleDisplayTab);
+	if (AudioTabButton) AudioTabButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleAudioTab);
+	if (ControlsTabButton) ControlsTabButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleControlsTab);
+	if (KeyBindingsTabButton) KeyBindingsTabButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyBindingsTab);
+	if (MuteWhenUnfocusedCheckBox) MuteWhenUnfocusedCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (WalkToCastCheckBox) WalkToCastCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
 	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
@@ -155,7 +173,13 @@ void UASSettingsWidget::RefreshSettings()
 			Values.SFXVolume = Local->GetSFXVolume();
 			Values.RightClickAttackState = Local->IsRightClickAttackEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			Values.CameraScrollSpeed = Local->GetCameraScrollSpeed();
+			Values.Brightness = Local->GetBrightness();
+			Values.MuteWhenUnfocusedState = Local->IsMuteWhenUnfocused() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
+	}
+	if (const UASSkillSettingsSubsystem* Skills = UASSkillSettingsSubsystem::Get(GetOwningPlayer()))
+	{
+		Values.WalkToCastState = Skills->GetWalkToCastWhenOutOfRange() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	}
 	for (USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get() })
 	{
@@ -166,6 +190,12 @@ void UASSettingsWidget::RefreshSettings()
 		CameraScrollSpeedSlider->SetMinValue(UASLocalSettingsSubsystem::MinCameraScrollSpeed);
 		CameraScrollSpeedSlider->SetMaxValue(UASLocalSettingsSubsystem::MaxCameraScrollSpeed);
 		CameraScrollSpeedSlider->SetStepSize(0.05f);
+	}
+	if (BrightnessSlider)
+	{
+		BrightnessSlider->SetMinValue(UASLocalSettingsSubsystem::MinBrightness);
+		BrightnessSlider->SetMaxValue(UASLocalSettingsSubsystem::MaxBrightness);
+		BrightnessSlider->SetStepSize(0.05f);
 	}
 	SettingsViewModel->RefreshValues(Values, true);
 	RefreshLegacyDisplay();
@@ -190,6 +220,9 @@ void UASSettingsWidget::CaptureSettingsValues()
 	if (BGMVolumeSlider) Values.BGMVolume = BGMVolumeSlider->GetValue();
 	if (SFXVolumeSlider) Values.SFXVolume = SFXVolumeSlider->GetValue();
 	if (CameraScrollSpeedSlider) Values.CameraScrollSpeed = CameraScrollSpeedSlider->GetValue();
+	if (BrightnessSlider) Values.Brightness = BrightnessSlider->GetValue();
+	if (MuteWhenUnfocusedCheckBox) Values.MuteWhenUnfocusedState = MuteWhenUnfocusedCheckBox->GetCheckedState();
+	if (WalkToCastCheckBox) Values.WalkToCastState = WalkToCastCheckBox->GetCheckedState();
 	TGuardValue<bool> Updating(bUpdatingUI, true);
 	SettingsViewModel->RefreshValues(Values);
 	RefreshLegacyDisplay();
@@ -203,6 +236,10 @@ void UASSettingsWidget::RefreshLegacyDisplay()
 	// 화면 스크롤 속도 줄은 WBP 의 뷰모델 바인딩(View Bindings)에 들어 있지 않으므로, 바인딩을 쓰는 패널에서도 여기서 채운다.
 	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->SetValue(Values.CameraScrollSpeed);
 	if (CameraScrollSpeedPercentage) CameraScrollSpeedPercentage->SetText(SettingsViewModel->GetCameraScrollSpeedText());
+	if (BrightnessSlider) BrightnessSlider->SetValue(Values.Brightness);
+	if (BrightnessPercentage) BrightnessPercentage->SetText(SettingsViewModel->GetBrightnessText());
+	if (MuteWhenUnfocusedCheckBox) MuteWhenUnfocusedCheckBox->SetCheckedState(Values.MuteWhenUnfocusedState);
+	if (WalkToCastCheckBox) WalkToCastCheckBox->SetCheckedState(Values.WalkToCastState);
 	if (bUseViewModelBindings) return;
 	if (WindowModeComboBox) WindowModeComboBox->SetSelectedIndex(Values.WindowModeIndex);
 	if (ResolutionComboBox) ResolutionComboBox->SetSelectedIndex(Values.ResolutionIndex);
@@ -282,6 +319,30 @@ void UASSettingsWidget::HandleCameraScrollSpeedChanged(const float Value)
 	CaptureSettingsValues();
 }
 
+void UASSettingsWidget::HandleBrightnessChanged(const float Value)
+{
+	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::HandleDisplayTab() { ShowTab(0); }
+void UASSettingsWidget::HandleAudioTab() { ShowTab(1); }
+void UASSettingsWidget::HandleControlsTab() { ShowTab(2); }
+void UASSettingsWidget::HandleKeyBindingsTab() { ShowTab(3); }
+
+void UASSettingsWidget::ShowTab(const int32 TabIndex)
+{
+	if (!SettingsViewModel) return;
+	SettingsViewModel->SetActiveTab(TabIndex);
+	const int32 Active = SettingsViewModel->GetActiveTab();
+	if (SettingsTabSwitcher && Active < SettingsTabSwitcher->GetNumWidgets()) SettingsTabSwitcher->SetActiveWidgetIndex(Active);
+	// 현재 탭 버튼은 비활성화해서 Designer의 Disabled 스타일이 선택 표시가 되게 한다.
+	const TArray<UButton*> Buttons = { DisplayTabButton.Get(), AudioTabButton.Get(), ControlsTabButton.Get(), KeyBindingsTabButton.Get() };
+	for (int32 Index = 0; Index < Buttons.Num(); ++Index)
+	{
+		if (Buttons[Index]) Buttons[Index]->SetIsEnabled(Index != Active);
+	}
+}
+
 void UASSettingsWidget::SetStatusText(const FText& Text)
 {
 	if (!SettingsViewModel) return;
@@ -332,6 +393,7 @@ void UASSettingsWidget::ApplyGameSettings()
 	if (UASSkillSettingsSubsystem* Skills = UASSkillSettingsSubsystem::Get(GetOwningPlayer()))
 	{
 		if (SmartCastComboBox && Values.SmartCastIndex >= 0) Skills->SetCastMode(static_cast<EASSkillCastMode>(Values.SmartCastIndex));
+		if (WalkToCastCheckBox) Skills->SetWalkToCastWhenOutOfRange(Values.WalkToCastState == ECheckBoxState::Checked);
 	}
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
@@ -342,6 +404,8 @@ void UASSettingsWidget::ApplyGameSettings()
 			if (SFXVolumeSlider) Local->SetSFXVolume(Values.SFXVolume);
 			if (RightClickAttackCheckBox) Local->SetRightClickAttackEnabled((Values.RightClickAttackState == ECheckBoxState::Checked));
 			if (CameraScrollSpeedSlider) Local->SetCameraScrollSpeed(Values.CameraScrollSpeed);
+			if (BrightnessSlider) Local->SetBrightness(Values.Brightness);
+			if (MuteWhenUnfocusedCheckBox) Local->SetMuteWhenUnfocused(Values.MuteWhenUnfocusedState == ECheckBoxState::Checked);
 		}
 	}
 	RefreshSettings();
@@ -356,10 +420,26 @@ void UASSettingsWidget::OpenKeyBindings()
 		SetStatusText(FText::FromString(TEXT("키 바인딩에 사용할 입력 매핑을 지정해 주세요.")));
 		return;
 	}
+	if (KeyBindingsPanel)
+	{
+		KeyBindingsPanel->SetMappingContext(KeyMappingContext);
+		ShowTab(3);
+		return;
+	}
 	ULocalPlayer* Local = GetOwningLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
-	if (!KeyBindingsWidget) KeyBindingsWidget = CreateWidget<UASKeyBindingsWidget>(GetOwningPlayer());
+	if (!KeyBindingsWidget)
+	{
+		const TSubclassOf<UASKeyBindingsWidget> Class = GetDefault<UASFrontendSettings>()->KeyBindingsWidgetClass.LoadSynchronous();
+		if (!Class)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[Settings] Set Frontend > KeyBindingsWidgetClass or add KeyBindingsPanel to the settings widget."));
+			SetStatusText(FText::FromString(TEXT("키 바인딩 화면이 지정되지 않았습니다.")));
+			return;
+		}
+		KeyBindingsWidget = CreateWidget<UASKeyBindingsWidget>(GetOwningPlayer(), Class);
+	}
 	if (!KeyBindingsWidget) return;
 	KeyBindingsWidget->SetMappingContext(KeyMappingContext);
 	UI->ShowScreen(TEXT("KeyBindings"), KeyBindingsWidget, 100);

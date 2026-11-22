@@ -2,6 +2,7 @@
 
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
 #include "Core/Audio/ASSoundSubsystem.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -10,6 +11,7 @@
 #include "InputAction.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
@@ -22,6 +24,12 @@ namespace
    if (Definition.Shortcut == Shortcut) return Definition.SaveId;
   return FString();
  }
+}
+
+bool UASLocalSettingsSubsystem::IsLocalPlayerCapturingKey(const ULocalPlayer* Player)
+{
+ const UASLocalSettingsSubsystem* Settings = Player ? Player->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+ return Settings && Settings->IsCapturingKey();
 }
 
 FKey UASLocalSettingsSubsystem::GetMenuShortcutKey(EASMenuShortcut Shortcut) const
@@ -68,11 +76,20 @@ void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	if (!Settings) Settings = NewObject<UASLocalSettingsSaveGame>(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandleMapLoaded);
+	OriginalDisplayGamma = GEngine ? GEngine->DisplayGamma : DefaultDisplayGamma;
+	OriginalUnfocusedVolume = FApp::GetUnfocusedVolumeMultiplier();
+	ApplyEngineSettings();
 }
 
 void UASLocalSettingsSubsystem::Deinitialize()
 {
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
+	if (GIsEditor)
+	{
+		// PIE에서 바꾼 감마·음소거가 에디터 화면에 남지 않게 한다.
+		if (GEngine) GEngine->DisplayGamma = OriginalDisplayGamma;
+		FApp::SetUnfocusedVolumeMultiplier(OriginalUnfocusedVolume);
+	}
 	Super::Deinitialize();
 }
 
@@ -158,6 +175,45 @@ void UASLocalSettingsSubsystem::SetCameraScrollSpeed(const float Speed)
 	if (!Settings) return;
 	Settings->CameraScrollSpeed = FMath::Clamp(Speed, MinCameraScrollSpeed, MaxCameraScrollSpeed);
 	SaveSettings();
+}
+
+float UASLocalSettingsSubsystem::GetBrightness() const
+{
+	return Settings ? FMath::Clamp(Settings->Brightness, MinBrightness, MaxBrightness) : 1.0f;
+}
+
+void UASLocalSettingsSubsystem::SetBrightness(const float Brightness)
+{
+	if (!Settings) return;
+	Settings->Brightness = FMath::Clamp(Brightness, MinBrightness, MaxBrightness);
+	ApplyEngineSettings();
+	SaveSettings();
+}
+
+float UASLocalSettingsSubsystem::BrightnessToDisplayGamma(const float Brightness)
+{
+	return DefaultDisplayGamma + (FMath::Clamp(Brightness, MinBrightness, MaxBrightness) - 1.0f);
+}
+
+bool UASLocalSettingsSubsystem::IsMuteWhenUnfocused() const
+{
+	return Settings ? Settings->bMuteWhenUnfocused : true;
+}
+
+void UASLocalSettingsSubsystem::SetMuteWhenUnfocused(const bool bMute)
+{
+	if (!Settings) return;
+	Settings->bMuteWhenUnfocused = bMute;
+	ApplyEngineSettings();
+	SaveSettings();
+}
+
+void UASLocalSettingsSubsystem::ApplyEngineSettings() const
+{
+	// 데디케이티드 서버나 nullrhi 테스트처럼 화면이 없는 실행에서는 건드리지 않는다.
+	if (!Settings || IsRunningDedicatedServer() || IsRunningCommandlet()) return;
+	if (GEngine) GEngine->DisplayGamma = BrightnessToDisplayGamma(GetBrightness());
+	FApp::SetUnfocusedVolumeMultiplier(Settings->bMuteWhenUnfocused ? 0.0f : 1.0f);
 }
 
 void UASLocalSettingsSubsystem::ApplyMasterVolume()
