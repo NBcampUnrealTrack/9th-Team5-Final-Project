@@ -4,6 +4,7 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Engine/World.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
@@ -238,11 +239,35 @@ void UASMonsterChargeAbility::ApplyChargeHitDamage()
 		Query.Instigator = Character;
 		Query.bCanHitPlayers = bCanHitPlayers;
 		const FGameplayEffectSpecHandle DamageSpec = MakeDamageSpec();
+		if (!DamageSpec.IsValid())
+		{
+			return;
+		}
 		FASCombatImpactContext ImpactContext;
 		ImpactContext.Preset = ImpactPreset;
 		ImpactContext.HitLocation = Character->GetActorLocation();
 		ImpactContext.HitDirection = ChargeDirection;
-		CombatTargets->ResolveAndApply(Query, MakeArrayView(&DamageSpec, 1), ImpactContext, &HitTargets);
+		if (!Query.bCanHitPlayers)
+		{
+			CombatTargets->ResolveAndApply(Query, MakeArrayView(&DamageSpec, 1), ImpactContext, &HitTargets);
+			return;
+		}
+
+		Query.Domain = EASCombatTargetDomain::ActorOnly;
+		for (AActor* Target : CombatTargets->FindActorTargets(Query))
+		{
+			if (!IsValid(Target) || HitTargets.ContainsActor(Target))
+			{
+				continue;
+			}
+			const bool bEffectsApplied = UASCombatTargetSubsystem::ApplyEffectSpecToActor(DamageSpec, Target, ImpactContext) > 0;
+			AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target);
+			const bool bKnockbackApplied = IsValid(Player) && Player->ApplyChargeKnockback(ChargeDirection, bEffectsApplied);
+			if (bEffectsApplied || bKnockbackApplied)
+			{
+				HitTargets.AddActor(Target);
+			}
+		}
 	}
 }
 

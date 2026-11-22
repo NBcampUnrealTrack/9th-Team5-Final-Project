@@ -195,6 +195,16 @@ void UASCheatManager::DebugGod()
 #endif
 }
 
+void UASCheatManager::DebugNoDamage()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugNoDamage();
+	}
+#endif
+}
+
 void UASCheatManager::DebugBossPattern(FName Pattern, FName BossActorName)
 {
 #if !UE_BUILD_SHIPPING

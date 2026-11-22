@@ -15,6 +15,7 @@ public:
 	UASMassMonsterClientInterpolationProcessor();
 
 protected:
+	virtual bool ShouldAllowQueryBasedPruning(bool) const override { return false; }
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 

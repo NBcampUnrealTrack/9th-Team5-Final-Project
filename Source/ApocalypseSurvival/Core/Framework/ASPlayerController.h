@@ -153,6 +153,9 @@ public:
 	void ServerDebugGod();
 
 	UFUNCTION(Server, Reliable)
+	void ServerDebugNoDamage();
+
+	UFUNCTION(Server, Reliable)
 	void ServerDebugBossPattern(FName Pattern, FName BossActorName);
 
 	UFUNCTION(Server, Reliable)

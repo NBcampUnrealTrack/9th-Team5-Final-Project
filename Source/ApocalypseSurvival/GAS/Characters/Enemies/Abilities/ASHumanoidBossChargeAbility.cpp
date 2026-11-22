@@ -13,6 +13,7 @@
 #include "GAS/ASAbilityTags.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossPatternAbility.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -204,15 +205,32 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	Query.bCanHitPlayers = true;
 	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy;
 	Impact.HitDirection = UppercutFacing; Impact.HitLocation = UppercutOrigin;
-	const TArray<FGameplayEffectSpecHandle> Effects{ Damage };
-	const FASCombatApplyResult Result = Targets->ResolveAndApply(Query, MakeArrayView(Effects), Impact);
-	for (AActor* Target : Result.ActorTargets)
+	for (AActor* Target : Targets->FindActorTargets(Query))
 	{
+		const bool bEffectsApplied = UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Target, Impact) > 0;
+		if (!IsValid(Target))
+		{
+			continue;
+		}
+
 		const auto* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
 		const bool bInvulnerable = TargetASC && TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable);
-		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] Uppercut Hit=1 Player=%s Invulnerable=%d"), *GetNameSafe(Target), bInvulnerable);
-		if (!bInvulnerable)
-			if (auto* Character = Cast<ACharacter>(Target)) Character->LaunchCharacter(UppercutFacing * 150 + FVector(0, 0, Config.UppercutLaunchSpeed), true, true);
+		bool bKnockbackApplied = false;
+		if (auto* Player = Cast<AASPlayerCharacter>(Target); Player && Player->GetCharacterMovement())
+		{
+			const float Gravity = FMath::Max(1.0f, -Player->GetCharacterMovement()->GetGravityZ());
+			const float Height = FMath::Square(Config.UppercutLaunchSpeed) / (2.0f * Gravity);
+			bKnockbackApplied = Player->ApplyChargeKnockback(UppercutFacing, bEffectsApplied, 140.0f, Height, 0.40f);
+		}
+		else if (auto* Character = Cast<ACharacter>(Target); Character && bEffectsApplied && !bInvulnerable)
+		{
+			Character->LaunchCharacter(UppercutFacing * 150 + FVector(0, 0, Config.UppercutLaunchSpeed), true, true);
+		}
+
+		if (bEffectsApplied || bKnockbackApplied)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] Uppercut Hit=1 Player=%s Invulnerable=%d"), *GetNameSafe(Target), bInvulnerable);
+		}
 	}
 }
 

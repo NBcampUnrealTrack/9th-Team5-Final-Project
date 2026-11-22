@@ -9,6 +9,7 @@
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/ActorComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -16,7 +17,6 @@
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/RootMotionSource.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
 #include "Skills/ASSkillTags.h"
@@ -722,6 +722,7 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
     Query.SearchRadius = Capsule->GetScaledCapsuleRadius() + FMath::Max(0.0f, Config.HitPadding);
     Query.Instigator = &Monster;
     Query.bCanHitPlayers = true;
+    Query.Domain = EASCombatTargetDomain::ActorOnly;
 
     TArray<FGameplayEffectSpecHandle> EffectSpecs;
     if (FGameplayEffectSpecHandle DamageSpec = MakeConfiguredDamageSpec(Config); DamageSpec.IsValid())
@@ -741,53 +742,46 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
     ImpactContext.Preset = Config.ImpactPreset;
     ImpactContext.HitLocation = Monster.GetActorLocation();
     ImpactContext.HitDirection = LockedChargeDirection;
-    FASCombatApplyResult Result;
-    if (Config.WallImpactRecoveryTime > 0.0f)
+    const bool bCheckWallObstruction = Config.WallImpactRecoveryTime > 0.0f;
+    const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+    const FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ArmoredSpiderChargeHit), false, &Monster);
+    for (AActor* HitActor : CombatTargets->FindActorTargets(Query))
     {
-        Query.Domain = EASCombatTargetDomain::ActorOnly;
-        const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
-        const FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ArmoredSpiderChargeHit), false, &Monster);
-        for (AActor* Target : CombatTargets->FindActorTargets(Query))
+        if (!IsValid(HitActor) || HitTargets.ContainsActor(HitActor))
         {
-            FHitResult Obstruction;
-            if (!IsValid(Target) || HitTargets.ContainsActor(Target)
-                || World->LineTraceSingleByObjectType(Obstruction, Query.SearchOrigin,
-                    Target->GetActorLocation(), Walls, TraceParams))
-            {
-                continue;
-            }
-            if (UASCombatTargetSubsystem::ApplyEffectSpecsToActor(MakeArrayView(EffectSpecs), Target, ImpactContext) > 0)
-            {
-                HitTargets.AddActor(Target);
-                Result.ActorTargets.Add(Target);
-            }
+            continue;
         }
-    }
-    else
-    {
-        Result = CombatTargets->ResolveAndApply(Query, MakeArrayView(EffectSpecs), ImpactContext, &HitTargets);
-    }
 
-    for (AActor* HitActor : Result.ActorTargets)
-    {
-        if (IsValid(HitActor))
+        FHitResult Obstruction;
+        if (bCheckWallObstruction && World->LineTraceSingleByObjectType(Obstruction, Query.SearchOrigin,
+            HitActor->GetActorLocation(), Walls, TraceParams))
         {
-            FGameplayCueParameters ImpactCueParameters;
-            if (const ACharacter* HitCharacter = Cast<ACharacter>(HitActor))
-            {
-                ImpactCueParameters.Location = GetCharacterGroundLocation(*HitCharacter);
-            }
-            else
-            {
-                ImpactCueParameters.Location = HitActor->GetActorLocation();
-            }
-            ImpactCueParameters.Normal = FVector::UpVector;
-            ImpactCueParameters.RawMagnitude = 350.0f;
-            ExecuteChargeImpactPresentation(ImpactCueParameters);
-
-            ApplyPlayerKnockback(*HitActor, Config);
-            OnChargeContact(HitActor);
+            continue;
         }
+
+        const bool bEffectsApplied = UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
+            MakeArrayView(EffectSpecs), HitActor, ImpactContext) > 0;
+        if (!IsValid(HitActor))
+        {
+            continue;
+        }
+        AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(HitActor);
+        const bool bKnockbackApplied = Player && Player->ApplyChargeKnockback(LockedChargeDirection,
+            bEffectsApplied, Config.PlayerKnockbackDistance, Config.PlayerKnockbackHeight, Config.PlayerKnockbackDuration);
+        if (!bEffectsApplied && !bKnockbackApplied)
+        {
+            continue;
+        }
+
+        HitTargets.AddActor(HitActor);
+        const ACharacter* HitCharacter = Cast<ACharacter>(HitActor);
+        FGameplayCueParameters ImpactCueParameters;
+        ImpactCueParameters.Location = HitCharacter ? GetCharacterGroundLocation(*HitCharacter) : HitActor->GetActorLocation();
+        ImpactCueParameters.Normal = FVector::UpVector;
+        ImpactCueParameters.RawMagnitude = 350.0f;
+        ExecuteChargeImpactPresentation(ImpactCueParameters);
+
+        OnChargeContact(HitActor);
     }
 }
 
@@ -805,59 +799,6 @@ FGameplayTag UASBossSpiderChargeAbility::GetChargeMoveCueTag() const
 FGameplayTag UASBossSpiderChargeAbility::GetChargeStopCueTag() const
 {
     return ASBossSpiderPresentationTags::Charge_Stop;
-}
-
-void UASBossSpiderChargeAbility::ApplyPlayerKnockback(AActor& Target,
-    const FASBossSpiderChargeConfig& Config) const
-{
-    ACharacter* TargetCharacter = Cast<ACharacter>(&Target);
-    UCharacterMovementComponent* Movement = TargetCharacter ? TargetCharacter->GetCharacterMovement() : nullptr;
-    if (!Movement || Config.PlayerKnockbackDistance <= 0.0f)
-    {
-        return;
-    }
-
-    FVector Direction = LockedChargeDirection.GetSafeNormal2D();
-    if (Direction.IsNearlyZero())
-    {
-        const ACharacter* Monster = GetOwnerCharacter();
-        Direction = Monster
-            ? (TargetCharacter->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D()
-            : FVector::ForwardVector;
-    }
-
-    TSharedPtr<FRootMotionSource_JumpForce> Knockback = MakeShared<FRootMotionSource_JumpForce>();
-    Knockback->InstanceName = TEXT("BossSpiderChargeKnockback");
-    Knockback->AccumulateMode = ERootMotionAccumulateMode::Override;
-    Knockback->Priority = 500;
-    Knockback->Duration = FMath::Max(0.05f, Config.PlayerKnockbackDuration);
-    Knockback->Rotation = Direction.Rotation();
-    Knockback->Distance = Config.PlayerKnockbackDistance;
-    Knockback->Height = FMath::Max(0.0f, Config.PlayerKnockbackHeight);
-    Knockback->bDisableTimeout = false;
-    Knockback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
-    Knockback->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
-
-    if (AController* TargetController = TargetCharacter->GetController())
-    {
-        TargetController->StopMovement();
-    }
-    Movement->StopMovementImmediately();
-
-    // Impact reaction의 State.Staggered가 먼저 적용된 뒤에도 넉백이 이동 모드를
-    // 명시적으로 소유한다. 지상 여부 조건을 두면 MOVE_None에서 영원히 실패한다.
-    Movement->SetMovementMode(Config.PlayerKnockbackHeight > 0.0f ? MOVE_Falling : MOVE_Walking);
-
-    const uint16 RootMotionSourceId = Movement->ApplyRootMotionSource(Knockback);
-    if (RootMotionSourceId == static_cast<uint16>(ERootMotionSourceID::Invalid))
-    {
-        UE_LOG(LogTemp, Error,
-            TEXT("[BossSpiderCharge] Failed to apply player knockback Root Motion to %s."),
-            *GetNameSafe(TargetCharacter));
-        return;
-    }
-
-    TargetCharacter->ForceNetUpdate();
 }
 
 FGameplayEffectSpecHandle UASBossSpiderChargeAbility::MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const

@@ -5,6 +5,7 @@
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 UASBossSpiderOverlapResolutionComponent::UASBossSpiderOverlapResolutionComponent()
 {
@@ -33,6 +34,13 @@ void UASBossSpiderOverlapResolutionComponent::TickComponent(const float DeltaTim
     if (!Monster || !Monster->HasAuthority())
     {
         SetComponentTickEnabled(false);
+        return;
+    }
+
+    // Ordinary walking uses the capsule sweep. Preserve the guard for skill-driven movement.
+    const UCharacterMovementComponent* Movement = Monster->GetCharacterMovement();
+    if (!Movement || (!Movement->HasAnimRootMotion() && !Movement->HasRootMotionSources()))
+    {
         return;
     }
 
