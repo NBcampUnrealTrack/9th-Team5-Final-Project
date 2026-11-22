@@ -49,7 +49,10 @@ public:
 	/** 월드에 남아 있는 모든 상자의 위치. UI가 주기적으로 읽는다. */
 	const TArray<FASLootChestMarkerState>& GetLootChestMarkers() const { return LootChestMarkers; }
 
-	// 서버 측 기록. 맵 매니저만 호출하는 것을 전제로 한다.
+	/** 경고 또는 진행 중이면 true. 남은 시간은 해당 구간의 종료까지다. */
+	bool GetSandstormState(FName ZoneId, double ServerTime, bool& bWarning, bool& bActive, double& SecondsLeft) const;
+
+	// 서버 측 기록.
 
 	void ServerSetMapDefinition(UASMapDefinition* InMapDefinition);
 
@@ -60,6 +63,9 @@ public:
 	void ServerWriteCampMarkers(const TArray<FASCampMarkerState>& NewCampMarkers);
 	/** 상자 상태를 교체한다. 서버 전용(구역 상자 스폰이 기록). */
 	void ServerWriteLootChestMarkers(const TArray<FASLootChestMarkerState>& NewLootChestMarkers);
+
+	/** 모래폭풍 일정을 교체한다. 서버 전용(구역 효과 컴포넌트가 기록). */
+	void ServerWriteSandstorms(const TArray<FASZoneSandstormState>& NewSandstorms);
 
 	/** 스냅샷이 변경되면 발생한다. */
 	UPROPERTY(BlueprintAssignable, Category = "AS|Map")
@@ -86,4 +92,7 @@ private:
 
 	UPROPERTY(Replicated)
 	TArray<FASLootChestMarkerState> LootChestMarkers;
+
+	UPROPERTY(Replicated)
+	TArray<FASZoneSandstormState> Sandstorms;
 };
