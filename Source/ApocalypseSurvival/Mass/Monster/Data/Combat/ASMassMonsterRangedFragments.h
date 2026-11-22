@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MassEntityTypes.h"
+#include "Mass/Monster/Targeting/ASMonsterTargetTypes.h"
 #include "ASMassMonsterRangedFragments.generated.h"
 
 class UGameplayEffect;
@@ -59,6 +60,8 @@ struct FASMassMonsterRangedRuntimeFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FVector LockedDirection = FVector::ForwardVector;
+	FASTargetHandle Target;
+	double WaitingSince = -1.0;
 };
 
 namespace ASMassMonsterRanged

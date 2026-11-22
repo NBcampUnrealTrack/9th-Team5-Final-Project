@@ -39,7 +39,7 @@ namespace ASMassMonsterNavigation
 		FMassNavMeshCachedPathFragment& CachedPath, FMassNavMeshShortPathFragment& ShortPath,
 		const FTransform& Transform, const bool bAllowSeparation)
 	{
-		// 공격 모션 중에는 위치를 고정하고, 슬롯에서 대기할 때는 Separation을 허용한다.
+		// 공격 모션 중에는 위치를 고정하고, 전투 위치에서 대기할 때는 Separation을 허용한다.
 		const EMassMovementAction Action = bAllowSeparation ? EMassMovementAction::Stand : EMassMovementAction::Animate;
 		if (MoveTarget.GetCurrentAction() != Action)
 		{
@@ -392,8 +392,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			}
 
 			// 방향을 잠그는 공격 준비/실행 중에는 행동 상태가 Chase로 바뀌어도 이동을 재개하지 않는다.
-			const bool bUsesMelee = ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
-				|| bUseFallbackMelee;
+			const bool bUsesPrimaryMelee = ASMassMonsterUsesPrimaryMelee(Config.AttackPattern);
+			const bool bUsesMelee = bUsesPrimaryMelee || bUseFallbackMelee;
 			const bool bMeleeMovementLocked = bUsesMelee && ASMassMonsterMelee::IsMovementLocked(Combat, CurrentTime);
 			const bool bLocksMovementForPattern = bMeleeMovementLocked
 				|| (Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile
@@ -423,7 +423,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				// HitRadius만큼 이른 Attack 상태로 전환되어 멈추는 일이 없다.
 				const float EffectiveAttackRange = bUseFallbackMelee && MeleeConfig
 					? MeleeConfig->FallbackAttackRange
-					: ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
+					: bUsesPrimaryMelee
 						? Config.AttackRange + Config.HitRadius
 						: Config.AttackRange;
 				EndDistanceThreshold = bFollowingSlot ? 8.0f
@@ -439,7 +439,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 
 			if (!bShouldMove)
 			{
-				StopMovement(bFollowingSlot);
+				const bool bHoldingMeleePosition = bUsesPrimaryMelee && Behavior.State == EASMassMonsterState::Attack;
+				StopMovement(bFollowingSlot || bHoldingMeleePosition);
 				continue;
 			}
 
