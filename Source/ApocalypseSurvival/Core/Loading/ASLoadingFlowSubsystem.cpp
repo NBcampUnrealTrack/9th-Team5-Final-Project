@@ -277,8 +277,9 @@ void UASLoadingFlowSubsystem::HandleMonsterPreloadFinished(const FString& Failed
 		FailTask(Task, NSLOCTEXT("ASLoading", "MonsterAssetLoadFailed", "Could not prepare a required monster asset."));
 		return;
 	}
-	UE_LOG(LogTemp, Log, TEXT("[MonsterPreload] Ready for %s (%d asset paths, %d Mass configs)"),
-		*MonsterPreloadDestination, MonsterPreload->GetAssetCount(), MonsterPreload->GetMassConfigs().Num());
+	UE_LOG(LogTemp, Log, TEXT("[MonsterPreload] Ready for %s (%d asset paths, %d Mass configs, %d materials, %d Niagara systems)"),
+		*MonsterPreloadDestination, MonsterPreload->GetAssetCount(), MonsterPreload->GetMassConfigs().Num(),
+		MonsterPreload->GetMaterialCount(), MonsterPreload->GetNiagaraSystemCount());
 	CompleteTask(Task);
 }
 
@@ -510,7 +511,8 @@ bool UASLoadingFlowSubsystem::Tick(float DeltaSeconds)
 		return true;
 	}
 	if (!bActive) return true;
-	if (!GetWorld() || !IsLoadingLevelMap(GetWorld()->GetOutermost()->GetName())) return true;
+	const UWorld* LoadingWorld = GetWorld();
+	if (!LoadingWorld || !IsLoadingLevelMap(LoadingWorld->GetOutermost()->GetName())) return true;
 	if (Now - StartedAt > Timeout)
 	{
 		Fail(NSLOCTEXT("ASLoading", "Timeout", "Loading timed out. Return to the menu and try again."));
@@ -519,6 +521,11 @@ bool UASLoadingFlowSubsystem::Tick(float DeltaSeconds)
 	// A slow disk must not turn the read-ahead into a timeout failure; whatever is left loads during travel.
 	if (PreloadTask.IsValid() && Now - PreloadStartedAt > Timeout * PreloadBudgetRatio)
 		FinishDestinationPreload(TEXT("time budget reached"));
+	if (const TSharedPtr<FASMonsterPreloadRequest> Request = MonsterPreload)
+	{
+		Request->TickPresentation(*LoadingWorld);
+	}
+	if (!bActive || GetWorld() != LoadingWorld) return true;
 	for (const auto& Task : Tasks)
 	{
 		if (!Task.Value.Owner.IsValid())
