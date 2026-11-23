@@ -24,7 +24,7 @@ bool FASHumanoidBossChargeConfig::IsValid() const
 		&& FMath::IsFinite(MinTravelDistance) && MinTravelDistance > 0 && FMath::IsFinite(MaxTravelDistance) && MaxTravelDistance >= MinTravelDistance
 		&& FMath::IsFinite(UppercutPlayRate) && UppercutPlayRate > 0 && FMath::IsFinite(UppercutHitFraction) && UppercutHitFraction > 0 && UppercutHitFraction < 1
 		&& FMath::IsFinite(UppercutRadius) && UppercutRadius > 0 && FMath::IsFinite(UppercutAngle) && UppercutAngle > 0 && UppercutAngle <= 360
-		&& FMath::IsFinite(UppercutDamage) && UppercutDamage >= 0 && FMath::IsFinite(UppercutLaunchSpeed) && UppercutLaunchSpeed >= 0
+		&& FMath::IsFinite(UppercutDamage) && UppercutDamage >= 0 && FMath::IsFinite(GroggyDuration) && GroggyDuration >= 0 && FMath::IsFinite(UppercutLaunchSpeed) && UppercutLaunchSpeed >= 0
 		&& FMath::IsFinite(MissRecoveryTime) && MissRecoveryTime >= 0;
 }
 
@@ -124,9 +124,18 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 		const float Power = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
 		Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -(ChargeConfig.BaseDamage + Power * ChargeConfig.AttackPowerScale));
 		FASCombatImpactContext Impact; Impact.Preset = ChargeConfig.ImpactPreset;
+		Impact.bAlignPlayerFallToHitDirection = true;
+		Impact.PlayerGroggyDuration = ChargeConfig.GroggyDuration;
+		if (Impact.PlayerGroggyDuration <= 0.0f) Impact.PlayerReactionDurationOverride = ChargeConfig.PlayerReactionDuration;
 		Impact.HitLocation = Hit.ImpactPoint; Impact.HitDirection = (End - Hit.TraceStart).GetSafeNormal2D();
 		Monster.SetActorLocation(Hit.Location, false, nullptr, ETeleportType::TeleportPhysics);
 		UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Player, Impact);
+		// Shows whether the charge hit put the player into knockdown (Phase 1 = Falling) and whether it is held.
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] ContactReaction Player=%s Preset=%d Override=%.2f Phase=%d KnockedDown=%d Staggered=%d Protected=%d"),
+			*Player->GetName(), static_cast<int32>(Impact.Preset), Impact.PlayerReactionDurationOverride, static_cast<int32>(Player->GetKnockdownPhase()),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_StaggerProtected)));
 		// Geometric contact triggers the follow-up; immunity only suppresses the damage.
 		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] BodyContact Hit=1 Boss=%s Player=%s Invulnerable=%d -> Uppercut"),
 			*Monster.GetName(), *Player->GetName(), ASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable));
@@ -203,7 +212,8 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	Query.bBroadphaseFromInstigatorFeet = true;
 	Query.Domain = EASCombatTargetDomain::ActorOnly;
 	Query.bCanHitPlayers = true;
-	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy;
+	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Knockdown;
+	Impact.PlayerReactionDurationOverride = Config.PlayerReactionDuration;
 	Impact.HitDirection = UppercutFacing; Impact.HitLocation = UppercutOrigin;
 	for (AActor* Target : Targets->FindActorTargets(Query))
 	{

@@ -15,6 +15,10 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(StateTreeEvent_BossSpider_CaptureReady, "StateTreeEvent.BossSpider.CaptureReady");
 	UE_DEFINE_GAMEPLAY_TAG(StateTreeEvent_BossSpider_CaptureCancelled, "StateTreeEvent.BossSpider.CaptureCancelled");
 	UE_DEFINE_GAMEPLAY_TAG(State_KnockedDown, "State.KnockedDown");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_Falling, "State.KnockdownPhase.Falling");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_Lying, "State.KnockdownPhase.Lying");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_GettingUp, "State.KnockdownPhase.GettingUp");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_Groggy, "State.KnockdownPhase.Groggy");
 	UE_DEFINE_GAMEPLAY_TAG(State_SuperArmor, "State.SuperArmor");
 	UE_DEFINE_GAMEPLAY_TAG(State_StaggerProtected, "State.StaggerProtected");
 	UE_DEFINE_GAMEPLAY_TAG(State_UsingItem, "State.UsingItem");

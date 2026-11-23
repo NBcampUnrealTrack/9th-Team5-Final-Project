@@ -44,6 +44,8 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossMeleeConfig : public FASMonsterPatt
 	EASImpactPreset ImpactPreset = EASImpactPreset::Standard;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
 	float PlayerKnockbackSpeed = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", Units = "s"))
+	float PlayerReactionDuration = 0.0f;
 
 	bool IsValid() const;
 };
