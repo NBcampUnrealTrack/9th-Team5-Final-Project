@@ -1,8 +1,9 @@
 ﻿#include "MapSystem/Vision/ASVisionSourceComponent.h"
 
-#include "AbilitySystemInterface.h"
-#include "GameFramework/Actor.h"
 #include "AbilitySystemComponent.h"
+#include "AbilitySystemInterface.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Vision/ASVisionAttributeSet.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
@@ -21,11 +22,36 @@ float UASVisionSourceComponent::GetVisionRadius(const FASVisionSettings& Setting
 	// 구역 효과(예: 모래바람)가 바꾼 배율. 능력치 세트가 아직 없으면 1이다.
 	const UAbilitySystemComponent* AbilitySystem = ASMapAbilityUtils::FindAbilitySystemComponent(GetOwner());
 	const UASVisionAttributeSet* VisionAttributes = AbilitySystem ? AbilitySystem->GetSet<UASVisionAttributeSet>() : nullptr;
-	const float Multiplier = VisionAttributes
+	const float TargetMultiplier = VisionAttributes
 		? FMath::Clamp(VisionAttributes->GetVisionRadiusMultiplier(), UASVisionAttributeSet::MinVisionRadiusMultiplier,
 			UASVisionAttributeSet::MaxVisionRadiusMultiplier)
 		: 1.0f;
+	const float Multiplier = GetBlendedVisionMultiplier(TargetMultiplier, Settings.VisionMultiplierBlendSeconds);
 	return FMath::Lerp(DayRadius, NightRadius, FMath::Clamp(NightAlpha, 0.0f, 1.0f)) * Multiplier;
+}
+
+float UASVisionSourceComponent::GetBlendedVisionMultiplier(float TargetMultiplier, float BlendSeconds) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || BlendSeconds <= 0.0f || !bHasVisionMultiplier)
+	{
+		bHasVisionMultiplier = World != nullptr;
+		VisionMultiplierBlendFrom = TargetMultiplier;
+		VisionMultiplierBlendTarget = TargetMultiplier;
+		return TargetMultiplier;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const float Alpha = static_cast<float>(FMath::Clamp((Now - VisionMultiplierBlendStartTime) / BlendSeconds, 0.0, 1.0));
+	const float Multiplier = FMath::Lerp(VisionMultiplierBlendFrom, VisionMultiplierBlendTarget, Alpha);
+	if (TargetMultiplier != VisionMultiplierBlendTarget)
+	{
+		// 보간 중 새 배율이 들어오면 현재 값에서 다시 시작한다.
+		VisionMultiplierBlendFrom = Multiplier;
+		VisionMultiplierBlendTarget = TargetMultiplier;
+		VisionMultiplierBlendStartTime = Now;
+	}
+	return Multiplier;
 }
 
 void UASVisionSourceComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

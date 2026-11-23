@@ -58,11 +58,14 @@ public:
 	bool IsDebugMapRevealed() const { return bDebugMapRevealed; }
 	void SetDebugMapRevealed(bool bEnabled);
 
-	/** 서버 전용. 현재 밤 비율에서 새 목표까지 전환하며 즉시 적용할 수도 있다. */
+	/** 서버 전용. 기본 보간 시간으로 전환하며 즉시 적용할 수도 있다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Vision")
 	void SetNight(bool bNight, bool bImmediate = false);
 
-	/** 복제된 서버 시간으로 평가한 현재 밤 비율 (0: 낮, 1: 밤). */
+	/** 서버 전용. 현재 밤 비율에서 새 목표까지 지정한 시간 동안 전환한다. */
+	void SetNight(bool bNight, bool bImmediate, float BlendSeconds);
+
+	/** 복제된 전환 상태로 평가한 현재 밤 비율 (0: 낮, 1: 밤). */
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	float GetNightAlpha() const;
 

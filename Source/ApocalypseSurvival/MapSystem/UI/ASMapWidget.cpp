@@ -1,17 +1,21 @@
 ﻿#include "MapSystem/UI/ASMapWidget.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerCameraManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
@@ -30,6 +34,7 @@
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/SWidget.h"
 
 #define LOCTEXT_NAMESPACE "ASMapWidget"
 
@@ -226,6 +231,76 @@ UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 	SetVisibilityInternal(ESlateVisibility::Visible);
 }
 
+void UASMapWidget::SetVisibility(ESlateVisibility InVisibility)
+{
+	if (InVisibility != ESlateVisibility::Visible)
+	{
+		PaintedDefinition.Reset();
+		DrawnPingCount = 0;
+		if (bDraggingCamera)
+		{
+			bDraggingCamera = false;
+			// 드래그 도중 맵을 닫으면 이 위젯의 마우스 캡처를 바로 해제한다.
+			if (FSlateApplication::IsInitialized())
+			{
+				if (const TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetCursorUser();
+					User && User->DoesWidgetHaveCursorCapture(GetCachedWidget()))
+				{
+					User->ReleaseCursorCapture();
+				}
+			}
+		}
+	}
+	Super::SetVisibility(InVisibility);
+}
+
+bool UASMapWidget::ExpandedLocalToWorld(FVector2D Local, FVector& OutWorld) const
+{
+	return Mode == EASMapWidgetMode::Expanded && MapLocalToWorld(Local, OutWorld);
+}
+
+bool UASMapWidget::MapLocalToWorld(FVector2D Local, FVector& OutWorld) const
+{
+	const UASMapDefinition* Definition = PaintedDefinition.Get();
+	if (Mode != PaintedMode || !IsVisible() || !Definition || Local.ContainsNaN())
+	{
+		return false;
+	}
+
+	// 회전하는 미니맵의 뷰가 위젯보다 크므로 실제로 보이는 직사각형을 사용한다.
+	const FVector2D Clamped = Mode == EASMapWidgetMode::Minimap
+		? Local.ComponentMax(FVector2D::ZeroVector).ComponentMin(PaintedLocalSize)
+		: PaintedView.ClampToBounds(Local);
+	if (Local != Clamped)
+	{
+		return false;
+	}
+
+	const FVector2D UV = PaintedView.LocalToUV(Local);
+	OutWorld = FVector(ASMapCoords::UVToWorld(UV, Definition->MapWorldMin, Definition->GetMapWorldSize()), 0.0);
+	return true;
+}
+
+bool UASMapWidget::WorldToExpandedLocal(const FVector& World, FVector2D& OutLocal) const
+{
+	const UASMapDefinition* Definition = PaintedDefinition.Get();
+	if (Mode != EASMapWidgetMode::Expanded || PaintedMode != Mode || !IsVisible() || !Definition)
+	{
+		return false;
+	}
+
+	const FVector2D Local = PaintedView.UVToLocal(Definition->WorldToMapUV(World));
+	const FVector2D Clamped = PaintedView.ClampToBounds(Local);
+	if (!Local.Equals(Clamped))
+	{
+		return false;
+	}
+
+	// 경계의 월드 좌표를 왕복할 때 생기는 오차를 없앤다.
+	OutLocal = Clamped;
+	return true;
+}
+
 TArray<FVector> UASMapWidget::GetMassEnemyMarkerLocations() const
 {
 	UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
@@ -317,6 +392,15 @@ FReply UASMapWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const 
 	// 확장 맵 위의 클릭이 이동·공격으로 전달되지 않게 한다.
 	if (Mode == EASMapWidgetMode::Expanded)
 	{
+		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !InMouseEvent.IsTouchEvent() && !InMouseEvent.IsAltDown())
+		{
+			const TSharedPtr<SWidget> SlateWidget = GetCachedWidget();
+			if (SlateWidget && MoveCameraToExpandedLocal(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())))
+			{
+				bDraggingCamera = true;
+				return FReply::Handled().CaptureMouse(SlateWidget.ToSharedRef());
+			}
+		}
 		return FReply::Handled();
 	}
 	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
@@ -326,20 +410,86 @@ FReply UASMapWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry,
 {
 	if (Mode == EASMapWidgetMode::Expanded)
 	{
-		return FReply::Handled();
+		return NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 	}
 	return Super::NativeOnMouseButtonDoubleClick(InGeometry, InMouseEvent);
+}
+
+FReply UASMapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !InMouseEvent.IsTouchEvent())
+	{
+		if (bDraggingCamera)
+		{
+			bDraggingCamera = false;
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+		if (Mode == EASMapWidgetMode::Expanded)
+		{
+			return FReply::Handled();
+		}
+	}
+	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
+}
+
+FReply UASMapWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bDraggingCamera && !InMouseEvent.IsTouchEvent())
+	{
+		if (!InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || Mode != EASMapWidgetMode::Expanded)
+		{
+			bDraggingCamera = false;
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+
+		const FVector2D Local = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		MoveCameraToExpandedLocal(PaintedView.ClampToBounds(Local));
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+void UASMapWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	bDraggingCamera = false;
+	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
+}
+
+bool UASMapWidget::MoveCameraToExpandedLocal(FVector2D Local)
+{
+	FVector World;
+	if (!ExpandedLocalToWorld(Local, World))
+	{
+		return false;
+	}
+
+	const APlayerController* Controller = GetOwningPlayer();
+	AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+	return Camera && Camera->SetFreeFocusLocation(World);
 }
 
 void UASMapWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	PaintedDefinition.Reset();
+	DrawnPingCount = 0;
+	bDraggingCamera = false;
 	SetClipping(EWidgetClipping::ClipToBounds);
 }
 
 void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// 핑이 들어오거나 페이드·펄스가 진행 중일 때 캐시된 페인트를 갱신한다.
+	const UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this);
+	if (DrawnPingCount > 0 || (PingSubsystem && !PingSubsystem->GetActivePings().IsEmpty()))
+	{
+		if (const TSharedPtr<SWidget> SlateWidget = GetCachedWidget())
+		{
+			SlateWidget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
 
 	// NativePaint가 const이므로 브러시 리소스를 여기서 할당한다.
 	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
@@ -739,8 +889,15 @@ int32 UASMapWidget::NativePaint(
 	FMapView View;
 	if (!ComputeView(LocalSize, Definition, CameraYaw, View) || !MapState || !Subsystem || !VisionSubsystem || !World)
 	{
+		PaintedDefinition.Reset();
+		DrawnPingCount = 0;
 		return Layer;
 	}
+	PaintedView = View;
+	PaintedDefinition = Definition;
+	PaintedLocalSize = LocalSize;
+	PaintedMode = Mode;
+
 	// 확장 맵은 여백을 포함한 뷰 범위로 그리기를 제한한다.
 	const bool bClipToView = Mode == EASMapWidgetMode::Expanded;
 	if (bClipToView)
@@ -756,7 +913,8 @@ int32 UASMapWidget::NativePaint(
 		View,
 		*Definition,
 		ColorAndOpacityTint,
-		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", 11),
+		// 폰트 에셋을 비워 두고 크기만 지정해도 그 크기의 기본 굵은 폰트를 쓴다.
+		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", LabelFont.Size > 0.0f ? LabelFont.Size : 11.0f),
 		bCanDrawCustomVerts,
 		Renderer ? Renderer->GetResourceHandle(SolidBrush) : FSlateResourceHandle()};
 
@@ -844,11 +1002,84 @@ int32 UASMapWidget::NativePaint(
 		DrawMinimapHeader(Context, *MapState, Layer);
 		Layer += 3;
 	}
+	DrawPings(Context, Layer);
+	if (DrawnPingCount > 0)
+	{
+		Layer += 2;
+	}
 	if (bClipToView)
 	{
 		OutDrawElements.PopClip();
 	}
 	return Layer;
+}
+
+void UASMapWidget::DrawPings(const FPaintContext& Context, int32 Layer) const
+{
+	using namespace ASMapWidgetPrivate;
+	DrawnPingCount = 0;
+	const UASPingSubsystem* Subsystem = UASPingSubsystem::Get(this);
+	if (!Subsystem)
+	{
+		return;
+	}
+	const TArray<FASPingState> Pings = Subsystem->GetActivePings();
+	FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
+	if (Pings.IsEmpty() || !Renderer)
+	{
+		return;
+	}
+
+	const FVector2D LocalSize = Context.Geometry.GetLocalSize();
+	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9);
+	const TSharedRef<FSlateFontMeasure> FontMeasure = Renderer->GetFontMeasureService();
+	constexpr float Radius = 9.0f;
+	const FVector2D Diameter(Radius * 2.0);
+	for (const FASPingState& Ping : Pings)
+	{
+		const FVector2D Position = Context.WorldToLocal(Ping.Location);
+		const FVector2D Clamped = Mode == EASMapWidgetMode::Minimap
+			? Position.ComponentMax(FVector2D::ZeroVector).ComponentMin(LocalSize)
+			: Context.View.ClampToBounds(Position);
+		if (!Position.Equals(Clamped))
+		{
+			continue;
+		}
+
+		const float Age = FMath::Max(0.0f, UASPingSubsystem::GetPingAge(this, Ping));
+		const float Fade = FMath::Clamp(ASPing::DurationSeconds - Age, 0.0f, 1.0f);
+		FLinearColor Color = UASPingSubsystem::GetTypeColor(Ping.Type) * Context.ColorAndOpacityTint;
+		Color.A *= Fade;
+		if (Color.A <= 0.0f)
+		{
+			continue;
+		}
+		FLinearColor Outline = UASPingSubsystem::GetPlayerColor(Ping.Owner.Get()) * Context.ColorAndOpacityTint;
+		Outline.A *= Fade;
+
+		if (Age < 1.0f)
+		{
+			const FLinearColor Pulse = Color.CopyWithNewOpacity(Color.A * (1.0f - Age));
+			DrawRing(Context.Out, Layer, Context.Geometry, Position, Radius + 2.0f + 16.0f * Age, 1.0f, 1.5f, Pulse);
+		}
+		const FSlateRoundedBoxBrush Disc(FLinearColor::White, Outline, 2.0f);
+		DrawRect(Context.Out, Layer + 1, Context.Geometry, &Disc, Position - FVector2D(Radius), Diameter, Color);
+
+		const TCHAR* Glyph = TEXT("•");
+		switch (Ping.Type)
+		{
+		case EASPingType::Danger: Glyph = TEXT("!"); break;
+		case EASPingType::OnMyWay: Glyph = TEXT("→"); break;
+		case EASPingType::Help: Glyph = TEXT("?"); break;
+		case EASPingType::Enemy: Glyph = TEXT("×"); break;
+		default: break;
+		}
+		const FText Text = FText::AsCultureInvariant(Glyph);
+		const FLinearColor TextColor = Color.GetLuminance() > 0.35f ? FLinearColor::Black : FLinearColor::White;
+		DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, Text, Font, FontMeasure->Measure(Text, Font),
+			Position, TextColor.CopyWithNewOpacity(Color.A));
+		++DrawnPingCount;
+	}
 }
 
 float UASMapWidget::GetPendingPulse(bool bCanDrawCustomVerts) const

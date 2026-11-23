@@ -60,6 +60,8 @@ public:
 	void ToggleInGameMenu();
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void CloseInGameMenu();
+	/** 인게임 메뉴가 건 일시정지를 풀어 준다. 방 나가기처럼 월드 틱이 필요한 흐름 전에 호출한다. */
+	void ReleaseInGameMenuPause();
 	UFUNCTION(BlueprintPure, Category = "Menu")
 	bool IsInGameMenuOpen() const;
 	/** Releases held gameplay input before the module modal takes keyboard focus. */
@@ -206,7 +208,6 @@ private:
 
 	/** 접속자가 이 로컬 플레이어(호스트) 한 명뿐이라 월드를 멈춰도 되는지. */
 	bool CanPauseForInGameMenu() const;
-	void ReleaseInGameMenuPause();
 	bool bFullTickBeforeBossIntro = false;
 	bool bTickWhenPausedBeforeBossIntro = false;
 	bool IsResultPhase() const;
