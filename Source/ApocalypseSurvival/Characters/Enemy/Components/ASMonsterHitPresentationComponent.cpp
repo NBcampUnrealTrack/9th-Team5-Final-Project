@@ -208,6 +208,7 @@ void UASMonsterHitPresentationComponent::ApplyHitVisualState()
         ASMonsterHitPresentationParameters::OutlineEmissiveStrength,
         FMath::Max(0.0f, Definition.HitOutlineEmissiveStrength));
     bFlashActive = true;
+    RefreshOwnerVisibility();
 }
 
 void UASMonsterHitPresentationComponent::StopDamageFlash()
@@ -218,6 +219,7 @@ void UASMonsterHitPresentationComponent::StopDamageFlash()
     }
     HitFlashTimerHandle.Invalidate();
     ApplyNormalVisualState();
+    RefreshOwnerVisibility();
 }
 
 void UASMonsterHitPresentationComponent::RefreshOwnerVisibility() const

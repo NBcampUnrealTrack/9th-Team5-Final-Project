@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "MapSystem/Vision/ASFogDisplayComponent.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASVisionWorldSubsystem.generated.h"
 
@@ -36,6 +37,8 @@ public:
 	TArray<UASVisibilityComponent*> GetVisibilityTargets() const;
 
 	void SetFogOfWarManager(AASFogOfWarManager* Manager);
+	void RegisterFogMaterial(UMaterialInstanceDynamic& Material, bool bBypassFog);
+	void RefreshFogMaterials();
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	AASFogOfWarManager* GetFogOfWarManager() const { return FogOfWarManager.Get(); }
@@ -63,4 +66,7 @@ private:
 	TArray<TWeakObjectPtr<UASVisionSourceComponent>> VisionSources;
 	TArray<TWeakObjectPtr<UASVisibilityComponent>> VisibilityTargets;
 	TWeakObjectPtr<AASFogOfWarManager> FogOfWarManager;
+	TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, bool> FogMaterials;
+	FASFogMaterialState MaterialState;
+	bool bMaterialFogEnabled = false;
 };

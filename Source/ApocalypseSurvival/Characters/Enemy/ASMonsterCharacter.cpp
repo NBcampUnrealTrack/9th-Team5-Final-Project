@@ -403,6 +403,8 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
        return;
     }
 
+    UASVisibilityComponent* Visibility = FindComponentByClass<UASVisibilityComponent>();
+
     if (!bActive)
     {
        for (int32 MaterialIndex = 0; MaterialIndex < TargetedAttackOriginalMaterials.Num(); ++MaterialIndex)
@@ -417,6 +419,10 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
        TargetedAttackOriginalMaterials.Reset();
        TargetedAttackMaterialInstances.Reset();
        bTargetedAttackTintActive = false;
+       if (Visibility)
+       {
+          Visibility->RefreshLocalPresentation();
+       }
        return;
     }
 
@@ -437,18 +443,28 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
           continue;
        }
 
-       UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(OriginalMaterial, this);
+       UMaterialInstanceDynamic* OriginalDynamic = Cast<UMaterialInstanceDynamic>(OriginalMaterial);
+       UMaterialInterface* ParentMaterial = OriginalDynamic ? OriginalDynamic->Parent.Get() : OriginalMaterial;
+       UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
        if (!IsValid(DynamicMaterial))
        {
           continue;
        }
 
+       if (OriginalDynamic)
+       {
+          DynamicMaterial->CopyParameterOverrides(OriginalDynamic);
+       }
        DynamicMaterial->SetVectorParameterValue(TargetedAttackTintParameter, TargetedAttackTintColor);
        MeshComponent->SetMaterial(MaterialIndex, DynamicMaterial);
        TargetedAttackMaterialInstances[MaterialIndex] = DynamicMaterial;
     }
 
     bTargetedAttackTintActive = true;
+    if (Visibility)
+    {
+       Visibility->RefreshLocalPresentation();
+    }
 }
 
 bool AASMonsterCharacter::IsDead() const
