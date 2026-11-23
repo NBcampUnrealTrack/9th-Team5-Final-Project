@@ -290,7 +290,9 @@ void AASPlayerState::ResetForNewMatch()
 	AbilitySystemComponent->ClearAllAbilities();
 	AbilitySystemComponent->RemoveActiveEffects(FGameplayEffectQuery());
 	const FGameplayTag ResetTags[] = { ASGameplayTags::State_Dead, ASGameplayTags::State_Downed,
-		ASGameplayTags::State_Staggered, ASGameplayTags::State_KnockedDown, ASGameplayTags::State_StaggerProtected };
+		ASGameplayTags::State_Staggered, ASGameplayTags::State_KnockedDown, ASGameplayTags::State_StaggerProtected,
+		ASGameplayTags::State_KnockdownPhase_Falling, ASGameplayTags::State_KnockdownPhase_Lying,
+		ASGameplayTags::State_KnockdownPhase_GettingUp, ASGameplayTags::State_KnockdownPhase_Groggy };
 	for (const FGameplayTag& Tag : ResetTags)
 	{
 		AbilitySystemComponent->SetLooseGameplayTagCount(Tag, 0, EGameplayTagReplicationState::TagAndCountToAll);

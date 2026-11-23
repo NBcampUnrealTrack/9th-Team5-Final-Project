@@ -876,6 +876,20 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 			if (auto* Charge = Start(Name, true))
 			{
 				auto* Owner = Charge->GetOwnerCharacter();
+				if (bContact)
+				{
+					// The previous run may still hold reaction tags or the re-stagger protection; start from a clean player.
+					const FGameplayTag ReactionTags[] = { ASGameplayTags::State_KnockedDown, ASGameplayTags::State_Staggered,
+						ASGameplayTags::State_StaggerProtected, ASGameplayTags::State_KnockdownPhase_Falling,
+						ASGameplayTags::State_KnockdownPhase_Lying, ASGameplayTags::State_KnockdownPhase_GettingUp,
+						ASGameplayTags::State_KnockdownPhase_Groggy };
+					for (const FGameplayTag& Tag : ReactionTags) PlayerASC->SetLooseGameplayTagCount(Tag, 0, EGameplayTagReplicationState::TagAndCountToAll);
+					// A freshly spawned test player can sit in MOVE_None, which never lands; start it walking like a real player.
+					Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+				}
+				bool bUppercutLanded = false;
+				bool bSawGettingUpAfterLanding = false;
+				bool bSawGroggy = false;
 				bool bRectangle = false;
 				for (TActorIterator<AASMonsterAttackIndicatorActor> It(World); It; ++It)
 					if (It->GetOwner() == Owner && !It->IsActorBeingDestroyed()) bRectangle |= It->GetShape() == EASMonsterAttackIndicatorShape::Rectangle;
@@ -890,9 +904,26 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 					if (Instigator == Owner && Target == Player) ++ContactReports;
 				});
 				bool bRecovery = false; bool bUppercut = false; float Furthest = 0; FVector FollowupOrigin = FVector::ZeroVector; uint64 Frame = GFrameCounter;
-				for (int32 Index = 0; Index < 150 && Charge->IsActive(); ++Index)
+				for (int32 Index = 0; Index < (bContact ? 400 : 150) && Charge->IsActive(); ++Index)
 				{
 					TGuardValue<uint64> Counter(GFrameCounter, ++Frame); World->Tick(LEVELTICK_All, 0.02f);
+					if (bContact && BeforeUppercut >= 0 && !bUppercutLanded
+						&& PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()) < BeforeUppercut)
+					{
+						bUppercutLanded = true;
+						const EASKnockdownPhase Phase = Player->GetKnockdownPhase();
+						TestTrue(TEXT("The uppercut knocks the groggy player down"), Phase == EASKnockdownPhase::Falling || Phase == EASKnockdownPhase::Lying);
+					}
+					if (bContact && Player->GetKnockdownPhase() == EASKnockdownPhase::Groggy)
+					{
+						bSawGroggy = true;
+						TestFalse(TEXT("The uppercut has not landed while groggy"), bUppercutLanded);
+					}
+					if (bContact && Player->GetKnockdownPhase() == EASKnockdownPhase::GettingUp)
+					{
+						// The player may already be up before the boss finishes its recovery, so watch for it here too.
+						bSawGettingUpAfterLanding = true;
+					}
 					Furthest = FMath::Max(Furthest, static_cast<float>(Owner->GetActorLocation().X));
 					if (Charge->Config.MissRecoveryMontage) bRecovery |= Owner->GetMesh()->GetAnimInstance()->Montage_IsPlaying(Charge->Config.MissRecoveryMontage);
 					if (Charge->bUppercutStarted)
@@ -922,6 +953,21 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 				if (bContact) TestTrue(TEXT("Contact stops charge before passing the player"), Furthest < 400);
 				else TestTrue(TEXT("Miss travels to the end"), Furthest > 750);
 				TestFalse(TEXT("Charge finishes"), Charge->IsActive());
+				if (bContact)
+				{
+					TestTrue(TEXT("The uppercut landing was observed"), bUppercutLanded);
+					for (int32 Index = 0; Index < 300 && Player->GetKnockdownPhase() != EASKnockdownPhase::None; ++Index)
+					{
+						TGuardValue<uint64> Counter(GFrameCounter, ++Frame); World->Tick(LEVELTICK_All, 0.02f);
+						if (Player->GetKnockdownPhase() == EASKnockdownPhase::GettingUp)
+						{
+							bSawGettingUpAfterLanding = true;
+						}
+					}
+					TestEqual(TEXT("The player gets up after the uppercut"), Player->GetKnockdownPhase(), EASKnockdownPhase::None);
+					TestTrue(TEXT("The charge contact made the player groggy first"), bSawGroggy);
+					TestTrue(TEXT("The player gets up after the knockdown"), bSawGettingUpAfterLanding);
+				}
 				TestEqual(TEXT("Only contact enables uppercut"), bUppercut, bContact);
 				TestEqual(TEXT("Recovery animation is used only on a missed charge"), bRecovery, !bContact);
 				if (bContact) TestTrue(TEXT("Uppercut hits the contact target"), BeforeUppercut > PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()));
