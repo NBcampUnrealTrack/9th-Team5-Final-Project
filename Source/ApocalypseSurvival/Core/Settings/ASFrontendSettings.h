@@ -18,6 +18,7 @@ class UASLootEntryWidget;
 class UASQuestEntryWidget;
 class UASQuestDialogueWidget;
 class UASLobbyPartyMemberWidget;
+class UASLeaveRoomConfirmationWidget;
 class UASLobbyCharacterEntryWidget;
 class UASSettingsWidget;
 class UASResultWidget;
@@ -43,6 +44,7 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Navigation", meta=(TitleProperty="Tab")) TArray<FASPlayerMenuTabDefinition> PlayerMenuTabs;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UUserWidget> RoomBrowserWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UUserWidget> RoomLobbyWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASLeaveRoomConfirmationWidget> LeaveRoomConfirmationWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASLobbyPartyHUDWidget> PartyHUDWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASMatchmakingWindowWidget> MatchmakingWindowClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleMenuWidget> ModuleMenuWidgetClass;

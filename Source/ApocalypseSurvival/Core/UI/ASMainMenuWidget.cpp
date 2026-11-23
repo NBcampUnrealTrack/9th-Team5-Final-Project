@@ -2,8 +2,7 @@
 #include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
-#include "Core/UI/ASUIManagerSubsystem.h"
-#include "Engine/LocalPlayer.h"
+#include "Core/UI/ViewModels/ASCreateRoomViewModel.h"
 #include "InputCoreTypes.h"
 
 #include "Core/Framework/ASSessionSubsystem.h"
@@ -59,18 +58,17 @@ void UASMainMenuWidget::NativeConstruct()
 			break;
 		}
 	}
-	UGameInstance* GameInstance = GetGameInstance();
-	SessionSubsystem = GameInstance ? GameInstance->GetSubsystem<UASSessionSubsystem>() : nullptr;
-	if (SessionSubsystem)
-	{
-		SessionSubsystem->OnSessionCreated.AddUniqueDynamic(this, &ThisClass::HandleSessionCreated);
-		SessionSubsystem->OnSessionJoined.AddUniqueDynamic(this, &ThisClass::HandleSessionJoined);
-		FText Notice = SessionSubsystem->ReturnToMenuMessage;
-		if (Notice.IsEmpty() && !(SessionSubsystem->IsSteamSession() && SessionSubsystem->IsSessionServiceReady()))
-			Notice = SessionSubsystem->GetConnectionStatusText();
-		SetConnectionNotice(Notice);
-		if (ConnectionStatusText) SessionSubsystem->ReturnToMenuMessage = FText::GetEmpty();
-	}
+	if (!CreateRoomViewModel) CreateRoomViewModel = NewObject<UASCreateRoomViewModel>(this);
+	CreateRoomViewModel->AddFieldValueChangedDelegate(UASCreateRoomViewModel::FFieldNotificationClassDescriptor::Presentation,
+		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { ApplyHostingPresentation(); }));
+	CreateRoomViewModel->OnHostedInPlace.AddUObject(this, &ThisClass::OpenHostedRoom);
+	CreateRoomViewModel->OnHostFailed.AddUObject(this, &ThisClass::FailHosting);
+	UGameInstance* Instance = GetGameInstance();
+	CreateRoomViewModel->Initialize(Instance ? Instance->GetSubsystem<UASSessionSubsystem>() : nullptr, GetRoomCapacity(),
+		LobbyMapPath.IsEmpty() ? GetDefault<UASFrontendSettings>()->LobbyMap.ToSoftObjectPath().GetLongPackageName() : LobbyMapPath,
+		AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()), ConnectionStatusText != nullptr);
+	ApplyHostingPresentation();
 	SearchActiveJoinRoom();
 }
 
@@ -79,10 +77,12 @@ void UASMainMenuWidget::NativeDestruct()
 	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(JoinRoomSearchTimer);
 	if (CreateRoomValidationButton) CreateRoomValidationButton->OnClicked.RemoveDynamic(this, &ThisClass::ValidateRoomInput);
 	if (ScreenSwitcher) ScreenSwitcher->RemoveAllFieldValueChangedDelegates(this);
-	if (SessionSubsystem)
+	if (CreateRoomViewModel)
 	{
-		SessionSubsystem->OnSessionCreated.RemoveDynamic(this, &ThisClass::HandleSessionCreated);
-		SessionSubsystem->OnSessionJoined.RemoveDynamic(this, &ThisClass::HandleSessionJoined);
+		CreateRoomViewModel->RemoveAllFieldValueChangedDelegates(this);
+		CreateRoomViewModel->OnHostedInPlace.RemoveAll(this);
+		CreateRoomViewModel->OnHostFailed.RemoveAll(this);
+		CreateRoomViewModel->Shutdown();
 	}
 
 	Super::NativeDestruct();
@@ -105,79 +105,17 @@ int32 UASMainMenuWidget::GetRoomCapacity() const
 	return FMath::Clamp(PublicConnections, 2, UASSessionSubsystem::MaxRoomPlayers);
 }
 
-void UASMainMenuWidget::HostRoom(const FString& RoomName, const bool bUsePassword, const FString& Password)
+void UASMainMenuWidget::HostRoom(const FString& RoomName, bool bUsePassword, const FString& Password)
 {
-	if (bIsHosting)
-	{
-		return;
-	}
-
-	const FString TrimmedRoomName = RoomName.TrimStartAndEnd();
-	if (TrimmedRoomName.IsEmpty())
-	{
-		FailHosting(FText::FromString(TEXT("방 제목을 입력해 주세요.")));
-		return;
-	}
-
-	if (bUsePassword)
-	{
-		bool bValidPassword = Password.Len() == 4;
-		for (const TCHAR Character : Password)
-		{
-			bValidPassword &= Character >= TEXT('0') && Character <= TEXT('9');
-		}
-		if (!bValidPassword)
-		{
-			FailHosting(FText::FromString(TEXT("비밀번호는 숫자 4자리로 입력해 주세요.")));
-			return;
-		}
-	}
-
-	if (!SessionSubsystem || (LobbyMapPath.IsEmpty() && GetDefault<UASFrontendSettings>()->LobbyMap.IsNull()))
-	{
-		FailHosting(NSLOCTEXT("Matchmaking", "RoomUnavailable", "지금은 방을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."));
-		return;
-	}
-
-	bIsHosting = true;
-	SetConnectionNotice(FText::GetEmpty());
-	SessionSubsystem->CreateSession(GetRoomCapacity(), TrimmedRoomName, bUsePassword, Password);
+	if (CreateRoomViewModel) CreateRoomViewModel->HostRoom(RoomName, bUsePassword, Password);
 }
 
-void UASMainMenuWidget::HandleSessionCreated(const bool bSuccess)
+void UASMainMenuWidget::OpenHostedRoom()
 {
-	if (!bIsHosting)
+	if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
 	{
-		return;
-	}
-
-	if (!bSuccess)
-	{
-		FailHosting(SessionSubsystem && !SessionSubsystem->IsSessionServiceReady() ? SessionSubsystem->GetConnectionStatusText()
-			: NSLOCTEXT("Matchmaking", "CreateFailed", "방을 만들지 못했습니다. 잠시 후 다시 시도해 주세요."));
-		return;
-	}
-
-	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
-	{
-		if (!SessionSubsystem->HostCurrentLobby())
-		{
-			SessionSubsystem->DestroySession();
-			FailHosting(NSLOCTEXT("PrivateLobby", "ListenFailed", "방을 열지 못했습니다. 잠시 후 다시 시도해 주세요."));
-			return;
-		}
-		if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
-		{
-			Player->CloseMatchmaking();
-			Player->OpenMatchmaking();
-		}
-		return;
-	}
-	const FString Destination = LobbyMapPath.IsEmpty() ? GetDefault<UASFrontendSettings>()->LobbyMap.ToSoftObjectPath().GetLongPackageName() : LobbyMapPath;
-	if (!SessionSubsystem->HostTravelToMap(Destination))
-	{
-		SessionSubsystem->DestroySession();
-		FailHosting(FText::FromString(TEXT("로비 맵 이동 요청에 실패했습니다.")));
+		Player->CloseMatchmaking();
+		Player->OpenMatchmaking();
 	}
 }
 
@@ -199,40 +137,25 @@ FReply UASMainMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyE
 
 void UASMainMenuWidget::FailHosting(const FText& Message)
 {
-	bIsHosting = false;
-	SetConnectionNotice(Message);
-	UE_LOG(LogTemp, Warning, TEXT("[Session] %s"), *Message.ToString());
 	OnHostRoomFailed(Message);
 }
 
-void UASMainMenuWidget::HandleSessionJoined(const bool bSuccess, const FString& ErrorMessage)
+void UASMainMenuWidget::ApplyHostingPresentation()
 {
-	if (!bSuccess) SetConnectionNotice(FText::FromString(ErrorMessage));
-}
-
-void UASMainMenuWidget::SetConnectionNotice(const FText& Notice)
-{
+	const FASCreateRoomPresentation& State = CreateRoomViewModel->Presentation;
+	bIsHosting = State.bIsHosting;
 	if (!ConnectionStatusText) return;
-	ConnectionStatusText->SetText(Notice);
-	ConnectionStatusText->SetVisibility(Notice.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	ConnectionStatusText->SetText(State.Notice);
+	ConnectionStatusText->SetVisibility(State.Notice.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 }
 
 void UASMainMenuWidget::ValidateRoomInput()
 {
 	UUserWidget* Panel = CreateRoomPanel.Get();
-	if (!Panel || bIsHosting) return;
+	if (!Panel || !CreateRoomViewModel) return;
 	const UEditableTextBox* Name = Cast<UEditableTextBox>(Panel->GetWidgetFromName(TEXT("RoomNameTextBox")));
 	const UCheckBox* UsePassword = Cast<UCheckBox>(Panel->GetWidgetFromName(TEXT("PasswordCheckBox")));
 	const UEditableTextBox* Password = Cast<UEditableTextBox>(Panel->GetWidgetFromName(TEXT("PasswordTextBox")));
-	if (Name && Name->GetText().ToString().TrimStartAndEnd().IsEmpty())
-	{
-		FailHosting(FText::FromString(TEXT("방 제목을 입력해 주세요.")));
-	}
-	else if (UsePassword && UsePassword->IsChecked() && Password)
-	{
-		const FString Input = Password->GetText().ToString();
-		bool bValid = Input.Len() == 4;
-		for (const TCHAR Character : Input) bValid &= Character >= TEXT('0') && Character <= TEXT('9');
-		if (!bValid) FailHosting(FText::FromString(TEXT("비밀번호는 숫자 4자리로 입력해 주세요.")));
-	}
+	if (Name) CreateRoomViewModel->ValidateRoomForm(Name->GetText().ToString(), UsePassword && UsePassword->IsChecked() && Password,
+		Password ? Password->GetText().ToString() : FString());
 }

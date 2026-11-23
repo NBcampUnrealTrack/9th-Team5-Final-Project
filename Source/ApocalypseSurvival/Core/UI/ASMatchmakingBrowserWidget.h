@@ -17,7 +17,7 @@ class APOCALYPSESURVIVAL_API UASMatchmakingBrowserWidget : public UASMainMenuWid
 
 protected:
 	virtual void NativeOnInitialized() override;
-	virtual void FailHosting(const FText& Message) override;
+	virtual void ApplyHostingPresentation() override;
 
 private:
 	UFUNCTION() void ShowHome();
@@ -25,18 +25,24 @@ private:
 	UFUNCTION() void ShowCreate();
 	UFUNCTION() void CreateRoom();
 	UFUNCTION() void UpdatePasswordInput(bool bIsChecked);
-	void UpdateCreateForm();
-	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> PageHeader;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> PageTitle;
-	UPROPERTY(Transient) TObjectPtr<UButton> BackButton;
-	UPROPERTY(Transient) TObjectPtr<UButton> CreateButton;
-	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> RoomName;
-	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> RoomPassword;
-	UPROPERTY(Transient) TObjectPtr<UCheckBox> RequirePassword;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UHorizontalBox> PageHeader;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> PageTitle;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> HomePage;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> CreateRoomPage;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> JoinRoomPage;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> BackButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> OpenCreateButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> OpenJoinButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CreateButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> CreateButtonLabel;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> RoomCapacityText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> RoomName;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> RoomPassword;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCheckBox> RequirePassword;
 };
 
 UCLASS()
-class UASMatchmakingRoomRow : public UUserWidget
+class APOCALYPSESURVIVAL_API UASMatchmakingRoomRow : public UUserWidget
 {
 	GENERATED_BODY()
 
@@ -46,8 +52,17 @@ public:
 	int32 GetResultIndex() const { return ResultIndex; }
 	TDelegate<void(int32)> OnSelected;
 
+protected:
+	virtual void NativeOnInitialized() override;
+	UPROPERTY(EditDefaultsOnly, Category = "Matchmaking|Appearance")
+	FButtonStyle SelectedStyle;
+
 private:
 	UFUNCTION() void Select();
-	UPROPERTY(Transient) TObjectPtr<UButton> Button;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> Button;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> RoomNameText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> CapacityText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> AccessText;
+	UPROPERTY(Transient) FButtonStyle UnselectedStyle;
 	int32 ResultIndex = INDEX_NONE;
 };

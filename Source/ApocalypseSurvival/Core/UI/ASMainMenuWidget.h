@@ -4,7 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "ASMainMenuWidget.generated.h"
 
-class UASSessionSubsystem;
+class UASCreateRoomViewModel;
 class UTextBlock;
 class UWidgetSwitcher;
 class UButton;
@@ -24,6 +24,8 @@ public:
 	bool bIsHosting = false;
 
 protected:
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Session|MVVM")
+	TObjectPtr<UASCreateRoomViewModel> CreateRoomViewModel;
 	UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional))
 	TObjectPtr<UWidgetSwitcher> ScreenSwitcher;
 	UPROPERTY(BlueprintReadOnly, Category = "Session", meta = (BindWidgetOptional))
@@ -42,15 +44,12 @@ protected:
 	FString LobbyMapPath;
 	int32 GetRoomCapacity() const;
 	virtual void FailHosting(const FText& Message);
+	virtual void ApplyHostingPresentation();
 
 private:
 	void SearchActiveJoinRoom();
-	void SetConnectionNotice(const FText& Notice);
+	void OpenHostedRoom();
 	FTimerHandle JoinRoomSearchTimer;
-	UFUNCTION()
-	void HandleSessionCreated(bool bSuccess);
-	UFUNCTION()
-	void HandleSessionJoined(bool bSuccess, const FString& ErrorMessage);
 
 	UFUNCTION()
 	void ValidateRoomInput();
@@ -58,6 +57,4 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> CreateRoomValidationButton;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UASSessionSubsystem> SessionSubsystem;
 };

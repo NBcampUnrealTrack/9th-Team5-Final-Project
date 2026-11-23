@@ -132,7 +132,7 @@ void UASInGameMenuWidget::LeaveRoom()
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
 	LeaveConfirmation = Cast<UASLeaveRoomConfirmationWidget>(UI->OpenScreen(TEXT("LeaveRoomConfirmation"),
-		UASLeaveRoomConfirmationWidget::StaticClass(), 200));
+		UASLeaveRoomConfirmationWidget::GetConfiguredClass(), 200));
 	if (!LeaveConfirmation) return;
 	if (!AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
 		LeaveConfirmation->SetMessage(NSLOCTEXT("ASInGameMenu", "LeaveForPrivateLobby", "개인 로비로 돌아가시겠습니까?"));

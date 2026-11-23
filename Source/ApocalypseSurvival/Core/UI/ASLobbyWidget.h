@@ -8,6 +8,7 @@ class UButton;
 class UScrollBox;
 class UTextBlock;
 class UASLeaveRoomConfirmationWidget;
+class UASLobbyPartyMemberWidget;
 class UASLobbyPartyViewModel;
 class UASLobbyViewModel;
 class UASPlayerProfileComponent;
@@ -35,7 +36,6 @@ public:
 protected:
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Lobby|MVVM")
 	TObjectPtr<UASLobbyViewModel> LobbyViewModel;
-	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
@@ -58,7 +58,7 @@ protected:
 	TObjectPtr<UTextBlock> RoomCodeText;
 
 private:
-	UPROPERTY(Transient)
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> ReadyButtonLabel;
 	void ConfirmLeaveRoom();
 	UPROPERTY(Transient)
@@ -68,7 +68,12 @@ private:
 	void HandleGameStateSet(AGameStateBase* State);
 	void BindLocalProfile();
 	void RefreshPlayerList();
-	UPROPERTY(Transient) TObjectPtr<UScrollBox> PlayerList;
+	void ApplyPartyPresentation();
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UScrollBox> PlayerList;
+	UPROPERTY(EditDefaultsOnly, Category = "Lobby|Appearance")
+	TSubclassOf<UASLobbyPartyMemberWidget> PlayerRowClass;
+	UPROPERTY(EditDefaultsOnly, Category = "Lobby|Appearance")
+	FMargin PlayerRowPadding = FMargin(0.f, 0.f, 8.f, 10.f);
 	UPROPERTY(Transient) TObjectPtr<UASLobbyPartyViewModel> PartyViewModel;
 	FTimerHandle PlayerListRefreshTimer;
 	UPROPERTY(Transient) TObjectPtr<UASPlayerProfileComponent> BoundProfile;
