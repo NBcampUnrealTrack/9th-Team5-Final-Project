@@ -78,6 +78,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map")
 	bool ExpandedLocalToWorld(FVector2D Local, FVector& OutWorld) const;
 
+	/** 마지막으로 그린 미니맵 또는 확장 맵의 로컬 좌표를 월드 XY(Z=0)로 변환한다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	bool MapLocalToWorld(FVector2D Local, FVector& OutWorld) const;
+
+	UFUNCTION(BlueprintPure, Category = "Map|Test")
+	int32 GetDrawnPingCountForTest() const { return DrawnPingCount; }
+
 	/** 월드 위치를 현재 확장 맵의 위젯 로컬 좌표로 변환한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
 	bool WorldToExpandedLocal(const FVector& World, FVector2D& OutLocal) const;
@@ -339,9 +346,12 @@ private:
 		}
 	};
 
-	/** 마지막 그리기에 쓴 확장 맵 뷰. 입력에서 구역 범위를 다시 계산하지 않는다. */
-	mutable FMapView PaintedExpandedView;
-	mutable TWeakObjectPtr<const UASMapDefinition> PaintedExpandedDefinition;
+	/** 마지막으로 그린 뷰를 저장해 핑 입력과 카메라 이동에 같은 좌표 변환을 쓴다. */
+	mutable FMapView PaintedView;
+	mutable TWeakObjectPtr<const UASMapDefinition> PaintedDefinition;
+	mutable FVector2D PaintedLocalSize = FVector2D::ZeroVector;
+	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
+	mutable int32 DrawnPingCount = 0;
 	bool bDraggingCamera = false;
 
 	bool MoveCameraToExpandedLocal(FVector2D Local);
@@ -388,6 +398,7 @@ private:
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
+	void DrawPings(const FPaintContext& Context, int32 Layer) const;
 	/** Layer부터 사망 마커, 시야 표시, 아군 마커, 로컬 마커를 그린다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
 	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓴다. */
