@@ -30,7 +30,7 @@ namespace ASZoneEffectHudWidgetPrivate
 UASZoneEffectHudWidget::UASZoneEffectHudWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	Font = FCoreStyle::GetDefaultFontStyle("Bold", 11);
+	Font = FCoreStyle::GetDefaultFontStyle("Bold", 14);
 	Title = LOCTEXT("Title", "구역 효과");
 	SetVisibility(ESlateVisibility::Collapsed);
 }

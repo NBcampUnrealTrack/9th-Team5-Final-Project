@@ -30,6 +30,18 @@ struct APOCALYPSESURVIVAL_API FASVisionSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "0.0", Units = "s"))
 	float DayNightBlendSeconds = 1.0f;
 
+	/** 시간 제한이 있는 단계가 끝나기 전에 보간을 시작하는 시점. 전체 보간 시간에 대한 비율이며, 0이면 단계가 바뀔 때 시작한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DayNightBlendLeadRatio = 0.8f;
+
+	/** 미리 시작하지 못한 전환에 적용하는 보간 시간 비율. 0이면 즉시 적용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DayNightUnplannedBlendRatio = 0.5f;
+
+	/** 모래바람 같은 구역 효과로 시야 배율이 바뀔 때 보간하는 시간. 0이면 즉시 적용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "0.0", Units = "s"))
+	float VisionMultiplierBlendSeconds = 2.0f;
+
 	/** 서버의 팀 가시성 판정과 팀 안개 마스크를 갱신하는 빈도. 로컬 플레이어 주변 표시는 LocalDisplayRate로 따로 갱신한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision|Rules", meta = (ClampMin = "1.0", ClampMax = "60.0"))
 	float UpdateHz = 10.0f;
@@ -100,7 +112,7 @@ struct APOCALYPSESURVIVAL_API FASVisionSettings
 	TEnumAsByte<ECollisionChannel> VisionWallChannel = ECC_GameTraceChannel1;
 };
 
-/** 서버 시작 시간을 공유해 모든 머신에서 같은 낮/밤 전환을 평가한다. */
+/** 서버 시작 시간과 보간 시간을 공유해 모든 머신에서 같은 낮/밤 전환을 평가한다. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASVisionNightBlend
 {
@@ -115,8 +127,11 @@ struct APOCALYPSESURVIVAL_API FASVisionNightBlend
 	UPROPERTY()
 	double StartServerTime = 0.0;
 
+	UPROPERTY()
+	float BlendSeconds = 0.0f;
+
 	/** 월드에 접근하지 않고 주어진 서버 시간의 밤 비율을 계산한다. */
-	float Evaluate(double ServerTime, float BlendSeconds) const
+	float Evaluate(double ServerTime) const
 	{
 		if (BlendSeconds <= 0.0f || ServerTime >= StartServerTime + BlendSeconds)
 		{

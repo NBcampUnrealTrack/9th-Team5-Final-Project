@@ -88,6 +88,12 @@ void AASFogOfWarManager::OnRep_DebugMapRevealed()
 
 void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 {
+	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
+	SetNight(bNight, bImmediate, BlendSeconds);
+}
+
+void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate, float BlendSeconds)
+{
 	const float Target = bNight ? 1.0f : 0.0f;
 	if (!HasAuthority() || (Target == NightBlend.ToAlpha && (!bImmediate || NightBlend.FromAlpha == Target)))
 	{
@@ -95,10 +101,10 @@ void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 	}
 
 	const double Now = UASVisionFunctionLibrary::GetServerTimeSeconds(this);
-	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
-	NightBlend.FromAlpha = bImmediate ? Target : NightBlend.Evaluate(Now, BlendSeconds);
+	NightBlend.FromAlpha = bImmediate ? Target : NightBlend.Evaluate(Now);
 	NightBlend.ToAlpha = Target;
 	NightBlend.StartServerTime = Now;
+	NightBlend.BlendSeconds = !bImmediate && FMath::IsFinite(BlendSeconds) ? FMath::Max(0.0f, BlendSeconds) : 0.0f;
 	ForceNetUpdate();
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Vision night target %.0f (from %.3f, immediate=%s)."),
 		Target, NightBlend.FromAlpha, bImmediate ? TEXT("true") : TEXT("false"));
@@ -106,8 +112,7 @@ void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 
 float AASFogOfWarManager::GetNightAlpha() const
 {
-	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
-	return NightBlend.Evaluate(UASVisionFunctionLibrary::GetServerTimeSeconds(this), BlendSeconds);
+	return NightBlend.Evaluate(UASVisionFunctionLibrary::GetServerTimeSeconds(this));
 }
 
 void AASFogOfWarManager::ResetExploredForAllPlayers()

@@ -277,7 +277,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float QuestMarkerSize = 6.0f;
 
-	/** 비워 두면 엔진 기본 굵은 폰트 11pt를 사용한다. */
+	/** 폰트 에셋을 비워 두면 엔진 기본 굵은 폰트를 Size 크기로 사용한다(크기도 0이면 11pt). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FSlateFontInfo LabelFont;
 

@@ -913,7 +913,8 @@ int32 UASMapWidget::NativePaint(
 		View,
 		*Definition,
 		ColorAndOpacityTint,
-		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", 11),
+		// 폰트 에셋을 비워 두고 크기만 지정해도 그 크기의 기본 굵은 폰트를 쓴다.
+		LabelFont.HasValidFont() ? LabelFont : FCoreStyle::GetDefaultFontStyle("Bold", LabelFont.Size > 0.0f ? LabelFont.Size : 11.0f),
 		bCanDrawCustomVerts,
 		Renderer ? Renderer->GetResourceHandle(SolidBrush) : FSlateResourceHandle()};
 

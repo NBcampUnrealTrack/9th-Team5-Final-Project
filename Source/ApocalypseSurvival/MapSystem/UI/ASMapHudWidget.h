@@ -21,7 +21,7 @@ public:
 
 	/** 미니맵의 가로·세로 크기(정사각형). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map", meta = (ClampMin = "64.0"))
-	float MinimapSize = 320.0f;
+	float MinimapSize = 360.0f;
 
 	/** 미니맵 아래에 현재 적용 중인 구역 효과를 보여 준다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
