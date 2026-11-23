@@ -5,6 +5,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "ASEncyclopediaMonsterCatalog.generated.h"
 
+class UASMonsterDefinition;
 class UASMonsterStatDefinition;
 class UTexture2D;
 
@@ -34,6 +35,9 @@ class APOCALYPSESURVIVAL_API UASEncyclopediaMonsterCatalog : public UDataAsset
 public:
 	UPROPERTY(EditDefaultsOnly, Category = "Encyclopedia", meta = (TitleProperty = "MonsterStats"))
 	TArray<FASEncyclopediaMonsterPresentation> Monsters;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Encyclopedia")
+	TMap<TSoftObjectPtr<UASMonsterDefinition>, TSoftObjectPtr<UTexture2D>> ActorPortraits;
 
 	const FASEncyclopediaMonsterPresentation* FindPresentation(const FSoftObjectPath& MonsterPath) const
 	{

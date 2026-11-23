@@ -61,6 +61,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Encyclopedia")
 	TSubclassOf<UASEncyclopediaEntryWidget> EntryWidgetClass;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Encyclopedia")
+	TSubclassOf<UASEncyclopediaEntryWidget> MonsterEntryWidgetClass;
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -80,6 +83,8 @@ protected:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> DetailHintText;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> DetailIcon;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> DetailIconFrame;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> MonsterPortrait;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> MonsterPortraitFrame;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> DetailName;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> DetailCategory;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> DetailStatus;

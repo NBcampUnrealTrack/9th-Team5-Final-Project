@@ -14,11 +14,13 @@
 #include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
@@ -116,6 +118,8 @@ bool FASEncyclopediaInteractionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("UI manager can give keyboard focus to the encyclopedia"), Screen->IsFocusable());
 	TestNotNull(TEXT("Dynamic tiles use a Widget Blueprint"),
 		Cast<UWidgetBlueprintGeneratedClass>(Screen->EntryWidgetClass.Get()));
+	TestNotNull(TEXT("Monster portrait tiles use a Widget Blueprint"),
+		Cast<UWidgetBlueprintGeneratedClass>(Screen->MonsterEntryWidgetClass.Get()));
 
 	const auto Click = [Screen](FName Button)
 	{
@@ -150,6 +154,14 @@ bool FASEncyclopediaInteractionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Relic tab uses the game's relic definitions"), Grid->GetChildrenCount() > 0);
 	Click(TEXT("MonstersButton"));
 	TestTrue(TEXT("Monster tiers are available as filters"), Filter->GetOptionCount() == 4);
+	const auto* Catalog = GetDefault<UASEncyclopediaSettings>()->MonsterCatalog.LoadSynchronous();
+	const TSoftObjectPtr<UASMonsterDefinition> EggDefinition(FSoftObjectPath(
+		TEXT("/Game/ApocalypseSurvival/Data/Enemy/Definitions/DA_SpiderEliteEgg.DA_SpiderEliteEgg")));
+	if (TestNotNull(TEXT("The monster catalog is configured"), Catalog))
+	{
+		TestNotNull(TEXT("The boss egg uses a portrait from the separate catalog"),
+			Catalog->ActorPortraits.FindRef(EggDefinition).LoadSynchronous());
+	}
 
 	auto* Config = LoadObject<UMassEntityConfigAsset>(nullptr,
 		TEXT("/Game/ApocalypseSurvival/Data/Enemy/MassEntityConfigs/DA_MassMonster_Charge.DA_MassMonster_Charge"));
@@ -177,12 +189,12 @@ bool FASEncyclopediaInteractionTest::RunTest(const FString& Parameters)
 			Query->ForEachVisibleMonsterTypeInRange(FVector::ZeroVector, 2000.0f, Discover);
 			if (TestNotNull(TEXT("A nearby visible Mass monster exposes its stat asset to the encyclopedia"), Encounter))
 			{
-				const auto* Catalog = GetDefault<UASEncyclopediaSettings>()->MonsterCatalog.LoadSynchronous();
 				const auto* Presentation = Catalog ? Catalog->FindPresentation(FSoftObjectPath(Encounter)) : nullptr;
 				if (TestNotNull(TEXT("The stat asset resolves to a separate encyclopedia entry"), Presentation))
 				{
 					TestFalse(TEXT("Its authored name is available"), Presentation->DisplayName.IsEmpty());
 					TestFalse(TEXT("Its authored description is available"), Presentation->Description.IsEmpty());
+					TestNotNull(TEXT("Its authored portrait is available"), Presentation->Icon.LoadSynchronous());
 				}
 			}
 			Mass->DestroyMonster(Monsters[0]);

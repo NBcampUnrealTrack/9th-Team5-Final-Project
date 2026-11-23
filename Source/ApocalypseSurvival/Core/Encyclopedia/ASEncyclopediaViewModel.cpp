@@ -292,6 +292,8 @@ void UASEncyclopediaViewModel::LoadMonsters()
 				? FText::Format(LOCTEXT("MonsterExperience", "처치 경험치  {0}"), FText::AsNumber(Data->ExperienceReward))
 				: Data->EncyclopediaDescription;
 			Entry.Icon = Data->EncyclopediaIcon;
+			if (Entry.Icon.IsNull() && Catalog)
+				Entry.Icon = Catalog->ActorPortraits.FindRef(TSoftObjectPtr<UASMonsterDefinition>(FSoftObjectPath(Data)));
 		}
 		else if (const auto* Presentation = Catalog ? Catalog->FindPresentation(FSoftObjectPath(Asset)) : nullptr)
 		{

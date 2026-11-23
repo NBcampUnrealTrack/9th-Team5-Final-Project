@@ -164,11 +164,13 @@ void UASEncyclopediaWidget::RenderEntries()
 	EmptyText->SetVisibility(ViewModel->VisibleEntries.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	EntryCountText->SetText(ViewModel->CountText);
 	EntryGrid->ClearChildren();
-	if (!EntryWidgetClass) return;
+	const auto TileClass = ViewModel->ActiveTab == EASEncyclopediaTab::Monsters && MonsterEntryWidgetClass
+		? MonsterEntryWidgetClass : EntryWidgetClass;
+	if (!TileClass) return;
 
 	for (const FASEncyclopediaEntry& Entry : ViewModel->VisibleEntries)
 	{
-		auto* Tile = CreateWidget<UASEncyclopediaEntryWidget>(GetOwningPlayer(), EntryWidgetClass);
+		auto* Tile = CreateWidget<UASEncyclopediaEntryWidget>(GetOwningPlayer(), TileClass);
 		if (!Tile) continue;
 		Tile->SetEntry(Entry);
 		Tile->OnEntryClicked.AddUObject(ViewModel, &UASEncyclopediaViewModel::SelectEntry);
@@ -195,5 +197,15 @@ void UASEncyclopediaWidget::RenderSelection()
 	DetailDescription->SetVisibility(Entry.Description.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	UnlockPanel->SetVisibility(Entry.bLocked ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	UnlockText->SetText(Entry.UnlockCondition);
-	RenderIcon(*DetailIcon, *DetailIconFrame, Entry.Icon);
+	const bool bMonster = ViewModel->ActiveTab == EASEncyclopediaTab::Monsters;
+	if (bMonster)
+	{
+		DetailIconFrame->SetVisibility(ESlateVisibility::Collapsed);
+		RenderIcon(*MonsterPortrait, *MonsterPortraitFrame, Entry.Icon);
+	}
+	else
+	{
+		MonsterPortraitFrame->SetVisibility(ESlateVisibility::Collapsed);
+		RenderIcon(*DetailIcon, *DetailIconFrame, Entry.Icon);
+	}
 }

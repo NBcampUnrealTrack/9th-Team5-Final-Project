@@ -69,6 +69,8 @@
 #include "Core/Encyclopedia/ASEncyclopediaWidget.h"
 #include "Core/Encyclopedia/ASEncyclopediaMonsterCatalog.h"
 
+bool ASAuthorEncyclopediaPortraits();
+
 namespace
 {
 bool bFailed=false;
@@ -199,7 +201,7 @@ struct FBindings
 namespace EncyclopediaAuthoring
 {
 const FString Folder = TEXT("/Game/ApocalypseSurvival/Core/UI/Encyclopedia/");
-const TCHAR* EncyclopediaVersion = TEXT("Encyclopedia5");
+const TCHAR* EncyclopediaVersion = TEXT("Encyclopedia7");
 const FLinearColor Panel(.034f, .047f, .044f);
 const FLinearColor RowColor(.055f, .073f, .068f);
 const FLinearColor Selection(.125f, .20f, .175f);
@@ -234,14 +236,14 @@ USizeBox* Icon(FAuthor& Author, FName FrameName, FName ImageName, float Size)
 	return Frame;
 }
 
-void AuthorEntry()
+void AuthorEntry(const TCHAR* AssetName, float TileHeight, float IconSize)
 {
-	auto* BP = Asset(Folder + TEXT("WBP_EncyclopediaEntry"), UASEncyclopediaEntryWidget::StaticClass(), EncyclopediaVersion);
+	auto* BP = Asset(Folder + AssetName, UASEncyclopediaEntryWidget::StaticClass(), EncyclopediaVersion);
 	if (!BP) return;
 	FAuthor Author(BP);
 	auto* TileSize = Author.Node<USizeBox>(TEXT("TileSize"));
 	TileSize->SetWidthOverride(186);
-	TileSize->SetHeightOverride(56);
+	TileSize->SetHeightOverride(TileHeight);
 	TileSize->SetClipping(EWidgetClipping::ClipToBounds);
 	BP->WidgetTree->RootWidget = TileSize;
 	auto* Surface = Author.Border(TEXT("EntrySurface"), RowColor, FMargin(0));
@@ -261,7 +263,7 @@ void AuthorEntry()
 	auto* TileSlot = CastChecked<UButtonSlot>(Tile->Slot);
 	TileSlot->SetHorizontalAlignment(HAlign_Fill);
 	TileSlot->SetPadding(FMargin(0));
-	auto* IconSlot = Tile->AddChildToHorizontalBox(Icon(Author, TEXT("EntryIconFrame"), TEXT("EntryIcon"), 32));
+	auto* IconSlot = Tile->AddChildToHorizontalBox(Icon(Author, TEXT("EntryIconFrame"), TEXT("EntryIcon"), IconSize));
 	IconSlot->SetVerticalAlignment(VAlign_Center);
 	IconSlot->SetPadding(FMargin(0, 0, 8, 0));
 	auto* Labels = Author.Node<UVerticalBox>();
@@ -295,8 +297,10 @@ void AuthorScreen()
 	auto* BP = Asset(Folder + TEXT("WBP_Encyclopedia"), UASEncyclopediaWidget::StaticClass(), EncyclopediaVersion);
 	if (!BP) return;
 	const FString EntryPath = Folder + TEXT("WBP_EncyclopediaEntry.WBP_EncyclopediaEntry_C");
+	const FString MonsterEntryPath = Folder + TEXT("WBP_EncyclopediaMonsterEntry.WBP_EncyclopediaMonsterEntry_C");
 	auto* EntryClass = LoadClass<UASEncyclopediaEntryWidget>(nullptr, *EntryPath);
-	if (!EntryClass) { bFailed = true; return; }
+	auto* MonsterEntryClass = LoadClass<UASEncyclopediaEntryWidget>(nullptr, *MonsterEntryPath);
+	if (!EntryClass || !MonsterEntryClass) { bFailed = true; return; }
 
 	FAuthor Author(BP);
 	auto* Window = Author.Window(1360, 744);
@@ -404,6 +408,11 @@ void AuthorScreen()
 	auto* Detail = Author.Node<UVerticalBox>(TEXT("DetailContent"));
 	Detail->ClearChildren();
 	DetailScroll->AddChild(Detail);
+	auto* Portrait = Icon(Author, TEXT("MonsterPortraitFrame"), TEXT("MonsterPortrait"), 244);
+	Portrait->SetVisibility(ESlateVisibility::Collapsed);
+	auto* PortraitSlot = Detail->AddChildToVerticalBox(Portrait);
+	PortraitSlot->SetHorizontalAlignment(HAlign_Center);
+	PortraitSlot->SetPadding(FMargin(0, 0, 0, 12));
 	auto* DetailHeader = Author.Node<UHorizontalBox>();
 	Detail->AddChildToVerticalBox(DetailHeader)->SetPadding(FMargin(0, 0, 0, 20));
 	DetailHeader->AddChildToHorizontalBox(Icon(Author, TEXT("DetailIconFrame"), TEXT("DetailIcon"), 92))
@@ -436,6 +445,7 @@ void AuthorScreen()
 	auto* Defaults = BP->GeneratedClass->GetDefaultObject<UASEncyclopediaWidget>();
 	Defaults->SetIsFocusable(true);
 	Defaults->EntryWidgetClass = EntryClass;
+	Defaults->MonsterEntryWidgetClass = MonsterEntryClass;
 	*FindFProperty<FStructProperty>(UASEncyclopediaWidget::StaticClass(), TEXT("InactiveTabColor"))
 		->ContainerPtrToValuePtr<FLinearColor>(Defaults) = FLinearColor(.38f, .46f, .42f);
 	Save(BP, EncyclopediaVersion);
@@ -1157,9 +1167,11 @@ void FixModuleArtRedirectors()
 UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
+ if(FParse::Param(*Params,TEXT("EncyclopediaPortraits"))) return ASAuthorEncyclopediaPortraits() ? 0 : 1;
  if(FParse::Param(*Params,TEXT("Encyclopedia")))
  {
-  EncyclopediaAuthoring::AuthorEntry();
+  EncyclopediaAuthoring::AuthorEntry(TEXT("WBP_EncyclopediaEntry"), 56, 32);
+  EncyclopediaAuthoring::AuthorEntry(TEXT("WBP_EncyclopediaMonsterEntry"), 68, 56);
   EncyclopediaAuthoring::AuthorScreen();
   EncyclopediaAuthoring::AuthorMonsterEntries();
   return bFailed?1:0;
