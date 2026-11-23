@@ -10,6 +10,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/UI/ASSettingsWidget.h"
 #include "Core/UI/ASSettingsPageHost.h"
@@ -75,7 +76,13 @@ void UASInGameMenuWidget::NativeConstruct()
 	SettingsHost->Initialize(this, MenuScreenSwitcher, SettingsButton);
 	if (ResumeButton) ResumeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ResumeGame);
 	if (SettingsButton) SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
-	if (LeaveRoomButton) LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
+	if (LeaveRoomButton)
+	{
+		LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
+		if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+			if (UTextBlock* Label = Cast<UTextBlock>(LeaveRoomButton->GetContent()))
+				Label->SetText(NSLOCTEXT("ASInGameMenu", "LeaveForMainMenu", "메인 메뉴로 나가기"));
+	}
 }
 
 void UASInGameMenuWidget::NativeDestruct()
@@ -131,8 +138,10 @@ void UASInGameMenuWidget::LeaveRoom()
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
 	LeaveConfirmation = Cast<UASLeaveRoomConfirmationWidget>(UI->OpenScreen(TEXT("LeaveRoomConfirmation"),
-		UASLeaveRoomConfirmationWidget::StaticClass(), 200));
+		UASLeaveRoomConfirmationWidget::GetConfiguredClass(), 200));
 	if (!LeaveConfirmation) return;
+	if (!AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+		LeaveConfirmation->SetMessage(NSLOCTEXT("ASInGameMenu", "LeaveForPrivateLobby", "개인 로비로 돌아가시겠습니까?"));
 	LeaveConfirmation->SetReturnFocusWidget(this);
 	LeaveConfirmation->OnConfirmed.BindUObject(this, &ThisClass::ConfirmLeaveRoom);
 	SetIsEnabled(false);
@@ -148,5 +157,6 @@ void UASInGameMenuWidget::ConfirmLeaveRoom()
 	if (ResumeButton) ResumeButton->SetIsEnabled(false);
 	if (SettingsButton) SettingsButton->SetIsEnabled(false);
 	if (LeaveRoomButton) LeaveRoomButton->SetIsEnabled(false);
-	Sessions->LeaveRoom();
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) Sessions->LeaveRoom();
+	else Sessions->LeaveRoomForPrivateLobby();
 }

@@ -1,6 +1,8 @@
 #include "Core/UI/ASJoinRoomWidget.h"
 #include "Components/Button.h"
 #include "Components/ComboBoxString.h"
+#include "Components/ScrollBox.h"
+#include "Components/ScrollBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
 #include "Components/EditableTextBox.h"
@@ -10,38 +12,45 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Core/UI/ASMatchmakingBrowserWidget.h"
+#include "Core/UI/ViewModels/ASJoinRoomViewModel.h"
 
 void UASJoinRoomWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	EnsureRoomCodeControls();
-	UGameInstance* Instance = GetGameInstance();
-	SessionSubsystem = Instance ? Instance->GetSubsystem<UASSessionSubsystem>() : nullptr;
-	if (SessionSubsystem)
+	if (!JoinRoomViewModel) JoinRoomViewModel = NewObject<UASJoinRoomViewModel>(this);
+	JoinRoomViewModel->AddFieldValueChangedDelegate(UASJoinRoomViewModel::FFieldNotificationClassDescriptor::VisibleRoomPositions,
+		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RefreshRoomList(); }));
+	JoinRoomViewModel->AddFieldValueChangedDelegate(UASJoinRoomViewModel::FFieldNotificationClassDescriptor::Presentation,
+		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { ApplyPresentation(); }));
+	JoinRoomViewModel->OnRoomListUpdated.AddUObject(this, &ThisClass::OnRoomListUpdated);
+	JoinRoomViewModel->OnPasswordRequired.AddWeakLambda(this, [this]()
 	{
-		SessionSubsystem->OnSessionsFound.AddUniqueDynamic(this, &ThisClass::HandleSessionsFound);
-		SessionSubsystem->OnSessionJoined.AddUniqueDynamic(this, &ThisClass::HandleSessionJoined);
-	}
+		if (PasswordTextBox) PasswordTextBox->SetKeyboardFocus();
+	});
 	if (SearchRoomsButton) SearchRoomsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SearchRooms);
 	if (JoinRoomButton) JoinRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::JoinSelectedRoom);
 	if (JoinByCodeButton) JoinByCodeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::JoinRoomByCode);
 	if (RoomComboBox) RoomComboBox->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleRoomSelectionChanged);
+	if (FilterTextBox) FilterTextBox->OnTextChanged.AddUniqueDynamic(this, &ThisClass::HandleFilterChanged);
 	if (PasswordTextBox)
 	{
 		PasswordTextBox->SetIsPassword(true);
-		PasswordTextBox->SetHintText(FText::FromString(TEXT("비밀번호 방: 숫자 4자리")));
-		PasswordTextBox->SetText(FText::GetEmpty());
-		LastValidPassword.Reset();
+		if (!RoomList) PasswordTextBox->SetHintText(NSLOCTEXT("Matchmaking", "PasswordHint", "비밀번호 · 숫자 4자리"));
 		PasswordTextBox->OnTextChanged.AddUniqueDynamic(this, &ThisClass::HandlePasswordChanged);
 	}
 	if (RoomCodeTextBox)
 	{
-		RoomCodeTextBox->SetHintText(FText::FromString(TEXT("방 코드 6자리")));
-		LastValidRoomCode = RoomCodeTextBox->GetText().ToString();
+		if (!RoomList) RoomCodeTextBox->SetHintText(NSLOCTEXT("Matchmaking", "RoomCodeHint", "방 코드 · 숫자 6자리"));
 		RoomCodeTextBox->OnTextChanged.AddUniqueDynamic(this, &ThisClass::HandleRoomCodeChanged);
 	}
-	UpdatePasswordVisibility();
-	UpdateButtons();
+	UGameInstance* Instance = GetGameInstance();
+	JoinRoomViewModel->Initialize(Instance ? Instance->GetSubsystem<UASSessionSubsystem>() : nullptr, RoomList != nullptr, CodePasswordTextBox != nullptr);
+	if (RoomCodeTextBox) HandleRoomCodeChanged(RoomCodeTextBox->GetText());
+	ApplyPresentation();
 }
 
 void UASJoinRoomWidget::EnsureRoomCodeControls()
@@ -89,69 +98,85 @@ void UASJoinRoomWidget::EnsureRoomCodeControls()
 
 void UASJoinRoomWidget::NativeDestruct()
 {
-	if (SessionSubsystem)
+	if (JoinRoomViewModel)
 	{
-		SessionSubsystem->OnSessionsFound.RemoveDynamic(this, &ThisClass::HandleSessionsFound);
-		SessionSubsystem->OnSessionJoined.RemoveDynamic(this, &ThisClass::HandleSessionJoined);
+		JoinRoomViewModel->RemoveAllFieldValueChangedDelegates(this);
+		JoinRoomViewModel->OnRoomListUpdated.RemoveAll(this);
+		JoinRoomViewModel->OnPasswordRequired.RemoveAll(this);
+		JoinRoomViewModel->Shutdown();
 	}
 	if (SearchRoomsButton) SearchRoomsButton->OnClicked.RemoveDynamic(this, &ThisClass::SearchRooms);
 	if (JoinRoomButton) JoinRoomButton->OnClicked.RemoveDynamic(this, &ThisClass::JoinSelectedRoom);
 	if (JoinByCodeButton) JoinByCodeButton->OnClicked.RemoveDynamic(this, &ThisClass::JoinRoomByCode);
 	if (RoomComboBox) RoomComboBox->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleRoomSelectionChanged);
+	if (FilterTextBox) FilterTextBox->OnTextChanged.RemoveDynamic(this, &ThisClass::HandleFilterChanged);
 	if (PasswordTextBox) PasswordTextBox->OnTextChanged.RemoveDynamic(this, &ThisClass::HandlePasswordChanged);
 	if (RoomCodeTextBox) RoomCodeTextBox->OnTextChanged.RemoveDynamic(this, &ThisClass::HandleRoomCodeChanged);
 	Super::NativeDestruct();
 }
 
+void UASJoinRoomWidget::SearchRooms()
+{
+	if (JoinRoomViewModel) JoinRoomViewModel->SearchRooms();
+}
+
+void UASJoinRoomWidget::JoinSelectedRoom()
+{
+	if (JoinRoomViewModel) JoinRoom(JoinRoomViewModel->Presentation.SelectedRoomIndex);
+}
+
+void UASJoinRoomWidget::JoinRoom(int32 ResultIndex)
+{
+	if (JoinRoomViewModel)
+		JoinRoomViewModel->JoinRoom(ResultIndex, PasswordTextBox ? PasswordTextBox->GetText().ToString() : FString());
+}
+
 void UASJoinRoomWidget::JoinRoomByCode()
 {
-	if (bSearching || bJoining || !SessionSubsystem || !RoomCodeTextBox) return;
+	if (!JoinRoomViewModel || !RoomCodeTextBox) return;
 	const UEditableTextBox* PasswordInput = CodePasswordTextBox ? CodePasswordTextBox.Get() : PasswordTextBox.Get();
-	const FString Password = PasswordInput ? PasswordInput->GetText().ToString() : FString();
-	// A code search replaces the subsystem's indexed search results.
-	AvailableRooms.Reset();
-	if (RoomComboBox) RoomComboBox->ClearOptions();
-	bJoining = true;
-	UpdateButtons();
-	SetStatus(TEXT("방 코드를 확인하는 중..."));
-	SessionSubsystem->JoinSessionByRoomCode(RoomCodeTextBox->GetText().ToString(), Password);
+	JoinRoomViewModel->JoinByCode(RoomCodeTextBox->GetText().ToString(), PasswordInput ? PasswordInput->GetText().ToString() : FString());
 }
 
 void UASJoinRoomWidget::HandleRoomCodeChanged(const FText& Text)
 {
 	const FString Input = Text.ToString();
-	bool bValid = Input.Len() <= 6;
-	for (const TCHAR Character : Input) bValid &= Character >= TEXT('0') && Character <= TEXT('9');
-	if (bValid) LastValidRoomCode = Input;
-	else RoomCodeTextBox->SetText(FText::FromString(LastValidRoomCode));
-	UpdatePasswordVisibility();
-	UpdateButtons();
+	JoinRoomViewModel->SetRoomCode(Input);
+	if (Input != JoinRoomViewModel->GetRoomCode())
+		RoomCodeTextBox->SetText(FText::FromString(JoinRoomViewModel->GetRoomCode()));
 }
 
-void UASJoinRoomWidget::SearchRooms()
+void UASJoinRoomWidget::HandlePasswordChanged(const FText& Text)
 {
-	if (bSearching || bJoining) return;
-	if (!SessionSubsystem)
-	{
-		SetStatus(TEXT("세션 기능을 사용할 수 없습니다."));
-		return;
-	}
-	AvailableRooms.Reset();
-	if (RoomComboBox) RoomComboBox->ClearOptions();
-	UpdatePasswordVisibility();
-	bSearching = true;
-	UpdateButtons();
-	SetStatus(TEXT("방 검색 중..."));
-	SessionSubsystem->FindSessions();
+	const FString Input = Text.ToString();
+	JoinRoomViewModel->SetPassword(Input);
+	if (Input != JoinRoomViewModel->GetPassword())
+		PasswordTextBox->SetText(FText::FromString(JoinRoomViewModel->GetPassword()));
 }
 
-void UASJoinRoomWidget::HandleSessionsFound(const bool bSuccess, const TArray<FASSessionSearchResult>& Results)
+void UASJoinRoomWidget::HandleRoomSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
-	if (!bSearching) return;
-	bSearching = false;
-	AvailableRooms = bSuccess ? Results : TArray<FASSessionSearchResult>();
+	if (bUpdatingRoomCombo) return;
+	const int32 Position = RoomComboBox->GetSelectedIndex();
+	SelectRoom(AvailableRooms.IsValidIndex(Position) ? AvailableRooms[Position].Index : INDEX_NONE);
+}
+
+void UASJoinRoomWidget::HandleFilterChanged(const FText& Text)
+{
+	JoinRoomViewModel->FilterRooms(Text.ToString());
+}
+
+void UASJoinRoomWidget::SelectRoom(int32 ResultIndex)
+{
+	JoinRoomViewModel->SelectRoom(ResultIndex);
+}
+
+void UASJoinRoomWidget::RefreshRoomList()
+{
+	AvailableRooms = JoinRoomViewModel->GetAvailableRooms();
 	if (RoomComboBox)
 	{
+		TGuardValue<bool> UpdatingCombo(bUpdatingRoomCombo, true);
 		RoomComboBox->ClearOptions();
 		for (const FASSessionSearchResult& Room : AvailableRooms)
 		{
@@ -160,87 +185,51 @@ void UASJoinRoomWidget::HandleSessionsFound(const bool bSuccess, const TArray<FA
 		}
 		if (!AvailableRooms.IsEmpty()) RoomComboBox->SetSelectedIndex(0);
 	}
-	UpdatePasswordVisibility();
-	UpdateButtons();
-	SetStatus(bSuccess ? FString::Printf(TEXT("검색된 방: %d개"), AvailableRooms.Num())
-		: SessionSubsystem && !SessionSubsystem->IsSessionServiceReady() ? SessionSubsystem->GetConnectionStatusText().ToString()
-		: TEXT("방 검색에 실패했습니다."));
-	OnRoomListUpdated(bSuccess);
-}
-
-void UASJoinRoomWidget::HandleRoomSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
-{
-	LastValidPassword.Reset();
-	if (PasswordTextBox) PasswordTextBox->SetText(FText::GetEmpty());
-	UpdatePasswordVisibility();
-}
-
-void UASJoinRoomWidget::UpdatePasswordVisibility()
-{
-	if (!PasswordTextBox) return;
-	const int32 Selection = RoomComboBox ? RoomComboBox->GetSelectedIndex() : INDEX_NONE;
-	const bool bRequiresPassword = AvailableRooms.IsValidIndex(Selection) && AvailableRooms[Selection].bRequiresPassword;
-	const bool bCodeEntry = !CodePasswordTextBox && RoomCodeTextBox && !RoomCodeTextBox->GetText().IsEmpty();
-	PasswordTextBox->SetVisibility(bRequiresPassword || bCodeEntry ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-}
-
-void UASJoinRoomWidget::JoinSelectedRoom()
-{
-	const int32 Selection = RoomComboBox ? RoomComboBox->GetSelectedIndex() : INDEX_NONE;
-	if (AvailableRooms.IsValidIndex(Selection)) JoinRoom(AvailableRooms[Selection].Index);
-}
-
-void UASJoinRoomWidget::JoinRoom(const int32 ResultIndex)
-{
-	if (bSearching || bJoining || !SessionSubsystem) return;
-	const FASSessionSearchResult* Room = AvailableRooms.FindByPredicate([ResultIndex](const FASSessionSearchResult& Entry) { return Entry.Index == ResultIndex; });
-	if (!Room) return;
-	const FString Password = PasswordTextBox ? PasswordTextBox->GetText().ToString() : FString();
-	if (Room->bRequiresPassword && !UASSessionSubsystem::IsValidRoomPassword(Password))
+	if (!RoomList) return;
+	RoomList->ClearChildren();
+	RoomRows.Reset();
+	// The browser embeds a join-page template. Read its current Blueprint class defaults.
+	const auto* Defaults = GetClass()->GetDefaultObject<UASJoinRoomWidget>();
+	for (const int32 Position : JoinRoomViewModel->VisibleRoomPositions)
 	{
-		SetStatus(TEXT("비밀번호를 숫자 4자리로 입력한 후 참가해 주세요."));
-		if (PasswordTextBox) PasswordTextBox->SetKeyboardFocus();
-		return;
+		const FASSessionSearchResult& Room = AvailableRooms[Position];
+		UASMatchmakingRoomRow* Row = Defaults->RoomRowClass ? CreateWidget<UASMatchmakingRoomRow>(this, Defaults->RoomRowClass) : nullptr;
+		if (!Row) break;
+		Row->SetRoom(Room);
+		Row->SetSelected(Room.Index == JoinRoomViewModel->Presentation.SelectedRoomIndex);
+		Row->OnSelected.BindUObject(this, &ThisClass::SelectRoom);
+		CastChecked<UScrollBoxSlot>(RoomList->AddChild(Row))->SetPadding(Defaults->RoomRowPadding);
+		RoomRows.Add(Row);
 	}
-	bJoining = true;
-	UpdateButtons();
-	SetStatus(TEXT("방 참가 중..."));
-	SessionSubsystem->JoinSessionByIndex(ResultIndex, Password);
+	RoomList->ScrollToStart();
+	const bool bEmpty = RoomRows.IsEmpty();
+	RoomList->SetVisibility(bEmpty ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	if (EmptyRoomListText)
+		EmptyRoomListText->SetVisibility(bEmpty ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
-void UASJoinRoomWidget::HandlePasswordChanged(const FText& Text)
+void UASJoinRoomWidget::ApplyPresentation()
 {
-	const FString Input = Text.ToString();
-	bool bValid = Input.Len() <= 4;
-	for (const TCHAR Character : Input)
+	const FASJoinRoomPresentation& Data = JoinRoomViewModel->Presentation;
+	for (UASMatchmakingRoomRow* Row : RoomRows) Row->SetSelected(Row->GetResultIndex() == Data.SelectedRoomIndex);
+	if (RoomStatusText) RoomStatusText->SetText(Data.Status);
+	if (CodeStatusText) CodeStatusText->SetText(Data.Status);
+	if (RoomCountText) RoomCountText->SetText(Data.RoomCount);
+	if (EmptyRoomListText) EmptyRoomListText->SetText(Data.EmptyListMessage);
+	if (SelectedRoomText) SelectedRoomText->SetText(Data.SelectedRoomName);
+	if (PasswordTextBox)
 	{
-		bValid &= Character >= TEXT('0') && Character <= TEXT('9');
+		const FString& Password = JoinRoomViewModel->GetPassword();
+		if (PasswordTextBox->GetText().ToString() != Password)
+			PasswordTextBox->SetText(FText::FromString(Password));
+		PasswordTextBox->SetVisibility(Data.bShowPassword ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		PasswordTextBox->SetIsEnabled(Data.bIdle);
 	}
-	if (bValid) LastValidPassword = Input;
-	else PasswordTextBox->SetText(FText::FromString(LastValidPassword));
-}
-
-void UASJoinRoomWidget::HandleSessionJoined(const bool bSuccess, const FString& ErrorMessage)
-{
-	if (!bJoining) return;
-	if (!bSuccess) bJoining = false;
-	UpdateButtons();
-	SetStatus(bSuccess ? TEXT("서버에 연결 중...") : ErrorMessage);
-}
-
-void UASJoinRoomWidget::SetStatus(const FString& Message)
-{
-	if (RoomStatusText) RoomStatusText->SetText(FText::FromString(Message));
-	if (CodeStatusText) CodeStatusText->SetText(FText::FromString(Message));
-	UE_LOG(LogTemp, Log, TEXT("[Session] %s"), *Message);
-}
-
-void UASJoinRoomWidget::UpdateButtons()
-{
-	if (SearchRoomsButton) SearchRoomsButton->SetIsEnabled(!bSearching && !bJoining);
-	if (JoinRoomButton) JoinRoomButton->SetIsEnabled(!bSearching && !bJoining && !AvailableRooms.IsEmpty());
-	if (JoinByCodeButton) JoinByCodeButton->SetIsEnabled(!bSearching && !bJoining && RoomCodeTextBox
-		&& UASSessionSubsystem::IsValidRoomCode(RoomCodeTextBox->GetText().ToString()));
-	if (RoomCodeTextBox) RoomCodeTextBox->SetIsEnabled(!bSearching && !bJoining);
-	if (CodePasswordTextBox) CodePasswordTextBox->SetIsEnabled(!bSearching && !bJoining);
+	if (SearchRoomsButton) SearchRoomsButton->SetIsEnabled(Data.bIdle);
+	if (JoinRoomButton) JoinRoomButton->SetIsEnabled(Data.bCanJoinSelected);
+	if (JoinByCodeButton) JoinByCodeButton->SetIsEnabled(Data.bCanJoinByCode);
+	if (RoomCodeTextBox) RoomCodeTextBox->SetIsEnabled(Data.bIdle);
+	if (CodePasswordTextBox) CodePasswordTextBox->SetIsEnabled(Data.bIdle);
+	if (RoomList) RoomList->SetIsEnabled(Data.bIdle);
+	if (FilterTextBox) FilterTextBox->SetIsEnabled(Data.bIdle);
 }

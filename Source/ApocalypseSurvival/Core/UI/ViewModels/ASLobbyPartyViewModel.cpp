@@ -4,6 +4,7 @@
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/UI/ASPlayerAvatarSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -16,6 +17,7 @@ bool FASLobbyPartyMember::operator==(const FASLobbyPartyMember& Other) const
 bool FASLobbyPartyPresentation::operator==(const FASLobbyPartyPresentation& Other) const
 {
 	return Members == Other.Members && Title.EqualTo(Other.Title) && Status.EqualTo(Other.Status) && ReadyLabel.EqualTo(Other.ReadyLabel)
+		&& RoomCode.EqualTo(Other.RoomCode) && InviteHint.EqualTo(Other.InviteHint) && bCanInvite == Other.bCanInvite
 		&& bReadyEnabled == Other.bReadyEnabled && bStartEnabled == Other.bStartEnabled && bShowStart == Other.bShowStart && bLocalReady == Other.bLocalReady;
 }
 
@@ -26,6 +28,7 @@ void UASLobbyPartyViewModel::Refresh(const AASLobbyGameState* State, const APlay
 	const int32 LocalId = LocalPlayer ? LocalPlayer->GetPlayerId() : INDEX_NONE;
 	UGameInstance* Instance = State && State->GetWorld() ? State->GetWorld()->GetGameInstance() : nullptr;
 	UASPlayerAvatarSubsystem* Avatars = Instance ? Instance->GetSubsystem<UASPlayerAvatarSubsystem>() : nullptr;
+	const UASSessionSubsystem* Sessions = Instance ? Instance->GetSubsystem<UASSessionSubsystem>() : nullptr;
 	if (State) for (const FASLobbyPlayerInfo& Info : State->LobbyPlayers)
 	{
 		FASLobbyPartyMember& Member = Value.Members.AddDefaulted_GetRef();
@@ -48,11 +51,26 @@ void UASLobbyPartyViewModel::Refresh(const AASLobbyGameState* State, const APlay
 		return A.PlayerId < B.PlayerId;
 	});
 	Value.Title = FText::Format(NSLOCTEXT("PartyHUD", "Title", "파티  ·  {0}명"), FText::AsNumber(Value.Members.Num()));
+	if (State && !State->RoomCode.IsEmpty())
+		Value.RoomCode = FText::Format(NSLOCTEXT("Matchmaking", "LobbyRoomCode", "방 코드: {0}"), FText::FromString(State->RoomCode));
+	Value.bCanInvite = State && !State->bGameStarting && Sessions && Sessions->CanInviteFriends();
+	Value.InviteHint = Sessions && Sessions->IsSteamSession()
+		? NSLOCTEXT("Matchmaking", "InviteHint", "Steam 오버레이에서 친구를 방으로 초대합니다. 방이 가득 찼거나 게임 시작 중에는 초대할 수 없습니다.")
+		: NSLOCTEXT("Matchmaking", "InviteRequiresSteam", "Steam 로그인 상태로 실행해야 친구를 초대할 수 있습니다.");
 	Value.bShowStart = Actions.bHost;
 	Value.bReadyEnabled = Actions.bReadyEnabled;
 	Value.bStartEnabled = Actions.bStartEnabled;
 	Value.bLocalReady = Actions.bLocalReady;
 	Value.ReadyLabel = Actions.ReadyLabel;
-	Value.Status = Actions.Status;
+	Value.Status = InviteError.IsEmpty() ? Actions.Status : InviteError;
+	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
+}
+
+void UASLobbyPartyViewModel::InviteFriends(UASSessionSubsystem* Sessions)
+{
+	if (Sessions && Sessions->ShowInviteFriendsUI()) return;
+	InviteError = NSLOCTEXT("Matchmaking", "InviteFailed", "초대 창을 열지 못했습니다. Steam 로그인 및 게임 내 오버레이 설정을 확인해 주세요.");
+	FASLobbyPartyPresentation Value = Presentation;
+	Value.Status = InviteError;
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
 }

@@ -8,8 +8,11 @@
 class UButton;
 class UTextBlock;
 class UEditableTextBox;
+class UScrollBox;
+class UASJoinRoomViewModel;
+class UASMatchmakingRoomRow;
 
-UCLASS(Abstract)
+UCLASS()
 class APOCALYPSESURVIVAL_API UASJoinRoomWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -26,6 +29,8 @@ public:
 	TArray<FASSessionSearchResult> AvailableRooms;
 
 protected:
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Session|MVVM")
+	TObjectPtr<UASJoinRoomViewModel> JoinRoomViewModel;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Session")
@@ -46,28 +51,38 @@ protected:
 	TObjectPtr<UButton> JoinByCodeButton;
 
 private:
+	friend class FASMatchmakingBrowserTest;
 	void EnsureRoomCodeControls();
+	void RefreshRoomList();
+	void ApplyPresentation();
+	void SelectRoom(int32 ResultIndex);
+	UFUNCTION()
+	void HandleFilterChanged(const FText& Text);
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UScrollBox> RoomList;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UEditableTextBox> FilterTextBox;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RoomCountText;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> EmptyRoomListText;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SelectedRoomText;
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UASMatchmakingRoomRow>> RoomRows;
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UEditableTextBox> CodePasswordTextBox;
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> CodeStatusText;
+	UPROPERTY(EditDefaultsOnly, Category = "Matchmaking|Appearance")
+	TSubclassOf<UASMatchmakingRoomRow> RoomRowClass;
+	UPROPERTY(EditDefaultsOnly, Category = "Matchmaking|Appearance")
+	FMargin RoomRowPadding = FMargin(0.f, 0.f, 10.f, 6.f);
 	UFUNCTION()
 	void HandleRoomSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
-	void UpdatePasswordVisibility();
 	UFUNCTION()
 	void HandlePasswordChanged(const FText& Text);
 	UFUNCTION()
 	void HandleRoomCodeChanged(const FText& Text);
-	FString LastValidPassword;
-	FString LastValidRoomCode;
-	UFUNCTION()
-	void HandleSessionsFound(bool bSuccess, const TArray<FASSessionSearchResult>& Results);
-	UFUNCTION()
-	void HandleSessionJoined(bool bSuccess, const FString& ErrorMessage);
-	void SetStatus(const FString& Message);
-	void UpdateButtons();
-	bool bSearching = false;
-	bool bJoining = false;
-	UPROPERTY(Transient)
-	TObjectPtr<UASSessionSubsystem> SessionSubsystem;
+	bool bUpdatingRoomCombo = false;
 };

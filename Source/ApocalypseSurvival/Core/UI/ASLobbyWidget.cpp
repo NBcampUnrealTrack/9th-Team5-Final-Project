@@ -5,6 +5,8 @@
 #include "Components/TextBlock.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/ScrollBox.h"
+#include "Components/ScrollBoxSlot.h"
 #include "Blueprint/WidgetTree.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Engine/World.h"
@@ -12,17 +14,26 @@
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
+#include "Core/UI/ASLobbyPartyHUDWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Core/UI/ViewModels/ASLobbyViewModel.h"
 #include "Engine/LocalPlayer.h"
 #include "Modules/Persistence/ASPlayerProfileComponent.h"
+#include "TimerManager.h"
 
 void UASLobbyWidget::NativeConstruct()
 {
-	if (!LobbyViewModel) LobbyViewModel = NewObject<UASLobbyViewModel>(this);
+	if (!PlayerList && !LobbyViewModel) LobbyViewModel = NewObject<UASLobbyViewModel>(this);
 	Super::NativeConstruct();
+	if (PlayerList)
+	{
+		if (!PartyViewModel) PartyViewModel = NewObject<UASLobbyPartyViewModel>(this);
+		PartyViewModel->AddFieldValueChangedDelegate(UASLobbyPartyViewModel::FFieldNotificationClassDescriptor::Presentation,
+			INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { ApplyPartyPresentation(); }));
+	}
 	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) SetIsFocusable(true);
-	if (!RoomCodeText)
+	if (!PlayerList && !RoomCodeText)
 	{
 		if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(GetRootWidget()))
 		{
@@ -37,7 +48,7 @@ void UASLobbyWidget::NativeConstruct()
 			CodeSlot->SetZOrder(10);
 		}
 	}
-	if (!InviteFriendsButton)
+	if (!PlayerList && !InviteFriendsButton)
 	{
 		if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(GetRootWidget()))
 		{
@@ -55,13 +66,19 @@ void UASLobbyWidget::NativeConstruct()
 		}
 	}
 	if (InviteFriendsButton) InviteFriendsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::InviteFriends);
-	if (GetWorld()) GetWorld()->GameStateSetEvent.AddUObject(this, &ThisClass::HandleGameStateSet);
+	if (UWorld* World = GetWorld())
+	{
+		World->GameStateSetEvent.AddUObject(this, &ThisClass::HandleGameStateSet);
+		// The Steam portrait or its replicated player ID can arrive after the room snapshot.
+		if (PartyViewModel) World->GetTimerManager().SetTimer(PlayerListRefreshTimer, this, &ThisClass::RefreshPlayerList, .25f, true);
+	}
 	HandleGameStateSet(GetLobbyState());
 	if (ReadyButton) ReadyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleReady);
 	if (StartGameButton) StartGameButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestStartGame);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
 	BindLocalProfile();
 	HandleLobbyUpdated();
+	if (PartyViewModel) ApplyPartyPresentation();
 }
 
 void UASLobbyWidget::CloseMatchmaking()
@@ -81,9 +98,15 @@ FReply UASLobbyWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEven
 void UASLobbyWidget::NativeDestruct()
 {
 	if (LeaveConfirmation) LeaveConfirmation->RemoveFromParent();
-	if (GetWorld()) GetWorld()->GameStateSetEvent.RemoveAll(this);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PlayerListRefreshTimer);
+		World->GameStateSetEvent.RemoveAll(this);
+	}
 	if (BoundState) BoundState->OnLobbyStateChanged.RemoveDynamic(this, &ThisClass::HandleLobbyUpdated);
 	if (BoundProfile) BoundProfile->OnProfileChanged.RemoveDynamic(this, &ThisClass::HandleLobbyUpdated);
+	BoundProfile = nullptr;
+	if (PartyViewModel) PartyViewModel->RemoveAllFieldValueChangedDelegates(this);
 	if (ReadyButton) ReadyButton->OnClicked.RemoveDynamic(this, &ThisClass::ToggleReady);
 	if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &ThisClass::RequestStartGame);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.RemoveDynamic(this, &ThisClass::LeaveRoom);
@@ -95,7 +118,7 @@ void UASLobbyWidget::NativeTick(const FGeometry& MyGeometry, const float InDelta
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	BindLocalProfile();
-	if (!InviteFriendsButton) return;
+	if (PartyViewModel || !InviteFriendsButton) return;
 	const UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	const AASLobbyGameState* State = GetLobbyState();
 	InviteFriendsButton->SetIsEnabled(Sessions && Sessions->CanInviteFriends() && State && !State->bGameStarting);
@@ -107,6 +130,11 @@ void UASLobbyWidget::NativeTick(const FGeometry& MyGeometry, const float InDelta
 void UASLobbyWidget::InviteFriends()
 {
 	UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+	if (PartyViewModel)
+	{
+		PartyViewModel->InviteFriends(Sessions);
+		return;
+	}
 	if ((!Sessions || !Sessions->ShowInviteFriendsUI()) && LobbyStatusText)
 	{
 		LobbyStatusText->SetText(FText::FromString(TEXT("초대 창을 열지 못했습니다. Steam 로그인 및 게임 내 오버레이 설정을 확인해 주세요.")));
@@ -157,8 +185,11 @@ void UASLobbyWidget::LeaveRoom()
 	ULocalPlayer* Local = GetOwningLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
-	LeaveConfirmation = CreateWidget<UASLeaveRoomConfirmationWidget>(GetOwningPlayer());
+	const auto Class = UASLeaveRoomConfirmationWidget::GetConfiguredClass();
+	if (!Class) return;
+	LeaveConfirmation = CreateWidget<UASLeaveRoomConfirmationWidget>(GetOwningPlayer(), Class);
 	if (!LeaveConfirmation) return;
+	LeaveConfirmation->SetMessage(NSLOCTEXT("Matchmaking", "ConfirmLeaveRoom", "방을 나가고 방 참가·생성 화면으로 돌아가시겠습니까?"));
 	LeaveConfirmation->SetReturnFocusWidget(this);
 	LeaveConfirmation->OnConfirmed.BindUObject(this, &ThisClass::ConfirmLeaveRoom);
 	UI->ShowScreen(TEXT("LeaveRoomConfirmation"), LeaveConfirmation, 200);
@@ -173,7 +204,7 @@ void UASLobbyWidget::ConfirmLeaveRoom()
 		if (UASSessionSubsystem* Sessions = Instance->GetSubsystem<UASSessionSubsystem>())
 		{
 			if (LeaveRoomButton) LeaveRoomButton->SetIsEnabled(false);
-			Sessions->LeaveRoom();
+			Sessions->LeaveRoomForMatchmaking();
 		}
 	}
 }
@@ -191,6 +222,13 @@ void UASLobbyWidget::BindLocalProfile()
 
 void UASLobbyWidget::HandleLobbyUpdated()
 {
+	if (PartyViewModel)
+	{
+		PartyViewModel->ClearInviteError();
+		RefreshPlayerList();
+		OnLobbyUpdated();
+		return;
+	}
 	const AASLobbyGameState* State = GetLobbyState();
 	const auto* Player = GetOwningPlayer();
 	const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
@@ -214,4 +252,47 @@ void UASLobbyWidget::HandleLobbyUpdated()
 		if (LobbyStatusText) LobbyStatusText->SetText(LobbyViewModel->GetLobbyStatusText());
 	}
 	OnLobbyUpdated();
+}
+
+void UASLobbyWidget::RefreshPlayerList()
+{
+	if (!PartyViewModel) return;
+	const APlayerController* Player = GetOwningPlayer();
+	const UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+	PartyViewModel->Refresh(BoundState, Player ? Player->PlayerState.Get() : nullptr,
+		Sessions && Sessions->HasActiveRoom() && !Sessions->IsLeavingRoom(),
+		BoundProfile && BoundProfile->GetModuleSyncState() == EASModuleLoadoutSyncState::Applied);
+}
+
+void UASLobbyWidget::ApplyPartyPresentation()
+{
+	const FASLobbyPartyPresentation& Data = PartyViewModel->Presentation;
+	if (RoomCodeText) RoomCodeText->SetText(Data.RoomCode);
+	if (LobbyStatusText) LobbyStatusText->SetText(Data.Status);
+	if (ReadyButtonLabel) ReadyButtonLabel->SetText(Data.ReadyLabel);
+	if (ReadyButton) ReadyButton->SetIsEnabled(Data.bReadyEnabled);
+	if (StartGameButton)
+	{
+		StartGameButton->SetIsEnabled(Data.bStartEnabled);
+		StartGameButton->SetVisibility(Data.bShowStart ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (InviteFriendsButton)
+	{
+		InviteFriendsButton->SetIsEnabled(Data.bCanInvite);
+		InviteFriendsButton->SetToolTipText(Data.InviteHint);
+	}
+	const auto& Members = Data.Members;
+	while (PlayerList->GetChildrenCount() > Members.Num())
+		PlayerList->RemoveChildAt(PlayerList->GetChildrenCount() - 1);
+	for (int32 Index = 0; Index < Members.Num(); ++Index)
+	{
+		UASLobbyPartyMemberWidget* Row = Cast<UASLobbyPartyMemberWidget>(PlayerList->GetChildAt(Index));
+		if (!Row)
+		{
+			Row = PlayerRowClass ? CreateWidget<UASLobbyPartyMemberWidget>(this, PlayerRowClass) : nullptr;
+			if (!Row) return;
+			CastChecked<UScrollBoxSlot>(PlayerList->AddChild(Row))->SetPadding(PlayerRowPadding);
+		}
+		Row->SetMember(Members[Index]);
+	}
 }

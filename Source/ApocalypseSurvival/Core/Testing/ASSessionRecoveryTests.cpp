@@ -4,8 +4,10 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Characters/Player/Data/ASCharacterRoster.h"
+#include "Core/Framework/ASGameInstance.h"
 #include "Core/Framework/ASLobbyGameMode.h"
 #include "Core/Framework/ASSessionSubsystem.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -117,6 +119,63 @@ bool FASJoinCancellationTest::RunTest(const FString& Parameters)
 	Instance->Shutdown();
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASPrivateLobbyReturnTest,
+	"ApocalypseSurvival.Session.ReturnToPrivateLobby",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASPrivateLobbyReturnTest::RunTest(const FString& Parameters)
+{
+	const FString LobbyMap = GetDefault<UASFrontendSettings>()->PrivateLobbyMap.ToSoftObjectPath().GetLongPackageName();
+	enum class ELeaveScenario { InGame, HostDisconnected, Matchmaking };
+	for (const ELeaveScenario Scenario : {ELeaveScenario::InGame, ELeaveScenario::HostDisconnected, ELeaveScenario::Matchmaking})
+	{
+		UASGameInstance* Instance = NewObject<UASGameInstance>(GEngine);
+		Instance->InitializeStandalone();
+		UWorld* World = Instance->GetWorld();
+		UASSessionSubsystem* Sessions = Instance->GetSubsystem<UASSessionSubsystem>();
+		if (!TestNotNull(TEXT("Test world"), World) || !TestNotNull(TEXT("Session subsystem"), Sessions))
+		{
+			Instance->Shutdown();
+			return false;
+		}
+
+		FWorldContext* Context = GEngine->GetWorldContextFromWorld(World);
+		if (TestFalse(TEXT("The test must not close an active room"), Sessions->HasActiveRoom()))
+		{
+			if (Scenario == ELeaveScenario::HostDisconnected)
+			{
+				// Emulate a client world without opening a network connection.
+				World->NextURL = TEXT("127.0.0.1");
+				World->NextTravelType = TRAVEL_Absolute;
+				TestEqual(TEXT("Client world mode"), World->GetNetMode(), NM_Client);
+				Sessions->HandleNetworkFailure(World, nullptr, ENetworkFailure::ConnectionLost, FString());
+				if (UOnlineSession* Online = Instance->GetOnlineSession(); TestNotNull(TEXT("Engine online session"), Online))
+				{
+					Online->HandleDisconnect(World, nullptr);
+					TestTrue(TEXT("The engine must not queue default map travel during recovery"), Context->TravelURL.IsEmpty());
+				}
+			}
+			else if (Scenario == ELeaveScenario::Matchmaking)
+			{
+				Sessions->LeaveRoomForMatchmaking();
+				Sessions->LeaveRoom();
+			}
+			else Sessions->LeaveRoomForPrivateLobby();
+
+			Instance->GetTimerManager().Tick(0.01f);
+			TestEqual(TEXT("Cleanup queues travel to the private lobby"), Context->TravelURL, LobbyMap);
+			TestEqual(TEXT("Leaving the matchmaking room requests the browser after travel"),
+				Sessions->bReopenMatchmaking, Scenario == ELeaveScenario::Matchmaking);
+			TestEqual(TEXT("Return travel does not inherit network options"), Context->TravelType, static_cast<uint8>(TRAVEL_Absolute));
+		}
+
+		Instance->Shutdown();
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+	}
 	return true;
 }
 

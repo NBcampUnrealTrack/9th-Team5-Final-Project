@@ -83,10 +83,8 @@ void AASLobbyPlayerController::OpenMatchmaking()
 	if (!UI) return;
 	const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	const bool bInRoom = Sessions && Sessions->HasActiveRoom();
-	TSubclassOf<UUserWidget> Class = bInRoom ? LobbyWidgetClass : nullptr;
 	const auto* Settings = GetDefault<UASFrontendSettings>();
-	if (!Class) Class = (bInRoom ? Settings->RoomLobbyWidgetClass : Settings->RoomBrowserWidgetClass).LoadSynchronous();
-	ShowMatchmakingWindow(Class);
+	ShowMatchmakingWindow((bInRoom ? Settings->RoomLobbyWidgetClass : Settings->RoomBrowserWidgetClass).LoadSynchronous());
 }
 
 void AASLobbyPlayerController::ShowMatchmakingWindow(TSubclassOf<UUserWidget> ContentClass)
