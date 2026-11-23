@@ -75,6 +75,9 @@ void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		Settings = Cast<UASLocalSettingsSaveGame>(UGameplayStatics::LoadGameFromSlot(GetSaveSlot(), 0));
 	}
 	if (!Settings) Settings = NewObject<UASLocalSettingsSaveGame>(this);
+	FKey LegacyEncyclopediaKey;
+	if (Settings->KeyOverrides.RemoveAndCopyValue(TEXT("Menu.ToggleCodex"), LegacyEncyclopediaKey))
+		Settings->KeyOverrides.FindOrAdd(MenuShortcutId(EASMenuShortcut::ToggleEncyclopedia), LegacyEncyclopediaKey);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandleMapLoaded);
 	OriginalDisplayGamma = GEngine ? GEngine->DisplayGamma : DefaultDisplayGamma;
 	OriginalUnfocusedVolume = FApp::GetUnfocusedVolumeMultiplier();

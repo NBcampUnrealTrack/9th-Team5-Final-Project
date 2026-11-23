@@ -19,6 +19,8 @@
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/UI/ASInGameMenuWidget.h"
+#include "Core/Encyclopedia/ASEncyclopediaDiscoverySubsystem.h"
+#include "Core/Encyclopedia/ASEncyclopediaWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "InputCoreTypes.h"
 #include "Engine/Engine.h"
@@ -278,6 +280,24 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 #endif
 	if (bBossIntroInputBlocked) return true;
+	if (ULocalPlayer* Local = GetLocalPlayer(); Local && IsLocalController() && IsMenuShortcutKey(EASMenuShortcut::ToggleEncyclopedia, Params.Key))
+	{
+		if (Params.Event == IE_Pressed && !IsResultPhase())
+		{
+			auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>();
+			if (UI && !UI->HasOpenScreens())
+			{
+				const auto Class = GetDefault<UASFrontendSettings>()->EncyclopediaWidgetClass.LoadSynchronous();
+				if (Class)
+				{
+					ResetGameplayInputForMenu();
+					FlushPressedKeys();
+					UI->OpenScreen(UASEncyclopediaWidget::ScreenName, Class);
+				}
+			}
+		}
+		return true;
+	}
 	if (IsLocalController() && IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Params.Key))
 	{
 		if (Params.Event == IE_Pressed) ToggleQuestJournal();
@@ -689,6 +709,11 @@ void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName Re
 
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
+	if (const ULocalPlayer* Local = GetLocalPlayer(); Local && IsValid(GetPawn()) && !IsInState(NAME_Spectating))
+	{
+		if (auto* Discoveries = Local->GetSubsystem<UASEncyclopediaDiscoverySubsystem>())
+			Discoveries->UpdateEncounters(*GetPawn(), DeltaTime);
+	}
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
 #if !UE_BUILD_SHIPPING
