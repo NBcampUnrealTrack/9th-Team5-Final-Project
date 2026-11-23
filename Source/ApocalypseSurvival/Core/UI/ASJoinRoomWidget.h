@@ -8,8 +8,10 @@
 class UButton;
 class UTextBlock;
 class UEditableTextBox;
+class UScrollBox;
+class UASMatchmakingRoomRow;
 
-UCLASS(Abstract)
+UCLASS()
 class APOCALYPSESURVIVAL_API UASJoinRoomWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -26,6 +28,7 @@ public:
 	TArray<FASSessionSearchResult> AvailableRooms;
 
 protected:
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Session")
@@ -46,7 +49,26 @@ protected:
 	TObjectPtr<UButton> JoinByCodeButton;
 
 private:
+	friend class FASMatchmakingBrowserTest;
 	void EnsureRoomCodeControls();
+	void RefreshRoomList();
+	void SelectRoom(int32 ResultIndex);
+	const FASSessionSearchResult* GetSelectedRoom() const;
+	UFUNCTION()
+	void HandleFilterChanged(const FText& Text);
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> RoomList;
+	UPROPERTY(Transient)
+	TObjectPtr<UEditableTextBox> FilterTextBox;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> RoomCountText;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> EmptyRoomListText;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SelectedRoomText;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UASMatchmakingRoomRow>> RoomRows;
+	int32 SelectedRoomIndex = INDEX_NONE;
 	UPROPERTY(Transient)
 	TObjectPtr<UEditableTextBox> CodePasswordTextBox;
 	UPROPERTY(Transient)
@@ -67,6 +89,7 @@ private:
 	void SetStatus(const FString& Message);
 	void UpdateButtons();
 	bool bSearching = false;
+	bool bSearchFailed = false;
 	bool bJoining = false;
 	UPROPERTY(Transient)
 	TObjectPtr<UASSessionSubsystem> SessionSubsystem;

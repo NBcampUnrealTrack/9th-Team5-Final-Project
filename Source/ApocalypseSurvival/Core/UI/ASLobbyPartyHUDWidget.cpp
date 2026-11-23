@@ -1,14 +1,22 @@
 #include "Core/UI/ASLobbyPartyHUDWidget.h"
 #include "Core/Settings/ASFrontendSettings.h"
 
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASSessionSubsystem.h"
+#include "Core/UI/ASMatchmakingStyle.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -16,7 +24,72 @@
 #include "GameFramework/PlayerState.h"
 #include "Items/UI/ASMenuStyle.h"
 #include "Modules/Persistence/ASPlayerProfileComponent.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "TimerManager.h"
+
+void UASLobbyPartyMemberWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	if (WidgetTree->RootWidget) return;
+
+	using namespace ASMatchmakingStyle;
+	LocalNameColor = Accent;
+	OtherNameColor = BodyText;
+	ReadyTextColor = FLinearColor(.018f, .064f, .042f);
+	WaitingTextColor = SecondaryText;
+
+	UBorder* Card = WidgetTree->ConstructWidget<UBorder>();
+	Card->SetBrush(FSlateRoundedBoxBrush(FLinearColor(.064f, .080f, .095f), 6.f, ControlBorder, 1.f));
+	Card->SetPadding(FMargin(14.f, 10.f));
+	WidgetTree->RootWidget = Card;
+	UHorizontalBox* Layout = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Card->SetContent(Layout);
+
+	USizeBox* PortraitSize = WidgetTree->ConstructWidget<USizeBox>();
+	PortraitSize->SetWidthOverride(56.f);
+	PortraitSize->SetHeightOverride(56.f);
+	Layout->AddChildToHorizontalBox(PortraitSize)->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+	UBorder* PortraitFrame = WidgetTree->ConstructWidget<UBorder>();
+	PortraitFrame->SetBrushColor(WindowBackground);
+	PortraitFrame->SetPadding(FMargin(2.f));
+	PortraitSize->SetContent(PortraitFrame);
+	UOverlay* Portrait = WidgetTree->ConstructWidget<UOverlay>();
+	PortraitFrame->SetContent(Portrait);
+	ProfileImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ProfileImage"));
+	UOverlaySlot* ImageSlot = Portrait->AddChildToOverlay(ProfileImage);
+	ImageSlot->SetHorizontalAlignment(HAlign_Fill);
+	ImageSlot->SetVerticalAlignment(VAlign_Fill);
+	ProfileFallback = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ProfileFallback"));
+	ASMenuStyle::StyleText(ProfileFallback, 26, Accent, true);
+	UOverlaySlot* InitialSlot = Portrait->AddChildToOverlay(ProfileFallback);
+	InitialSlot->SetHorizontalAlignment(HAlign_Center);
+	InitialSlot->SetVerticalAlignment(VAlign_Center);
+
+	PlayerNameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PlayerNameText"));
+	ASMenuStyle::StyleText(PlayerNameText, 25, BodyText, true);
+	PlayerNameText->SetClipping(EWidgetClipping::ClipToBounds);
+	PlayerNameText->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	UHorizontalBoxSlot* NameSlot = Layout->AddChildToHorizontalBox(PlayerNameText);
+	NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	NameSlot->SetVerticalAlignment(VAlign_Center);
+	NameSlot->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+
+	ReadyBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ReadyBadge"));
+	ReadyBadge->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White, 6.f));
+	ReadyBadge->SetPadding(FMargin(12.f, 6.f));
+	Layout->AddChildToHorizontalBox(ReadyBadge)->SetVerticalAlignment(VAlign_Center);
+	UHorizontalBox* BadgeLayout = WidgetTree->ConstructWidget<UHorizontalBox>();
+	ReadyBadge->SetContent(BadgeLayout);
+	ReadyCheck = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ReadyCheck"));
+	ReadyCheck->SetText(FText::FromString(TEXT("✓")));
+	ASMenuStyle::StyleText(ReadyCheck, 21, ReadyTextColor, true);
+	UHorizontalBoxSlot* CheckSlot = BadgeLayout->AddChildToHorizontalBox(ReadyCheck);
+	CheckSlot->SetVerticalAlignment(VAlign_Center);
+	CheckSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+	ReadyStateText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ReadyStateText"));
+	ASMenuStyle::StyleText(ReadyStateText, 21, WaitingTextColor, true);
+	BadgeLayout->AddChildToHorizontalBox(ReadyStateText)->SetVerticalAlignment(VAlign_Center);
+}
 
 void UASLobbyPartyMemberWidget::SetMember(const FASLobbyPartyMember& Member)
 {
@@ -42,6 +115,8 @@ void UASLobbyPartyMemberWidget::SetMember(const FASLobbyPartyMember& Member)
 		ReadyStateText->SetText(Member.bReady ? NSLOCTEXT("PartyHUD", "MemberReady", "준비 완료") : NSLOCTEXT("PartyHUD", "MemberWaiting", "준비 전"));
 		ReadyStateText->SetColorAndOpacity(Member.bReady ? ReadyTextColor : WaitingTextColor);
 	}
+	if (ReadyBadge)
+		ReadyBadge->SetBrushColor(Member.bReady ? FLinearColor(.32f, .80f, .54f) : ASMatchmakingStyle::WindowBackground);
 	// Shade only the portrait (including its fallback), keeping the check above it at full brightness.
 	if (ReadyShade) ReadyShade->SetVisibility(Member.bReady ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (ReadyCheck) ReadyCheck->SetVisibility(Member.bReady ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

@@ -52,6 +52,8 @@ class APOCALYPSESURVIVAL_API UASSessionSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	static constexpr int32 MaxRoomPlayers = 3;
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
@@ -90,6 +92,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void LeaveRoom();
 	void LeaveRoomForPrivateLobby();
+	void LeaveRoomForMatchmaking();
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void CancelJoin();
 	void ReturnToMenuWithError(const FText& Message);
@@ -130,6 +133,7 @@ private:
 	friend class FASSteamSessionSettingsTest;
 	friend class FASSteamInviteValidationTest;
 	friend class FASRoomCodeTest;
+	friend class FASRoomCapacityTest;
 	void StartSessionSearch(const FUniqueNetIdRepl& UserId, int32 MaxResults);
 	static FOnlineSessionSettings MakeSessionSettings(bool bSteam, int32 PublicConnections, const FString& RoomName, const FString& RoomCode, bool bRequiresPassword);
 	static void ConfigureSearch(FOnlineSessionSearch& Search, bool bSteam, int32 MaxResults);
@@ -160,6 +164,7 @@ private:
 	FString PendingJoinPassword;
 	bool bLeavingRoom = false;
 	bool bReturnToPrivateLobby = false;
+	bool bReopenMatchmaking = false;
 	bool bJoiningSession = false;
 	bool bCreatingSession = false;
 	bool bDestroyingSession = false;

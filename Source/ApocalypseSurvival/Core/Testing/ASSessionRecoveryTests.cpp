@@ -129,7 +129,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASPrivateLobbyReturnTest,
 bool FASPrivateLobbyReturnTest::RunTest(const FString& Parameters)
 {
 	const FString LobbyMap = GetDefault<UASFrontendSettings>()->PrivateLobbyMap.ToSoftObjectPath().GetLongPackageName();
-	for (const bool bHostDisconnected : {false, true})
+	enum class ELeaveScenario { InGame, HostDisconnected, Matchmaking };
+	for (const ELeaveScenario Scenario : {ELeaveScenario::InGame, ELeaveScenario::HostDisconnected, ELeaveScenario::Matchmaking})
 	{
 		UASGameInstance* Instance = NewObject<UASGameInstance>(GEngine);
 		Instance->InitializeStandalone();
@@ -144,7 +145,7 @@ bool FASPrivateLobbyReturnTest::RunTest(const FString& Parameters)
 		FWorldContext* Context = GEngine->GetWorldContextFromWorld(World);
 		if (TestFalse(TEXT("The test must not close an active room"), Sessions->HasActiveRoom()))
 		{
-			if (bHostDisconnected)
+			if (Scenario == ELeaveScenario::HostDisconnected)
 			{
 				// Emulate a client world without opening a network connection.
 				World->NextURL = TEXT("127.0.0.1");
@@ -157,11 +158,17 @@ bool FASPrivateLobbyReturnTest::RunTest(const FString& Parameters)
 					TestTrue(TEXT("The engine must not queue default map travel during recovery"), Context->TravelURL.IsEmpty());
 				}
 			}
+			else if (Scenario == ELeaveScenario::Matchmaking)
+			{
+				Sessions->LeaveRoomForMatchmaking();
+				Sessions->LeaveRoom();
+			}
 			else Sessions->LeaveRoomForPrivateLobby();
 
 			Instance->GetTimerManager().Tick(0.01f);
-			TestEqual(bHostDisconnected ? TEXT("Host disconnected destination") : TEXT("In-game leave destination"),
-				Context->TravelURL, LobbyMap);
+			TestEqual(TEXT("Cleanup queues travel to the private lobby"), Context->TravelURL, LobbyMap);
+			TestEqual(TEXT("Leaving the matchmaking room requests the browser after travel"),
+				Sessions->bReopenMatchmaking, Scenario == ELeaveScenario::Matchmaking);
 			TestEqual(TEXT("Return travel does not inherit network options"), Context->TravelType, static_cast<uint8>(TRAVEL_Absolute));
 		}
 

@@ -6,6 +6,7 @@
 #include "ASLobbyPartyHUDWidget.generated.h"
 
 class UButton;
+class UBorder;
 class UImage;
 class UTextBlock;
 class UPanelWidget;
@@ -19,6 +20,7 @@ class APOCALYPSESURVIVAL_API UASLobbyPartyMemberWidget : public UUserWidget
 public:
 	void SetMember(const FASLobbyPartyMember& Member);
 protected:
+	virtual void NativeOnInitialized() override;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor LocalNameColor = FLinearColor(.66f,.53f,.28f);
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor OtherNameColor = FLinearColor(.83f,.82f,.75f);
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor ReadyTextColor = FLinearColor(.66f,.53f,.28f);
@@ -29,6 +31,8 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ReadyStateText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> ReadyShade;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ReadyCheck;
+private:
+	UPROPERTY(Transient) TObjectPtr<UBorder> ReadyBadge;
 };
 
 /** Compact room controls shown after the player minimizes matchmaking. */

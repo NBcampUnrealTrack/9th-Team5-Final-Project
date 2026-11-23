@@ -1,4 +1,5 @@
 #include "Core/Framework/ASSessionSubsystem.h"
+#include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Settings/ASFrontendSettings.h"
@@ -115,23 +116,18 @@ bool UASSessionSubsystem::IsSessionServiceReady() const
 
 FText UASSessionSubsystem::GetConnectionStatusText() const
 {
-	if (!IsSteamSession() && GetWorld() && GetWorld()->WorldType == EWorldType::PIE)
-	{
-		return FText::FromString(TEXT("에디터 내부 플레이는 LAN 모드입니다. Steam 테스트는 독립 실행형 게임으로 실행해 주세요."));
-	}
-	if (!IsSteamSession() && !FParse::Param(FCommandLine::Get(), TEXT("nosteam")))
-	{
-		return FText::FromString(TEXT("Steam 초기화 실패: Steam 로그인 및 게임 실행 방식을 확인해 주세요. 로그의 LogSteamShared 오류를 확인해 주세요."));
-	}
-	if (!IsSessionServiceReady()) return FText::FromString(TEXT("Steam 연결 실패: Steam에 로그인한 후 게임을 다시 실행해 주세요."));
-	return FText::FromString(IsSteamSession() ? TEXT("Steam 온라인 · 친구 초대 사용 가능") : TEXT("LAN 테스트 모드 · Steam 초대 사용 불가"));
+	if (!IsSessionServiceReady())
+		return NSLOCTEXT("Matchmaking", "Offline", "온라인 서비스에 연결할 수 없습니다. Steam에 로그인한 뒤 게임을 다시 실행해 주세요.");
+	return IsSteamSession()
+		? NSLOCTEXT("Matchmaking", "Online", "공개 방에 참가하거나 새 방을 만들어 친구를 초대할 수 있습니다.")
+		: NSLOCTEXT("Matchmaking", "LocalNetwork", "Steam에 연결되어 있지 않습니다. 같은 네트워크의 방만 이용할 수 있습니다.");
 }
 
 FOnlineSessionSettings UASSessionSubsystem::MakeSessionSettings(const bool bSteam, const int32 PublicConnections,
 	const FString& RoomName, const FString& RoomCode, const bool bRequiresPassword)
 {
 	FOnlineSessionSettings Settings;
-	Settings.NumPublicConnections = FMath::Clamp(PublicConnections, 2, 250);
+	Settings.NumPublicConnections = FMath::Clamp(PublicConnections, 2, MaxRoomPlayers);
 	Settings.bIsLANMatch = !bSteam;
 	Settings.bIsDedicated = false;
 	Settings.bShouldAdvertise = true;
@@ -517,6 +513,13 @@ void UASSessionSubsystem::LeaveRoomForPrivateLobby()
 	BeginLeavingRoom(FText::GetEmpty(), true);
 }
 
+void UASSessionSubsystem::LeaveRoomForMatchmaking()
+{
+	if (bLeavingRoom || !GetWorld()) return;
+	bReopenMatchmaking = true;
+	LeaveRoomForPrivateLobby();
+}
+
 void UASSessionSubsystem::CancelJoin()
 {
 	if (bJoiningSession || !PendingRoomCode.IsEmpty()) ReturnToMenuWithError(FText::FromString(TEXT("방 참가를 취소했습니다.")));
@@ -835,6 +838,13 @@ void UASSessionSubsystem::HandleMapLoaded(UWorld* World)
 	{
 		bLeavingRoom = false;
 		bReturnToPrivateLobby = false;
+		const bool bShowBrowser = bReopenMatchmaking;
+		bReopenMatchmaking = false;
+		if (bShowBrowser && AASPrivateLobbyGameMode::IsPrivateLobby(World))
+		{
+			if (AASLobbyPlayerController* Player = Cast<AASLobbyPlayerController>(World->GetFirstPlayerController()))
+				Player->OpenMatchmaking();
+		}
 	}
 }
 

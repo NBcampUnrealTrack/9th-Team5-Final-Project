@@ -35,21 +35,23 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Session")
 	void OnHostRoomFailed(const FText& Message);
 
-	UPROPERTY(EditDefaultsOnly, Category = "Session", meta = (ClampMin = "2"))
-	int32 PublicConnections = 4;
+	UPROPERTY(EditDefaultsOnly, Category = "Session", meta = (ClampMin = "2", ClampMax = "3"))
+	int32 PublicConnections = 3;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Session")
 	FString LobbyMapPath;
+	int32 GetRoomCapacity() const;
+	virtual void FailHosting(const FText& Message);
 
 private:
 	void SearchActiveJoinRoom();
+	void SetConnectionNotice(const FText& Notice);
 	FTimerHandle JoinRoomSearchTimer;
 	UFUNCTION()
 	void HandleSessionCreated(bool bSuccess);
 	UFUNCTION()
 	void HandleSessionJoined(bool bSuccess, const FString& ErrorMessage);
 
-	void FailHosting(const FText& Message);
 	UFUNCTION()
 	void ValidateRoomInput();
 	TWeakObjectPtr<UUserWidget> CreateRoomPanel;

@@ -5,12 +5,14 @@
 #include "ASLobbyWidget.generated.h"
 
 class UButton;
+class UScrollBox;
 class UTextBlock;
 class UASLeaveRoomConfirmationWidget;
+class UASLobbyPartyViewModel;
 class UASLobbyViewModel;
 class UASPlayerProfileComponent;
 
-UCLASS(Abstract)
+UCLASS()
 class APOCALYPSESURVIVAL_API UASLobbyWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -33,6 +35,7 @@ public:
 protected:
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Lobby|MVVM")
 	TObjectPtr<UASLobbyViewModel> LobbyViewModel;
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
@@ -55,6 +58,8 @@ protected:
 	TObjectPtr<UTextBlock> RoomCodeText;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ReadyButtonLabel;
 	void ConfirmLeaveRoom();
 	UPROPERTY(Transient)
 	TObjectPtr<UASLeaveRoomConfirmationWidget> LeaveConfirmation;
@@ -62,6 +67,10 @@ private:
 	void HandleLobbyUpdated();
 	void HandleGameStateSet(AGameStateBase* State);
 	void BindLocalProfile();
+	void RefreshPlayerList();
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> PlayerList;
+	UPROPERTY(Transient) TObjectPtr<UASLobbyPartyViewModel> PartyViewModel;
+	FTimerHandle PlayerListRefreshTimer;
 	UPROPERTY(Transient) TObjectPtr<UASPlayerProfileComponent> BoundProfile;
 	UPROPERTY(Transient)
 	TObjectPtr<AASLobbyGameState> BoundState;

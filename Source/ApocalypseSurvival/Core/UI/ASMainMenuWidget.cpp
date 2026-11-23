@@ -65,12 +65,11 @@ void UASMainMenuWidget::NativeConstruct()
 	{
 		SessionSubsystem->OnSessionCreated.AddUniqueDynamic(this, &ThisClass::HandleSessionCreated);
 		SessionSubsystem->OnSessionJoined.AddUniqueDynamic(this, &ThisClass::HandleSessionJoined);
-		if (ConnectionStatusText)
-		{
-			ConnectionStatusText->SetText(SessionSubsystem->ReturnToMenuMessage.IsEmpty()
-				? SessionSubsystem->GetConnectionStatusText() : SessionSubsystem->ReturnToMenuMessage);
-			SessionSubsystem->ReturnToMenuMessage = FText::GetEmpty();
-		}
+		FText Notice = SessionSubsystem->ReturnToMenuMessage;
+		if (Notice.IsEmpty() && !(SessionSubsystem->IsSteamSession() && SessionSubsystem->IsSessionServiceReady()))
+			Notice = SessionSubsystem->GetConnectionStatusText();
+		SetConnectionNotice(Notice);
+		if (ConnectionStatusText) SessionSubsystem->ReturnToMenuMessage = FText::GetEmpty();
 	}
 	SearchActiveJoinRoom();
 }
@@ -99,6 +98,11 @@ void UASMainMenuWidget::SearchActiveJoinRoom()
 		UASJoinRoomWidget* JoinPanel = ScreenSwitcher ? Cast<UASJoinRoomWidget>(ScreenSwitcher->GetActiveWidget()) : nullptr;
 		if (JoinPanel) JoinPanel->SearchRooms();
 	}));
+}
+
+int32 UASMainMenuWidget::GetRoomCapacity() const
+{
+	return FMath::Clamp(PublicConnections, 2, UASSessionSubsystem::MaxRoomPlayers);
 }
 
 void UASMainMenuWidget::HostRoom(const FString& RoomName, const bool bUsePassword, const FString& Password)
@@ -131,13 +135,13 @@ void UASMainMenuWidget::HostRoom(const FString& RoomName, const bool bUsePasswor
 
 	if (!SessionSubsystem || (LobbyMapPath.IsEmpty() && GetDefault<UASFrontendSettings>()->LobbyMap.IsNull()))
 	{
-		FailHosting(FText::FromString(TEXT("세션 또는 로비 맵 설정을 확인해 주세요.")));
+		FailHosting(NSLOCTEXT("Matchmaking", "RoomUnavailable", "지금은 방을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."));
 		return;
 	}
 
-	if (ConnectionStatusText) ConnectionStatusText->SetText(FText::GetEmpty());
 	bIsHosting = true;
-	SessionSubsystem->CreateSession(PublicConnections, TrimmedRoomName, bUsePassword, Password);
+	SetConnectionNotice(FText::GetEmpty());
+	SessionSubsystem->CreateSession(GetRoomCapacity(), TrimmedRoomName, bUsePassword, Password);
 }
 
 void UASMainMenuWidget::HandleSessionCreated(const bool bSuccess)
@@ -150,7 +154,7 @@ void UASMainMenuWidget::HandleSessionCreated(const bool bSuccess)
 	if (!bSuccess)
 	{
 		FailHosting(SessionSubsystem && !SessionSubsystem->IsSessionServiceReady() ? SessionSubsystem->GetConnectionStatusText()
-			: FText::FromString(TEXT("방 생성에 실패했습니다. Steam 연결과 로그인 상태를 확인해 주세요.")));
+			: NSLOCTEXT("Matchmaking", "CreateFailed", "방을 만들지 못했습니다. 잠시 후 다시 시도해 주세요."));
 		return;
 	}
 
@@ -159,7 +163,7 @@ void UASMainMenuWidget::HandleSessionCreated(const bool bSuccess)
 		if (!SessionSubsystem->HostCurrentLobby())
 		{
 			SessionSubsystem->DestroySession();
-			FailHosting(NSLOCTEXT("PrivateLobby", "ListenFailed", "현재 로비에서 방을 열지 못했습니다."));
+			FailHosting(NSLOCTEXT("PrivateLobby", "ListenFailed", "방을 열지 못했습니다. 잠시 후 다시 시도해 주세요."));
 			return;
 		}
 		if (auto* Player = GetOwningPlayer<AASLobbyPlayerController>())
@@ -196,16 +200,22 @@ FReply UASMainMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyE
 void UASMainMenuWidget::FailHosting(const FText& Message)
 {
 	bIsHosting = false;
-	if (ConnectionStatusText) ConnectionStatusText->SetText(Message);
+	SetConnectionNotice(Message);
 	UE_LOG(LogTemp, Warning, TEXT("[Session] %s"), *Message.ToString());
 	OnHostRoomFailed(Message);
 }
 
 void UASMainMenuWidget::HandleSessionJoined(const bool bSuccess, const FString& ErrorMessage)
 {
-	if (!bSuccess && ConnectionStatusText) ConnectionStatusText->SetText(FText::FromString(ErrorMessage));
+	if (!bSuccess) SetConnectionNotice(FText::FromString(ErrorMessage));
 }
 
+void UASMainMenuWidget::SetConnectionNotice(const FText& Notice)
+{
+	if (!ConnectionStatusText) return;
+	ConnectionStatusText->SetText(Notice);
+	ConnectionStatusText->SetVisibility(Notice.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
 
 void UASMainMenuWidget::ValidateRoomInput()
 {

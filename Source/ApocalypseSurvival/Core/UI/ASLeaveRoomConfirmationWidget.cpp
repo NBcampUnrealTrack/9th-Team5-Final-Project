@@ -9,7 +9,9 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Core/UI/ASMatchmakingStyle.h"
 #include "InputCoreTypes.h"
+#include "Items/UI/ASMenuStyle.h"
 
 UASLeaveRoomConfirmationWidget::UASLeaveRoomConfirmationWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -21,15 +23,15 @@ void UASLeaveRoomConfirmationWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-	Background->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
+	Background->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f));
 	Background->SetHorizontalAlignment(HAlign_Center);
 	Background->SetVerticalAlignment(VAlign_Center);
 	WidgetTree->RootWidget = Background;
 	USizeBox* PanelSize = WidgetTree->ConstructWidget<USizeBox>();
-	PanelSize->SetWidthOverride(460.0f);
+	PanelSize->SetWidthOverride(520.0f);
 	Background->SetContent(PanelSize);
 	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>();
-	Panel->SetBrushColor(FLinearColor(0.08f, 0.08f, 0.08f, 1.0f));
+	Panel->SetBrushColor(ASMatchmakingStyle::PanelBackground);
 	Panel->SetPadding(FMargin(24.0f));
 	PanelSize->SetContent(Panel);
 	UVerticalBox* Layout = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -37,26 +39,25 @@ void UASLeaveRoomConfirmationWidget::NativeOnInitialized()
 	Message = WidgetTree->ConstructWidget<UTextBlock>();
 	Message->SetText(FText::FromString(TEXT("메인메뉴로 돌아가시겠습니까?")));
 	Message->SetAutoWrapText(true);
+	ASMenuStyle::StyleText(Message, 25, ASMatchmakingStyle::BodyText, true);
 	Layout->AddChildToVerticalBox(Message)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 20.0f));
 	UHorizontalBox* Buttons = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Layout->AddChildToVerticalBox(Buttons);
-	auto AddButton = [this, Buttons](const TCHAR* Text)
+	auto AddButton = [this, Buttons](const TCHAR* Text, bool bPrimary)
 	{
-		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-		Size->SetHeightOverride(48.0f);
-		UHorizontalBoxSlot* Slot = Buttons->AddChildToHorizontalBox(Size);
+		UButton* Button = WidgetTree->ConstructWidget<UButton>();
+		UHorizontalBoxSlot* Slot = Buttons->AddChildToHorizontalBox(Button);
 		Slot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		Slot->SetPadding(FMargin(4.0f, 0.0f));
-		UButton* Button = WidgetTree->ConstructWidget<UButton>();
-		Size->SetContent(Button);
+		ASMatchmakingStyle::StyleButton(Button, bPrimary);
 		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
 		Label->SetText(FText::FromString(Text));
-		Label->SetColorAndOpacity(FSlateColor(FLinearColor::Black));
+		ASMenuStyle::StyleText(Label, 24, bPrimary ? ASMatchmakingStyle::AccentText : ASMatchmakingStyle::BodyText, true);
 		Button->SetContent(Label);
 		return Button;
 	};
-	AddButton(TEXT("확인"))->OnClicked.AddUniqueDynamic(this, &ThisClass::Confirm);
-	AddButton(TEXT("취소"))->OnClicked.AddUniqueDynamic(this, &ThisClass::Cancel);
+	AddButton(TEXT("확인"), true)->OnClicked.AddUniqueDynamic(this, &ThisClass::Confirm);
+	AddButton(TEXT("취소"), false)->OnClicked.AddUniqueDynamic(this, &ThisClass::Cancel);
 }
 
 void UASLeaveRoomConfirmationWidget::SetMessage(const FText& Text)
