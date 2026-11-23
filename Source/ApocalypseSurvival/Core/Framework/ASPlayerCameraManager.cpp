@@ -14,6 +14,21 @@ bool AASPlayerCameraManager::IsSpectating() const
 	return OwnPawn && CurrentTarget && CurrentTarget != OwnPawn;
 }
 
+bool AASPlayerCameraManager::SetFreeFocusLocation(const FVector& WorldLocation)
+{
+	// 중앙 복귀 키를 누르는 동안은 폰 추적이 우선이다.
+	if (!IsValid(PCOwner) || !IsValid(GetViewTarget()) || IsSpectating() || bCentering)
+	{
+		return false;
+	}
+
+	bLockedToPawn = false;
+	FocusLocation.X = WorldLocation.X;
+	FocusLocation.Y = WorldLocation.Y;
+	bFocusUnleashed = true;
+	return true;
+}
+
 void AASPlayerCameraManager::AddPanInput(const FVector2D& Direction, const float DeltaTime, const float SpeedScale)
 {
 	if (IsFollowingPawn() || IsSpectating() || Direction.IsNearlyZero())
@@ -33,7 +48,7 @@ void AASPlayerCameraManager::AddPanInput(const FVector2D& Direction, const float
 	FocusLocation += (ScreenRight * PanDirection.X + ScreenUp * PanDirection.Y) * PanSpeed * FMath::Max(0.0f, SpeedScale) * DeltaTime;
 
 	// 한계에 닿으면 그 자리에 멈춘다. 원을 따라 옆으로 미는 것은 된다.
-	if (const AActor* Target = GetViewTarget())
+	if (const AActor* Target = GetViewTarget(); Target && !bFocusUnleashed)
 	{
 		FocusLocation = ClampFocusAround(FocusLocation, Target->GetActorLocation());
 	}
@@ -117,6 +132,7 @@ void AASPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, const
 		if (IsFollowingPawn() || IsSpectating() || bTargetChanged)
 		{
 			FocusLocation = TargetLocation;
+			bFocusUnleashed = false;
 		}
 		else
 		{
@@ -125,7 +141,10 @@ void AASPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, const
 			FocusLocation.Z = TargetLocation.Z;
 
 			// 폰이 걸어서 멀어져도 포커스가 한계 밖에 남지 않게 끌고 간다.
-			FocusLocation = ClampFocusAround(FocusLocation, TargetLocation);
+			if (!bFocusUnleashed)
+			{
+				FocusLocation = ClampFocusAround(FocusLocation, TargetLocation);
+			}
 		}
 	}
 	LastViewTarget = OutVT.Target;

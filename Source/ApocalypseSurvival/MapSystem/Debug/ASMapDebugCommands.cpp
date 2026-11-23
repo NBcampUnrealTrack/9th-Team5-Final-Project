@@ -1,14 +1,18 @@
-﻿// 맵 시스템 디버그 콘솔 명령. 모두 서버/호스트에서 실행하며 Shipping 빌드에는 포함하지 않는다.
+﻿// 맵 시스템 디버그 콘솔 명령. Shipping 빌드에는 포함하지 않는다.
 
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/DefaultValueHelper.h"
+#include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
+#include "UObject/Class.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ASMapDebugCommandsPrivate
@@ -46,6 +50,36 @@ namespace ASMapDebugCommandsPrivate
 		}
 		return Manager;
 	}
+
+	static FAutoConsoleCommandWithWorldAndArgs PingCommand(
+		TEXT("DebugPing"),
+		TEXT("DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]: request a ping from the local player."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const int64 Type = Args.IsEmpty() ? INDEX_NONE : StaticEnum<EASPingType>()->GetValueByNameString(Args[0]);
+			const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
+			FVector Location = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
+			if (Type < 0 || Type > static_cast<int64>(EASPingType::Enemy)
+				|| (Args.Num() != 1 && Args.Num() != 3)
+				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseDouble(Args[1], Location.X)
+					|| !FDefaultValueHelper::ParseDouble(Args[2], Location.Y) || Location.ContainsNaN())))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]"));
+				return;
+			}
+
+			if (!Pawn && Args.Num() == 1)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: a local pawn or explicit X Y is required."));
+				return;
+			}
+
+			UASPingSubsystem* Subsystem = UASPingSubsystem::Get(World);
+			if (!Subsystem || !Subsystem->RequestPing(static_cast<EASPingType>(Type), Location))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: ping requests are unavailable in this world."));
+			}
+		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs MapDumpCommand(
 		TEXT("DebugShowMap"),

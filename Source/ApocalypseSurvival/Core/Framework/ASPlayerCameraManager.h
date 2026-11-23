@@ -36,6 +36,13 @@ public:
 	 */
 	void AddPanInput(const FVector2D& Direction, float DeltaTime, float SpeedScale = 1.0f);
 
+	/** 월드 XY를 비추며 폰을 다시 따라갈 때까지 거리 제한을 푼다. */
+	UFUNCTION(BlueprintCallable, Category = "Camera")
+	bool SetFreeFocusLocation(const FVector& WorldLocation);
+
+	UFUNCTION(BlueprintPure, Category = "Camera")
+	FVector GetFocusLocation() const { return FocusLocation; }
+
 	/** 고정 상태에서는 카메라가 폰을 계속 따라가고 AddPanInput 을 무시한다. */
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void SetLockedToPawn(bool bInLocked) { bLockedToPawn = bInLocked; }
@@ -141,6 +148,7 @@ private:
 
 	bool bLockedToPawn = false;
 	bool bCentering = false;
+	bool bFocusUnleashed = false;
 
 	/** 카메라가 가려는 바닥 지점. */
 	FVector FocusLocation = FVector::ZeroVector;
