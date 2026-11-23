@@ -4,10 +4,12 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerCameraManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -30,6 +32,7 @@
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/SWidget.h"
 
 #define LOCTEXT_NAMESPACE "ASMapWidget"
 
@@ -226,6 +229,62 @@ UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 	SetVisibilityInternal(ESlateVisibility::Visible);
 }
 
+void UASMapWidget::SetVisibility(ESlateVisibility InVisibility)
+{
+	if (InVisibility != ESlateVisibility::Visible)
+	{
+		PaintedExpandedDefinition.Reset();
+		if (bDraggingCamera)
+		{
+			bDraggingCamera = false;
+			// 드래그 도중 맵을 닫으면 이 위젯의 마우스 캡처를 바로 해제한다.
+			if (FSlateApplication::IsInitialized())
+			{
+				if (const TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetCursorUser();
+					User && User->DoesWidgetHaveCursorCapture(GetCachedWidget()))
+				{
+					User->ReleaseCursorCapture();
+				}
+			}
+		}
+	}
+	Super::SetVisibility(InVisibility);
+}
+
+bool UASMapWidget::ExpandedLocalToWorld(FVector2D Local, FVector& OutWorld) const
+{
+	const UASMapDefinition* Definition = PaintedExpandedDefinition.Get();
+	if (Mode != EASMapWidgetMode::Expanded || !IsVisible() || !Definition
+		|| Local != PaintedExpandedView.ClampToBounds(Local))
+	{
+		return false;
+	}
+
+	const FVector2D UV = PaintedExpandedView.LocalToUV(Local);
+	OutWorld = FVector(ASMapCoords::UVToWorld(UV, Definition->MapWorldMin, Definition->GetMapWorldSize()), 0.0);
+	return true;
+}
+
+bool UASMapWidget::WorldToExpandedLocal(const FVector& World, FVector2D& OutLocal) const
+{
+	const UASMapDefinition* Definition = PaintedExpandedDefinition.Get();
+	if (Mode != EASMapWidgetMode::Expanded || !IsVisible() || !Definition)
+	{
+		return false;
+	}
+
+	const FVector2D Local = PaintedExpandedView.UVToLocal(Definition->WorldToMapUV(World));
+	const FVector2D Clamped = PaintedExpandedView.ClampToBounds(Local);
+	if (!Local.Equals(Clamped))
+	{
+		return false;
+	}
+
+	// 경계의 월드 좌표를 왕복할 때 생기는 오차를 없앤다.
+	OutLocal = Clamped;
+	return true;
+}
+
 TArray<FVector> UASMapWidget::GetMassEnemyMarkerLocations() const
 {
 	UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
@@ -317,6 +376,15 @@ FReply UASMapWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const 
 	// 확장 맵 위의 클릭이 이동·공격으로 전달되지 않게 한다.
 	if (Mode == EASMapWidgetMode::Expanded)
 	{
+		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !InMouseEvent.IsTouchEvent())
+		{
+			const TSharedPtr<SWidget> SlateWidget = GetCachedWidget();
+			if (SlateWidget && MoveCameraToExpandedLocal(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())))
+			{
+				bDraggingCamera = true;
+				return FReply::Handled().CaptureMouse(SlateWidget.ToSharedRef());
+			}
+		}
 		return FReply::Handled();
 	}
 	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
@@ -326,14 +394,69 @@ FReply UASMapWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry,
 {
 	if (Mode == EASMapWidgetMode::Expanded)
 	{
-		return FReply::Handled();
+		return NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 	}
 	return Super::NativeOnMouseButtonDoubleClick(InGeometry, InMouseEvent);
+}
+
+FReply UASMapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !InMouseEvent.IsTouchEvent())
+	{
+		if (bDraggingCamera)
+		{
+			bDraggingCamera = false;
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+		if (Mode == EASMapWidgetMode::Expanded)
+		{
+			return FReply::Handled();
+		}
+	}
+	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
+}
+
+FReply UASMapWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bDraggingCamera && !InMouseEvent.IsTouchEvent())
+	{
+		if (!InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || Mode != EASMapWidgetMode::Expanded)
+		{
+			bDraggingCamera = false;
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+
+		const FVector2D Local = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		MoveCameraToExpandedLocal(PaintedExpandedView.ClampToBounds(Local));
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+void UASMapWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	bDraggingCamera = false;
+	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
+}
+
+bool UASMapWidget::MoveCameraToExpandedLocal(FVector2D Local)
+{
+	FVector World;
+	if (!ExpandedLocalToWorld(Local, World))
+	{
+		return false;
+	}
+
+	const APlayerController* Controller = GetOwningPlayer();
+	AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+	return Camera && Camera->SetFreeFocusLocation(World);
 }
 
 void UASMapWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	PaintedExpandedDefinition.Reset();
+	bDraggingCamera = false;
 	SetClipping(EWidgetClipping::ClipToBounds);
 }
 
@@ -739,13 +862,20 @@ int32 UASMapWidget::NativePaint(
 	FMapView View;
 	if (!ComputeView(LocalSize, Definition, CameraYaw, View) || !MapState || !Subsystem || !VisionSubsystem || !World)
 	{
+		PaintedExpandedDefinition.Reset();
 		return Layer;
 	}
 	// 확장 맵은 여백을 포함한 뷰 범위로 그리기를 제한한다.
 	const bool bClipToView = Mode == EASMapWidgetMode::Expanded;
 	if (bClipToView)
 	{
+		PaintedExpandedView = View;
+		PaintedExpandedDefinition = Definition;
 		OutDrawElements.PushClip(FSlateClippingZone(MakeGeometry(AllottedGeometry, View.Position, View.Size)));
+	}
+	else
+	{
+		PaintedExpandedDefinition.Reset();
 	}
 
 	FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;

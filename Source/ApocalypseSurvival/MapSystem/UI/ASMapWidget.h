@@ -72,6 +72,15 @@ class APOCALYPSESURVIVAL_API UASMapWidget : public UUserWidget
 
 public:
 	UASMapWidget(const FObjectInitializer& ObjectInitializer);
+	virtual void SetVisibility(ESlateVisibility InVisibility) override;
+
+	/** 확장 맵의 위젯 로컬 좌표를 월드 XY(Z=0)로 변환한다. 그리기 범위 안에서만 성공한다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	bool ExpandedLocalToWorld(FVector2D Local, FVector& OutWorld) const;
+
+	/** 월드 위치를 현재 확장 맵의 위젯 로컬 좌표로 변환한다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	bool WorldToExpandedLocal(const FVector& World, FVector2D& OutLocal) const;
 
 	/** 월드가 공유하는 마커 위치. 로컬 PIE 테스트가 리플렉션으로 확인한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
@@ -270,6 +279,9 @@ protected:
 	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual int32 NativePaint(
 		const FPaintArgs& Args,
@@ -298,16 +310,41 @@ private:
 			return FVector2D(Point.X * RotationCos - Point.Y * Sin, Point.X * Sin + Point.Y * RotationCos);
 		}
 
+		bool IsRotated() const { return RotationSin != 0.0 || RotationCos != 1.0; }
+
+		FVector2D GetUVRange(bool bRotated) const
+		{
+			const FVector2D Range = UVMax - UVMin;
+			return bRotated && Range.X > 0.0 && Range.Y > 0.0
+				? Range : Range.ComponentMax(FVector2D(UE_KINDA_SMALL_NUMBER));
+		}
+
 		FVector2D UVToLocal(const FVector2D& UV, bool bApplyRotation = true) const
 		{
-			const bool bRotated = RotationSin != 0.0 || RotationCos != 1.0;
-			const FVector2D UVRange = UVMax - UVMin;
-			const FVector2D Range = bRotated && UVRange.X > 0.0 && UVRange.Y > 0.0
-				? UVRange : UVRange.ComponentMax(FVector2D(UE_KINDA_SMALL_NUMBER));
-			const FVector2D Local = Position + (UV - UVMin) / Range * Size;
+			const bool bRotated = IsRotated();
+			const FVector2D Local = Position + (UV - UVMin) / GetUVRange(bRotated) * Size;
 			return bApplyRotation && bRotated ? Pivot + Rotate(Local - Pivot) : Local;
 		}
+
+		FVector2D LocalToUV(const FVector2D& Local) const
+		{
+			const bool bRotated = IsRotated();
+			const FVector2D Unrotated = bRotated ? Pivot + Rotate(Local - Pivot, true) : Local;
+			return UVMin + (Unrotated - Position) / Size * GetUVRange(bRotated);
+		}
+
+		FVector2D ClampToBounds(const FVector2D& Local) const
+		{
+			return Local.ComponentMax(Position).ComponentMin(Position + Size);
+		}
 	};
+
+	/** 마지막 그리기에 쓴 확장 맵 뷰. 입력에서 구역 범위를 다시 계산하지 않는다. */
+	mutable FMapView PaintedExpandedView;
+	mutable TWeakObjectPtr<const UASMapDefinition> PaintedExpandedDefinition;
+	bool bDraggingCamera = false;
+
+	bool MoveCameraToExpandedLocal(FVector2D Local);
 
 	/** 구역마다 월드 공간 삼각형을 한 번만 계산한다. */
 	struct FZoneAreaCache
