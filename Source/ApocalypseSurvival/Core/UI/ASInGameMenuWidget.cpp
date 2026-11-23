@@ -217,6 +217,8 @@ void UASInGameMenuWidget::ConfirmLeaveRoom()
 	UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	if (!Sessions) return;
 	bLeavingRoom = true;
+	// 솔로 일시정지 중이면 세션 종료와 맵 이동이 월드 틱·타이머에 의존하므로 먼저 푼다.
+	if (AASPlayerController* Player = GetOwningPlayer<AASPlayerController>()) Player->ReleaseInGameMenuPause();
 	if (ResumeButton) ResumeButton->SetIsEnabled(false);
 	if (SettingsButton) SettingsButton->SetIsEnabled(false);
 	if (DeveloperModeButton) DeveloperModeButton->SetIsEnabled(false);
