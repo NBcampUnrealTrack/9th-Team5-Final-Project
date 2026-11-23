@@ -9,6 +9,7 @@ class UWidgetSwitcher;
 class UASSettingsWidget;
 class UASSettingsPageHost;
 class UASLeaveRoomConfirmationWidget;
+class UASDeveloperMenuWidget;
 
 UCLASS()
 class APOCALYPSESURVIVAL_API UASInGameMenuWidget : public UUserWidget
@@ -42,7 +43,15 @@ protected:
 	TObjectPtr<UWidgetSwitcher> MenuScreenSwitcher;
 
 private:
+	UFUNCTION()
+	void OpenDeveloperMenu();
+	void CloseDeveloperMenu();
+	void RefreshDeveloperModeButton();
 	void ConfirmLeaveRoom();
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> DeveloperModeButton;
+	UPROPERTY(Transient)
+	TObjectPtr<UASDeveloperMenuWidget> DeveloperMenu;
 	UPROPERTY(Transient)
 	TObjectPtr<UASLeaveRoomConfirmationWidget> LeaveConfirmation;
 	UPROPERTY(Transient)

@@ -1,22 +1,30 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
-#include "Components/Border.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/Button.h"
+#include "Components/CheckBox.h"
 #include "Components/EditableTextBox.h"
-#include "Components/Image.h"
-#include "Components/NamedSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
+#include "Core/Cheats/ASCheatManager.h"
+#include "Core/Framework/ASPlayerController.h"
+#include "Core/Framework/ASPlayerState.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
+#include "Misc/ScopeExit.h"
+#include "Components/Border.h"
+#include "Components/Image.h"
+#include "Components/NamedSlot.h"
+#include "Components/VerticalBox.h"
 #include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Framework/ASLobbyGameState.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Core/UI/ASInGameMenuWidget.h"
+#include "Core/UI/ASDeveloperMenuWidget.h"
 #include "Core/UI/ASJoinRoomWidget.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
+#include "Core/UI/ASSettingsWidget.h"
 #include "Core/UI/ASLobbyPartyHUDWidget.h"
 #include "Core/UI/ASLobbyWidget.h"
 #include "Core/UI/ASMatchmakingBrowserWidget.h"
@@ -30,6 +38,8 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Items/Data/ASItemDefinition.h"
+#include "Items/Inventory/ASInventoryComponent.h"
 #include "Slate/SGameLayerManager.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASUIManagerLifecycleTest,
@@ -131,6 +141,146 @@ bool FASUIManagerLifecycleTest::RunTest(const FString& Parameters)
 	World->DestroyWorld(false);
 	return true;
 }
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	UButton* FindDeveloperItemButton(const UScrollBox& List, const FText& DisplayName)
+	{
+		for (UWidget* Child : List.GetAllChildren())
+		{
+			const UASDeveloperItemEntryWidget* Entry = Cast<UASDeveloperItemEntryWidget>(Child);
+			const UTextBlock* Label = Entry ? Cast<UTextBlock>(Entry->GetWidgetFromName(TEXT("ItemNameText"))) : nullptr;
+			if (Label && Label->GetText().EqualTo(DisplayName)) return Cast<UButton>(Entry->GetWidgetFromName(TEXT("ItemButton")));
+		}
+		return nullptr;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASDeveloperModeMenuTest,
+	"ApocalypseSurvival.UI.DeveloperMode.SettingsAndItemGrants",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASDeveloperModeMenuTest::RunTest(const FString& Parameters)
+{
+	UClass* ControllerClass = LoadClass<AASPlayerController>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Core/Framework/BP_PlayerController.BP_PlayerController_C"));
+	if (!TestNotNull(TEXT("Gameplay controller class"), ControllerClass)) return false;
+
+	UGameInstance* Instance = NewObject<UGameInstance>(GEngine);
+	Instance->InitializeStandalone(TEXT("DeveloperModeTest"));
+	UWorld* World = Instance->GetWorld();
+	World->InitializeActorsForPlay(FURL());
+	UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
+	Instance->GetWorldContext()->GameViewport = Viewport;
+	Viewport->Init(*Instance->GetWorldContext(), Instance, false);
+	FString Error;
+	ULocalPlayer* Local = Instance->CreateLocalPlayer(0, Error, false);
+	AASPlayerController* Player = World->SpawnActor<AASPlayerController>(ControllerClass);
+	if (TestNotNull(TEXT("Local player"), Local) && TestNotNull(TEXT("Gameplay controller"), Player))
+	{
+		Player->SetPlayer(Local);
+		UASInGameMenuWidget* Menu = CreateWidget<UASInGameMenuWidget>(Player, UASInGameMenuWidget::StaticClass());
+		const TSharedRef<SWidget> MenuSlate = Menu->TakeWidget();
+		UWidget* DeveloperButton = Menu->GetWidgetFromName(TEXT("DeveloperModeButton"));
+		const bool bEnabled = Local->GetSubsystem<UASLocalSettingsSubsystem>()->IsDeveloperModeEnabled();
+		if (TestNotNull(TEXT("Developer button is built"), DeveloperButton))
+		{
+			TestEqual(TEXT("Developer button follows the saved preference"), DeveloperButton->GetParent()->GetVisibility(),
+				bEnabled ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		}
+		Menu->OpenSettings();
+		UWidgetSwitcher* Pages = CastChecked<UWidgetSwitcher>(Menu->GetWidgetFromName(TEXT("MenuScreenSwitcher")));
+		UASSettingsWidget* Panel = Cast<UASSettingsWidget>(Pages->GetActiveWidget());
+		if (TestNotNull(TEXT("Gameplay settings blueprint opens from ESC"), Panel))
+		{
+			UCheckBox* CheckBox = Cast<UCheckBox>(Panel->GetWidgetFromName(TEXT("DeveloperModeCheckBox")));
+			if (TestNotNull(TEXT("Developer checkbox is inserted into the authored settings panel"), CheckBox))
+			{
+				TestEqual(TEXT("Developer checkbox reflects the saved preference"), CheckBox->IsChecked(), bEnabled);
+			}
+		}
+
+		Player->EnableCheats();
+		UASCheatManager* Cheats = Cast<UASCheatManager>(Player->CheatManager);
+		Menu->ShowMainMenu();
+		if (UButton* Button = Cast<UButton>(DeveloperButton))
+		{
+			// Exercise the real ESC menu route without changing the user's saved preference.
+			Button->GetParent()->SetVisibility(ESlateVisibility::Visible);
+			Button->OnClicked.Broadcast();
+		}
+		UASDeveloperMenuWidget* DeveloperMenu = Cast<UASDeveloperMenuWidget>(Pages->GetActiveWidget());
+		if (TestNotNull(TEXT("ESC opens the configured developer menu blueprint"), DeveloperMenu)
+			&& TestNotNull(TEXT("Gameplay controller creates its cheat manager"), Cheats))
+		{
+			UClass* CharacterClass = LoadClass<AASPlayerCharacter>(nullptr, TEXT(
+				"/Game/ApocalypseSurvival/Characters/Player/BluePrints/BP_PlayerCharacter_Jaei.BP_PlayerCharacter_Jaei_C"));
+			if (TestNotNull(TEXT("Player character class"), CharacterClass))
+			{
+				AASPlayerState* State = World->SpawnActor<AASPlayerState>();
+				AASPlayerCharacter* Character = World->SpawnActor<AASPlayerCharacter>(CharacterClass);
+				Player->SetPlayerState(State);
+				Player->Possess(Character);
+				DeveloperMenu->TakeWidget()->Tick(FGeometry(), 0.0, 0.0f);
+				UButton* GodButton = Cast<UButton>(DeveloperMenu->GetWidgetFromName(TEXT("GodButton")));
+				const UTextBlock* GodLabel = Cast<UTextBlock>(DeveloperMenu->GetWidgetFromName(TEXT("GodStatusText")));
+				if (TestNotNull(TEXT("DebugGod button is authored"), GodButton)
+					&& TestNotNull(TEXT("DebugGod status text is authored"), GodLabel))
+				{
+					TestEqual(TEXT("God label starts OFF"), GodLabel->GetText().ToString(), FString(TEXT("OFF")));
+					GodButton->OnClicked.Broadcast();
+					TestEqual(TEXT("God label updates to ON"), GodLabel->GetText().ToString(), FString(TEXT("ON")));
+					GodButton->OnClicked.Broadcast();
+					TestEqual(TEXT("God label updates back to OFF"), GodLabel->GetText().ToString(), FString(TEXT("OFF")));
+				}
+			}
+
+			const TArray<FASCheatItem> Weapons = UASCheatManager::GetGrantableItems(true);
+			const TArray<FASCheatItem> Items = UASCheatManager::GetGrantableItems(false);
+			const auto IsAxe = [](const FASCheatItem& Item) { return Item.Name == TEXT("Axe"); };
+			const auto IsBag = [](const FASCheatItem& Item) { return Item.Name == TEXT("Bag01"); };
+			TestTrue(TEXT("Axe appears only in the weapon picker"), Weapons.ContainsByPredicate(IsAxe) && !Items.ContainsByPredicate(IsAxe));
+			TestTrue(TEXT("Bag appears only in the item picker"), Items.ContainsByPredicate(IsBag) && !Weapons.ContainsByPredicate(IsBag));
+
+			UASInventoryComponent* Inventory = Player->GetInventoryComponent();
+			const UASItemDefinition* Axe = LoadObject<UASItemDefinition>(nullptr,
+				TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Axe.PDA_Item_Axe"));
+			const UASItemDefinition* Bag = LoadObject<UASItemDefinition>(nullptr,
+				TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Bag01.PDA_Item_Bag01"));
+			if (TestNotNull(TEXT("Axe definition"), Axe) && TestNotNull(TEXT("Bag definition"), Bag))
+			{
+				Cheats->DebugGiveItem(TEXT("Axe"), 4);
+				TestEqual(TEXT("Item command rejects weapon names"), Inventory->GetItemCount(Axe), 0);
+				auto Click = [DeveloperMenu](FName Name)
+				{
+					CastChecked<UButton>(DeveloperMenu->GetWidgetFromName(Name))->OnClicked.Broadcast();
+				};
+				const UScrollBox* List = CastChecked<UScrollBox>(DeveloperMenu->GetWidgetFromName(TEXT("ItemList")));
+				Click(TEXT("GiveWeaponButton"));
+				UButton* AxeButton = FindDeveloperItemButton(*List, Axe->DisplayName);
+				if (TestNotNull(TEXT("Axe appears as a weapon row blueprint"), AxeButton)) AxeButton->OnClicked.Broadcast();
+				TestEqual(TEXT("Weapon command grants one"), Inventory->GetItemCount(Axe), 1);
+				Click(TEXT("BackButton"));
+				Click(TEXT("GiveItemButton"));
+				UButton* BagButton = FindDeveloperItemButton(*List, Bag->DisplayName);
+				if (TestNotNull(TEXT("Bag appears as a non-weapon row blueprint"), BagButton))
+				{
+					BagButton->OnClicked.Broadcast();
+					auto* Input = CastChecked<UEditableTextBox>(DeveloperMenu->GetWidgetFromName(TEXT("AmountInput")));
+					Input->SetText(FText::FromString(TEXT("2")));
+					Click(TEXT("ConfirmAmountButton"));
+				}
+				TestEqual(TEXT("Item command grants the requested quantity"), Inventory->GetItemCount(Bag), 2);
+			}
+		}
+	}
+	Instance->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMatchmakingBrowserTest,
 	"ApocalypseSurvival.UI.Matchmaking.RoomBrowser",

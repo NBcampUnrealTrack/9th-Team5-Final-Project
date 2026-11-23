@@ -19,6 +19,7 @@
 #include "Misc/PackageName.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/EditableTextBox.h"
 #include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -44,6 +45,7 @@
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
 #include "Components/Spacer.h"
+#include "Core/UI/ASDeveloperMenuWidget.h"
 #include "Styling/CoreStyle.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "MVVMBlueprintView.h"
@@ -828,6 +830,119 @@ void RepairQuestJournalTabs()
  Save(BP);
 }
 
+void AuthorDeveloperMenu()
+{
+ const FString Directory = TEXT("/Game/ApocalypseSurvival/Core/UI/Developer/");
+ const FString EntryPath = Directory + TEXT("WBP_DeveloperItemEntry");
+ if (!FPackageName::DoesPackageExist(EntryPath))
+ {
+  if (UWidgetBlueprint* BP = Asset(EntryPath, UASDeveloperItemEntryWidget::StaticClass()))
+  {
+   FAuthor A(BP);
+   USizeBox* Row = A.Node<USizeBox>(TEXT("EntryRow"));
+   Row->SetMinDesiredHeight(38.0f);
+   BP->WidgetTree->RootWidget = Row;
+   UButton* Button = A.Button(TEXT("ItemButton"), nullptr);
+   Button->SetContent(A.Text(TEXT("ItemNameText"), TEXT("아이템 이름")));
+   Row->SetContent(Button);
+   Save(BP);
+  }
+ }
+
+ const FString MenuPath = Directory + TEXT("WBP_DeveloperMenu");
+ if (FPackageName::DoesPackageExist(MenuPath)) return;
+ UWidgetBlueprint* BP = Asset(MenuPath, UASDeveloperMenuWidget::StaticClass());
+ if (!BP) return;
+
+ FAuthor A(BP);
+ UCanvasPanel* Root = A.Node<UCanvasPanel>(TEXT("DeveloperMenuRoot"));
+ BP->WidgetTree->RootWidget = Root;
+ UBorder* Center = A.Border(TEXT("CenterContent"), FLinearColor::Transparent, FMargin(20.0f));
+ UCanvasPanelSlot* CenterSlot = Root->AddChildToCanvas(Center);
+ CenterSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+ CenterSlot->SetOffsets(FMargin(0.0f));
+ UScaleBox* Scale = A.Node<UScaleBox>();
+ Scale->SetStretch(EStretch::ScaleToFit);
+ Scale->SetStretchDirection(EStretchDirection::DownOnly);
+ Center->SetContent(Scale);
+ USizeBox* Size = A.Node<USizeBox>(TEXT("WindowSize"));
+ Size->SetWidthOverride(520.0f);
+ Scale->SetContent(Size);
+ UScaleBoxSlot* ScaleSlot = CastChecked<UScaleBoxSlot>(Size->Slot);
+ ScaleSlot->SetHorizontalAlignment(HAlign_Center);
+ ScaleSlot->SetVerticalAlignment(VAlign_Center);
+ UBorder* Frame = A.Border(TEXT("WindowFrame"), ASMenuStyle::Background, FMargin(20.0f));
+ Size->SetContent(Frame);
+ UVerticalBox* Body = A.Node<UVerticalBox>();
+ Frame->SetContent(Body);
+ Body->AddChildToVerticalBox(A.Text(TEXT("MenuTitle"), TEXT("개발자 모드"), 22))
+  ->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+ UWidgetSwitcher* Pages = A.Node<UWidgetSwitcher>(TEXT("DeveloperPages"));
+ Body->AddChild(Pages);
+
+ USizeBox* CommandsPage = A.Node<USizeBox>(TEXT("CommandsPage"));
+ CommandsPage->SetMaxDesiredHeight(430.0f);
+ Pages->AddChild(CommandsPage);
+ UScrollBox* CommandsScroll = A.Node<UScrollBox>();
+ CommandsPage->SetContent(CommandsScroll);
+ UVerticalBox* Commands = A.Node<UVerticalBox>();
+ CommandsScroll->AddChild(Commands);
+ auto AddHeading = [&A, Commands](FName Name, const TCHAR* Text)
+ {
+  Commands->AddChildToVerticalBox(A.Text(Name, Text, 14, ASMenuStyle::Accent))
+   ->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 4.0f));
+ };
+ auto AddCommand = [&A, Commands](FName Name, const TCHAR* Text)
+ {
+  UButton* Button = A.Button(Name, Text);
+  Commands->AddChildToVerticalBox(Button)->SetPadding(FMargin(0.0f, 3.0f));
+  return Button;
+ };
+ AddHeading(TEXT("PlayerHeading"), TEXT("플레이어 · 캐릭터"));
+ UButton* GodButton = AddCommand(TEXT("GodButton"), nullptr);
+ UHorizontalBox* GodRow = A.Node<UHorizontalBox>();
+ GodButton->SetContent(GodRow);
+ GodRow->AddChildToHorizontalBox(A.Text(TEXT("GodLabel"), TEXT("DebugGod  ·  피해 무적")))
+  ->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ GodRow->AddChildToHorizontalBox(A.Text(TEXT("GodStatusText"), TEXT("OFF"), 14, ASMenuStyle::Accent))
+  ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+ AddCommand(TEXT("FixedExpButton"), TEXT("DebugAddExp 1000  ·  경험치 1,000 지급"));
+ AddCommand(TEXT("CustomExpButton"), TEXT("DebugAddExp  ·  경험치 직접 입력"));
+ AddCommand(TEXT("KillSelfButton"), TEXT("DebugKillSelf  ·  자신의 체력을 0으로"));
+ AddHeading(TEXT("ItemHeading"), TEXT("아이템"));
+ AddCommand(TEXT("GiveWeaponButton"), TEXT("DebugGiveWeapon  ·  무기 지급"));
+ AddCommand(TEXT("GiveItemButton"), TEXT("DebugGiveItem  ·  아이템 지급"));
+ AddHeading(TEXT("ProgressHeading"), TEXT("게임 진행"));
+ AddCommand(TEXT("SkipPhaseButton"), TEXT("DebugSkipPhase  ·  다음 단계로"));
+ AddCommand(TEXT("KillBossButton"), TEXT("DebugKillBoss  ·  활성 보스 처치"));
+
+ UVerticalBox* Picker = A.Node<UVerticalBox>(TEXT("ItemPickerPage"));
+ Pages->AddChild(Picker);
+ Picker->AddChildToVerticalBox(A.Text(TEXT("ItemPickerTitle"), TEXT("지급할 아이템 선택"), 16))
+  ->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+ USizeBox* ListSize = A.Node<USizeBox>(TEXT("ItemListSize"));
+ ListSize->SetMaxDesiredHeight(388.0f);
+ Picker->AddChild(ListSize);
+ ListSize->SetContent(A.Node<UScrollBox>(TEXT("ItemList")));
+ Picker->AddChild(A.Text(TEXT("EmptyItemListText"), TEXT("지급할 수 있는 항목이 없습니다."), 14, ASMenuStyle::Muted));
+
+ UVerticalBox* Amount = A.Node<UVerticalBox>(TEXT("AmountPage"));
+ Pages->AddChild(Amount);
+ Amount->AddChildToVerticalBox(A.Text(TEXT("AmountTitle"), TEXT("지급할 경험치 입력"), 16))
+  ->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+ UEditableTextBox* Input = A.Node<UEditableTextBox>(TEXT("AmountInput"));
+ Input->SetHintText(FText::FromString(TEXT("양의 정수")));
+ Amount->AddChild(Input);
+ Amount->AddChild(A.Text(TEXT("AmountErrorText"), TEXT(""), 14, ASMenuStyle::Danger));
+ UButton* Confirm = A.Button(TEXT("ConfirmAmountButton"), TEXT("확인"));
+ ASMenuStyle::StyleButton(Confirm, true);
+ Amount->AddChildToVerticalBox(Confirm)->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+
+ Body->AddChildToVerticalBox(A.Button(TEXT("BackButton"), TEXT("뒤로 (ESC)")))
+  ->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
+ Save(BP);
+}
+
 void FixModuleArtRedirectors()
 {
  TArray<UObjectRedirector*> Redirectors;
@@ -847,6 +962,7 @@ void FixModuleArtRedirectors()
 UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
+ if(FParse::Param(*Params,TEXT("DeveloperMenu"))){AuthorDeveloperMenu();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("QuestJournalTabs"))){RepairQuestJournalTabs();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("SimplifyModuleFooter"))){SimplifyModuleFooter();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("RepairModuleLayout"))){RepairModuleMenuLayout();return bFailed?1:0;}

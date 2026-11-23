@@ -153,6 +153,12 @@ public:
 	void ServerDebugGod();
 
 	UFUNCTION(Server, Reliable)
+	void ServerDebugSkipPhase();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugKillBoss();
+
+	UFUNCTION(Server, Reliable)
 	void ServerDebugNoDamage();
 
 	UFUNCTION(Server, Reliable)

@@ -28,6 +28,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	void OpenKeyBindings();
 	void CloseKeyBindings();
+	void AddDeveloperModeOption();
 	FSimpleDelegate OnBackRequested;
 
 protected:
@@ -115,6 +116,8 @@ protected:
 	TObjectPtr<UTextBlock> SettingsStatusText;
 
 private:
+	UFUNCTION()
+	void HandleDeveloperModeChanged(bool bChecked);
 	void CaptureSettingsValues();
 	void RefreshLegacyDisplay();
 	void SetStatusText(const FText& Text);
