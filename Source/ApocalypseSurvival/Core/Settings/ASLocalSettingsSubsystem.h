@@ -35,6 +35,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
 	void SetRightClickAttackEnabled(bool bEnabled);
+	bool IsDeveloperModeEnabled() const;
+	void SetDeveloperModeEnabled(bool bEnabled);
+	FSimpleMulticastDelegate OnDeveloperModeChanged;
 
 	/** 화면 스크롤 속도 배율. 1 이 기본 속도, MinCameraScrollSpeed..MaxCameraScrollSpeed 사이다. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Camera")

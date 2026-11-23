@@ -27,6 +27,9 @@ public:
 	UPROPERTY()
 	bool bRightClickAttackEnabled = true;
 
+	UPROPERTY()
+	bool bDeveloperModeEnabled = false;
+
 	/** 화면 스크롤(마우스 가장자리, 방향키) 속도 배율. 1 이 기본 속도다. */
 	UPROPERTY()
 	float CameraScrollSpeed = 1.0f;

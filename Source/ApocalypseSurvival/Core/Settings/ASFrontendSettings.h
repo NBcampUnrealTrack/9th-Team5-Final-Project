@@ -21,6 +21,8 @@ class UASLobbyPartyMemberWidget;
 class UASLeaveRoomConfirmationWidget;
 class UASLobbyCharacterEntryWidget;
 class UASSettingsWidget;
+class UASDeveloperMenuWidget;
+class UASDeveloperItemEntryWidget;
 class UASKeyBindingsWidget;
 class UASKeyBindingRowWidget;
 class UASResultWidget;
@@ -71,6 +73,8 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyPartyMemberWidget> PartyMemberWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyCharacterEntryWidget> CharacterEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASSettingsWidget> SettingsWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|Developer Mode") TSoftClassPtr<UASDeveloperMenuWidget> DeveloperMenuWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|Developer Mode") TSoftClassPtr<UASDeveloperItemEntryWidget> DeveloperItemEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Settings") TSoftClassPtr<UASKeyBindingsWidget> KeyBindingsWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Settings") TSoftClassPtr<UASKeyBindingRowWidget> KeyBindingRowWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASResultWidget> ResultWidgetClass;

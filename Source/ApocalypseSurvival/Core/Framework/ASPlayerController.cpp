@@ -14,6 +14,7 @@
 #include "Core/Combat/ASElementTags.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASBossEncounter.h"
+#include "Core/Framework/ASGameMode.h"
 #include "Core/Input/ASInputConfig.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASGameState.h"
@@ -676,6 +677,26 @@ void AASPlayerController::ServerDebugBossPattern_Implementation(FName Pattern, F
 {
 #if !UE_BUILD_SHIPPING
 	UASCheatManager::HandleBossPatternCommand(this, Pattern, BossActorName);
+#endif
+}
+
+void AASPlayerController::ServerDebugSkipPhase_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
+	{
+		GameMode->DebugSkipPhase();
+	}
+#endif
+}
+
+void AASPlayerController::ServerDebugKillBoss_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
+	{
+		GameMode->DebugKillBoss();
+	}
 #endif
 }
 

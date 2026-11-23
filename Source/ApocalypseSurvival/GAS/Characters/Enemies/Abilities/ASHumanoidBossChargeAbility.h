@@ -15,6 +15,10 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossChargeConfig : public FASBossSpider
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> MissRecoveryMontage;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutPlayRate = 0.8f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutHitFraction = 0.45f;
+	/** 돌진에 맞은 플레이어가 그로기(행동불가)로 서 있는 시간. 이 안에 어퍼컷이 들어가는 연계기라 어퍼컷 타이밍보다 길어야 한다. 0이면 그로기 없이 바로 쓰러진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", Units = "s")) float GroggyDuration = 2.0f;
+	/** 어퍼컷에 맞은 플레이어가 쓰러져 있는 시간(초). 0이면 플레이어 설정값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", Units = "s")) float PlayerReactionDuration = 0.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutRadius = 200;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutAngle = 360;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutDamage = 30;

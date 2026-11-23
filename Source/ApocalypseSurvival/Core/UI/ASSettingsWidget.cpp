@@ -1,11 +1,14 @@
 #include "Core/UI/ASSettingsWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Core/Settings/ASFrontendSettings.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/UI/ASKeyBindingsWidget.h"
 #include "Core/UI/ASVideoModeConfirmationWidget.h"
@@ -28,6 +31,44 @@ namespace
 	int32 ReadQuality(const int32 Index, const int32 Current)
 	{
 		return Index >= 0 && Index <= 4 ? Index : Current;
+	}
+}
+
+void UASSettingsWidget::AddDeveloperModeOption()
+{
+#if !UE_BUILD_SHIPPING
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UASLocalSettingsSubsystem* LocalSettings = LocalPlayer ? LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+	if (!LocalSettings || !WidgetTree) return;
+
+	// Insert before the settings page builds its Slate tree.
+	UWidget* Row = RightClickAttackCheckBox ? static_cast<UWidget*>(RightClickAttackCheckBox.Get()) : VSyncCheckBox.Get();
+	for (; Row; Row = Row->GetParent())
+	{
+		UVerticalBox* Layout = Cast<UVerticalBox>(Row->GetParent());
+		if (!Layout) continue;
+
+		UCheckBox* CheckBox = WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("DeveloperModeCheckBox"));
+		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
+		Label->SetText(NSLOCTEXT("ASDeveloperMode", "Title", "개발자 모드"));
+		CheckBox->SetContent(Label);
+		CheckBox->SetIsChecked(LocalSettings->IsDeveloperModeEnabled());
+		CheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleDeveloperModeChanged);
+		const int32 Index = Layout->GetChildIndex(Row) + 1;
+		CastChecked<UVerticalBoxSlot>(Layout->InsertChildAt(Index, CheckBox))->SetPadding(FMargin(0.0f, 4.0f));
+		break;
+	}
+#endif
+}
+
+void UASSettingsWidget::HandleDeveloperModeChanged(bool bChecked)
+{
+	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	{
+		if (UASLocalSettingsSubsystem* LocalSettings = LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>())
+		{
+			LocalSettings->SetDeveloperModeEnabled(bChecked);
+		}
 	}
 }
 

@@ -22,6 +22,8 @@ struct FASFogMaterialState
 	float LocalVisionRadius = 0.0f;
 	float LocalVisionSoftness = 90.0f;
 	bool bHasLocalVisionMask = false;
+
+	bool operator==(const FASFogMaterialState& Other) const = default;
 };
 
 /** 로컬 CPU 시야/탐색 마스크, 안개 텍스처, 월드 포스트 프로세스. */

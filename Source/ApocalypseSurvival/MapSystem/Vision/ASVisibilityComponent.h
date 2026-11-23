@@ -26,8 +26,8 @@ enum class EASMapMarkerType : uint8
  *
  * 서버가 팀별 가시성 (거리, 벽, 수풀, 공격
  * 노출)을 결정하고 팀 비트 마스크를 복제한다. 각 머신은 소유자의
- * 메시와 위젯 (체력 바)을 로컬에서 숨긴다. 숨김은 충돌, AI
- * 감지, 히트 판정을 건드리지 않는다. 타기팅과 맵 코드는
+ * 위젯 (체력 바)을 로컬 팀 시야에 따라 숨긴다. 안개 대응 몬스터 메시는
+ * 시야 경계에서 픽셀 단위로 잘린다. 타기팅과 맵 코드는
  * IsVisibleToLocalTeam()을 호출해야 한다.
  */
 UCLASS(ClassGroup = (AS), meta = (BlueprintSpawnableComponent))
@@ -72,6 +72,7 @@ public:
 	/** 로컬 표시를 다시 적용한다 (새 시각 액터 부착 후 호출). */
 	UFUNCTION(BlueprintCallable, Category = "AS|Vision")
 	void RefreshLocalPresentation();
+	void RefreshFogPresentation();
 	void SetBossIntroVisible(bool bVisible);
 
 protected:
@@ -81,11 +82,13 @@ protected:
 private:
 	UFUNCTION()
 	void OnRep_VisibleTeamMask();
+	UFUNCTION()
+	void OnRep_MarkerType();
 
 	void HandleAbilityActivated(UGameplayAbility* Ability);
 	void HandleHealthChanged(const FOnAttributeChangeData& Data);
 	void UpdateLocalPresentation(bool bForce);
-	void SetOwnerPresentationVisible(bool bVisible);
+	void SetOwnerPresentationVisible(bool bVisible, bool bAllowClippedMeshes, float FogExploredCutoff);
 
 	/** 안개가 숨기지 않는 목표물과 유사한 대상. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
@@ -95,7 +98,7 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
 	bool bHideOwnerWhenNotVisible = true;
 
-	UPROPERTY(EditAnywhere, Replicated, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, ReplicatedUsing = OnRep_MarkerType, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
 	EASMapMarkerType MarkerType = EASMapMarkerType::Enemy;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))

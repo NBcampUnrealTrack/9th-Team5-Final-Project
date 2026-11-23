@@ -109,6 +109,21 @@ void UASLocalSettingsSubsystem::SaveSettings()
 	}
 }
 
+bool UASLocalSettingsSubsystem::IsDeveloperModeEnabled() const
+{
+	return !UE_BUILD_SHIPPING && Settings && Settings->bDeveloperModeEnabled;
+}
+
+void UASLocalSettingsSubsystem::SetDeveloperModeEnabled(bool bEnabled)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Settings || Settings->bDeveloperModeEnabled == bEnabled) return;
+	Settings->bDeveloperModeEnabled = bEnabled;
+	SaveSettings();
+	OnDeveloperModeChanged.Broadcast();
+#endif
+}
+
 void UASLocalSettingsSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);

@@ -5,6 +5,8 @@
 #include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
+#include "MapSystem/Vision/ASFogMaterialBinding.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -198,6 +200,25 @@ void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
 	if (!GroundDecal.IsValid()) GroundDecal = FindComponentByClass<UDecalComponent>();
 	if (UDecalComponent* Decal = GroundDecal.Get())
 	{
+		// Blueprint가 예고선 MID를 생성하거나 바꾸면 현재 재질에 안개를 연결한다.
+		UMaterialInterface* Material = Decal->GetDecalMaterial();
+		if (Material != LastGroundDecalMaterial.Get())
+		{
+			if (ASFogMaterialBinding::SupportsFog(Material))
+			{
+				UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material);
+				if (!MID)
+				{
+					MID = Decal->CreateDynamicMaterialInstance();
+				}
+				if (MID)
+				{
+					ASFogMaterialBinding::Register(*this, *MID);
+				}
+			}
+			LastGroundDecalMaterial = Decal->GetDecalMaterial();
+		}
+
 		// BP의 매 프레임 갱신 후 투영 위치만 보정한다. 폭·색·진행률은 유지한다.
 		const FVector Center = GetActorLocation() + GetActorForwardVector() * (Length * 0.5f);
 		const bool bGrounded = FASMonsterIndicatorGroundProjection::PositionDecal(*this, *Decal, Center);

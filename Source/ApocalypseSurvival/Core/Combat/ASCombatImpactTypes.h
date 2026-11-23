@@ -37,6 +37,16 @@ enum class EASResolvedHitReaction : uint8
 	Knockdown UMETA(DisplayName = "Knockdown")
 };
 
+UENUM(BlueprintType)
+enum class EASKnockdownPhase : uint8
+{
+	None,
+	Falling,
+	Lying,
+	GettingUp,
+	Groggy
+};
+
 /**
  * 공격과 몬스터의 속성. 상성: 불 > 얼음 > 대지 > 불, 빛 <-> 어둠.
  * 몬스터는 자기 속성을 가지고, 그 속성을 이기는 속성으로 맞으면 약점 피해를 받는다.
@@ -65,6 +75,10 @@ struct APOCALYPSESURVIVAL_API FASCombatImpactContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact")
 	EASImpactPreset Preset = EASImpactPreset::None;
 
+	/** 0이면 플레이어 설정값을 쓰고, 양수면 플레이어 넉다운 시간을 초 단위로 덮어쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "s"))
+	float PlayerReactionDurationOverride = 0.0f;
+
 	/** Ability 활성화 또는 투사체 한 발에 부여하는 0 이상의 식별자. 적중 중복 방지와 디버깅에 사용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0", UIMin = "0"))
 	int32 AttackInstanceId = 0;
@@ -74,6 +88,14 @@ struct APOCALYPSESURVIVAL_API FASCombatImpactContext
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact")
 	FVector_NetQuantizeNormal HitDirection = FVector::ForwardVector;
+
+	/** 0보다 크면 넉다운 프리셋이 쓰러짐 대신 이 시간(초) 동안의 그로기(행동불가)로 적용된다. 이후 넉다운 공격이 들어오면 그로기를 끊고 쓰러진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "s"))
+	float PlayerGroggyDuration = 0.0f;
+
+	/** true면 플레이어 넉다운 시 공격자를 향해 돌려 세운 뒤 쓰러짐 애니메이션을 재생한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact")
+	bool bAlignPlayerFallToHitDirection = false;
 
 	/** Normal 저항 몬스터에만 적용하는 서버 권한 위치 이동 거리. 0이면 물리 넉백 없음. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "cm"))
