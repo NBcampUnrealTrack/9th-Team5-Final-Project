@@ -1,6 +1,5 @@
 #include "Core/UI/ASInGameMenuWidget.h"
 
-#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -83,7 +82,6 @@ void UASInGameMenuWidget::NativeConstruct()
 	SettingsHost->Initialize(this, MenuScreenSwitcher, SettingsButton);
 	if (ResumeButton) ResumeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ResumeGame);
 	if (SettingsButton) SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
-	if (LeaveRoomButton) LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
 	if (DeveloperModeButton)
 	{
 		DeveloperModeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenDeveloperMenu);
