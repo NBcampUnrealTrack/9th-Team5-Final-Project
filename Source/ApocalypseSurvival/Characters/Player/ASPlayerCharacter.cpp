@@ -1275,10 +1275,10 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 			GetKnockdownSectionDuration(KnockdownFallSection, KnockdownFallPlayRate),
 			GetKnockdownSectionDuration(KnockdownGetUpSection, KnockdownGetUpPlayRate),
 			bLockControlDuringGetUp);
-		UE_LOG(LogTemp, Display, TEXT("[Knockdown] Applied Player=%s Override=%.2f DownTime=%.2f Fall=%.2f Lying=%.2f GetUp=%.2f ControlLock=%.2f Knockback=%.0f WasGroggy=%d Montage=%s"),
+		UE_LOG(LogTemp, Display, TEXT("[Knockdown] Applied Player=%s Override=%.2f DownTime=%.2f Fall=%.2f Lying=%.2f GetUp=%.2f ControlLock=%.2f WasGroggy=%d Montage=%s"),
 			*GetName(), ImpactContext.PlayerReactionDurationOverride, DownTime, ActiveKnockdownTiming.FallDuration,
 			ActiveKnockdownTiming.LyingDuration, ActiveKnockdownTiming.GetUpDuration, ActiveKnockdownTiming.ControlLockDuration,
-			ImpactContext.PlayerKnockbackDistance, static_cast<int32>(bWasGroggy), *GetNameSafe(KnockdownMontage));
+			static_cast<int32>(bWasGroggy), *GetNameSafe(KnockdownMontage));
 		ASC->AddLooseGameplayTag(ASGameplayTags::State_KnockedDown, 1,
 			EGameplayTagReplicationState::TagAndCountToAll);
 	}
@@ -1293,18 +1293,6 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 			EGameplayTagReplicationState::TagAndCountToAll);
 		GetWorldTimerManager().SetTimer(KnockdownPhaseTimerHandle, this, &AASPlayerCharacter::HandleKnockdownPhaseTransition,
 			FMath::Max(KINDA_SMALL_NUMBER, ActiveKnockdownTiming.FallDuration), false);
-		const FVector KnockbackDirection = ImpactContext.HitDirection.GetSafeNormal2D();
-		UCharacterMovementComponent* MoveComp = GetCharacterMovement();
-		const float Gravity = MoveComp ? FMath::Abs(MoveComp->GetGravityZ()) : 0.0f;
-		if (MoveComp && ImpactContext.PlayerKnockbackDistance > 0.0f && !KnockbackDirection.IsNearlyZero() && Gravity > 1.0f)
-		{
-			// 낮은 포물선으로 날려 보낸다. 체공 시간 동안 목표 거리만큼 수평 이동하도록 속도를 정한다.
-			const float LaunchZ = FMath::Sqrt(2.0f * Gravity * FMath::Max(0.0f, KnockdownKnockbackArcHeight));
-			const float AirTime = FMath::Max(0.1f, 2.0f * LaunchZ / Gravity);
-			LaunchCharacter(KnockbackDirection * (ImpactContext.PlayerKnockbackDistance / AirTime) + FVector(0.0f, 0.0f, LaunchZ), true, true);
-			UE_LOG(LogTemp, Display, TEXT("[Knockdown] Knockback Player=%s Distance=%.0f AirTime=%.2f LaunchZ=%.0f"),
-				*GetName(), ImpactContext.PlayerKnockbackDistance, AirTime, LaunchZ);
-		}
 	}
 	else
 	{

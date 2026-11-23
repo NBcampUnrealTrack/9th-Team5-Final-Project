@@ -306,8 +306,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") bool bLockControlDuringGetUp = true;
 	/** 그로기(머리를 잡고 휘청이는) 연출 몽타주. 비워 두면 연출 없이 행동불가만 적용한다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") TObjectPtr<UAnimMontage> GroggyMontage;
-	/** 쓰러짐 중 수평으로 밀려나는 동안 띄우는 포물선의 최고 높이(cm). 낮을수록 바닥을 스치듯 밀린다. */
-	UPROPERTY(EditDefaultsOnly, Category = "Knockdown", meta = (ClampMin = "0.0", Units = "cm")) float KnockdownKnockbackArcHeight = 40.f;
 	/** 서버가 정한 쓰러지는 방향(Yaw). Falling/Lying 동안 모든 머신에 적용한다. */
 	UPROPERTY(ReplicatedUsing = OnRep_KnockdownFacingYaw)
 	float KnockdownFacingYaw = 0.0f;

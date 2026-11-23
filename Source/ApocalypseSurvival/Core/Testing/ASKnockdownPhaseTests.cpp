@@ -273,19 +273,15 @@ bool FASKnockdownGroggyTest::RunTest(const FString& Parameters)
 	for (int32 Step = 0; Step < 10; ++Step) Advance(0.05f);
 	TestEqual(TEXT("Groggy holds while the duration runs"), Player->GetKnockdownPhase(), EASKnockdownPhase::Groggy);
 
-	// The uppercut: the knockdown replaces the groggy and pushes the player away along the hit direction.
+	// The uppercut: the knockdown replaces the groggy.
 	FASCombatImpactContext Uppercut;
 	Uppercut.Preset = EASImpactPreset::Knockdown;
 	Uppercut.HitDirection = FVector::ForwardVector;
 	Uppercut.PlayerReactionDurationOverride = 0.3f;
-	Uppercut.PlayerKnockbackDistance = 400.0f;
 	Player->ApplyImpactReaction(Uppercut);
 	TestEqual(TEXT("Uppercut replaces the groggy with a fall"), Player->GetKnockdownPhase(), EASKnockdownPhase::Falling);
 	TestFalse(TEXT("Groggy tag is gone"), ASC->HasMatchingGameplayTag(ASGameplayTags::State_KnockdownPhase_Groggy));
 	TestTrue(TEXT("Uppercut knockdown tags KnockedDown"), ASC->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown));
-	const FVector Pending = Player->GetCharacterMovement()->PendingLaunchVelocity;
-	TestTrue(TEXT("Knockback pushes along the hit direction"), Pending.X > 100.0f);
-	TestTrue(TEXT("Knockback is a low arc"), Pending.Z > 0.0f && Pending.Z < 600.0f);
 	AdvanceUntil(EASKnockdownPhase::GettingUp, 200, 0.02f);
 	TestEqual(TEXT("The knockdown still reaches GettingUp"), Player->GetKnockdownPhase(), EASKnockdownPhase::GettingUp);
 	AdvanceUntil(EASKnockdownPhase::None, 200, 0.02f);

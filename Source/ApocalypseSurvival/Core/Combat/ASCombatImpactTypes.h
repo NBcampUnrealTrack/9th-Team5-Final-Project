@@ -93,10 +93,6 @@ struct APOCALYPSESURVIVAL_API FASCombatImpactContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "s"))
 	float PlayerGroggyDuration = 0.0f;
 
-	/** 플레이어 넉다운의 쓰러짐 단계 동안 HitDirection 방향으로 날려 보낼 수평 거리(cm). 0이면 밀지 않는다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "cm"))
-	float PlayerKnockbackDistance = 0.0f;
-
 	/** true면 플레이어 넉다운 시 공격자를 향해 돌려 세운 뒤 쓰러짐 애니메이션을 재생한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact")
 	bool bAlignPlayerFallToHitDirection = false;
