@@ -2,15 +2,27 @@
 
 // UASFogDisplayComponent 구현: 로컬 표시 확정과 A 채널 페이드, 텍스처 업로드, 월드 안개 머티리얼과 포스트 프로세스.
 
+#include "Core/Framework/ASGameState.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
+#include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TextureResource.h"
+
+namespace
+{
+	const FName StormAlphaParameterName(TEXT("StormAlpha"));
+	const FName StormBrightnessParameterName(TEXT("StormFogBrightness"));
+	const FName StormSandParameterName(TEXT("StormFogSand"));
+}
 
 // 로컬 G/R은 매 UpdateLocalMask에서 목표값으로 확정하므로 A 채널만 페이드한다.
 void UASFogDisplayComponent::CommitLocalMaterialChannels(const FIntRect& Region)
@@ -298,6 +310,65 @@ void UASFogDisplayComponent::UploadTexture(const TArray<FIntRect>& DirtyRegions)
 		});
 }
 
+float UASFogDisplayComponent::GetStormFogTarget() const
+{
+	const UWorld* World = GetWorld();
+	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
+	if (!GameState || GameState->GetCurrentPhase() == EGamePhase::Ready)
+	{
+		return 0.0f;
+	}
+
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+	if (!MapState || !MapState->GetSnapshot().bMapReady || !MapState->GetSnapshot().bMapRunning)
+	{
+		return 0.0f;
+	}
+
+	// HUD와 같은 구역 판정을 사용하되 틱에서 표시 이름과 색상은 조회하지 않는다.
+	const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
+	const FName ZoneId = ViewPawn ? UASMapFunctionLibrary::FindZoneIdAtLocation(this, ViewPawn->GetActorLocation()) : NAME_None;
+	if (ZoneId.IsNone() || !MapState->GetSnapshot().FindZone(ZoneId))
+	{
+		return 0.0f;
+	}
+
+	bool bWarning = false;
+	bool bActive = false;
+	double SecondsLeft = 0.0;
+	if (!MapState->GetSandstormState(ZoneId, GameState->GetServerWorldTimeSeconds(), bWarning, bActive, SecondsLeft))
+	{
+		return 0.0f;
+	}
+
+	return bActive ? 1.0f : 0.5f;
+}
+
+void UASFogDisplayComponent::UpdateStormFog(float DeltaTime)
+{
+	const float NewStormAlpha = FMath::FInterpConstantTo(StormAlpha, GetStormFogTarget(), DeltaTime, 0.5f);
+	const AASFogOfWarManager* Manager = Cast<AASFogOfWarManager>(GetOwner());
+	const float NewStormNightAlpha = Manager ? Manager->GetNightAlpha() : 0.0f;
+	if (NewStormAlpha != StormAlpha || NewStormNightAlpha != StormNightAlpha)
+	{
+		StormAlpha = NewStormAlpha;
+		StormNightAlpha = NewStormNightAlpha;
+		ApplyStormFogParameters();
+	}
+}
+
+void UASFogDisplayComponent::ApplyStormFogParameters()
+{
+	if (!WorldFogMaterial)
+	{
+		return;
+	}
+	// 낮은 안개가 모래색으로 바뀌고 색을 조금 어둡게 한다. 밤은 기존 검은 안개를 두고 시야 안만 먼지로 뿌옇게 한다.
+	WorldFogMaterial->SetScalarParameterValue(StormAlphaParameterName, StormAlpha);
+	WorldFogMaterial->SetScalarParameterValue(StormSandParameterName, 1.0f - StormNightAlpha);
+	WorldFogMaterial->SetScalarParameterValue(StormBrightnessParameterName, FMath::Lerp(0.75f, 0.5f, StormNightAlpha));
+}
+
 void UASFogDisplayComponent::UpdateWorldFog()
 {
 	UMaterialInterface* FogMaterial = VisionDefinition ? VisionDefinition->WorldFogMaterial.Get() : nullptr;
@@ -310,6 +381,7 @@ void UASFogDisplayComponent::UpdateWorldFog()
 	if (!WorldFogMaterial || WorldFogMaterial->Parent != FogMaterial)
 	{
 		WorldFogMaterial = UMaterialInstanceDynamic::Create(FogMaterial, GetOwner());
+		ApplyStormFogParameters();
 		if (WorldFogVolume)
 		{
 			WorldFogVolume->Settings.WeightedBlendables.Array.Reset();

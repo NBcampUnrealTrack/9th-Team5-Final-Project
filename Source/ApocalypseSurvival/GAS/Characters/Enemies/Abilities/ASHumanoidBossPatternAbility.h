@@ -5,6 +5,8 @@
 #include "GAS/Characters/Enemies/Abilities/ASMonsterPatternAbility.h"
 #include "ASHumanoidBossPatternAbility.generated.h"
 
+class UAnimMontage;
+
 struct FASHumanoidBossTelegraph
 {
 	EASMonsterAttackIndicatorShape Shape = EASMonsterAttackIndicatorShape::Sector;
@@ -28,6 +30,8 @@ public:
 	UASHumanoidBossPatternAbility();
 	virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicatedEndAbility, bool bWasCancelled) override final;
+	/** Ascending trigger times (montage seconds) of Event.Skill.Hit notifies; empty when the montage has none. */
+	static TArray<float> GetMontageHitTimes(const UAnimMontage* Montage);
 
 protected:
 	virtual bool NeedsInitialDamageTelegraph() const { return true; }

@@ -26,5 +26,5 @@ public:
 
 private:
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> ShadowCasters;
-	bool bMassMonsterShadowsEnabled = false;
+	bool bMassMonsterShadowsEnabled = true;
 };

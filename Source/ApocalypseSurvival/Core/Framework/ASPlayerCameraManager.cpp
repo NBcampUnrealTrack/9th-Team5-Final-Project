@@ -14,7 +14,7 @@ bool AASPlayerCameraManager::IsSpectating() const
 	return OwnPawn && CurrentTarget && CurrentTarget != OwnPawn;
 }
 
-void AASPlayerCameraManager::AddPanInput(const FVector2D& Direction, const float DeltaTime)
+void AASPlayerCameraManager::AddPanInput(const FVector2D& Direction, const float DeltaTime, const float SpeedScale)
 {
 	if (IsFollowingPawn() || IsSpectating() || Direction.IsNearlyZero())
 	{
@@ -30,7 +30,31 @@ void AASPlayerCameraManager::AddPanInput(const FVector2D& Direction, const float
 	// 정규화하지 않으면 대각선(모서리)으로 갈 때 1.41배 빨라진다.
 	const FVector2D PanDirection = Direction.GetSafeNormal();
 
-	FocusLocation += (ScreenRight * PanDirection.X + ScreenUp * PanDirection.Y) * PanSpeed * DeltaTime;
+	FocusLocation += (ScreenRight * PanDirection.X + ScreenUp * PanDirection.Y) * PanSpeed * FMath::Max(0.0f, SpeedScale) * DeltaTime;
+
+	// 한계에 닿으면 그 자리에 멈춘다. 원을 따라 옆으로 미는 것은 된다.
+	if (const AActor* Target = GetViewTarget())
+	{
+		FocusLocation = ClampFocusAround(FocusLocation, Target->GetActorLocation());
+	}
+}
+
+FVector AASPlayerCameraManager::ClampFocusAround(const FVector& Focus, const FVector& Center) const
+{
+	if (MaxPanDistanceFromPawn <= 0.0f)
+	{
+		return Focus;
+	}
+
+	const FVector2D Offset(Focus.X - Center.X, Focus.Y - Center.Y);
+	const double Distance = Offset.Size();
+	if (Distance <= MaxPanDistanceFromPawn)
+	{
+		return Focus;
+	}
+
+	const FVector2D Clamped = Offset * (MaxPanDistanceFromPawn / Distance);
+	return FVector(Center.X + Clamped.X, Center.Y + Clamped.Y, Focus.Z);
 }
 
 void AASPlayerCameraManager::AddZoomInput(const float AxisValue)
@@ -99,6 +123,9 @@ void AASPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, const
 			// 자유 카메라도 높이만은 폰을 따라간다. 경사나 계단에서
 			// 화면 구도가 달라지지 않게 하기 위해서다.
 			FocusLocation.Z = TargetLocation.Z;
+
+			// 폰이 걸어서 멀어져도 포커스가 한계 밖에 남지 않게 끌고 간다.
+			FocusLocation = ClampFocusAround(FocusLocation, TargetLocation);
 		}
 	}
 	LastViewTarget = OutVT.Target;

@@ -18,6 +18,10 @@ public:
 	UFUNCTION(Exec)
 	void DebugGod();
 
+	/** 피격 반응과 상태이상을 받으면서 체력 피해만 차단한다. 다시 입력하면 해제한다. */
+	UFUNCTION(Exec)
+	void DebugNoDamage();
+
 	/** 거미 보스의 패턴 목록을 표시하거나 한 패턴으로 고정한다. Reset으로 해제한다. */
 	UFUNCTION(Exec)
 	void DebugBossPattern(FName Pattern = NAME_None, FName BossActorName = NAME_None);

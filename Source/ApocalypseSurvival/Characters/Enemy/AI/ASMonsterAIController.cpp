@@ -104,7 +104,7 @@ void AASMonsterAIController::OnUnPossess()
 void AASMonsterAIController::TryStartAI()
 {
     AASMonsterCharacter* Monster = ControlledMonster.Get();
-    if (!HasAuthority() || !Monster || !Monster->IsMonsterInitialized() || Monster->IsDead())
+    if (!HasAuthority() || !Monster || !Monster->IsMonsterInitialized() || Monster->IsDead() || Monster->IsBossIntroPending())
     {
        return;
     }
@@ -131,7 +131,7 @@ void AASMonsterAIController::TryStartAI()
 void AASMonsterAIController::StartStateTree()
 {
     AASMonsterCharacter* Monster = ControlledMonster.Get();
-    if (!HasAuthority() || !Monster || Monster->IsDead() || IsAILogicRunning())
+    if (!HasAuthority() || !Monster || Monster->IsDead() || Monster->IsBossIntroPending() || IsAILogicRunning())
     {
        return;
     }
@@ -285,7 +285,7 @@ void AASMonsterAIController::UpdateAggroAndMovement()
 {
     AASMonsterCharacter* Monster = ControlledMonster.Get();
     UASMonsterTargetingComponent* Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
-    if (!HasAuthority() || !Monster || Monster->IsDead() || !Targeting)
+    if (!HasAuthority() || !Monster || Monster->IsDead() || Monster->IsBossIntroPending() || !Targeting)
     {
        return;
     }

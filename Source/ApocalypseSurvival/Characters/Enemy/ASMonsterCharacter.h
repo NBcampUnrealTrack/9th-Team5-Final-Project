@@ -66,6 +66,8 @@ public:
 
     /** 서버 전용. 클라이언트에서는 항상 false 다. */
     bool IsMonsterInitialized() const { return bMonsterInitialized; }
+    bool IsBossIntroPending() const { return bBossIntroPending; }
+    void SetBossIntroPending(bool bPending);
 
     /** State.Monster.Dead 태그로 판정한다. 태그가 복제되므로 모든 머신에서 맞다. */
     UFUNCTION(BlueprintPure, Category = "Enemy")
@@ -267,6 +269,7 @@ private:
     void AwardExperienceToKiller() const;
 
     bool bMonsterInitialized = false;
+    bool bBossIntroPending = false;
     /** Subsystem 밖에서 생성한 기존 몬스터의 낮 탐지 동작은 유지한다. 밤 웨이브만 NightOnly로 명시 설정한다. */
     EASMonsterDayBehavior DayBehavior = EASMonsterDayBehavior::ProximityAggro;
       bool bCountsTowardNightWave = true;

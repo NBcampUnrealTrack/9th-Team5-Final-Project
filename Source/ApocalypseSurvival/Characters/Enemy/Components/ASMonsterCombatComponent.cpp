@@ -294,7 +294,9 @@ bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutR
 
 bool UASMonsterCombatComponent::CanRequestAttack(const AActor* Target) const
 {
-    if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target))
+    const AActor* Owner = GetOwner();
+    const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Owner);
+    if (!Owner || !Owner->HasAuthority() || !IsValid(Target) || (Monster && Monster->IsBossIntroPending()))
     {
        return false;
     }
@@ -345,7 +347,7 @@ bool UASMonsterCombatComponent::CanRequestAttack(const AActor* Target) const
 
 bool UASMonsterCombatComponent::TryRequestAttack(AActor* Target)
 {
-    if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target))
+    if (!CanRequestAttack(Target))
     {
        return false;
     }
@@ -355,7 +357,7 @@ bool UASMonsterCombatComponent::TryRequestAttack(AActor* Target)
        return TryRequestPatternAttack(Target);
     }
 
-    if (!AttackAbilityTag.IsValid() || !IsTargetInAttackRange(Target))
+    if (!AttackAbilityTag.IsValid())
     {
        return false;
     }
@@ -734,7 +736,9 @@ int32 UASMonsterCombatComponent::FindPatternIndexById(const FGameplayTag Pattern
 bool UASMonsterCombatComponent::CanPreparePatternAtIndex(const int32 PatternIndex, const AActor* Target,
     const bool bRequireSelectionWeight) const
 {
-    if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target)
+    const AActor* Owner = GetOwner();
+    const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Owner);
+    if (!Owner || !Owner->HasAuthority() || !IsValid(Target) || (Monster && Monster->IsBossIntroPending())
        || !AttackPatterns.IsValidIndex(PatternIndex) || bWaitingForPatternAttackEnd)
     {
        return false;
@@ -867,11 +871,6 @@ void UASMonsterCombatComponent::FinishPatternAttackLifecycle()
 
 bool UASMonsterCombatComponent::TryRequestPatternAttack(AActor* Target)
 {
-    if (!CanRequestAttack(Target))
-    {
-       return false;
-    }
-
     if (CloseCounterPatternIndex != INDEX_NONE
         && TryRequestPatternAttackAtIndex(CloseCounterPatternIndex, Target, true))
     {

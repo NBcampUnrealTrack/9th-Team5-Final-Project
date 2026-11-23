@@ -5,12 +5,16 @@
 #include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Engine/World.h"
+#include "MaterialShared.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "SceneInterface.h"
+#include "ShaderCore.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "AbilitySystemInterface.h"
@@ -33,6 +37,17 @@ AASMonsterAttackIndicatorActor::AASMonsterAttackIndicatorActor()
     SetActorEnableCollision(false);
 }
 
+void AASMonsterAttackIndicatorActor::PreRegisterAllComponents()
+{
+    Super::PreRegisterAllComponents();
+
+    const UWorld* World = GetWorld();
+    if (!bIndicatorInitialized && IndicatorDecal && World && World->IsGameWorld())
+    {
+        IndicatorDecal->SetVisibility(false);
+    }
+}
+
 void AASMonsterAttackIndicatorActor::BeginPlay()
 {
     Super::BeginPlay();
@@ -50,6 +65,7 @@ void AASMonsterAttackIndicatorActor::Tick(float DeltaSeconds)
        const float Progress = GetProgress();
        UpdateCommonIndicatorProgress(Progress);
        BP_OnIndicatorProgress(Progress);
+       TryShowIndicatorDecal();
     }
 }
 
@@ -87,6 +103,7 @@ void AASMonsterAttackIndicatorActor::InitializeIndicator(EASMonsterAttackIndicat
     StartServerTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
     SetLifeSpan(Duration + 0.2f);
     ForceNetUpdate();
+    NotifyIndicatorInitialized();
 }
 
 void AASMonsterAttackIndicatorActor::FinishWithImpact(
@@ -143,8 +160,6 @@ void AASMonsterAttackIndicatorActor::InitializeRectangleIndicator(float InLength
     }
 
     InitializeIndicator(EASMonsterAttackIndicatorShape::Rectangle, 0.0f, InLength, InWidth, InDuration);
-    // 서버는 OnRep이 호출되지 않으므로 BeginPlay 이후 초기화한 경우 직접 시각 초기화를 알린다.
-    NotifyIndicatorInitialized();
 }
 
 void AASMonsterAttackIndicatorActor::InitializeTelegraph(const FASMonsterAttackPattern& Pattern, AActor* MonsterOwner)
@@ -259,7 +274,7 @@ void AASMonsterAttackIndicatorActor::OnRep_IndicatorConfig()
 
 void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
 {
-    if (bImpactFinished || Duration <= 0.0f)
+    if (!HasActorBegunPlay() || bImpactFinished || Duration <= 0.0f)
     {
        return;
     }
@@ -271,6 +286,31 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
     const float Progress = GetProgress();
     UpdateCommonIndicatorProgress(Progress);
     BP_OnIndicatorProgress(Progress);
+    TryShowIndicatorDecal();
+}
+
+void AASMonsterAttackIndicatorActor::TryShowIndicatorDecal()
+{
+    if (bImpactFinished || !IsValid(IndicatorMID) || !IsValid(IndicatorDecal) || IndicatorDecal->GetVisibleFlag())
+    {
+        return;
+    }
+
+    const UWorld* World = GetWorld();
+    const FSceneInterface* Scene = World ? World->Scene : nullptr;
+    FMaterialResource* Resource = Scene ? IndicatorMID->GetMaterialResource(Scene->GetShaderPlatform()) : nullptr;
+    // The renderer substitutes a rectangular fallback decal while the actual shader is unavailable.
+    if (Resource && Resource->IsGameThreadShaderMapComplete())
+    {
+        IndicatorDecal->SetVisibility(true);
+    }
+#if WITH_EDITOR
+    else if (Resource)
+    {
+        // Direct PIE sessions can spawn a telegraph without going through the loading flow.
+        Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::Normal);
+    }
+#endif
 }
 
 UMaterialInterface* AASMonsterAttackIndicatorActor::GetShapeMaterial(EASMonsterAttackIndicatorShape InShape) const
@@ -291,6 +331,9 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     {
         return;
     }
+
+    IndicatorDecal->SetVisibility(false);
+    IndicatorMID = nullptr;
 
     UMaterialInterface* SelectedMaterial = GetShapeMaterial(Shape);
     if (!SelectedMaterial)
@@ -323,17 +366,12 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     }
 
     IndicatorDecal->DecalSize = DecalSize;
-    const bool bGrounded = PositionIndicatorOnGround();
-    IndicatorDecal->SetVisibility(SelectedMaterial != nullptr && bGrounded);
-
-    if (!SelectedMaterial || !bGrounded)
+    if (!SelectedMaterial || SelectedMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal || !PositionIndicatorOnGround())
     {
-        IndicatorMID = nullptr;
         return;
     }
 
-    IndicatorDecal->SetDecalMaterial(SelectedMaterial);
-    IndicatorMID = IndicatorDecal->CreateDynamicMaterialInstance();
+    IndicatorMID = UMaterialInstanceDynamic::Create(SelectedMaterial, IndicatorDecal);
     if (!IndicatorMID)
     {
         return;
@@ -343,6 +381,7 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     IndicatorMID->SetScalarParameterValue(TEXT("AspectRatio"), Width > KINDA_SMALL_NUMBER ? Length / Width : 1.0f);
     IndicatorMID->SetScalarParameterValue(TEXT("InnerRadiusRatio"),
         Radius > KINDA_SMALL_NUMBER ? InnerRadius / Radius : 0.0f);
+    IndicatorDecal->SetDecalMaterial(IndicatorMID);
 }
 
 bool AASMonsterAttackIndicatorActor::PositionIndicatorOnGround()

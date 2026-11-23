@@ -16,7 +16,7 @@ class UActorComponent;
  * 이동, 충돌, 피해, 인디케이터 수명과 정리는 모두 C++가 소유한다.
  * Blueprint 자식은 사운드·VFX·Montage와 Indicator Visual Class만 제공한다.
  */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Config = Game, DefaultConfig)
 class APOCALYPSESURVIVAL_API UASBossSpiderChargeAbility : public UASMonsterChargeAbility
 {
     GENERATED_BODY()
@@ -31,6 +31,9 @@ public:
     virtual void EndAbility(const FGameplayAbilitySpecHandle Handle,
         const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
         bool bReplicatedEndAbility, bool bWasCancelled) override;
+
+	/** The charge keeps its own windup timer instead of the pattern base timer. */
+	virtual bool IsInPatternWindup() const override;
 
 protected:
 	/** Optional follow-up hooks; the Spider and CaptureCharge retain their default recovery. */
@@ -88,7 +91,6 @@ private:
 
     void SpawnChargeIndicator(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void DestroyChargeIndicator();
-    void ApplyPlayerKnockback(AActor& Target, const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const;
     FGameplayEffectSpecHandle MakeConfiguredStatusSpec(const FASBossSpiderChargeConfig& Config) const;
 
@@ -121,6 +123,16 @@ private:
     bool bOverlapGuardTickWasEnabled = false;
 
 protected:
+    /** Default cue tags for the shared charge. Preload reads these from the same Ability class defaults. */
+    UPROPERTY(Config, EditDefaultsOnly, Category = "Boss Spider|Charge|Presentation|Cues", meta = (Categories = "GameplayCue"))
+    FGameplayTag ChargeMoveCueTag;
+
+    UPROPERTY(Config, EditDefaultsOnly, Category = "Boss Spider|Charge|Presentation|Cues", meta = (Categories = "GameplayCue"))
+    FGameplayTag ChargeStopCueTag;
+
+    UPROPERTY(Config, EditDefaultsOnly, Category = "Boss Spider|Charge|Presentation|Cues", meta = (Categories = "GameplayCue"))
+    FGameplayTag ChargeImpactCueTag;
+
     /** Indicator가 차는 동안 WindupStart와 WindupLoop를 재생한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Charge|Presentation")
     FASMonsterPresentationMontage WindupPresentationMontage;

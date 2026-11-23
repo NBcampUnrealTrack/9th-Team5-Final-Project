@@ -21,6 +21,7 @@
 #include "Core/Framework/ASGameState.h"
 #include "DrawDebugHelpers.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 #include "GameplayEffectExtension.h"
 #include "GAS/ASAbilitySet.h"
 #include "Modules/ASModuleComponent.h"
@@ -704,19 +705,11 @@ void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data)
 {
 	const float Damage = Data.OldValue - Data.NewValue;
-	if (Damage < HitReactMinDamage || Data.NewValue <= 0.0f || IsDead() || IsDowned())
+	if (Data.NewValue <= 0.0f || !TryConsumeHitReactCooldown(Damage))
 	{
 		return;
 	}
 
-	const UWorld* World = GetWorld();
-	const double Now = World ? World->GetTimeSeconds() : 0.0;
-	if (LastHitReactTime >= 0.0 && Now - LastHitReactTime < HitReactCooldown)
-	{
-		return;
-	}
-	LastHitReactTime = Now;
-	
 	if (AASPlayerState* PS = GetPlayerState<AASPlayerState>())
 	{
 		if (UASRelicComponent* RelicComp = PS->GetRelicComponent())
@@ -726,6 +719,33 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	}
 	
 	OnHitReact(Damage);
+}
+
+bool AASPlayerCharacter::TryConsumeHitReactCooldown(float HitStrength)
+{
+	if (HitStrength < HitReactMinDamage || IsDead() || IsDowned())
+	{
+		return false;
+	}
+
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (LastHitReactTime >= 0.0 && Now - LastHitReactTime < HitReactCooldown)
+	{
+		return false;
+	}
+	LastHitReactTime = Now;
+	return true;
+}
+
+void AASPlayerCharacter::MulticastDebugNoDamageHitReact_Implementation(float AttemptedDamage)
+{
+#if !UE_BUILD_SHIPPING
+	if (TryConsumeHitReactCooldown(AttemptedDamage))
+	{
+		OnHitReact(0.0f);
+	}
+#endif
 }
 
 void AASPlayerCharacter::RequestDeath(const FGameplayEventData& Payload)
@@ -934,6 +954,60 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerReactionDuration(Reaction)), false);
 	GetWorldTimerManager().SetTimer(StaggerProtectionTimerHandle, this, &AASPlayerCharacter::ClearStaggerProtection,
 		FMath::Max(KINDA_SMALL_NUMBER, ImpactSettings->GetPlayerProtectionDuration(Reaction)), false);
+}
+
+bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bool bEffectsApplied,
+	const float Distance, const float Height, const float Duration)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const FVector LaunchDirection = Direction.GetSafeNormal2D();
+	if (!HasAuthority() || !Movement || IsDead() || IsDowned() || Distance <= 0.0f || LaunchDirection.IsNearlyZero())
+	{
+		return false;
+	}
+
+	if (!bEffectsApplied)
+	{
+		// Debug invulnerability allows testing the movement without taking damage.
+		const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+		const int32 DebugCount = ASC ? ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Debug) : 0;
+		if (DebugCount <= 0 || ASC->GetTagCount(ASGameplayTags::State_Invulnerable) != DebugCount)
+		{
+			return false;
+		}
+	}
+
+	static const FName ChargeKnockbackName(TEXT("ChargeKnockback"));
+	if (Movement->GetRootMotionSource(ChargeKnockbackName).IsValid())
+	{
+		// Consecutive contacts during the same launch keep its original trajectory.
+		return true;
+	}
+
+	TSharedPtr<FRootMotionSource_JumpForce> Knockback = MakeShared<FRootMotionSource_JumpForce>();
+	Knockback->InstanceName = ChargeKnockbackName;
+	Knockback->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Knockback->Priority = 500;
+	Knockback->Duration = FMath::Clamp(Duration, 0.25f, 0.40f);
+	Knockback->Rotation = LaunchDirection.Rotation();
+	Knockback->Distance = FMath::Min(Distance, 220.0f);
+	Knockback->Height = FMath::Clamp(Height, 55.0f, 80.0f);
+	Knockback->bDisableTimeout = false;
+	Knockback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+	Knockback->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+
+	if (Movement->ApplyRootMotionSource(Knockback) == static_cast<uint16>(ERootMotionSourceID::Invalid))
+	{
+		return false;
+	}
+	if (AController* PlayerController = GetController())
+	{
+		PlayerController->StopMovement();
+	}
+	Movement->StopMovementImmediately();
+	Movement->SetMovementMode(MOVE_Falling);
+	ForceNetUpdate();
+	return true;
 }
 
 void AASPlayerCharacter::EnterDowned()
@@ -1766,6 +1840,17 @@ void AASPlayerCharacter::ToggleDebugInvulnerability()
 	}
 #endif
 }
+
+#if !UE_BUILD_SHIPPING
+bool AASPlayerCharacter::ToggleDebugNoDamage()
+{
+	if (HasAuthority())
+	{
+		bDebugNoDamageEnabled = !bDebugNoDamageEnabled;
+	}
+	return bDebugNoDamageEnabled;
+}
+#endif
 
 void AASPlayerCharacter::DebugSelectCharacter(int32 Index)
 {

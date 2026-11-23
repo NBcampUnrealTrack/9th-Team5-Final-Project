@@ -35,16 +35,57 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
 	void SetRightClickAttackEnabled(bool bEnabled);
+
+	/** 화면 스크롤 속도 배율. 1 이 기본 속도, MinCameraScrollSpeed..MaxCameraScrollSpeed 사이다. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Camera")
+	float GetCameraScrollSpeed() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Settings|Camera")
+	void SetCameraScrollSpeed(float Speed);
+
+	static constexpr float MinCameraScrollSpeed = 0.25f;
+	static constexpr float MaxCameraScrollSpeed = 2.0f;
+
+	/** 화면 밝기 배율. 1 이 기본 밝기, MinBrightness..MaxBrightness 사이다. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Display")
+	float GetBrightness() const;
+
+	/** 밝기를 저장하고 디스플레이 감마에 바로 적용한다. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Display")
+	void SetBrightness(float Brightness);
+
+	static constexpr float MinBrightness = 0.5f;
+	static constexpr float MaxBrightness = 1.5f;
+	static constexpr float DefaultDisplayGamma = 2.2f;
+
+	/** 밝기 배율을 엔진 디스플레이 감마로 바꾼다. 1 → 2.2, 범위 밖 값은 잘라낸다. */
+	static float BrightnessToDisplayGamma(float Brightness);
+
+	/** 게임 창이 포커스를 잃었을 때 소리를 끄는지. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
+	bool IsMuteWhenUnfocused() const;
+
+	/** 창 밖 음소거 여부를 저장하고 바로 적용한다. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void SetMuteWhenUnfocused(bool bMute);
 	void ResetMappedKeys(UInputMappingContext* Source);
 	UFUNCTION(BlueprintPure, Category="Settings|Input") FKey GetMenuShortcutKey(EASMenuShortcut Shortcut) const;
 	UFUNCTION(BlueprintCallable, Category="Settings|Input") bool SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error);
 	UFUNCTION(BlueprintCallable, Category="Settings|Input") void ResetMenuShortcutKeys();
 	FASKeyMappingsChanged OnKeyMappingsChanged;
 
+	/** 키 바인딩 화면이 키 입력을 기다리는 중인지. 메뉴가 Esc 로 닫히지 않고 입력 취소로 쓰이게 한다. 저장하지 않는다. */
+	bool IsCapturingKey() const { return bCapturingKey; }
+	void SetCapturingKey(const bool bCapturing) { bCapturingKey = bCapturing; }
+	/** 메뉴 위젯이 Esc 를 가로채기 전에 호출한다. 플레이어가 없으면 false. */
+	static bool IsLocalPlayerCapturingKey(const ULocalPlayer* Player);
+
 private:
 	FString GetMappingId(const UInputMappingContext* Source, int32 MappingIndex) const;
 	void RebuildMappingContext(UInputMappingContext* Source, UInputMappingContext* Runtime);
 	void ApplyMasterVolume();
+	/** 밝기와 창 밖 음소거처럼 프로세스 전체에 걸리는 값을 엔진에 적용한다. */
+	void ApplyEngineSettings() const;
 	void HandleMapLoaded(UWorld* World);
 	void SaveSettings();
 	FString GetSaveSlot() const;
@@ -56,4 +97,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundMix> VolumeMix;
 	TWeakObjectPtr<UWorld> AudioWorld;
+	/** Initialize 직전의 엔진 값. PIE가 끝나면 에디터 화면과 소리를 원래대로 돌린다. */
+	float OriginalDisplayGamma = DefaultDisplayGamma;
+	float OriginalUnfocusedVolume = 0.0f;
+	bool bCapturingKey = false;
 };

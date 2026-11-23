@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mass/Monster/Combat/ASMassMonsterBodyCollision.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASMassMonsterTargetQuerySubsystem.generated.h"
 
@@ -22,6 +23,11 @@ class APOCALYPSESURVIVAL_API UASMassMonsterTargetQuerySubsystem : public UWorldS
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	void SetBodySnapshot(TArray<ASMassMonsterBodyCollision::FBody>&& Bodies);
+
+	/** Finds the first living Mass body touched by ordinary player movement. */
+	bool FindBodyContact(const ASMassMonsterBodyCollision::FBody& Mover, const FVector& Delta,
+		double& InOutTime, FVector& OutNormal) const;
 
 	/**
 	 * SearchOrigin 반경 안의 살아 있는 몬스터 중 PreferredLocation에 가장 가까운 대상을 반환한다.
@@ -52,4 +58,5 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMassEntitySubsystem> EntitySubsystem;
+	TArray<ASMassMonsterBodyCollision::FBody> BodySnapshot;
 };
