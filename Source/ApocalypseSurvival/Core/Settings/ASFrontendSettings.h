@@ -7,6 +7,7 @@
 #include "ASFrontendSettings.generated.h"
 
 class UUserWidget;
+class UDataTable;
 class UASModuleMenuWidget;
 class UASMatchmakingWindowWidget;
 class UASCharacterRoster;
@@ -25,6 +26,7 @@ class UASDeveloperMenuWidget;
 class UASDeveloperItemEntryWidget;
 class UASKeyBindingsWidget;
 class UASKeyBindingRowWidget;
+class UASBossHealthBarWidget;
 class UASResultWidget;
 class UASRunModuleRewardWidget;
 class UASModuleTooltipWidget;
@@ -75,6 +77,8 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Developer Mode") TSoftClassPtr<UASDeveloperItemEntryWidget> DeveloperItemEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Settings") TSoftClassPtr<UASKeyBindingsWidget> KeyBindingsWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Settings") TSoftClassPtr<UASKeyBindingRowWidget> KeyBindingRowWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|HUD") TSoftClassPtr<UASBossHealthBarWidget> BossHealthBarWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|HUD", meta=(RequiredAssetDataTags="RowStructure=/Script/ApocalypseSurvival.ASStatusEffectIconRow")) TSoftObjectPtr<UDataTable> StatusEffectIconTable;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASResultWidget> ResultWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASRunModuleRewardWidget> ResultModuleEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleTooltipWidget> ModuleTooltipWidgetClass;
