@@ -140,7 +140,7 @@ bool UASBossSpiderCeilingSlamAbility::ResolveCeilingSlamConfig(FASBossSpiderCeil
         return false;
     };
 
-    for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+    for (const FGameplayTag& PatternId : CurrentSpec->GetDynamicSpecSourceTags())
     {
         if (TryResolvePattern(PatternId))
         {

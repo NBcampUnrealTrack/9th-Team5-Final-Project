@@ -904,6 +904,7 @@ bool UASMassMonsterSubsystem::ApplyImpactKnockbackToTarget(
 	if (FASMassMonsterNavigationFragment* Navigation =
 		EntityManager.GetFragmentDataPtr<FASMassMonsterNavigationFragment>(Entity))
 	{
+		Navigation->MovementStartFrame = MAX_uint64;
 		Navigation->LastProgressLocation = MutableTransform.GetLocation();
 		Navigation->bHasProgressSample = true;
 		Navigation->StuckTimeSeconds = 0.0f;

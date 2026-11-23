@@ -1,5 +1,11 @@
 #include "Core/Settings/ASFrontendSettings.h"
 
+FText UASFrontendSettings::FindKeyBindingLabel(const FName Action) const
+{
+ const FASKeyBindingLabel* Found = KeyBindingLabels.FindByPredicate([Action](const FASKeyBindingLabel& Entry) { return Entry.Action == Action; });
+ return Found ? Found->Label : FText::GetEmpty();
+}
+
 TConstArrayView<FASMenuShortcutDefinition> UASFrontendSettings::GetMenuShortcuts()
 {
  static const FASMenuShortcutDefinition Shortcuts[] = {

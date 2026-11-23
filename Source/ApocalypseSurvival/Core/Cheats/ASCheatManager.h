@@ -24,6 +24,10 @@ public:
 	UFUNCTION(Exec)
 	void DebugGod();
 
+	/** 피격 반응과 상태이상을 받으면서 체력 피해만 차단한다. 다시 입력하면 해제한다. */
+	UFUNCTION(Exec)
+	void DebugNoDamage();
+
 	// These two commands also have existing console entry points on the pawn.
 	void DebugAddExp(int32 Amount);
 	void DebugKillSelf();

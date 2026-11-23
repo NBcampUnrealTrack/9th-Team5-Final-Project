@@ -2,6 +2,7 @@
 
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterEngagementSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -65,6 +66,47 @@ bool FASMassMonsterMeleeMovementLockTest::RunTest(const FString& Parameters)
 	Combat.AttackState = EASMassMonsterAttackState::Ready;
 	TestFalse(TEXT("공격이 취소되면 남은 회복 시각으로 이동을 잠그지 않는다."),
 		ASMassMonsterMelee::IsMovementLocked(Combat, 10.60));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FASMassMonsterMeleeRingSpacingTest,
+	"AS.Mass.Monster.Melee.EngagementRingSpacing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASMassMonsterMeleeRingSpacingTest::RunTest(const FString& Parameters)
+{
+	constexpr float Radius = 90.0f;
+	constexpr float Spacing = 70.0f;
+	const int32 NumSlots = ASMassMonsterEngagement::CalculateSlotCount(Radius, Spacing);
+	TestTrue(TEXT("타깃 둘레의 물리적 공간이 충분할 때 4개보다 많은 슬롯을 만든다."), NumSlots > 4);
+	TestTrue(TEXT("인접 슬롯의 현 길이가 필요한 몸체 간격 이상이다."),
+		2.0 * Radius * FMath::Sin(UE_PI / NumSlots) >= Spacing);
+	TestTrue(TEXT("슬롯을 하나 더 배치하면 필요한 간격을 침범한다."),
+		2.0 * Radius * FMath::Sin(UE_PI / (NumSlots + 1)) < Spacing);
+	TestTrue(TEXT("타깃 반경이 커지면 같은 몬스터가 설 수 있는 자리가 늘어난다."),
+		ASMassMonsterEngagement::CalculateSlotCount(150.0f, Spacing) > NumSlots);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FASMassMonsterMeleePathBlockingTest,
+	"AS.Mass.Monster.Melee.EngagementPathBlocking",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASMassMonsterMeleePathBlockingTest::RunTest(const FString& Parameters)
+{
+	const FVector Origin = FVector::ZeroVector;
+	const FVector TargetSurface(100.0, 0.0, 0.0);
+	constexpr float BodyRadius = 32.0f;
+	TestTrue(TEXT("공격선 앞을 점유한 몬스터가 타격 경로를 차단한다."),
+		ASMassMonsterEngagement::BlocksAttack(Origin, TargetSurface, FVector(50.0, 10.0, 0.0), BodyRadius));
+	TestFalse(TEXT("옆 슬롯의 몬스터는 공격 경로를 차단하지 않는다."),
+		ASMassMonsterEngagement::BlocksAttack(Origin, TargetSurface, FVector(50.0, 40.0, 0.0), BodyRadius));
+	TestFalse(TEXT("타깃 표면 뒤의 몬스터는 공격 경로를 차단하지 않는다."),
+		ASMassMonsterEngagement::BlocksAttack(Origin, TargetSurface, FVector(115.0, 0.0, 0.0), BodyRadius));
+	TestFalse(TEXT("다른 층의 몬스터는 공격 경로를 차단하지 않는다."),
+		ASMassMonsterEngagement::BlocksAttack(Origin, TargetSurface, FVector(50.0, 0.0, 120.0), BodyRadius));
 	return true;
 }
 

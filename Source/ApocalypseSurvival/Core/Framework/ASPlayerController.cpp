@@ -57,6 +57,7 @@
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ReleaseInGameMenuPause();
 	if (HumanoidDistanceOverlay && GetLocalPlayer() && GetWorld()->GetGameViewport())
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef());
 	HumanoidDistanceText.Reset();
@@ -83,6 +84,7 @@ void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
 {
+	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
 		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
@@ -634,6 +636,23 @@ void AASPlayerController::ServerDebugGod_Implementation()
 #endif
 }
 
+void AASPlayerController::ServerDebugNoDamage_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
+	if (!PlayerCharacter || !PlayerCharacter->GetAbilitySystemComponent())
+	{
+		ClientMessage(TEXT("[DebugNoDamage] Player character or AbilitySystemComponent is not ready."));
+		return;
+	}
+
+	const bool bEnabled = PlayerCharacter->ToggleDebugNoDamage();
+	const FString Message = bEnabled ? TEXT("[DebugNoDamage] ON") : TEXT("[DebugNoDamage] OFF");
+	UE_LOG(LogTemp, Log, TEXT("%s: %s"), *GetNameSafe(PlayerCharacter), *Message);
+	ClientMessage(Message);
+#endif
+}
+
 void AASPlayerController::ServerDebugBossPattern_Implementation(FName Pattern, FName BossActorName)
 {
 #if !UE_BUILD_SHIPPING
@@ -745,11 +764,30 @@ void AASPlayerController::ToggleInGameMenu()
 	if (!UI) return;
 	ResetGameplayInputForMenu();
 	UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20);
+	// 솔로일 때만 실제로 멈춘다. 이미 다른 이유(보스 연출 등)로 멈춰 있으면 건드리지 않는다.
+	if (CanPauseForInGameMenu() && !IsPaused())
+	{
+		bPausedByInGameMenu = SetPause(true);
+	}
+}
+
+bool AASPlayerController::CanPauseForInGameMenu() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetNetMode() != NM_Client && World->GetNumPlayerControllers() == 1;
+}
+
+void AASPlayerController::ReleaseInGameMenuPause()
+{
+	if (!bPausedByInGameMenu) return;
+	bPausedByInGameMenu = false;
+	SetPause(false);
 }
 
 void AASPlayerController::CloseInGameMenu()
 {
 	if (!IsLocalController()) return;
+	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer())
 	{
 		// The result screen owns focus once the match has ended.
@@ -1256,10 +1294,31 @@ void AASPlayerController::UpdateCameraEdgeScroll(const float DeltaTime)
 		return;
 	}
 
-	const FIntPoint ViewportSize = Viewport->GetSizeXY();
+	// 방향키: 화면 기준 방향을 그대로 쓴다 (위 = 화면 위쪽). 커서 위치와 상관없이 동작한다.
+	// 글 입력칸이나 메뉴가 키를 가져가면 여기까지 오지 않는다.
+	const FVector2D KeyDirection(
+		(IsInputKeyDown(EKeys::Right) ? 1.0 : 0.0) - (IsInputKeyDown(EKeys::Left) ? 1.0 : 0.0),
+		(IsInputKeyDown(EKeys::Up) ? 1.0 : 0.0) - (IsInputKeyDown(EKeys::Down) ? 1.0 : 0.0));
+
+	float SpeedScale = 1.0f;
+	if (const UASLocalSettingsSubsystem* LocalSettings = LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>())
+	{
+		SpeedScale = LocalSettings->GetCameraScrollSpeed();
+	}
+
+	const FVector2D EdgeDirection = GetEdgeScrollDirection(*Viewport);
+	const FVector2D PanDirection(
+		FMath::Clamp(KeyDirection.X + EdgeDirection.X, -1.0, 1.0),
+		FMath::Clamp(KeyDirection.Y + EdgeDirection.Y, -1.0, 1.0));
+	CameraManager->AddPanInput(PanDirection, DeltaTime, SpeedScale);
+}
+
+FVector2D AASPlayerController::GetEdgeScrollDirection(const FViewport& Viewport) const
+{
+	const FIntPoint ViewportSize = Viewport.GetSizeXY();
 	if (ViewportSize.X <= 0 || ViewportSize.Y <= 0)
 	{
-		return;
+		return FVector2D::ZeroVector;
 	}
 
 	// GetMousePosition 이 아니라 하드웨어 커서 위치를 직접 읽는다.
@@ -1268,7 +1327,7 @@ void AASPlayerController::UpdateCameraEdgeScroll(const float DeltaTime)
 	// 가장자리에 붙은 커서는 더 움직이지 않는다. 그래서 GetMousePosition 을 쓰면
 	// 플레이어가 마우스를 흔들 때까지 스크롤이 멈춘다.
 	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
-	const FVector2D Normalized = Viewport->VirtualDesktopPixelToViewport(FIntPoint(FMath::RoundToInt32(CursorPos.X), FMath::RoundToInt32(CursorPos.Y)));
+	const FVector2D Normalized = Viewport.VirtualDesktopPixelToViewport(FIntPoint(FMath::RoundToInt32(CursorPos.X), FMath::RoundToInt32(CursorPos.Y)));
 	const double MouseX = Normalized.X * ViewportSize.X;
 	const double MouseY = Normalized.Y * ViewportSize.Y;
 
@@ -1278,7 +1337,7 @@ void AASPlayerController::UpdateCameraEdgeScroll(const float DeltaTime)
 	if (MouseX < -EdgeScrollOvershoot || MouseX > ViewportSize.X + EdgeScrollOvershoot
 		|| MouseY < -EdgeScrollOvershoot || MouseY > ViewportSize.Y + EdgeScrollOvershoot)
 	{
-		return;
+		return FVector2D::ZeroVector;
 	}
 
 	FVector2D PanDirection = FVector2D::ZeroVector;
@@ -1301,7 +1360,7 @@ void AASPlayerController::UpdateCameraEdgeScroll(const float DeltaTime)
 		PanDirection.Y = -1.0;
 	}
 
-	CameraManager->AddPanInput(PanDirection, DeltaTime);
+	return PanDirection;
 }
 
 void AASPlayerController::UpdateHumanoidDistance(bool bRecord)

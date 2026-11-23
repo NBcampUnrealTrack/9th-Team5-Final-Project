@@ -184,7 +184,7 @@ bool UASMonsterSniperBeamAbility::ResolveBeamConfig()
 	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
 	if (Definition && Definition->PatternSet && Spec)
 	{
-		for (const FGameplayTag& Id : Spec->DynamicAbilityTags)
+		for (const FGameplayTag& Id : Spec->GetDynamicSpecSourceTags())
 		{
 			FASMonsterPatternEntry Pattern;
 			if (!Definition->PatternSet->ResolvePatternConfig(Id, Pattern)) continue;

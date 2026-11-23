@@ -2,7 +2,9 @@
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ApocalypseSurvival.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Components/SceneComponent.h"
+#include "Core/Framework/ASGameMode.h"
 #include "CoreGlobals.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -503,8 +505,16 @@ void AASFogOfWarManager::ServerEvaluateVisibility()
 		}
 	}
 
+	const AASGameMode* GameMode = World->GetAuthGameMode<AASGameMode>();
 	for (UASVisibilityComponent* Target : Subsystem->GetVisibilityTargets())
 	{
+		// 보스는 지도에서 항상 보스 아이콘으로 그린다.
+		if (const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Target->GetOwner());
+			GameMode && Monster && Target->GetMarkerType() != EASMapMarkerType::Boss && GameMode->IsActiveBoss(Monster))
+		{
+			Target->SetMarkerType(EASMapMarkerType::Boss);
+		}
+
 		if (IsDebugMapRevealed() || Target->IsAlwaysVisible())
 		{
 			Target->ServerSetVisibleTeamMask(0xFF);

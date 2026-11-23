@@ -7,6 +7,7 @@
 #include "ASMapWidget.generated.h"
 
 class AASMapZone;
+class APlayerController;
 class UASMapDefinition;
 class UASMapStateComponent;
 class UASMapWorldSubsystem;
@@ -35,7 +36,8 @@ enum class EASMapIconType : uint8
 	Quest,
 	LocalPlayer,
 	Ally,
-	DeadPlayer
+	DeadPlayer,
+	Boss
 };
 
 USTRUCT(BlueprintType)
@@ -102,6 +104,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
 	EASMapWidgetMode Mode = EASMapWidgetMode::Minimap;
 
+	/** 카메라가 보는 방향을 맵 위쪽에 맞춘다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+	bool bRotateWithCamera = true;
+
 	/** 월드 단위로 나타낸 미니맵 창 너비의 절반. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", Units = "cm"))
 	float MinimapViewRadius = 4000.0f;
@@ -115,6 +121,21 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
 	bool bShowZoneLabels = true;
+
+	/** 로컬 카메라가 보는 범위의 외곽선을 그린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+	bool bShowCameraView = true;
+
+	/** 카메라 시야 광선의 최대 투영 거리. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "0.0", Units = "cm"))
+	float CameraViewMaxDistance = 20000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor CameraViewColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.85f);
+
+	/** 0이면 카메라 시야 외곽선을 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float CameraViewThickness = 1.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ZoneFillOpacity = 0.35f;
@@ -155,12 +176,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
 
-	/** 확장 맵을 반투명 오버레이로 그린다. 배경·지도 그림·안개만 옅게 하고 구역과 마커는 그대로 둔다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
-	bool bTranslucentExpandedMap = false;
+	/** 확장 맵에서 구역을 감싸는 범위의 여백이자 바깥 테두리의 너비. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", Units = "cm"))
+	float ExpandedMapZonePadding = 1000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float TranslucentExpandedOpacity = 0.45f;
+	/** 확장 맵의 구역 바깥 테두리 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor ExpandedMapOutlineColor = FLinearColor(0.02f, 0.02f, 0.025f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor LocalPlayerColor = FLinearColor::White;
@@ -191,6 +213,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor EliteColor = FLinearColor(0.85f, 0.2f, 1.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor BossColor = FLinearColor(1.0f, 0.25f, 0.1f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor ObjectiveColor = FLinearColor(1.0f, 0.85f, 0.2f, 1.0f);
@@ -227,6 +252,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float MarkerSize = 7.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
+	float BossMarkerSize = 14.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor QuestMarkerColor = FLinearColor(1.0f, 0.85f, 0.0f, 1.0f);
 
@@ -260,10 +288,24 @@ private:
 		FVector2D Position = FVector2D::ZeroVector;
 		FVector2D Size = FVector2D::ZeroVector;
 
-		FVector2D UVToLocal(const FVector2D& UV) const
+		FVector2D Pivot = FVector2D::ZeroVector;
+		double RotationCos = 1.0;
+		double RotationSin = 0.0;
+
+		FVector2D Rotate(const FVector2D& Point, bool bInverse = false) const
 		{
-			const FVector2D Range = (UVMax - UVMin).ComponentMax(FVector2D(UE_KINDA_SMALL_NUMBER, UE_KINDA_SMALL_NUMBER));
-			return Position + (UV - UVMin) / Range * Size;
+			const double Sin = bInverse ? -RotationSin : RotationSin;
+			return FVector2D(Point.X * RotationCos - Point.Y * Sin, Point.X * Sin + Point.Y * RotationCos);
+		}
+
+		FVector2D UVToLocal(const FVector2D& UV, bool bApplyRotation = true) const
+		{
+			const bool bRotated = RotationSin != 0.0 || RotationCos != 1.0;
+			const FVector2D UVRange = UVMax - UVMin;
+			const FVector2D Range = bRotated && UVRange.X > 0.0 && UVRange.Y > 0.0
+				? UVRange : UVRange.ComponentMax(FVector2D(UE_KINDA_SMALL_NUMBER));
+			const FVector2D Local = Position + (UV - UVMin) / Range * Size;
+			return bApplyRotation && bRotated ? Pivot + Rotate(Local - Pivot) : Local;
 		}
 	};
 
@@ -287,19 +329,23 @@ private:
 	FZoneAreaCache& GetCachedZoneArea(const AASMapZone* Zone) const;
 	mutable TMap<TWeakObjectPtr<const AASMapZone>, FZoneAreaCache> ZoneAreaCache;
 
-	bool ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, FMapView& OutView) const;
+	bool ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, double CameraYaw, FMapView& OutView) const;
 	float GetZoneFillOpacity(int32 Danger) const;
 	FLinearColor GetMarkerColor(uint8 MarkerType, EASMapIconType& OutIconType) const;
 
 	/** 한 번의 그리기에서 레이어 함수들이 공유하는 값. */
 	struct FPaintContext;
+	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
 		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
 	void DrawSquareMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
+	void DrawCameraView(const FPaintContext& Context, const APlayerController& Controller, int32 Layer) const;
 	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
+	/** 보스는 팀 시야와 상관없이 다른 적 마커 위에 그린다. */
+	void DrawBossMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, EASMapIconType Type,
 		const FLinearColor& Color, int32 Layer) const;
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */

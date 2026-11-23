@@ -42,6 +42,12 @@ struct FASWaveUnitEntry
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave", meta = (ClampMin = "0"))
 	int32 Count = 0;
+
+	FSoftObjectPath GetSpawnAssetPath() const
+	{
+		return SpawnBackend == EASMonsterSpawnBackend::Mass
+			? MassEntityConfig.ToSoftObjectPath() : MonsterClass.ToSoftObjectPath();
+	}
 };
 
 /** DataTable 한 행에 대응하는 스웜 웨이브 설정. 행 이름은 Wave_01, Wave_02처럼 사용한다. */

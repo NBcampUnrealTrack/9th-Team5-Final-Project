@@ -1,14 +1,9 @@
 #include "Core/UI/ASKeyBindingsWidget.h"
 
-#include "Blueprint/WidgetTree.h"
-#include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/InputKeySelector.h"
-#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
@@ -18,19 +13,44 @@
 void UASKeyBindingRowWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
-	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>();
-	WidgetTree->RootWidget = Root;
-	UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
-	Root->AddChildToVerticalBox(Line);
-	ActionLabel = WidgetTree->ConstructWidget<UTextBlock>();
-	Line->AddChildToHorizontalBox(ActionLabel)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	KeySelector = WidgetTree->ConstructWidget<UInputKeySelector>();
 	KeySelector->SetAllowModifierKeys(false);
 	KeySelector->SetAllowGamepadKeys(false);
-	Line->AddChildToHorizontalBox(KeySelector)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	KeySelector->OnKeySelected.AddUniqueDynamic(this, &ThisClass::HandleKeySelected);
-	ErrorLabel = WidgetTree->ConstructWidget<UTextBlock>();
-	Root->AddChildToVerticalBox(ErrorLabel);
+	KeySelector->OnIsSelectingKeyChanged.AddUniqueDynamic(this, &ThisClass::HandleSelectingKeyChanged);
+	// Esc 는 키 지정을 취소하고 기존 키(저장한 키, 없으면 기본 키)를 그대로 둔다.
+	KeySelector->EscapeKeys = { EKeys::Escape };
+}
+
+void UASKeyBindingRowWidget::NativeDestruct()
+{
+	if (KeySelector)
+	{
+		KeySelector->OnKeySelected.RemoveDynamic(this, &ThisClass::HandleKeySelected);
+		KeySelector->OnIsSelectingKeyChanged.RemoveDynamic(this, &ThisClass::HandleSelectingKeyChanged);
+	}
+	SetCapturing(false);
+	Super::NativeDestruct();
+}
+
+void UASKeyBindingRowWidget::SetCapturing(const bool bCapturing)
+{
+	if (const ULocalPlayer* Player = GetOwningLocalPlayer())
+	{
+		if (UASLocalSettingsSubsystem* Settings = Player->GetSubsystem<UASLocalSettingsSubsystem>()) Settings->SetCapturingKey(bCapturing);
+	}
+}
+
+void UASKeyBindingRowWidget::HandleSelectingKeyChanged()
+{
+	SetCapturing(KeySelector && KeySelector->GetIsSelectingKey());
+}
+
+void UASKeyBindingRowWidget::SetMessage(const FText& Text)
+{
+	if (!MessageLabel) return;
+	MessageLabel->SetText(Text);
+	// 메시지가 없으면 줄 높이를 차지하지 않게 접는다.
+	MessageLabel->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 }
 
 void UASKeyBindingRowWidget::SetMapping(UInputMappingContext* Context, const int32 Index)
@@ -42,7 +62,10 @@ void UASKeyBindingRowWidget::SetMapping(UInputMappingContext* Context, const int
 	const FEnhancedActionKeyMapping& Mapping = Context->GetMappings()[Index];
 	FString Label = GetNameSafe(Mapping.Action);
 	Label.RemoveFromStart(TEXT("IA_"));
-	ActionLabel->SetText(Mapping.GetDisplayName().IsEmpty() ? FText::FromString(Label) : Mapping.GetDisplayName());
+	// 표시 이름 우선순위: Frontend 설정 > 매핑의 표시 이름 > 에셋 이름.
+	FText Text = GetDefault<UASFrontendSettings>()->FindKeyBindingLabel(FName(*Label));
+	if (Text.IsEmpty()) Text = Mapping.GetDisplayName();
+	ActionLabel->SetText(Text.IsEmpty() ? FText::FromString(Label) : Text);
 	if (const ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (const UASLocalSettingsSubsystem* Settings = Player->GetSubsystem<UASLocalSettingsSubsystem>())
@@ -100,7 +123,7 @@ void UASKeyBindingRowWidget::HandleKeySelected(const FInputChord Key)
 			}
 		}
 	}
-	ErrorLabel->SetText(Error);
+	SetMessage(Error);
 	if (bMenuShortcut) SetMenuShortcut(MenuShortcut);
 	else SetMapping(MappingContext, MappingIndex);
 }
@@ -108,37 +131,36 @@ void UASKeyBindingRowWidget::HandleKeySelected(const FInputChord Key)
 void UASKeyBindingsWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
-	UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-	Background->SetBrushColor(FLinearColor(0.02f, 0.02f, 0.02f, 0.98f));
-	Background->SetPadding(FMargin(40.0f));
-	WidgetTree->RootWidget = Background;
-	UVerticalBox* Layout = WidgetTree->ConstructWidget<UVerticalBox>();
-	Background->SetContent(Layout);
-	UTextBlock* Title = WidgetTree->ConstructWidget<UTextBlock>();
-	Title->SetText(FText::FromString(TEXT("키 바인딩 - 변경 즉시 저장됩니다.")));
-	Layout->AddChildToVerticalBox(Title);
-	UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
-	Layout->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	Rows = WidgetTree->ConstructWidget<UVerticalBox>();
-	Scroll->AddChild(Rows);
-	UButton* Reset = WidgetTree->ConstructWidget<UButton>();
-	UTextBlock* ResetText = WidgetTree->ConstructWidget<UTextBlock>();
-	ResetText->SetText(FText::FromString(TEXT("기본 키로 복원")));
-	Reset->SetContent(ResetText);
-	Reset->OnClicked.AddUniqueDynamic(this, &ThisClass::ResetKeys);
-	Layout->AddChildToVerticalBox(Reset);
-	UButton* Close = WidgetTree->ConstructWidget<UButton>();
-	UTextBlock* CloseText = WidgetTree->ConstructWidget<UTextBlock>();
-	CloseText->SetText(FText::FromString(TEXT("뒤로 가기")));
-	Close->SetContent(CloseText);
-	Close->OnClicked.AddUniqueDynamic(this, &ThisClass::ClosePanel);
-	Layout->AddChildToVerticalBox(Close);
+	if (ResetButton) ResetButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ResetKeys);
+	if (BackButton) BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ClosePanel);
+}
+
+void UASKeyBindingsWidget::NativeDestruct()
+{
+	if (ResetButton) ResetButton->OnClicked.RemoveDynamic(this, &ThisClass::ResetKeys);
+	if (BackButton) BackButton->OnClicked.RemoveDynamic(this, &ThisClass::ClosePanel);
+	Super::NativeDestruct();
 }
 
 void UASKeyBindingsWidget::SetMappingContext(UInputMappingContext* Context)
 {
 	MappingContext = Context;
 	RebuildRows();
+}
+
+void UASKeyBindingsWidget::AddRow(TFunctionRef<void(UASKeyBindingRowWidget*)> Setup)
+{
+	TSubclassOf<UASKeyBindingRowWidget> Class = EntryWidgetClass;
+	if (!Class) Class = GetDefault<UASFrontendSettings>()->KeyBindingRowWidgetClass.LoadSynchronous();
+	if (!Class)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[KeyBindings] Set EntryWidgetClass or Frontend > KeyBindingRowWidgetClass."));
+		return;
+	}
+	UASKeyBindingRowWidget* Row = CreateWidget<UASKeyBindingRowWidget>(GetOwningPlayer(), Class);
+	if (!Row) return;
+	Setup(Row);
+	if (UVerticalBoxSlot* BoxSlot = Cast<UVerticalBoxSlot>(Rows->AddChild(Row))) BoxSlot->SetPadding(FMargin(0.0f, RowPadding));
 }
 
 void UASKeyBindingsWidget::RebuildRows()
@@ -149,18 +171,11 @@ void UASKeyBindingsWidget::RebuildRows()
 	{
 		const FEnhancedActionKeyMapping& Mapping = MappingContext->GetMappings()[Index];
 		if (!Mapping.Action || !Mapping.Key.IsValid() || Mapping.Key.IsGamepadKey() || Mapping.Key.IsAnalog()) continue;
-		UASKeyBindingRowWidget* Row = CreateWidget<UASKeyBindingRowWidget>(GetOwningPlayer());
-		if (!Row) continue;
-		Row->SetMapping(MappingContext, Index);
-		Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 6.0f));
+		AddRow([this, Index](UASKeyBindingRowWidget* Row) { Row->SetMapping(MappingContext, Index); });
 	}
 	for (const auto& Definition : UASFrontendSettings::GetMenuShortcuts())
 	{
-		if (auto* Row = CreateWidget<UASKeyBindingRowWidget>(GetOwningPlayer()))
-		{
-			Row->SetMenuShortcut(Definition.Shortcut);
-			Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 6.0f));
-		}
+		AddRow([&Definition](UASKeyBindingRowWidget* Row) { Row->SetMenuShortcut(Definition.Shortcut); });
 	}
 }
 

@@ -4,8 +4,10 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
@@ -31,7 +33,7 @@ namespace
 {
 	// 산개 위치 탐색의 최대 시도 횟수.
 	constexpr int32 ScatterAttemptCount = 24;
-	// 마지막 회차에서 실패한 수량만 제한 횟수로 재시도한다.
+	// 예정 회차가 끝난 뒤 남은 물량은 제한 횟수로 재시도한다.
 	constexpr int32 MaxWaveRetryTicks = 10;
 	// 내비게이션 투영의 수평/수직 탐색 범위.
 	constexpr float NavProjectionExtentXY = 100.0f;
@@ -115,7 +117,9 @@ void UASZoneSpawnSubsystem::Activate()
 
 	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
 	GatherCamps();
-	PreloadNightWaves();
+	const UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const UASLoadingFlowSubsystem* Loading = Instance ? Instance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
+	if (!Loading || !Loading->GetPreparedMassConfigs(*GetWorld())) PreloadNightWaves();
 }
 
 void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
@@ -155,8 +159,7 @@ void UASZoneSpawnSubsystem::PreloadNightWaves()
 	{
 		for (const FASMonsterSpawnGroupUnitEntry& Unit : Row->Units)
 		{
-			const FSoftObjectPath Path = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass
-				? Unit.MassEntityConfig.ToSoftObjectPath() : Unit.MonsterClass.ToSoftObjectPath();
+			const FSoftObjectPath Path = Unit.GetSpawnAssetPath();
 			if (Unit.Count > 0 && !Path.IsNull())
 			{
 				Paths.AddUnique(Path);
@@ -330,10 +333,10 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	}
 	if (Candidates.IsEmpty())
 	{
-		if (bRetryTick)
+		if (WaveRoundsRemaining == 0)
 		{
-			// 후보가 사라져도 재시도 예산은 소진한다.
-			FinishWaveTick(WaveFailedUnits, true);
+			// 마지막 예정 회차 뒤에는 후보가 없어도 재시도 횟수를 제한한다.
+			FinishWaveTick(WaveFailedUnits, bRetryTick);
 		}
 		return;
 	}
@@ -383,7 +386,7 @@ void UASZoneSpawnSubsystem::FinishWaveTick(int32 FailedUnits, bool bRetryTick)
 	WaveFailedUnits = FailedUnits;
 	if (WaveRoundsRemaining == 0)
 	{
-		if (FailedUnits == 0)
+		if (FailedUnits == 0 && WavePendingRounds == 0)
 		{
 			WaveRetryTicksRemaining = 0;
 		}
@@ -395,9 +398,14 @@ void UASZoneSpawnSubsystem::FinishWaveTick(int32 FailedUnits, bool bRetryTick)
 		{
 			WaveRetryTicksRemaining = MaxWaveRetryTicks;
 		}
-		if (FailedUnits > 0 && WaveRetryTicksRemaining == 0)
+		if (WaveRetryTicksRemaining == 0 && (FailedUnits > 0 || WavePendingRounds > 0))
 		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Night wave retry limit reached; abandoning %d unit(s)."), FailedUnits);
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Night wave retry limit reached; abandoning %d failed unit(s) and %d pending round(s)."),
+				FailedUnits, WavePendingRounds);
+			WaveFailedUnits = 0;
+			WavePendingRounds = 0;
+			WaveQuotaRemaining = 0.0;
+			WavePointAccumulators.Reset();
 		}
 	}
 	if (IsNightSpawnFinished())
@@ -643,7 +651,9 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		const FASMonsterSpawnGroupUnitEntry* Unit = nullptr;
 		UMassEntityConfigAsset* Config = nullptr;
 		TSubclassOf<AASMonsterCharacter> MonsterClass;
-		TArray<FVector> FixedLocations;
+		TMap<int32, FVector> FixedLocations;
+		/** 투영에 실패한 슬롯의 원래 위치. 산개도 실패하면(내비게이션 준비 전 등) 여기에 둔다. */
+		TMap<int32, FVector> UnprojectedLocations;
 	};
 	TArray<FResolvedUnit> ResolvedUnits;
 	// 모든 유닛의 고정 위치를 먼저 예약해 앞선 유닛의 산개도 이 위치들을 피하게 한다.
@@ -668,7 +678,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		Resolved.MonsterClass = MonsterClass;
 		if (Role == EPackRole::Camp)
 		{
-			ReserveFixedLocations(Unit, Anchor, NavSys, Resolved.FixedLocations, UsedLocations);
+			ReserveFixedLocations(Unit, Anchor, NavSys, Resolved.FixedLocations, Resolved.UnprojectedLocations, UsedLocations);
 		}
 	}
 
@@ -683,17 +693,24 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		for (int32 Index = 0; Index < Unit.Count; ++Index)
 		{
 			FVector Location;
-			if (Resolved.FixedLocations.IsValidIndex(Index))
+			const FVector* Unprojected = Resolved.UnprojectedLocations.Find(Index);
+			if (const FVector* FixedLocation = Resolved.FixedLocations.Find(Index))
 			{
-				Location = Resolved.FixedLocations[Index];
+				Location = *FixedLocation;
+			}
+			// 내비게이션이 없으면 산개가 검증되지 않으므로 고정 슬롯은 원래 위치를 쓴다.
+			else if ((!Unprojected || NavSys) && FindScatterLocation(Anchor, Settings, Role, UsedLocations, NavSys, Location))
+			{
+				UsedLocations.Add(Location);
+			}
+			else if (Unprojected)
+			{
+				Location = *Unprojected;
+				UsedLocations.Add(Location);
 			}
 			else
 			{
-				if (!FindScatterLocation(Anchor, Settings, Role, UsedLocations, NavSys, Location))
-				{
-					continue;
-				}
-				UsedLocations.Add(Location);
+				continue;
 			}
 			const FTransform Transform(Anchor.GetRotation(), Location);
 			if (bMass)
@@ -714,19 +731,24 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 }
 
 void UASZoneSpawnSubsystem::ReserveFixedLocations(const FASMonsterSpawnGroupUnitEntry& Unit, const FTransform& Anchor,
-	const UNavigationSystemV1* NavSys, TArray<FVector>& FixedLocations, TArray<FVector>& UsedLocations)
+	const UNavigationSystemV1* NavSys, TMap<int32, FVector>& FixedLocations, TMap<int32, FVector>& UnprojectedLocations,
+	TArray<FVector>& UsedLocations)
 {
 	for (int32 Index = 0; Index < FMath::Min(Unit.Count, Unit.LocalOffsets.Num()); ++Index)
 	{
-		FVector Location = Anchor.TransformPosition(Unit.LocalOffsets[Index]);
+		const FVector Location = Anchor.TransformPosition(Unit.LocalOffsets[Index]);
 		FNavLocation Projected;
+		// 투영에 실패한 슬롯은 유닛 생성 시 산개 위치를 찾고, 산개도 실패하면 원래 위치를 쓴다.
 		if (NavSys && NavSys->ProjectPointToNavigation(Location, Projected,
 			FVector(NavProjectionExtentXY, NavProjectionExtentXY, NavProjectionExtentZ)))
 		{
-			Location = Projected.Location;
+			FixedLocations.Add(Index, Projected.Location);
+			UsedLocations.Add(Projected.Location);
 		}
-		FixedLocations.Add(Location);
-		UsedLocations.Add(Location);
+		else
+		{
+			UnprojectedLocations.Add(Index, Location);
+		}
 	}
 }
 

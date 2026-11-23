@@ -26,6 +26,27 @@ void UASMassMonsterTargetQuerySubsystem::Initialize(FSubsystemCollectionBase& Co
 	EntitySubsystem = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
 }
 
+void UASMassMonsterTargetQuerySubsystem::SetBodySnapshot(TArray<ASMassMonsterBodyCollision::FBody>&& Bodies)
+{
+	check(IsInGameThread());
+	BodySnapshot = MoveTemp(Bodies);
+}
+
+bool UASMassMonsterTargetQuerySubsystem::FindBodyContact(const ASMassMonsterBodyCollision::FBody& Mover,
+	const FVector& Delta, double& InOutTime, FVector& OutNormal) const
+{
+	check(IsInGameThread());
+	bool bHit = false;
+	for (const ASMassMonsterBodyCollision::FBody& Body : BodySnapshot)
+	{
+		if (ASMassMonsterBodyCollision::FindContact(Mover, Delta, Body, InOutTime, OutNormal))
+		{
+			bHit = true;
+		}
+	}
+	return bHit;
+}
+
 bool UASMassMonsterTargetQuerySubsystem::FindBestAliveMonsterTarget(
 	const FVector& SearchOrigin,
 	const float SearchRadius,

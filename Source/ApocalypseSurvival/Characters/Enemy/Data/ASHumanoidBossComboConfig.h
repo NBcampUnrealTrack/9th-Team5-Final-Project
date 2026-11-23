@@ -64,6 +64,9 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossComboConfig : public FASMonsterPatt
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardJogSpeedMultiplier = 0.75f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardJogEnterDistance = 1000.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardJogExitDistance = 750.0f;
+	/** While guarding the boss keeps the target between these distances: closer backs off, farther approaches, inside circles. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardKeepMinDistance = 550.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardKeepMaxDistance = 900.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardFlinchHealthFraction = 0.025f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardFlinchCooldown = 1.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float JumpDuration = 1.6f;

@@ -5,6 +5,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Core/Framework/ASGameState.h"
 #include "AbilitySystemComponent.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "Core/Combat/ASCombatEvents.h"
 #include "Modules/ASModuleComponent.h"
@@ -66,6 +67,21 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 		{
 			return false;
 		}
+
+#if !UE_BUILD_SHIPPING
+		if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Data.Target.GetAvatarActor());
+			Player && Player->IsDebugNoDamageEnabled())
+		{
+			const float AttemptedDamage = -Data.EvaluatedData.Magnitude;
+			Data.EvaluatedData.ModifierOp = EGameplayModOp::Additive;
+			Data.EvaluatedData.Magnitude = 0.0f;
+
+			// 체력 수정값이 0이면 PostGameplayEffectExecute의 속성 이상 분기를 타지 않는다.
+			UASElementStatusLibrary::HandleDamageEffectExecuted(Data.EffectSpec, Player);
+			Player->MulticastDebugNoDamageHitReact(AttemptedDamage);
+			return true;
+		}
+#endif
 
 		// 공격자 유물 보정 (Actor 대상 피해의 단일 진입점). 자해성 피해는 제외한다.
 		if (const UAbilitySystemComponent* SourceASC = Data.EffectSpec.GetEffectContext().GetOriginalInstigatorAbilitySystemComponent())
