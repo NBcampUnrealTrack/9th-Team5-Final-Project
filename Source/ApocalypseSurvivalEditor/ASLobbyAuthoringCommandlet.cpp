@@ -299,10 +299,6 @@ int32 CreateMatchmakingWindow()
 	SourceSize->SetWidthOverride(1920); SourceSize->SetHeightOverride(1080); ContentFit->SetContent(SourceSize);
 	auto* Content = BP->WidgetTree->ConstructWidget<UNamedSlot>(UNamedSlot::StaticClass(), TEXT("ContentSlot"));
 	Content->bIsVariable = true; SourceSize->SetContent(Content);
-	auto* Hint = BP->WidgetTree->ConstructWidget<UTextBlock>();
-	Hint->SetText(FText::FromString(TEXT("Esc로 닫기 · 창을 닫아도 방 참가 상태는 유지됩니다.")));
-	Hint->SetJustification(ETextJustify::Right);
-	Layout->AddChildToVerticalBox(Hint)->SetPadding(FMargin(8, 12, 8, 0));
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 	FKismetEditorUtilities::CompileBlueprint(BP);
 	return Save(BP) ? 0 : 1;

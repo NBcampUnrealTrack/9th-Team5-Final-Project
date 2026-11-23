@@ -12,15 +12,35 @@
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
+#include "Misc/ScopeExit.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/EditableTextBox.h"
+#include "Components/Image.h"
+#include "Components/NamedSlot.h"
+#include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/WidgetSwitcher.h"
+#include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Framework/ASLobbyGameState.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/UI/ASDeveloperMenuWidget.h"
+#include "Core/UI/ASJoinRoomWidget.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
 #include "Core/UI/ASSettingsWidget.h"
+#include "Core/UI/ASLobbyPartyHUDWidget.h"
+#include "Core/UI/ASLobbyWidget.h"
+#include "Core/UI/ASMatchmakingBrowserWidget.h"
+#include "Core/UI/ASMatchmakingWindowWidget.h"
+#include "Core/UI/ViewModels/ASJoinRoomViewModel.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/Data/ASItemDefinition.h"
@@ -64,13 +84,15 @@ bool FASUIManagerLifecycleTest::RunTest(const FString& Parameters)
 					UI->OpenScreen(TEXT("Menu"), UASInGameMenuWidget::StaticClass(), 20), Menu);
 				TestTrue(TEXT("Menu is owned by this player"), Menu->GetOwningLocalPlayer() == Local);
 				TestTrue(TEXT("Opening menu shows cursor"), Player->bShowMouseCursor);
-				UUserWidget* Popup = UI->OpenScreen(TEXT("Popup"), UASLeaveRoomConfirmationWidget::StaticClass(), 200);
+				const auto PopupClass = UASLeaveRoomConfirmationWidget::GetConfiguredClass();
+				TestTrue(TEXT("Leave confirmation uses a Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(PopupClass.Get()) != nullptr);
+				UUserWidget* Popup = UI->OpenScreen(TEXT("Popup"), PopupClass, 200);
 				if (TestNotNull(TEXT("Popup opens"), Popup))
 				{
 					Popup->RemoveFromParent();
 					TestNull(TEXT("Self-closed popup is no longer open"), UI->GetScreen(TEXT("Popup")));
 					TestEqual(TEXT("Underlying menu stays open"), UI->GetScreen(TEXT("Menu")), Menu);
-					UI->OpenScreen(TEXT("Popup"), UASLeaveRoomConfirmationWidget::StaticClass(), 200);
+					UI->OpenScreen(TEXT("Popup"), PopupClass, 200);
 				}
 				UI->CloseScreen(TEXT("Menu"));
 				TestEqual(TEXT("Closing menu leaves HUD displayed"), UI->GetHUD(TEXT("GameHUD")), HUD);
@@ -264,5 +286,221 @@ bool FASDeveloperModeMenuTest::RunTest(const FString& Parameters)
 	return true;
 }
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMatchmakingBrowserTest,
+	"ApocalypseSurvival.UI.Matchmaking.RoomBrowser",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASMatchmakingBrowserTest::RunTest(const FString& Parameters)
+{
+	UGameInstance* Instance = NewObject<UGameInstance>(GEngine);
+	Instance->InitializeStandalone(FName(TEXT("MatchmakingBrowserTest")));
+	UWorld* World = Instance->GetWorld();
+	World->InitializeActorsForPlay(FURL());
+	UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
+	Instance->GetWorldContext()->GameViewport = Viewport;
+	Viewport->Init(*Instance->GetWorldContext(), Instance, false);
+	ON_SCOPE_EXIT
+	{
+		Instance->Shutdown();
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+	};
+
+	FString Error;
+	ULocalPlayer* Local = Instance->CreateLocalPlayer(0, Error, false);
+	APlayerController* Player = World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("Local player"), Local) || !TestNotNull(TEXT("Local controller"), Player)) return false;
+	Player->SetPlayer(Local);
+	const UASFrontendSettings* Settings = GetDefault<UASFrontendSettings>();
+	const TSubclassOf<UUserWidget> BrowserClass = Settings->RoomBrowserWidgetClass.LoadSynchronous();
+	if (!TestNotNull(TEXT("Configured room browser class"), BrowserClass.Get())) return false;
+	TestTrue(TEXT("Browser layout is authored in a Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(BrowserClass.Get()) != nullptr);
+	UASMatchmakingWindowWidget* Window = CreateWidget<UASMatchmakingWindowWidget>(Player, Settings->MatchmakingWindowClass.LoadSynchronous());
+	if (!TestNotNull(TEXT("Configured matchmaking window"), Window)) return false;
+	const TSharedRef<SWidget> WindowSlate = Window->TakeWidget();
+	UASSessionSubsystem* Sessions = Instance->GetSubsystem<UASSessionSubsystem>();
+	if (!TestNotNull(TEXT("Session subsystem"), Sessions)) return false;
+	const FText RecoveryNotice = FText::FromString(TEXT("The connection to the host was lost."));
+	Sessions->ReturnToMenuMessage = RecoveryNotice;
+	if (!TestTrue(TEXT("Configured matchmaking browser opens"), Window->SetContentClass(BrowserClass))) return false;
+	WindowSlate->SlatePrepass();
+	const UNamedSlot* ContentSlot = Cast<UNamedSlot>(Window->GetWidgetFromName(TEXT("ContentSlot")));
+	UASMatchmakingBrowserWidget* Browser = ContentSlot ? Cast<UASMatchmakingBrowserWidget>(ContentSlot->GetContent()) : nullptr;
+	if (!TestNotNull(TEXT("Dedicated room browser"), Browser)) return false;
+	const UTextBlock* Notice = Cast<UTextBlock>(Browser->GetWidgetFromName(TEXT("ConnectionStatusText")));
+	if (!TestNotNull(TEXT("Connection notice"), Notice)) return false;
+	TestTrue(TEXT("Matchmaking displays the recovery notice"), Notice->GetText().EqualTo(RecoveryNotice));
+	TestEqual(TEXT("A recovery notice is visible"), Notice->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	const UBorder* Frame = Cast<UBorder>(Window->GetWidgetFromName(TEXT("WindowFrame")));
+	const UVerticalBox* Layout = Frame ? Cast<UVerticalBox>(Frame->GetContent()) : nullptr;
+	const UTextBlock* Footer = Layout ? Cast<UTextBlock>(Layout->GetChildAt(Layout->GetChildrenCount() - 1)) : nullptr;
+	if (Footer) TestEqual(TEXT("The old ESC footer does not take up space"), Footer->GetVisibility(), ESlateVisibility::Collapsed);
+	UWidgetSwitcher* Pages = Cast<UWidgetSwitcher>(Browser->GetWidgetFromName(TEXT("ScreenSwitcher")));
+	UButton* OpenCreate = Cast<UButton>(Browser->GetWidgetFromName(TEXT("OpenCreateButton")));
+	UButton* OpenJoin = Cast<UButton>(Browser->GetWidgetFromName(TEXT("OpenJoinButton")));
+	UButton* Back = Cast<UButton>(Browser->GetWidgetFromName(TEXT("BackButton")));
+	const UButton* Close = Cast<UButton>(Window->GetWidgetFromName(TEXT("CloseButton")));
+	if (!TestNotNull(TEXT("Matchmaking pages"), Pages) || !TestNotNull(TEXT("Open create page"), OpenCreate)
+		|| !TestNotNull(TEXT("Open join page"), OpenJoin) || !TestNotNull(TEXT("Back button"), Back)
+		|| !TestNotNull(TEXT("Window close button"), Close)) return false;
+	TestEqual(TEXT("Close uses the same background as secondary actions"), Close->GetStyle().Normal.TintColor.GetSpecifiedColor(),
+		Back->GetStyle().Normal.TintColor.GetSpecifiedColor());
+	TestEqual(TEXT("The action menu is the initial page"), Pages->GetActiveWidgetIndex(), 0);
+	TestEqual(TEXT("The back button is hidden on the action menu"), Back->GetParent()->GetVisibility(), ESlateVisibility::Collapsed);
+	OpenCreate->OnClicked.Broadcast();
+	TestEqual(TEXT("Selecting create opens its form"), Pages->GetActiveWidgetIndex(), 1);
+	TestEqual(TEXT("The create form has a back button"), Back->GetParent()->GetVisibility(), ESlateVisibility::Visible);
+	Browser->HostRoom(TEXT("   "), false, FString());
+	TestTrue(TEXT("The create form renders the ViewModel's room name validation"), Notice->GetText().ToString().Contains(TEXT("방 제목")));
+	Browser->HostRoom(TEXT("Valid room"), true, TEXT("12a4"));
+	TestTrue(TEXT("The create form renders the ViewModel's password validation"), Notice->GetText().ToString().Contains(TEXT("숫자 4자리")));
+	TestFalse(TEXT("Invalid inputs leave the form available for retry"), Browser->bIsHosting);
+	Back->OnClicked.Broadcast();
+	TestEqual(TEXT("Back returns to the action menu"), Pages->GetActiveWidgetIndex(), 0);
+	OpenJoin->OnClicked.Broadcast();
+	UASJoinRoomWidget* Join = Cast<UASJoinRoomWidget>(Pages->GetActiveWidget());
+	if (!TestNotNull(TEXT("Selecting join opens the room browser"), Join)
+		|| !TestNotNull(TEXT("The room browser uses a scroll box"), Join->RoomList.Get())) return false;
+	TestTrue(TEXT("The join page has its own Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(Join->GetClass()) != nullptr);
+	TestNull(TEXT("The native browser has no room dropdown"), Join->GetWidgetFromName(TEXT("RoomComboBox")));
+
+	TArray<FASSessionSearchResult> Results;
+	for (int32 Index = 0; Index < 60; ++Index)
+	{
+		FASSessionSearchResult& Room = Results.AddDefaulted_GetRef();
+		Room.Index = Index * 2 + 9;
+		Room.RoomName = Index < 2 ? TEXT("Co-op night") : FString::Printf(TEXT("Room %d"), Index);
+		Room.MaxPlayers = UASSessionSubsystem::MaxRoomPlayers;
+		Room.CurrentPlayers = Index == 0 ? UASSessionSubsystem::MaxRoomPlayers : 2;
+		Room.bRequiresPassword = Index == 1;
+	}
+	UASJoinRoomViewModel* JoinModel = Join->JoinRoomViewModel;
+	if (!TestNotNull(TEXT("Active join page ViewModel"), JoinModel)) return false;
+	if (!TestEqual(TEXT("The nested join page uses the owning session subsystem"), JoinModel->SessionSubsystem.Get(), Sessions)
+		|| !TestNotNull(TEXT("Configured room row class"), Join->GetClass()->GetDefaultObject<UASJoinRoomWidget>()->RoomRowClass.Get())) return false;
+	JoinModel->bSearching = true;
+	Sessions->OnSessionsFound.Broadcast(true, Results);
+	TestEqual(TEXT("The join model receives the session results"), JoinModel->GetAvailableRooms().Num(), Results.Num());
+	TestEqual(TEXT("The join view receives the published results"), Join->AvailableRooms.Num(), Results.Num());
+	if (!TestEqual(TEXT("All results are added to the scrolling list"), Join->RoomList->GetChildrenCount(), Results.Num())) return false;
+	TestTrue(TEXT("Room list entries use a Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(Join->RoomRows[0]->GetClass()) != nullptr);
+	CastChecked<UButton>(Join->RoomRows[0]->GetRootWidget())->OnClicked.Broadcast();
+	TestFalse(TEXT("Full rooms cannot be joined"), Join->JoinRoomButton->GetIsEnabled());
+	UButton* ProtectedRoomButton = CastChecked<UButton>(Join->RoomRows[1]->GetRootWidget());
+	const FSlateBrush UnselectedBrush = ProtectedRoomButton->GetStyle().Normal;
+	ProtectedRoomButton->OnClicked.Broadcast();
+	TestTrue(TEXT("Selection applies the row Blueprint's selected style"), ProtectedRoomButton->GetStyle().Normal != UnselectedBrush);
+	TestEqual(TEXT("Duplicate room names preserve the selected search index"), JoinModel->Presentation.SelectedRoomIndex, Results[1].Index);
+	TestEqual(TEXT("Protected rooms prompt for a password"), Join->PasswordTextBox->GetVisibility(), ESlateVisibility::Visible);
+	Join->JoinSelectedRoom();
+	TestTrue(TEXT("Joining a protected room with no password displays the ViewModel error"),
+		JoinModel->Presentation.Status.ToString().Contains(TEXT("비밀번호")));
+	auto EnterFilter = [Join](const TCHAR* Value)
+	{
+		const FText Text = FText::FromString(Value);
+		Join->FilterTextBox->SetText(Text);
+		// Programmatic SetText does not emit the edit event produced by keyboard input.
+		Join->FilterTextBox->OnTextChanged.Broadcast(Text);
+	};
+	EnterFilter(TEXT("Co-op"));
+	TestEqual(TEXT("Filtering keeps matching rooms"), Join->RoomList->GetChildrenCount(), 2);
+	TestEqual(TEXT("Filtering preserves a visible selection"), JoinModel->Presentation.SelectedRoomIndex, Results[1].Index);
+	EnterFilter(TEXT("no such room"));
+	TestEqual(TEXT("Filtering clears a hidden selection"), JoinModel->Presentation.SelectedRoomIndex, INDEX_NONE);
+	TestFalse(TEXT("A hidden room cannot be joined"), Join->JoinRoomButton->GetIsEnabled());
+	Join->RoomCodeTextBox->SetText(FText::FromString(TEXT("123")));
+	Join->JoinRoomByCode();
+	TestTrue(TEXT("A failed code join renders the session validation and allows retry"),
+		JoinModel->Presentation.bIdle && JoinModel->Presentation.Status.ToString().Contains(TEXT("6자리")));
+	Back->OnClicked.Broadcast();
+	TestEqual(TEXT("Back from the room list returns to the action menu"), Pages->GetActiveWidgetIndex(), 0);
+	auto ContrastRatio = [](const FLinearColor& First, const FLinearColor& Second)
+	{
+		const float FirstLuminance = First.GetLuminance();
+		const float SecondLuminance = Second.GetLuminance();
+		return (FMath::Max(FirstLuminance, SecondLuminance) + .05f) / (FMath::Min(FirstLuminance, SecondLuminance) + .05f);
+	};
+	for (const UButton* Button : {OpenCreate, OpenJoin, Back})
+	{
+		const FLinearColor LabelColor = CastChecked<UTextBlock>(Button->GetContent())->GetColorAndOpacity().GetSpecifiedColor();
+		TestTrue(TEXT("Matchmaking action labels contrast with the button background"),
+			ContrastRatio(LabelColor, Button->GetStyle().Normal.TintColor.GetSpecifiedColor()) >= 4.5f);
+	}
+	const FEditableTextBoxStyle& InputStyle = Join->FilterTextBox->GetWidgetStyle();
+	TestTrue(TEXT("Room search text contrasts with the input background"), ContrastRatio(InputStyle.ForegroundColor.GetSpecifiedColor(),
+		InputStyle.BackgroundImageNormal.TintColor.GetSpecifiedColor()) >= 4.5f);
+
+	const FLinearColor CreateColor = OpenCreate->GetStyle().Normal.TintColor.GetSpecifiedColor();
+	const FLinearColor BackColor = Back->GetStyle().Normal.TintColor.GetSpecifiedColor();
+	const TSubclassOf<UUserWidget> RoomClass = Settings->RoomLobbyWidgetClass.LoadSynchronous();
+	TestTrue(TEXT("Lobby layout is authored in a Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(RoomClass.Get()) != nullptr);
+	if (!TestTrue(TEXT("The matchmaking window can open the room"), Window->SetContentClass(RoomClass))) return false;
+	WindowSlate->SlatePrepass();
+	const UASLobbyWidget* Room = Cast<UASLobbyWidget>(ContentSlot->GetContent());
+	if (!TestNotNull(TEXT("Configured room content"), Room)) return false;
+	const UButton* Start = Cast<UButton>(Room->GetWidgetFromName(TEXT("StartGameButton")));
+	const UButton* Leave = Cast<UButton>(Room->GetWidgetFromName(TEXT("LeaveRoomButton")));
+	if (!TestNotNull(TEXT("Room start button"), Start) || !TestNotNull(TEXT("Room leave button"), Leave)) return false;
+	TestEqual(TEXT("Room start matches the browser's primary action"), Start->GetStyle().Normal.TintColor.GetSpecifiedColor(), CreateColor);
+	TestEqual(TEXT("Room leave matches the browser's secondary action"), Leave->GetStyle().Normal.TintColor.GetSpecifiedColor(), BackColor);
+	TestEqual(TEXT("Start remains hidden for non-hosts"), Start->GetVisibility(), ESlateVisibility::Collapsed);
+
+	UScrollBox* Players = Cast<UScrollBox>(Room->GetWidgetFromName(TEXT("PlayerList")));
+	AASLobbyGameState* LobbyState = World->SpawnActor<AASLobbyGameState>();
+	if (!TestNotNull(TEXT("Room participant list"), Players) || !TestNotNull(TEXT("Room game state"), LobbyState)) return false;
+	World->SetGameState(LobbyState);
+	FASLobbyPlayerInfo Host;
+	Host.PlayerId = 1;
+	Host.PlayerName = TEXT("Host");
+	Host.bIsHost = true;
+	FASLobbyPlayerInfo Guest;
+	Guest.PlayerId = 2;
+	Guest.PlayerName = TEXT("Guest");
+	Guest.bIsReady = true;
+	LobbyState->UpdateLobby({Guest, Host}, false, false);
+	if (!TestEqual(TEXT("Both participants have a profile row"), Players->GetChildrenCount(), 2)) return false;
+	UASLobbyPartyMemberWidget* HostRow = Cast<UASLobbyPartyMemberWidget>(Players->GetChildAt(0));
+	const UASLobbyPartyMemberWidget* GuestRow = Cast<UASLobbyPartyMemberWidget>(Players->GetChildAt(1));
+	if (!TestNotNull(TEXT("Host profile row"), HostRow) || !TestNotNull(TEXT("Guest profile row"), GuestRow)) return false;
+	TestTrue(TEXT("Participant cards use a Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(HostRow->GetClass()) != nullptr);
+	const UTextBlock* Initial = Cast<UTextBlock>(HostRow->GetWidgetFromName(TEXT("ProfileFallback")));
+	const UImage* Picture = Cast<UImage>(HostRow->GetWidgetFromName(TEXT("ProfileImage")));
+	const UTextBlock* GuestCheck = Cast<UTextBlock>(GuestRow->GetWidgetFromName(TEXT("ReadyCheck")));
+	const UTextBlock* HostCheck = Cast<UTextBlock>(HostRow->GetWidgetFromName(TEXT("ReadyCheck")));
+	const UBorder* GuestBadge = Cast<UBorder>(GuestRow->GetWidgetFromName(TEXT("ReadyBadge")));
+	const UBorder* HostBadge = Cast<UBorder>(HostRow->GetWidgetFromName(TEXT("ReadyBadge")));
+	const UTextBlock* GuestReady = Cast<UTextBlock>(GuestRow->GetWidgetFromName(TEXT("ReadyStateText")));
+	if (!TestNotNull(TEXT("Portrait fallback"), Initial) || !TestNotNull(TEXT("Profile picture"), Picture)
+		|| !TestNotNull(TEXT("Ready check"), GuestCheck) || !TestNotNull(TEXT("Pending check"), HostCheck)
+		|| !TestNotNull(TEXT("Ready badge"), GuestBadge) || !TestNotNull(TEXT("Pending badge"), HostBadge)
+		|| !TestNotNull(TEXT("Ready label"), GuestReady)) return false;
+	TestEqual(TEXT("The host is listed first and shows an initial without a picture"), Initial->GetText().ToString(), FString(TEXT("H")));
+	TestEqual(TEXT("Fallback is visible without a picture"), Initial->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestEqual(TEXT("Ready participant has a visible check"), GuestCheck->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestEqual(TEXT("Waiting participant has no check"), HostCheck->GetVisibility(), ESlateVisibility::Collapsed);
+	TestTrue(TEXT("The ready badge is brighter than the waiting badge"), GuestBadge->GetBrushColor().GetLuminance() > HostBadge->GetBrushColor().GetLuminance());
+	TestTrue(TEXT("The ready badge text has sufficient contrast"),
+		ContrastRatio(GuestReady->GetColorAndOpacity().GetSpecifiedColor(), GuestBadge->GetBrushColor()) >= 4.5f);
+
+	FASLobbyPartyMember LoadedMember;
+	LoadedMember.Name = FText::FromString(Host.PlayerName);
+	LoadedMember.Picture = NewObject<UTexture2D>();
+	HostRow->SetMember(LoadedMember);
+	TestTrue(TEXT("A loaded picture appears in the existing profile row"), Picture->GetBrush().GetResourceObject() == LoadedMember.Picture.Get());
+	TestEqual(TEXT("Loaded portrait hides the initial"), Initial->GetVisibility(), ESlateVisibility::Collapsed);
+	TestEqual(TEXT("Loaded portrait is visible"), Picture->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	Host.bIsReady = true;
+	LobbyState->UpdateLobby({Host}, true, false);
+	TestEqual(TEXT("Departing participant is removed"), Players->GetChildrenCount(), 1);
+	TestEqual(TEXT("Ready updates the existing row"), HostCheck->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	TestTrue(TEXT("The room can be replaced by the browser"), Window->SetContentClass(BrowserClass));
+	const UASMatchmakingBrowserWidget* ReturnedBrowser = Cast<UASMatchmakingBrowserWidget>(ContentSlot->GetContent());
+	const UWidgetSwitcher* ReturnedPages = ReturnedBrowser ? Cast<UWidgetSwitcher>(ReturnedBrowser->GetWidgetFromName(TEXT("ScreenSwitcher"))) : nullptr;
+	if (!TestNotNull(TEXT("Returned browser pages"), ReturnedPages)) return false;
+	TestEqual(TEXT("Returning opens the create and join choices"), ReturnedPages->GetActiveWidgetIndex(), 0);
+	return true;
+}
 
 #endif

@@ -7,6 +7,7 @@
 class AASLobbyGameState;
 class APlayerState;
 class UTexture2D;
+class UASSessionSubsystem;
 
 USTRUCT(BlueprintType)
 struct FASLobbyPartyMember
@@ -29,6 +30,9 @@ struct FASLobbyPartyPresentation
 	UPROPERTY(BlueprintReadOnly) FText Title;
 	UPROPERTY(BlueprintReadOnly) FText Status;
 	UPROPERTY(BlueprintReadOnly) FText ReadyLabel;
+	UPROPERTY(BlueprintReadOnly) FText RoomCode;
+	UPROPERTY(BlueprintReadOnly) FText InviteHint;
+	UPROPERTY(BlueprintReadOnly) bool bCanInvite = false;
 	UPROPERTY(BlueprintReadOnly) bool bReadyEnabled = false;
 	UPROPERTY(BlueprintReadOnly) bool bStartEnabled = false;
 	UPROPERTY(BlueprintReadOnly) bool bShowStart = false;
@@ -43,5 +47,10 @@ class APOCALYPSESURVIVAL_API UASLobbyPartyViewModel : public UMVVMViewModelBase
 	GENERATED_BODY()
 public:
 	void Refresh(const AASLobbyGameState* State, const APlayerState* LocalPlayer, bool bInRoom, bool bProfileReady);
+	void InviteFriends(UASSessionSubsystem* Sessions);
+	void ClearInviteError() { InviteError = FText::GetEmpty(); }
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Lobby") FASLobbyPartyPresentation Presentation;
+
+private:
+	FText InviteError;
 };

@@ -21,4 +21,19 @@ bool FASRoomPasswordFormatTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASRoomCapacityTest,
+	"ApocalypseSurvival.Session.RoomCapacity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASRoomCapacityTest::RunTest(const FString& Parameters)
+{
+	for (const bool bSteam : {false, true})
+	{
+		const auto Settings = UASSessionSubsystem::MakeSessionSettings(bSteam, 4, TEXT("Test Room"), TEXT("123456"), false);
+		TestEqual(bSteam ? TEXT("Steam rooms permit at most three players") : TEXT("LAN rooms permit at most three players"),
+			Settings.NumPublicConnections, 3);
+	}
+	return true;
+}
+
 #endif
