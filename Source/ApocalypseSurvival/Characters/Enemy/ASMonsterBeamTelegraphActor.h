@@ -7,6 +7,7 @@
 class USceneComponent;
 class UNiagaraSystem;
 class UDecalComponent;
+class UMaterialInterface;
 
 /** 저격 빔 텔레그래프의 시각 단계. 피해 판정은 Ability 서버 코드가 담당한다. */
 UENUM(BlueprintType)
@@ -99,4 +100,5 @@ private:
 	bool bFiredFeedbackPlayed = false;
 	bool bKeepCompletedWarning = false;
 	TWeakObjectPtr<UDecalComponent> GroundDecal;
+	TWeakObjectPtr<UMaterialInterface> LastGroundDecalMaterial;
 };

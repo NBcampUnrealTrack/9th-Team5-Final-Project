@@ -11,6 +11,7 @@
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -431,6 +432,10 @@ void UASFogDisplayComponent::UpdateLocalVisionParameters()
 	// FogTexture와 같은 UpdateLocalMask Snapshot만 렌더링에 공개한다.
 	// 여기서 현재 Pawn 위치나 낮/밤 반경을 다시 계산하면, 텍스처와 서로 다른 시점의
 	// 시야가 섞여 대시·반경 축소 때 밝은 잔상이 생긴다.
+	if (UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
+	{
+		Subsystem->RefreshFogMaterials();
+	}
 	if (WorldFogMaterial)
 	{
 		WorldFogMaterial->SetVectorParameterValue(TEXT("LocalVisionCenter"),

@@ -80,6 +80,10 @@ void AASFogOfWarManager::SetDebugMapRevealed(bool bEnabled)
 void AASFogOfWarManager::OnRep_DebugMapRevealed()
 {
 	FogDisplayComponent->SetDebugMapRevealed(bDebugMapRevealed);
+	if (UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
+	{
+		Subsystem->RefreshFogMaterials();
+	}
 }
 
 void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
@@ -175,6 +179,13 @@ void AASFogOfWarManager::UpdateVision()
 	{
 		FogDisplayComponent->UpdateLocalMask();
 		FogDisplayComponent->UpdateWorldFog();
+		if (const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
+		{
+			for (UASVisibilityComponent* Target : Subsystem->GetVisibilityTargets())
+			{
+				Target->RefreshFogPresentation();
+			}
+		}
 	}
 }
 

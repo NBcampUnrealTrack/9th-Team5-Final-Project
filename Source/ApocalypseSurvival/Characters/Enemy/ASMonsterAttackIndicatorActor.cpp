@@ -5,6 +5,7 @@
 #include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Engine/World.h"
+#include "MapSystem/Vision/ASFogMaterialBinding.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -381,6 +382,10 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     IndicatorMID->SetScalarParameterValue(TEXT("AspectRatio"), Width > KINDA_SMALL_NUMBER ? Length / Width : 1.0f);
     IndicatorMID->SetScalarParameterValue(TEXT("InnerRadiusRatio"),
         Radius > KINDA_SMALL_NUMBER ? InnerRadius / Radius : 0.0f);
+    if (ASFogMaterialBinding::SupportsFog(IndicatorMID))
+    {
+        ASFogMaterialBinding::Register(*this, *IndicatorMID);
+    }
     IndicatorDecal->SetDecalMaterial(IndicatorMID);
 }
 
