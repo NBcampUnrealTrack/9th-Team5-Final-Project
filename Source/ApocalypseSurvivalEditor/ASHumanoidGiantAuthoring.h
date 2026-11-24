@@ -40,3 +40,12 @@ int32 ConfigureHumanoidBasicTempo(UASHumanoidBossPatternSet* Patterns);
 int32 ConfigureHumanoidLowLeap(const FString& Base, UASHumanoidBossPatternSet* Patterns);
 
 int32 ConfigureHumanoidDistanceTuning(const FString& Base, UASHumanoidBossPatternSet* Patterns);
+
+int32 PrepareHumanoidMechatitanSkeleton();
+int32 ApplyHumanoidMechatitanRetarget(const FString& Base);
+
+int32 RestoreHumanoidMechatitanFingerAnimation();
+
+int32 ConfigureHumanoidCombatTuning(UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns);
+
+int32 ConfigureHumanoidCastRanges(UASHumanoidBossPatternSet* Patterns);

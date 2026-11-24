@@ -1,12 +1,25 @@
 #include "Characters/ASCharacterBase.h"
 
+#include "Characters/ASCharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/ASAbilitySystemComponent.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 
-AASCharacterBase::AASCharacterBase()
+AASCharacterBase::AASCharacterBase(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UASCharacterMovementComponent>(CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = false;
+}
+
+void AASCharacterBase::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	Capsule->SetCollisionObjectType(ECC_Pawn);
+	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	Capsule->CanCharacterStepUpOn = ECB_No;
 }
 
 UAbilitySystemComponent* AASCharacterBase::GetAbilitySystemComponent() const

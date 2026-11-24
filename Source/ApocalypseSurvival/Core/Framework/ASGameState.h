@@ -20,6 +20,7 @@ public:
 	
 	// 서버 전용 (GameMode가 호출)
 	void SetPhase(EGamePhase NewPhase, float Duration);
+	void SetPhaseTimeLimit(float Duration);
 	void SetCurrentDay(int32 NewDay);
 	/** 서버가 확정한 스테이지 난이도 배율 입력값. 몬스터 스탯 Resolver가 모든 스폰에 공통 사용한다. */
 	void SetMonsterStatDifficulty(float NewDifficulty);
@@ -48,6 +49,7 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = "GameFlow")
 	float GetPhaseRemainingTime() const;
+	bool HasPhaseTimeLimit() const { return PhaseEndServerTime > 0.0f; }
 	
 	UFUNCTION(BlueprintPure, Category = "GameFlow")
 	int32 GetWaveSpawnedCount() const {return WaveSpawnedCount;}

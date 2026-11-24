@@ -1,10 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mass/Monster/Combat/ASMassMonsterBodyCollision.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASMassMonsterTargetQuerySubsystem.generated.h"
 
 class UMassEntitySubsystem;
+class UDataAsset;
 
 /**
  * 일반 공격과 공격 이동이 사용할 Mass 몬스터의 읽기 전용 타겟 조회 계층.
@@ -22,6 +24,11 @@ class APOCALYPSESURVIVAL_API UASMassMonsterTargetQuerySubsystem : public UWorldS
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	void SetBodySnapshot(TArray<ASMassMonsterBodyCollision::FBody>&& Bodies);
+
+	/** Finds the first living Mass body touched by ordinary player movement. */
+	bool FindBodyContact(const ASMassMonsterBodyCollision::FBody& Mover, const FVector& Delta,
+		double& InOutTime, FVector& OutNormal) const;
 
 	/**
 	 * SearchOrigin 반경 안의 살아 있는 몬스터 중 PreferredLocation에 가장 가까운 대상을 반환한다.
@@ -34,6 +41,9 @@ public:
 	/** 현재 World에서만 유효한 TargetId를 최신 위치와 생존 상태로 갱신한다. */
 	bool GetAliveMonsterTarget(uint64 TargetId, bool bRequireVisibleToLocalTeam,
 		FVector& OutLocation, float& OutHitRadius) const;
+
+	void ForEachVisibleMonsterTypeInRange(const FVector& Origin, float Radius,
+		TFunctionRef<void(const UDataAsset&)> Visitor) const;
 
 	/** 현재 World의 로컬 Entity ID에서 서버·클라이언트 공통 Mass replication ID를 얻는다. */
 	bool GetMassNetworkId(uint64 TargetId, uint32& OutMassNetworkId) const;
@@ -52,4 +62,5 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMassEntitySubsystem> EntitySubsystem;
+	TArray<ASMassMonsterBodyCollision::FBody> BodySnapshot;
 };

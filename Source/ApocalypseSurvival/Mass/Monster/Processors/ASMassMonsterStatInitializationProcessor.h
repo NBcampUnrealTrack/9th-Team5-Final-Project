@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MassEntityQuery.h"
 #include "MassProcessor.h"
 #include "ASMassMonsterStatInitializationProcessor.generated.h"
 

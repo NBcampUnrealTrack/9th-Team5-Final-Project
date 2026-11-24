@@ -1,8 +1,15 @@
 #include "Core/Settings/ASFrontendSettings.h"
 
+FText UASFrontendSettings::FindKeyBindingLabel(const FName Action) const
+{
+ const FASKeyBindingLabel* Found = KeyBindingLabels.FindByPredicate([Action](const FASKeyBindingLabel& Entry) { return Entry.Action == Action; });
+ return Found ? Found->Label : FText::GetEmpty();
+}
+
 TConstArrayView<FASMenuShortcutDefinition> UASFrontendSettings::GetMenuShortcuts()
 {
  static const FASMenuShortcutDefinition Shortcuts[] = {
+  {EASMenuShortcut::ToggleEncyclopedia, TEXT("Menu.ToggleEncyclopedia"), NSLOCTEXT("MenuInput", "ToggleEncyclopedia", "도감 열기 / 닫기")},
   {EASMenuShortcut::ToggleModules, TEXT("Menu.ToggleModules"), NSLOCTEXT("MenuInput", "ToggleModules", "모듈창 열기 / 닫기")},
   {EASMenuShortcut::ActivateModule, TEXT("Menu.ActivateModule"), NSLOCTEXT("MenuInput", "ActivateModule", "모듈 장착 / 해제")},
   {EASMenuShortcut::ToggleCrafting, TEXT("Menu.ToggleCrafting"), NSLOCTEXT("MenuInput", "ToggleCrafting", "제작창 열기 / 닫기")},

@@ -14,10 +14,10 @@
 
 namespace ASPlayerStatusViewModelPrivate
 {
-	FText MakeResourceText(float CurrentValue, float MaxValue)
+	FText MakeResourceText(float CurrentValue, float MaxValue, int32 MaximumFractionalDigits = 0)
 	{
 		FNumberFormattingOptions Format;
-		Format.SetMaximumFractionalDigits(2);
+		Format.SetMaximumFractionalDigits(MaximumFractionalDigits);
 		return FText::Format(
 			NSLOCTEXT("PlayerStatusViewModel", "ResourceText", "{0} / {1}"),
 			FText::AsNumber(CurrentValue, &Format),
@@ -168,7 +168,7 @@ void UASPlayerStatusViewModel::SetHealth(float InCurrentHealth, float InMaxHealt
 	const float NewPercent = SafeMaxHealth > 0.0f ? SafeCurrentHealth / SafeMaxHealth : 0.0f;
 
 	UE_MVVM_SET_PROPERTY_VALUE(HealthPercent, NewPercent);
-	UE_MVVM_SET_PROPERTY_VALUE(HealthText, ASPlayerStatusViewModelPrivate::MakeResourceText(SafeCurrentHealth, SafeMaxHealth));
+	UE_MVVM_SET_PROPERTY_VALUE(HealthText, ASPlayerStatusViewModelPrivate::MakeResourceText(SafeCurrentHealth, SafeMaxHealth, 0));
 }
 
 void UASPlayerStatusViewModel::SetMana(float InCurrentMana, float InMaxMana)

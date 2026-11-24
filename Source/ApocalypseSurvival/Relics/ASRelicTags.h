@@ -1,24 +1,36 @@
-#pragma once
+﻿#pragma once
 
 #include "NativeGameplayTags.h"
 
-/** 유물 런타임 상태 태그. Config/DefaultGameplayTags.ini 에도 같은 이름이 있지만 네이티브로도 선언해 두면
- *  RequestGameplayTag 실패(오타·ini 누락)로 조용히 동작이 빠지는 일을 막을 수 있다. */
+/** 유물 GAS 태그. */
 namespace ASRelicTags
 {
-	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(LowMana);              // 1
-	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Buff_ThirdHit);        // 2 (다음 평타가 3타째일 때 붙음)
-	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Dodge);          // 3 (GameplayEvent 로 발송)
-	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Stack_Moving);         // 4
+	// --- 상태 태그 (유물 GA 가 Loose 태그로 붙였다 뗀다. UI/연출 표시용) ---
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(LowMana);              // 1 저마나 보너스 활성
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Buff_ThirdHit);        // 2 이번 평타가 강화타
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Stack_Moving);         // 4 태그 카운트 = 이동 스택
 	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Buff_MultiKill);       // 5
 	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Buff_NoKill);          // 6
 	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_TakeDamage);  // 7
-	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Distance_Far);         // 8
-	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Distance_Close);       // 9
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Distance_Far);         // 8 (장착 중)
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Distance_Close);       // 9 (장착 중)
 	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Buff_RandomStat);      // 10
+
+	// --- GameplayEvent (유물 GA 가 WaitGameplayEvent 로 받는다) ---
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Dodge);          // 회피 시작 (서버)
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_TakeDamage);     // 피격 (EventMagnitude = 받은 피해)
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_BasicAttack);    // 평타 1회 (데미지 스펙 생성 직전)
+	// 처치 이벤트는 기존 ASCombatEvents::EnemyKilled(GameplayEvent.EnemyKilled) 를 그대로 쓴다.
+
+	// --- SetByCaller 키 (유물 GE) ---
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Magnitude);
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Range);
+
+	// --- 어빌리티 식별 ---
+	APOCALYPSESURVIVAL_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Relic);
 }
 
-/** UASRelicDefinition::RelicId 값. 데이터 에셋의 RelicId 를 반드시 이 이름으로 맞춘다. */
+/** UASRelicDefinition::RelicId 값. */
 namespace ASRelicIds
 {
 	inline const FName LowManaSkillDamage(TEXT("LowManaSkillDamage"));

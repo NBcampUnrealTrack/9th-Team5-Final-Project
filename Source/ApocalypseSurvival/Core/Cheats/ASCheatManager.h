@@ -7,6 +7,12 @@
 class AASPlayerController;
 class APlayerController;
 
+struct FASCheatItem
+{
+	FName Name;
+	FText DisplayName;
+};
+
 /** 테스트용 콘솔 명령의 진입점. 서버 실행 요청은 소유 PlayerController가 전달한다. */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASCheatManager : public UCheatManager
@@ -18,6 +24,31 @@ public:
 	UFUNCTION(Exec)
 	void DebugGod();
 
+	/** 피격 반응과 상태이상을 받으면서 체력 피해만 차단한다. 다시 입력하면 해제한다. */
+	UFUNCTION(Exec)
+	void DebugNoDamage();
+
+	// These two commands also have existing console entry points on the pawn.
+	void DebugAddExp(int32 Amount);
+	void DebugKillSelf();
+
+	UFUNCTION(Exec)
+	void DebugSkipPhase();
+
+	UFUNCTION(Exec)
+	void DebugKillBoss();
+
+	/** 거미 보스의 패턴 목록을 표시하거나 한 패턴으로 고정한다. Reset으로 해제한다. */
+	UFUNCTION(Exec)
+	void DebugBossPattern(FName Pattern = NAME_None, FName BossActorName = NAME_None);
+
+	/** Pause 또는 Resume으로 낮·밤의 자동 전환 타이머를 제어한다. */
+	UFUNCTION(Exec)
+	void DebugDayNightTimer(FName Mode = NAME_None);
+
+	static void HandleBossPatternCommand(AASPlayerController* PlayerController, FName Pattern, FName BossActorName);
+	static void HandleDayNightTimerCommand(AASPlayerController* PlayerController, FName Mode);
+
 	/** 지정한 무기 1개를 가방에 지급한다. 이름을 생략하면 지원하는 무기 목록을 표시한다. */
 	UFUNCTION(Exec)
 	void DebugGiveWeapon(FName WeaponName = NAME_None);
@@ -25,6 +56,8 @@ public:
 	/** 지정한 일반 아이템을 지급한다. 이름을 생략하면 지원 목록을 표시한다. */
 	UFUNCTION(Exec)
 	void DebugGiveItem(FName ItemName = NAME_None, int32 Quantity = 1);
+
+	static TArray<FASCheatItem> GetGrantableItems(bool bWeapons);
 
 	/** Grants random rolled modules to this local player's persistent collection; never auto-equips. */
 	UFUNCTION(Exec)

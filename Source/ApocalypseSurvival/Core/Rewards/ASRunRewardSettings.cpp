@@ -1,5 +1,36 @@
 #include "Core/Rewards/ASRunRewardSettings.h"
 #include "Modules/Data/ASModuleSettings.h"
+#include "Quests/ASQuestComponent.h"
+
+namespace
+{
+int32 GetMaxUnlockedModuleTier(const UASQuestComponent* Quests)
+{
+	if (!Quests || !Quests->IsPersistenceReady()) return 1;
+
+	for (int32 Tier = 4; Tier >= 2; --Tier)
+	{
+		FASQuestProgress Progress;
+		if (Quests->GetQuestProgress(UASRunRewardSettings::GetModuleTierUnlockQuest(Tier), Progress)
+			&& Progress.Status == EASQuestStatus::RewardClaimed)
+		{
+			return Tier;
+		}
+	}
+	return 1;
+}
+}
+
+FName UASRunRewardSettings::GetModuleTierUnlockQuest(int32 Tier)
+{
+	switch (Tier)
+	{
+	case 2: return TEXT("Main.Chapter01");
+	case 3: return TEXT("Main.Chapter03");
+	case 4: return TEXT("Main.Chapter04");
+	default: return NAME_None;
+	}
+}
 
 int32 UASRunRewardSettings::GetKillScore(EASMonsterRewardTier Tier) const
 {
@@ -37,8 +68,8 @@ bool UASRunRewardSettings::ValidateRules(FString& Error) const
 	return true;
 }
 
-bool UASRunRewardSettings::RollModules(int64 Score, const TArray<FName>& PersonalUnlocked, FRandomStream& Random,
-	TArray<FASModuleInstanceData>& OutModules, FString& Error) const
+bool UASRunRewardSettings::RollModules(int64 Score, const UASQuestComponent* Quests,
+	const TArray<FName>& PersonalUnlocked, FRandomStream& Random, TArray<FASModuleInstanceData>& OutModules, FString& Error) const
 {
 	OutModules.Reset();
 	if (!ValidateRules(Error)) return false;
@@ -46,15 +77,19 @@ bool UASRunRewardSettings::RollModules(int64 Score, const TArray<FName>& Persona
 	const UDataTable* Table = Settings->ModuleBalanceTable.LoadSynchronous();
 	if (!Table || Table->GetRowStruct() != FASModuleBalanceRow::StaticStruct())
 	{ Error = TEXT("Configure the module balance table before rolling run rewards."); return false; }
+	const int32 MaxTier = GetMaxUnlockedModuleTier(Quests);
 	TArray<FName> Pool;
 	TArray<FName> Candidates = bUnlockedModulesOnly ? PersonalUnlocked : Table->GetRowNames();
 	Candidates.Sort(FNameLexicalLess());
 	for (FName Id : Candidates)
 	{
 		FString LookupError;
+		const FASModuleBalanceRow* Module = Settings->FindModule(Id, LookupError);
+		if (!Module || Module->PerformanceTier > MaxTier) continue;
+
 		TArray<FASResolvedModuleOption> Options;
 		double TotalWeight = 0.;
-		if (Settings->FindModule(Id, LookupError) && Settings->ResolveOptionPool(Id, Options, LookupError)
+		if (Settings->ResolveOptionPool(Id, Options, LookupError)
 			&& Settings->ValidateOptionCountWeights(Options.Num(), TotalWeight, LookupError))
 			Pool.AddUnique(Settings->ResolveModuleId(Id));
 	}

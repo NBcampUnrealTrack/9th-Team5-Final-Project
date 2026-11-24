@@ -10,7 +10,7 @@ void UASSettingsPageHost::Initialize(UUserWidget* Owner, UWidgetSwitcher* Switch
 	ReturnFocusWidget = ReturnFocus;
 }
 
-void UASSettingsPageHost::Open(TSubclassOf<UASSettingsWidget> Class)
+void UASSettingsPageHost::Open(TSubclassOf<UASSettingsWidget> Class, bool bShowDeveloperMode)
 {
 	if (!OwnerMenu.IsValid() || !Pages.IsValid() || !Class) return;
 	const bool bCreate = !SettingsPanel;
@@ -18,6 +18,7 @@ void UASSettingsPageHost::Open(TSubclassOf<UASSettingsWidget> Class)
 	{
 		SettingsPanel = CreateWidget<UASSettingsWidget>(OwnerMenu->GetOwningPlayer(), Class);
 		if (!SettingsPanel) return;
+		if (bShowDeveloperMode) SettingsPanel->AddDeveloperModeOption();
 		// BackButton already discards pending settings in ASSettingsWidget before this callback.
 		SettingsPanel->OnBackRequested.BindUObject(this, &ThisClass::RestoreMenu);
 		Pages->AddChild(SettingsPanel);

@@ -27,6 +27,12 @@ AASLobbyGameMode::AASLobbyGameMode()
 	bUseSeamlessTravel = true;
 }
 
+void AASLobbyGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	if (GameSession) GameSession->MaxPlayers = UASSessionSubsystem::MaxRoomPlayers;
+}
+
 void AASLobbyGameMode::PostLogin(APlayerController* NewPlayer)
 {
 	Super::PostLogin(NewPlayer);

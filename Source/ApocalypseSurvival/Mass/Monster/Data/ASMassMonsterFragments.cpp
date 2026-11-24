@@ -89,6 +89,8 @@ void FASMassMonsterConfigFragment::Validate()
 	AttackPower = FMath::Max(0.0f, AttackPower);
 	AttackRange = FMath::Max(0.0f, AttackRange);
 	AttackCooldown = FMath::Max(0.01f, AttackCooldown);
+	InitialAttackJitter = FMath::Max(0.0f, InitialAttackJitter);
+	AttackCooldownVariance = FMath::Clamp(AttackCooldownVariance, 0.0f, 0.5f);
 	RangedProjectileSpeed = FMath::Max(1.0f, RangedProjectileSpeed);
 	RangedProjectileMaxRange = FMath::Max(AttackRange, RangedProjectileMaxRange);
 	RangedProjectileSpawnHeight = FMath::Max(0.0f, RangedProjectileSpawnHeight);

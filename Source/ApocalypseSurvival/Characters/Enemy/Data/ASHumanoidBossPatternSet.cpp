@@ -30,6 +30,11 @@ UASHumanoidBossPatternSet::UASHumanoidBossPatternSet()
 	SelectionPolicy = EASMonsterPatternSelectionPolicy::WeightedRandom;
 	bOverrideInterPatternDelay = true;
 	InterPatternDelay = 0.8f;
+	Behavior.bIgnoreTargetingDistance = true;
+	Behavior.bRetainPursuitOnceEngaged = true;
+	Behavior.bAbilityOwnsPatternMovement = true;
+	Behavior.bMeasureRangeFromCenter = true;
+	Behavior.bApproachUsingReadyPatternsOnly = true;
 }
 
 #if WITH_EDITOR

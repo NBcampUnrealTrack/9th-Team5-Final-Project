@@ -128,15 +128,15 @@ TArray<int32> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTransfo
 	return Candidates;
 }
 
-double ASSpawnRules::GetNightPointQuota(int32 Total, int32 PlayerCount,
+double ASSpawnRules::GetNightPointQuota(int32 Total, double PlayerMultiplier,
 	int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier)
 {
-	if (Total <= 0 || PlayerCount <= 0 || CandidateCount <= 0 || ReleaseCount <= 0 ||
+	if (Total <= 0 || !FMath::IsFinite(PlayerMultiplier) || PlayerMultiplier <= 0.0 || CandidateCount <= 0 || ReleaseCount <= 0 ||
 		!FMath::IsFinite(DangerMultiplier) || DangerMultiplier < 0.0f)
 	{
 		return 0.0;
 	}
-	return static_cast<double>(Total) * PlayerCount / CandidateCount / ReleaseCount * DangerMultiplier;
+	return static_cast<double>(Total) * PlayerMultiplier / CandidateCount / ReleaseCount * DangerMultiplier;
 }
 
 int32 ASSpawnRules::WholeUnitsDue(double Accumulator)

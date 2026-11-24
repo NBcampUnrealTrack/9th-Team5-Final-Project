@@ -1,0 +1,234 @@
+#include "Core/UI/ASDeveloperMenuWidget.h"
+
+#include "AbilitySystemComponent.h"
+#include "Characters/Player/ASPlayerCharacter.h"
+#include "Components/Button.h"
+#include "Components/EditableTextBox.h"
+#include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
+#include "Core/Cheats/ASCheatManager.h"
+#include "Core/Settings/ASFrontendSettings.h"
+#include "GAS/ASAbilityTags.h"
+#include "GameFramework/PlayerController.h"
+
+#define LOCTEXT_NAMESPACE "ASDeveloperMode"
+
+namespace
+{
+	int32 ParseAmount(const FString& Text)
+	{
+		int64 Amount = 0;
+		for (TCHAR Character : Text)
+		{
+			if (Character < '0' || Character > '9') return 0;
+			Amount = Amount * 10 + (Character - '0');
+			if (Amount > MAX_int32) return 0;
+		}
+		return static_cast<int32>(Amount);
+	}
+}
+
+void UASDeveloperItemEntryWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	ItemButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectItem);
+}
+
+void UASDeveloperItemEntryWidget::SetItem(const FText& Label, FSimpleDelegate InOnSelected)
+{
+	ItemNameText->SetText(Label);
+	OnSelected = MoveTemp(InOnSelected);
+}
+
+void UASDeveloperItemEntryWidget::SelectItem()
+{
+	OnSelected.ExecuteIfBound();
+}
+
+UASDeveloperMenuWidget::UASDeveloperMenuWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	SetIsFocusable(true);
+}
+
+void UASDeveloperMenuWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	GodButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleGod);
+	FixedExpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GrantFixedExp);
+	CustomExpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenExperienceInput);
+	KillSelfButton->OnClicked.AddUniqueDynamic(this, &ThisClass::KillSelf);
+	GiveWeaponButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenWeapons);
+	GiveItemButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenItems);
+	SkipPhaseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SkipPhase);
+	KillBossButton->OnClicked.AddUniqueDynamic(this, &ThisClass::KillBoss);
+	ConfirmAmountButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ConfirmAmount);
+	BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GoBack);
+	ShowCommands();
+}
+
+void UASDeveloperMenuWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	RefreshGodStatus();
+}
+
+void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (Page == EPage::Commands) RefreshGodStatus();
+}
+
+UASCheatManager* UASDeveloperMenuWidget::GetCheats() const
+{
+	APlayerController* Player = GetOwningPlayer();
+	return Player ? Cast<UASCheatManager>(Player->CheatManager) : nullptr;
+}
+
+void UASDeveloperMenuWidget::RefreshGodStatus()
+{
+	const AASPlayerCharacter* Character = GetOwningPlayerPawn<AASPlayerCharacter>();
+	const UAbilitySystemComponent* Abilities = Character ? Character->GetAbilitySystemComponent() : nullptr;
+	const FText Status = Abilities
+		? (Abilities->GetTagCount(ASGameplayTags::State_Invulnerable_Debug) > 0
+			? LOCTEXT("GodOn", "ON") : LOCTEXT("GodOff", "OFF"))
+		: LOCTEXT("GodUnavailable", "확인 불가");
+	if (!GodStatusText->GetText().EqualTo(Status)) GodStatusText->SetText(Status);
+}
+
+void UASDeveloperMenuWidget::ToggleGod()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugGod();
+	RefreshGodStatus();
+}
+
+void UASDeveloperMenuWidget::GrantFixedExp()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugAddExp(1000);
+}
+
+void UASDeveloperMenuWidget::KillSelf()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugKillSelf();
+}
+
+void UASDeveloperMenuWidget::SkipPhase()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkipPhase();
+}
+
+void UASDeveloperMenuWidget::KillBoss()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugKillBoss();
+}
+
+void UASDeveloperMenuWidget::OpenWeapons()
+{
+	ShowItemList(true);
+}
+
+void UASDeveloperMenuWidget::OpenItems()
+{
+	ShowItemList(false);
+}
+
+void UASDeveloperMenuWidget::OpenExperienceInput()
+{
+	ShowAmountInput(NAME_None, FText::GetEmpty());
+}
+
+void UASDeveloperMenuWidget::ShowCommands()
+{
+	Page = EPage::Commands;
+	DeveloperPages->SetActiveWidget(CommandsPage);
+	RefreshGodStatus();
+}
+
+void UASDeveloperMenuWidget::ShowItemList(bool bWeapons)
+{
+	Page = bWeapons ? EPage::Weapons : EPage::Items;
+	ItemPickerTitle->SetText(bWeapons ? LOCTEXT("WeaponList", "지급할 무기 선택") : LOCTEXT("ItemList", "지급할 아이템 선택"));
+	ItemList->ClearChildren();
+
+	const TSubclassOf<UASDeveloperItemEntryWidget> EntryClass = GetDefault<UASFrontendSettings>()->DeveloperItemEntryWidgetClass.LoadSynchronous();
+	if (EntryClass)
+	{
+		for (const FASCheatItem& Item : UASCheatManager::GetGrantableItems(bWeapons))
+		{
+			if (UASDeveloperItemEntryWidget* Entry = CreateWidget<UASDeveloperItemEntryWidget>(this, EntryClass))
+			{
+				Entry->SetItem(Item.DisplayName, FSimpleDelegate::CreateUObject(this, &ThisClass::SelectItem, Item.Name, Item.DisplayName));
+				ItemList->AddChild(Entry);
+			}
+		}
+	}
+	EmptyItemListText->SetVisibility(ItemList->HasAnyChildren() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	DeveloperPages->SetActiveWidget(ItemPickerPage);
+	ItemList->ScrollToStart();
+	SetFocus();
+}
+
+void UASDeveloperMenuWidget::SelectItem(FName ItemName, FText ItemLabel)
+{
+	if (Page == EPage::Weapons)
+	{
+		if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugGiveWeapon(ItemName);
+	}
+	else if (Page == EPage::Items)
+	{
+		ShowAmountInput(ItemName, ItemLabel);
+	}
+}
+
+void UASDeveloperMenuWidget::ShowAmountInput(FName ItemName, const FText& ItemLabel)
+{
+	PendingItemName = ItemName;
+	const bool bExperience = ItemName.IsNone();
+	Page = bExperience ? EPage::ExperienceAmount : EPage::ItemAmount;
+	AmountTitle->SetText(bExperience ? LOCTEXT("ExperienceTitle", "지급할 경험치 입력")
+		: FText::Format(LOCTEXT("QuantityTitle", "{0} 수량 입력"), ItemLabel));
+	AmountInput->SetText(FText::GetEmpty());
+	AmountErrorText->SetText(FText::GetEmpty());
+	DeveloperPages->SetActiveWidget(AmountPage);
+	AmountInput->SetFocus();
+}
+
+void UASDeveloperMenuWidget::ConfirmAmount()
+{
+	if (Page != EPage::ExperienceAmount && Page != EPage::ItemAmount) return;
+
+	const int32 Amount = ParseAmount(AmountInput->GetText().ToString().TrimStartAndEnd());
+	if (Amount == 0)
+	{
+		AmountErrorText->SetText(LOCTEXT("AmountError", "1부터 2,147,483,647 사이의 정수를 입력하세요."));
+		return;
+	}
+	if (UASCheatManager* Cheats = GetCheats())
+	{
+		if (Page == EPage::ExperienceAmount) Cheats->DebugAddExp(Amount);
+		else Cheats->DebugGiveItem(PendingItemName, Amount);
+		GoBack();
+	}
+}
+
+void UASDeveloperMenuWidget::GoBack()
+{
+	switch (Page)
+	{
+	case EPage::Commands:
+		OnBackRequested.ExecuteIfBound();
+		break;
+	case EPage::ItemAmount:
+		Page = EPage::Items;
+		DeveloperPages->SetActiveWidget(ItemPickerPage);
+		SetFocus();
+		break;
+	default:
+		ShowCommands();
+		SetFocus();
+		break;
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

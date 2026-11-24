@@ -33,6 +33,9 @@ public:
     UFUNCTION(BlueprintPure, Category = "AI")
     bool IsAILogicRunning() const;
 
+    /** 초기화와 보스 등장 연출이 끝났을 때 AI를 시작한다. */
+    void TryStartAI();
+
     /** 서버 전용. StateTree 를 멈추고 이동과 시선 고정을 푼다. 죽음 처리의 진입점이다. */
     void StopAI(const FString& Reason);
 
@@ -56,8 +59,7 @@ protected:
     virtual void OnUnPossess() override;
 
 private:
-    /** 조건이 갖춰졌을 때만 StateTree 를 시작한다. 여러 번 불려도 안전하다. */
-    void TryStartAI();
+    friend class FASHumanoidBossBasicTempoTest;
     void StartStateTree();
     void StopStateTree(const FString& Reason);
 

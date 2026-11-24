@@ -2,6 +2,8 @@
 
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Components/MeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -12,10 +14,66 @@
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
+#include "MapSystem/Vision/ASFogMaterialBinding.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
+
+namespace
+{
+	const FName FogExploredCutoffParameter(TEXT("FogExploredCutoff"));
+
+	bool BindFogMesh(UMeshComponent& Mesh, AActor& Owner, bool bBypassFog, float FogExploredCutoff)
+	{
+		const int32 MaterialCount = Mesh.GetNumMaterials();
+		UMaterialInterface* Overlay = Mesh.GetOverlayMaterial();
+		if (MaterialCount == 0 || (Overlay && !ASFogMaterialBinding::SupportsFog(Overlay)))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < MaterialCount; ++Index)
+		{
+			if (!ASFogMaterialBinding::SupportsFog(Mesh.GetMaterial(Index)))
+			{
+				return false;
+			}
+		}
+
+		for (int32 Index = 0; Index < MaterialCount; ++Index)
+		{
+			UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(Mesh.GetMaterial(Index));
+			if (!Material)
+			{
+				Material = Mesh.CreateDynamicMaterialInstance(Index);
+			}
+			if (!Material)
+			{
+				return false;
+			}
+			ASFogMaterialBinding::Register(Owner, *Material, bBypassFog);
+			Material->SetScalarParameterValue(FogExploredCutoffParameter, FogExploredCutoff);
+		}
+
+		if (Overlay)
+		{
+			UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(Overlay);
+			if (!Material)
+			{
+				Material = UMaterialInstanceDynamic::Create(Overlay, &Mesh);
+				if (!Material)
+				{
+					return false;
+				}
+				Mesh.SetOverlayMaterial(Material);
+			}
+			ASFogMaterialBinding::Register(Owner, *Material, bBypassFog);
+			Material->SetScalarParameterValue(FogExploredCutoffParameter, FogExploredCutoff);
+		}
+		return true;
+	}
+}
 
 UASVisibilityComponent::UASVisibilityComponent()
 {
@@ -28,6 +86,16 @@ void UASVisibilityComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(UASVisibilityComponent, VisibleTeamMask);
+	DOREPLIFETIME(UASVisibilityComponent, MarkerType);
+}
+
+void UASVisibilityComponent::SetMarkerType(EASMapMarkerType NewMarkerType)
+{
+	if (MarkerType != NewMarkerType && GetOwner() && GetOwner()->HasAuthority())
+	{
+		MarkerType = NewMarkerType;
+		OnRep_MarkerType();
+	}
 }
 
 void UASVisibilityComponent::BeginPlay()
@@ -181,9 +249,26 @@ void UASVisibilityComponent::RefreshLocalPresentation()
 	UpdateLocalPresentation(true);
 }
 
+void UASVisibilityComponent::RefreshFogPresentation()
+{
+	if (GetOwner() && GetOwner()->IsA<AASMonsterCharacter>())
+	{
+		// 부착 메시와 Blueprint에서 교체한 재질은 팀 비트가 바뀌지 않아도 갱신한다.
+		UpdateLocalPresentation(true);
+	}
+}
+
 void UASVisibilityComponent::OnRep_VisibleTeamMask()
 {
 	UpdateLocalPresentation(false);
+}
+
+void UASVisibilityComponent::OnRep_MarkerType()
+{
+	if (HasBegunPlay())
+	{
+		RefreshFogPresentation();
+	}
 }
 
 void UASVisibilityComponent::UpdateLocalPresentation(bool bForce)
@@ -205,11 +290,24 @@ void UASVisibilityComponent::UpdateLocalPresentation(bool bForce)
 
 	if (bHideOwnerWhenNotVisible)
 	{
-		SetOwnerPresentationVisible(bVisible);
+		const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
+		const AASFogOfWarManager* Manager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
+		const AActor* Owner = GetOwner();
+		float FogExploredCutoff = 0.0f;
+		if (const UASVisionDefinition* Definition = Manager ? Manager->GetVisionDefinition() : nullptr;
+			MarkerType == EASMapMarkerType::Boss && Definition && Definition->UnexploredAlpha > Definition->ExploredAlpha)
+		{
+			// 보스 픽셀은 회색 탐색 영역과 검은 미탐색 영역의 중간 알파에서 잘린다.
+			FogExploredCutoff = (Definition->ExploredAlpha + Definition->UnexploredAlpha) * (0.5f / 255.0f);
+		}
+		// 일반 적은 수풀 은폐를 적용하고, 보스의 몸체는 탐색 경계 마스크로 표시한다.
+		const bool bAllowClippedMeshes = Owner && Owner->IsA<AASMonsterCharacter>() && Manager
+			&& (bVisible || FogExploredCutoff > 0.0f || !Manager->IsLocationConcealedByBushLocally(Owner->GetActorLocation()));
+		SetOwnerPresentationVisible(bVisible, bAllowClippedMeshes, FogExploredCutoff);
 	}
 }
 
-void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible)
+void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible, bool bAllowClippedMeshes, float FogExploredCutoff)
 {
 	AActor* Owner = GetOwner();
 	if (!Owner)
@@ -227,35 +325,58 @@ void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible)
 			}
 		}
 		HiddenPrimitives.Reset();
+	}
+	else
+	{
+		HiddenPrimitives.RemoveAllSwap([](const TWeakObjectPtr<UPrimitiveComponent>& Primitive) { return !Primitive.IsValid(); });
+	}
+	const bool bClipMonsterMeshes = Owner->IsA<AASMonsterCharacter>();
+	if (bVisible && !bClipMonsterMeshes)
+	{
 		return;
 	}
+	const bool bBypassFog = bAlwaysVisible || bBossIntroVisible;
 
 	TArray<AActor*> Actors;
+	Owner->GetAttachedActors(Actors, true, true);
 	Actors.Add(Owner);
-	TArray<AActor*> AttachedActors;
-	Owner->GetAttachedActors(AttachedActors, true, true);
-	Actors.Append(AttachedActors);
 
 	for (AActor* Actor : Actors)
 	{
-		TArray<UPrimitiveComponent*> Primitives;
-		Actor->GetComponents<UPrimitiveComponent>(Primitives);
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
 
 		for (UPrimitiveComponent* Primitive : Primitives)
 		{
-			// 현재 표시된 것만 숨겨 복원 시 의도적으로 숨긴 부분이 드러나지 않게 한다.
-			if (!Primitive || !Primitive->IsVisible())
+			if (!Primitive)
 			{
 				continue;
 			}
-
-			if (USkeletalMeshComponent* SkeletalMesh = Cast<USkeletalMeshComponent>(Primitive))
+			if (!bVisible && Owner->HasAuthority())
 			{
-				// 숨김이 히트 판정에 영향을 주지 않도록 리슨 서버 호스트에서 본을 계속 갱신한다.
-				if (Owner->HasAuthority())
+				if (USkeletalMeshComponent* SkeletalMesh = Cast<USkeletalMeshComponent>(Primitive))
 				{
+					// 리슨 서버에서는 로컬 시야 밖에서도 히트 판정에 쓰이는 본을 갱신한다.
 					SkeletalMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 				}
+			}
+			UMeshComponent* Mesh = bClipMonsterMeshes ? Cast<UMeshComponent>(Primitive) : nullptr;
+			const bool bHasFogMaterial = Mesh && BindFogMesh(*Mesh, *Owner, bBypassFog, FogExploredCutoff);
+			if (bVisible || (bHasFogMaterial && bAllowClippedMeshes))
+			{
+				if (HiddenPrimitives.RemoveSingleSwap(Primitive) > 0)
+				{
+					Primitive->SetVisibility(true, false);
+				}
+				continue;
+			}
+			// 현재 표시된 것만 숨겨 복원 시 의도적으로 숨긴 부분이 드러나지 않게 한다.
+			if (!Primitive->IsVisible())
+			{
+				continue;
 			}
 
 			Primitive->SetVisibility(false, false);

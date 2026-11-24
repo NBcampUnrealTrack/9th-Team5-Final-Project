@@ -48,7 +48,17 @@ bool UASHumanoidBossLeapAbility::LoadConfig()
 		if (!Definition->PatternSet->ResolvePatternConfig(Tag, Entry)) continue;
 		const auto* Value = Entry.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>();
 		const auto* Phase = Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>();
-		if (Value && Value->IsValid() && Phase && Phase->AllowsPattern(Entry)) { Config = *Value; return true; }
+		if (Value && Value->IsValid() && Phase && Phase->AllowsPattern(Entry))
+		{
+			Config = *Value;
+			// Landing (the hit) happens at the Attack montage's hit notify.
+			if (const TArray<float> HitTimes = GetMontageHitTimes(Config.Attack); HitTimes.Num() > 0)
+			{
+				const float Flight = HitTimes[0] / Config.AttackPlayRate;
+				if (Flight > 0 && Flight < Config.MinChargeTime - Config.ChargeBegin->GetPlayLength()) Config.FlightDuration = Flight;
+			}
+			return true;
+		}
 	}
 	return false;
 }
@@ -134,9 +144,12 @@ void UASHumanoidBossLeapAbility::Land()
 	if (!Damage.IsValid()) { FinishPattern(true); return; }
 	const float Power = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
 	Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -(Config.Damage + Power));
+	// Damage uses the telegraphed landing point; the boss may settle up to the tolerance above away from it.
+	const FVector ImpactOrigin = FVector(Landing.X, Landing.Y, Character->GetActorLocation().Z);
 	FASCombatTargetQuery Query; Query.Shape = EASCombatTargetShape::Radius; Query.Domain = EASCombatTargetDomain::ActorOnly;
-	Query.Instigator = Character; Query.bCanHitPlayers = true; Query.SearchOrigin = Character->GetActorLocation(); Query.SearchRadius = ChargedRadius;
-	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy; Impact.HitDirection = Facing; Impact.HitLocation = Character->GetActorLocation();
+	Query.Instigator = Character; Query.bCanHitPlayers = true; Query.SearchOrigin = ImpactOrigin; Query.SearchRadius = ChargedRadius;
+	Query.bBroadphaseFromInstigatorFeet = true;
+	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy; Impact.HitDirection = Facing; Impact.HitLocation = ImpactOrigin;
 	const TArray<FGameplayEffectSpecHandle> Effects{Damage};
 	if (auto* Targets = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>()) Targets->ResolveAndApply(Query, MakeArrayView(Effects), Impact);
 	const float Recovery = Config.Attack->GetPlayLength() - Config.FlightDuration * Config.AttackPlayRate;

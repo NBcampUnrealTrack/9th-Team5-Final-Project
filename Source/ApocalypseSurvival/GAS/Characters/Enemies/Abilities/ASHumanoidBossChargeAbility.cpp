@@ -11,7 +11,9 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "GAS/ASAbilityTags.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossPatternAbility.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -22,7 +24,7 @@ bool FASHumanoidBossChargeConfig::IsValid() const
 		&& FMath::IsFinite(MinTravelDistance) && MinTravelDistance > 0 && FMath::IsFinite(MaxTravelDistance) && MaxTravelDistance >= MinTravelDistance
 		&& FMath::IsFinite(UppercutPlayRate) && UppercutPlayRate > 0 && FMath::IsFinite(UppercutHitFraction) && UppercutHitFraction > 0 && UppercutHitFraction < 1
 		&& FMath::IsFinite(UppercutRadius) && UppercutRadius > 0 && FMath::IsFinite(UppercutAngle) && UppercutAngle > 0 && UppercutAngle <= 360
-		&& FMath::IsFinite(UppercutDamage) && UppercutDamage >= 0 && FMath::IsFinite(UppercutLaunchSpeed) && UppercutLaunchSpeed >= 0
+		&& FMath::IsFinite(UppercutDamage) && UppercutDamage >= 0 && FMath::IsFinite(GroggyDuration) && GroggyDuration >= 0 && FMath::IsFinite(UppercutLaunchSpeed) && UppercutLaunchSpeed >= 0
 		&& FMath::IsFinite(MissRecoveryTime) && MissRecoveryTime >= 0;
 }
 
@@ -40,7 +42,13 @@ bool UASHumanoidBossChargeAbility::LoadConfig()
 		{
 			const auto* Phase = Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>();
 			if (!Phase || !Phase->AllowsPattern(Entry)) return false;
-			Config = *Value; Config.HitPadding = 0; WindupScale = Phase->GetAttackWindupScale(); Config.WindupTime *= WindupScale; return true;
+			Config = *Value; Config.HitPadding = 0; WindupScale = Phase->GetAttackWindupScale(); Config.WindupTime *= WindupScale;
+			if (const TArray<float> HitTimes = UASHumanoidBossPatternAbility::GetMontageHitTimes(Config.UppercutMontage); HitTimes.Num() > 0)
+			{
+				const float Fraction = HitTimes[0] / Config.UppercutMontage->GetPlayLength();
+				if (Fraction > 0 && Fraction < 1) Config.UppercutHitFraction = Fraction;
+			}
+			return true;
 		}
 	}
 	return false;
@@ -116,9 +124,18 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 		const float Power = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
 		Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -(ChargeConfig.BaseDamage + Power * ChargeConfig.AttackPowerScale));
 		FASCombatImpactContext Impact; Impact.Preset = ChargeConfig.ImpactPreset;
+		Impact.bAlignPlayerFallToHitDirection = true;
+		Impact.PlayerGroggyDuration = ChargeConfig.GroggyDuration;
+		if (Impact.PlayerGroggyDuration <= 0.0f) Impact.PlayerReactionDurationOverride = ChargeConfig.PlayerReactionDuration;
 		Impact.HitLocation = Hit.ImpactPoint; Impact.HitDirection = (End - Hit.TraceStart).GetSafeNormal2D();
 		Monster.SetActorLocation(Hit.Location, false, nullptr, ETeleportType::TeleportPhysics);
 		UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Player, Impact);
+		// Shows whether the charge hit put the player into knockdown (Phase 1 = Falling) and whether it is held.
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] ContactReaction Player=%s Preset=%d Override=%.2f Phase=%d KnockedDown=%d Staggered=%d Protected=%d"),
+			*Player->GetName(), static_cast<int32>(Impact.Preset), Impact.PlayerReactionDurationOverride, static_cast<int32>(Player->GetKnockdownPhase()),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_StaggerProtected)));
 		// Geometric contact triggers the follow-up; immunity only suppresses the damage.
 		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] BodyContact Hit=1 Boss=%s Player=%s Invulnerable=%d -> Uppercut"),
 			*Monster.GetName(), *Player->GetName(), ASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable));
@@ -158,7 +175,9 @@ void UASHumanoidBossChargeAbility::StartRecoveryPresentation()
 	}
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
 	if (!Monster) return;
-	UppercutOrigin = Monster->GetActorLocation();
+	// The uppercut area is centered on the first player the charge hit, at the boss's height like the other telegraphs.
+	const FVector ContactLocation = ContactTarget->GetActorLocation();
+	UppercutOrigin = FVector(ContactLocation.X, ContactLocation.Y, Monster->GetActorLocation().Z);
 	UppercutFacing = ChargeFacing;
 	const float Delay = Config.UppercutMontage->GetPlayLength() * Config.UppercutHitFraction / Config.UppercutPlayRate * WindupScale;
 	auto* Indicator = GetWorld()->SpawnActorDeferred<AASMonsterAttackIndicatorActor>(Config.IndicatorClass,
@@ -176,20 +195,53 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 {
 	GetAbilitySystemComponentFromActorInfo()->CurrentMontageSetPlayRate(Config.UppercutPlayRate);
 	if (auto* Indicator = UppercutIndicator.Get()) Indicator->Destroy(); UppercutIndicator.Reset();
-	if (!IsActive() || !ContactTarget.IsValid()) return;
-	auto* Targets = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
-	if (!Targets) return;
+	auto* Monster = GetOwnerCharacter();
+	auto* Targets = GetWorld() ? GetWorld()->GetSubsystem<UASCombatTargetSubsystem>() : nullptr;
+	if (!IsActive() || !Monster || !Targets) return;
 	auto Damage = MakeOutgoingGameplayEffectSpec(Config.DamageEffectClass, GetAbilityLevel());
 	if (!Damage.IsValid()) return;
 	const float Power = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
 	Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -(Config.UppercutDamage + Power));
-	FASCombatTargetQuery Query; Query.Shape = EASCombatTargetShape::Radius; Query.Domain = EASCombatTargetDomain::ActorOnly;
-	Query.Instigator = GetOwnerCharacter(); Query.bCanHitPlayers = true;
-	Query.SearchOrigin = UppercutOrigin; Query.Direction = UppercutFacing; Query.SearchRadius = Config.UppercutRadius; Query.AngleDegrees = Config.UppercutAngle;
-	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy; Impact.HitDirection = UppercutFacing; Impact.HitLocation = UppercutOrigin;
-	const TArray<FGameplayEffectSpecHandle> Effects{Damage};
-	for (AActor* Actor : Targets->ResolveAndApply(Query, MakeArrayView(Effects), Impact).ActorTargets)
-		if (auto* Character = Cast<ACharacter>(Actor)) Character->LaunchCharacter(UppercutFacing * 150 + FVector(0, 0, Config.UppercutLaunchSpeed), true, true);
+	FASCombatTargetQuery Query;
+	Query.Shape = Config.UppercutAngle >= 360 ? EASCombatTargetShape::Radius : EASCombatTargetShape::Cone;
+	Query.SearchOrigin = UppercutOrigin;
+	Query.Direction = UppercutFacing;
+	Query.SearchRadius = Config.UppercutRadius;
+	Query.AngleDegrees = Config.UppercutAngle;
+	Query.Instigator = Monster;
+	Query.bBroadphaseFromInstigatorFeet = true;
+	Query.Domain = EASCombatTargetDomain::ActorOnly;
+	Query.bCanHitPlayers = true;
+	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Knockdown;
+	Impact.PlayerReactionDurationOverride = Config.PlayerReactionDuration;
+	Impact.HitDirection = UppercutFacing; Impact.HitLocation = UppercutOrigin;
+	for (AActor* Target : Targets->FindActorTargets(Query))
+	{
+		const bool bEffectsApplied = UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Target, Impact) > 0;
+		if (!IsValid(Target))
+		{
+			continue;
+		}
+
+		const auto* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+		const bool bInvulnerable = TargetASC && TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable);
+		bool bKnockbackApplied = false;
+		if (auto* Player = Cast<AASPlayerCharacter>(Target); Player && Player->GetCharacterMovement())
+		{
+			const float Gravity = FMath::Max(1.0f, -Player->GetCharacterMovement()->GetGravityZ());
+			const float Height = FMath::Square(Config.UppercutLaunchSpeed) / (2.0f * Gravity);
+			bKnockbackApplied = Player->ApplyChargeKnockback(UppercutFacing, bEffectsApplied, 140.0f, Height, 0.40f);
+		}
+		else if (auto* Character = Cast<ACharacter>(Target); Character && bEffectsApplied && !bInvulnerable)
+		{
+			Character->LaunchCharacter(UppercutFacing * 150 + FVector(0, 0, Config.UppercutLaunchSpeed), true, true);
+		}
+
+		if (bEffectsApplied || bKnockbackApplied)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] Uppercut Hit=1 Player=%s Invulnerable=%d"), *GetNameSafe(Target), bInvulnerable);
+		}
+	}
 }
 
 void UASHumanoidBossChargeAbility::EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

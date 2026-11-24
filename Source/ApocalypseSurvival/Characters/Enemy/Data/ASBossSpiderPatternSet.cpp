@@ -1,5 +1,12 @@
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 
+UASBossSpiderPatternSet::UASBossSpiderPatternSet()
+{
+    // Former hard-coded boss checks in the AI controller and monster character.
+    Behavior.bIgnoreTargetingDistance = true;
+    Behavior.MoveSpeedMultiplier = 1.3f;
+}
+
 #if WITH_EDITOR
 
 #include "Characters/Enemy/BossSpider/ASBossSpiderEgg.h"

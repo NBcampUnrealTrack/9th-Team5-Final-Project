@@ -4,7 +4,6 @@
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
-#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
@@ -96,6 +95,29 @@ void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
     DOREPLIFETIME(AASMonsterCharacter, MonsterDisplayName);
+}
+
+void AASMonsterCharacter::SetBossIntroPending(const bool bPending)
+{
+    if (!HasAuthority() || bBossIntroPending == bPending)
+    {
+       return;
+    }
+
+    bBossIntroPending = bPending;
+    const FGameplayTagContainer AttackTags(ASGameplayTags::Ability_Monster_Attack);
+    if (bPending)
+    {
+       OwnedAbilitySystemComponent->BlockAbilitiesWithTags(AttackTags);
+    }
+    else
+    {
+       OwnedAbilitySystemComponent->UnBlockAbilitiesWithTags(AttackTags);
+       if (AASMonsterAIController* AIController = Cast<AASMonsterAIController>(GetController()))
+       {
+          AIController->TryStartAI();
+       }
+    }
 }
 
 void AASMonsterCharacter::BeginPlay()
@@ -381,6 +403,8 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
        return;
     }
 
+    UASVisibilityComponent* Visibility = FindComponentByClass<UASVisibilityComponent>();
+
     if (!bActive)
     {
        for (int32 MaterialIndex = 0; MaterialIndex < TargetedAttackOriginalMaterials.Num(); ++MaterialIndex)
@@ -395,6 +419,10 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
        TargetedAttackOriginalMaterials.Reset();
        TargetedAttackMaterialInstances.Reset();
        bTargetedAttackTintActive = false;
+       if (Visibility)
+       {
+          Visibility->RefreshLocalPresentation();
+       }
        return;
     }
 
@@ -415,18 +443,28 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
           continue;
        }
 
-       UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(OriginalMaterial, this);
+       UMaterialInstanceDynamic* OriginalDynamic = Cast<UMaterialInstanceDynamic>(OriginalMaterial);
+       UMaterialInterface* ParentMaterial = OriginalDynamic ? OriginalDynamic->Parent.Get() : OriginalMaterial;
+       UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
        if (!IsValid(DynamicMaterial))
        {
           continue;
        }
 
+       if (OriginalDynamic)
+       {
+          DynamicMaterial->CopyParameterOverrides(OriginalDynamic);
+       }
        DynamicMaterial->SetVectorParameterValue(TargetedAttackTintParameter, TargetedAttackTintColor);
        MeshComponent->SetMaterial(MaterialIndex, DynamicMaterial);
        TargetedAttackMaterialInstances[MaterialIndex] = DynamicMaterial;
     }
 
     bTargetedAttackTintActive = true;
+    if (Visibility)
+    {
+       Visibility->RefreshLocalPresentation();
+    }
 }
 
 bool AASMonsterCharacter::IsDead() const
@@ -640,10 +678,9 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        AttackPower = ResolvedStats.GetValue(ASMonsterStatTags::AttackPower, AttackPower);
     }
 
-    if (Cast<UASBossSpiderPatternSet>(MonsterDefinition->PatternSet))
+    if (const UASMonsterPatternSet* PatternSet = MonsterDefinition->PatternSet)
     {
-       constexpr float BossSpiderMoveSpeedMultiplier = 1.3f;
-       MoveSpeed *= BossSpiderMoveSpeedMultiplier;
+       MoveSpeed *= FMath::Max(0.01f, PatternSet->Behavior.MoveSpeedMultiplier);
     }
 
     OwnedHealthAttributeSet->InitMaxHealth(MaxHealth);
@@ -722,7 +759,7 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        }
 
        FGameplayAbilitySpec PatternSpec(Pattern.AbilityClass, 1);
-       PatternSpec.DynamicAbilityTags.AddTag(Pattern.PatternId);
+       PatternSpec.GetDynamicSpecSourceTags().AddTag(Pattern.PatternId);
        PatternAbilityHandles.Add(OwnedAbilitySystemComponent->GiveAbility(PatternSpec));
     }
 
@@ -738,6 +775,7 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
     }
     CombatComponent->ConfigurePatterns(ResolvedPatterns, PatternAbilityHandles, SelectionPolicy);
     CombatComponent->SetInterPatternDelay(InterPatternDelay);
+    CombatComponent->SetPatternBehavior(MonsterDefinition->PatternSet ? MonsterDefinition->PatternSet->Behavior : FASMonsterPatternBehavior());
 }
 
 void AASMonsterCharacter::OnRep_MonsterDisplayName()

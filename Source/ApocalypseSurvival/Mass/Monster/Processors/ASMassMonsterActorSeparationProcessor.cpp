@@ -1,19 +1,17 @@
 #include "Mass/Monster/Processors/ASMassMonsterActorSeparationProcessor.h"
 
-#include "Characters/Enemy/ASMonsterCharacter.h"
-#include "Characters/Player/ASPlayerCharacter.h"
+#include "Characters/ASCharacterBase.h"
 #include "Components/BoxComponent.h"
-#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
-#include "EngineUtils.h"
+#include "Engine/World.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
-#include "Mass/Monster/Processors/ASMassMonsterSeparationProcessor.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
 #include "MassExecutionContext.h"
+#include "Movement/MassMovementProcessors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterActorSeparationProcessor)
 
@@ -118,7 +116,7 @@ UASMassMonsterActorSeparationProcessor::UASMassMonsterActorSeparationProcessor()
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Movement;
-	ExecutionOrder.ExecuteAfter.Add(UASMassMonsterSeparationProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteAfter.Add(UMassApplyMovementProcessor::StaticClass()->GetFName());
 }
 
 void UASMassMonsterActorSeparationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -144,40 +142,6 @@ void UASMassMonsterActorSeparationProcessor::Execute(FMassEntityManager& EntityM
 	}
 
 	TArray<FObstacle> Obstacles;
-	auto AddCapsuleObstacle = [&Obstacles](const ACharacter* Character)
-	{
-		const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
-		if (!IsValid(Character) || !Capsule || Capsule->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
-		{
-			return;
-		}
-
-		FObstacle& Obstacle = Obstacles.AddDefaulted_GetRef();
-		Obstacle.Location = Capsule->GetComponentLocation();
-		Obstacle.Radius = FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius());
-		Obstacle.StableHash = PointerHash(Character);
-	};
-
-	for (TActorIterator<AASMonsterCharacter> It(World); It; ++It)
-	{
-		const AASMonsterCharacter* Monster = *It;
-		if (!IsValid(Monster) || Monster->IsDead())
-		{
-			continue;
-		}
-		AddCapsuleObstacle(Monster);
-	}
-
-	for (TActorIterator<AASPlayerCharacter> It(World); It; ++It)
-	{
-		const AASPlayerCharacter* Player = *It;
-		if (!IsValid(Player) || Player->IsDead())
-		{
-			continue;
-		}
-		AddCapsuleObstacle(Player);
-	}
-
 	if (const UASMonsterTargetSubsystem* TargetSubsystem = World->GetSubsystem<UASMonsterTargetSubsystem>())
 	{
 		TArray<FASTargetSnapshot> BlockingTargets;
@@ -189,7 +153,7 @@ void UASMassMonsterActorSeparationProcessor::Execute(FMassEntityManager& EntityM
 			const UPrimitiveComponent* RootPrimitive = Actor
 				? Cast<UPrimitiveComponent>(Actor->GetRootComponent())
 				: nullptr;
-			if (!IsValid(Actor) || !RootPrimitive
+			if (!IsValid(Actor) || Actor->IsA<AASCharacterBase>() || !RootPrimitive
 				|| RootPrimitive->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
 			{
 				continue;

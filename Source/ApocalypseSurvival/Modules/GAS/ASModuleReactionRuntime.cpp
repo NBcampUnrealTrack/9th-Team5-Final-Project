@@ -239,7 +239,9 @@ void UASModuleReactionRuntime::Dispatch(EASModuleTrigger Trigger)
 	for (FReactionState& State : States)
 	{
 		if (State.Rule.Trigger != Trigger || Now < State.ReadyAt || !MatchesRule(State)) continue;
-		const float Amount = State.Rule.Action == EASModuleAction::StatBonus ? State.Value : RecoveryAmount(State, ASC.Get());
+		const EASModuleAction Action = State.Rule.Action;
+		const float Amount = Action == EASModuleAction::StatBonus || IsAllyRecovery(Action)
+			? State.Value : RecoveryAmount(State, ASC.Get());
 		if (Amount <= 0.0f) continue;
 		if (Now >= State.ExpiresAt) { RemoveBuff(State); State.Stacks = 0; State.BarrierRemaining = 0.0f; }
 		State.ReadyAt = Now + State.Rule.Cooldown;
@@ -257,7 +259,7 @@ void UASModuleReactionRuntime::Dispatch(EASModuleTrigger Trigger)
 			State.BarrierRemaining = FMath::Min(Amount * State.Stacks, State.BarrierRemaining + Amount);
 		else if (!IsRegeneration(State.Rule.Action))
 		{
-			if (IsAllyRecovery(State.Rule.Action)) RestoreAllies(State.Rule.Action, Amount);
+			if (IsAllyRecovery(Action)) RestoreAllies(State, 1.0f);
 			else
 			{
 				EASModuleAction Resource = State.Rule.Action;
@@ -317,9 +319,9 @@ void UASModuleReactionRuntime::Tick()
 			const double From = bContinuous ? PreviousTick : FMath::Max(PreviousTick, State.StartedAt);
 			if (Until > From && (!bContinuous || MatchesRule(State)))
 			{
-				const float Amount = RecoveryAmount(State, ASC.Get()) * static_cast<float>(Until - From);
-				if (IsAllyRecovery(State.Rule.Action)) RestoreAllies(State.Rule.Action, Amount);
-				else UASModuleResourceEffect::Restore(ASC.Get(), this, State.Rule.Action, Amount);
+				const float Elapsed = static_cast<float>(Until - From);
+				if (IsAllyRecovery(State.Rule.Action)) RestoreAllies(State, Elapsed);
+				else UASModuleResourceEffect::Restore(ASC.Get(), this, State.Rule.Action, RecoveryAmount(State, ASC.Get()) * Elapsed);
 			}
 		}
 		if (!bContinuous && Now >= State.ExpiresAt) { RemoveBuff(State); State.Stacks = 0; State.BarrierRemaining = 0.0f; }
@@ -426,13 +428,14 @@ void UASModuleReactionRuntime::OnAbilityEnded(const FAbilityEndedData& Data)
 	RefreshContinuous();
 }
 
-void UASModuleReactionRuntime::RestoreAllies(EASModuleAction Action, float Amount)
+void UASModuleReactionRuntime::RestoreAllies(const FReactionState& State, float Scale)
 {
-	const AGameStateBase* State = GetWorld()->GetGameState();
-	if (!State || !CanReact()) return;
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	if (!GameState || !CanReact()) return;
+	const EASModuleAction Action = State.Rule.Action;
 	const EASModuleAction Resource = Action == EASModuleAction::RestoreAllyHealth || Action == EASModuleAction::RegenerateAllyHealth ? EASModuleAction::RestoreHealth
 		: Action == EASModuleAction::RestoreAllyMana || Action == EASModuleAction::RegenerateAllyMana ? EASModuleAction::RestoreMana : EASModuleAction::RestoreStamina;
-	for (APlayerState* Player : State->PlayerArray)
+	for (APlayerState* Player : GameState->PlayerArray)
 	{
 		const AASPlayerState* Ally = Cast<AASPlayerState>(Player);
 		UAbilitySystemComponent* AllyASC = Ally ? Ally->GetAbilitySystemComponent() : nullptr;
@@ -441,7 +444,7 @@ void UASModuleReactionRuntime::RestoreAllies(EASModuleAction Action, float Amoun
 			|| AllyASC->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
 			|| AllyASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()) <= 0.0f
 			|| FVector::DistSquared2D(Avatar->GetActorLocation(), ASC->GetAvatarActor()->GetActorLocation()) > FMath::Square(900.0f)) continue;
-		UASModuleResourceEffect::Restore(AllyASC, this, Resource, Amount);
+		UASModuleResourceEffect::Restore(AllyASC, this, Resource, RecoveryAmount(State, AllyASC) * Scale);
 	}
 }
 
@@ -449,12 +452,20 @@ float UASModuleReactionRuntime::RecoveryAmount(const FReactionState& State, cons
 {
 	if (State.ValueMode == EASModuleValueMode::Flat || !Target) return State.Value;
 	const double Now = GetWorld()->GetTimeSeconds();
+	const auto FromRecentAmount = [&](float RecentAmount, const FGameplayAttribute& Maximum)
+	{
+		// A temporary maximum increase cannot raise one recovery above its base-resource budget.
+		return State.Value * FMath::Min(RecentAmount, FMath::Max(0.0f, Target->GetNumericAttributeBase(Maximum)));
+	};
 	if (State.Rule.Action == EASModuleAction::RestoreRecentDamage)
-		return Now - LastHurt <= State.Rule.MemoryWindow ? RecentDamage * State.Value : 0.0f;
+		return Now - LastHurt <= State.Rule.MemoryWindow
+			? FromRecentAmount(RecentDamage, UASHealthAttributeSet::GetMaxHealthAttribute()) : 0.0f;
 	if (State.Rule.Action == EASModuleAction::RefundMana)
-		return State.RefundedManaSerial != ManaSerial && Now - LastManaSpentAt <= State.Rule.MemoryWindow ? RecentManaSpent * State.Value : 0.0f;
+		return State.RefundedManaSerial != ManaSerial && Now - LastManaSpentAt <= State.Rule.MemoryWindow
+			? FromRecentAmount(RecentManaSpent, UASPlayerAttributeSet::GetMaxManaAttribute()) : 0.0f;
 	if (State.Rule.Action == EASModuleAction::RefundStamina)
-		return State.RefundedStaminaSerial != StaminaSerial && Now - LastStaminaSpentAt <= State.Rule.MemoryWindow ? RecentStaminaSpent * State.Value : 0.0f;
+		return State.RefundedStaminaSerial != StaminaSerial && Now - LastStaminaSpentAt <= State.Rule.MemoryWindow
+			? FromRecentAmount(RecentStaminaSpent, UASPlayerAttributeSet::GetMaxStaminaAttribute()) : 0.0f;
 	FGameplayAttribute Maximum;
 	switch (State.Rule.Action)
 	{

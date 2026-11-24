@@ -57,3 +57,27 @@
 3. `ExecuteTelegraphedPattern`에 실제 공격을 구현합니다.
 4. 선딜은 0초보다 길게 설정합니다. 공통 기반에서 서버가 예고를 생성하고 타격·취소·사망 시 제거합니다.
 5. 원형·부채꼴·사각형·고리 형태는 기존 `ASMonsterAttackIndicatorActor`를 사용합니다.
+
+
+## 공용 코드와의 연결 (보스 종류 분기 없음)
+
+공용 전투·AI 코드(`ASMonsterCombatComponent`, `ASMonsterAIController`, `ASCombatTargetSubsystem`, `ASMonsterCharacter`)는 보스 클래스나 컴포넌트를 직접 찾지 않는다. 보스별 차이는 다음 세 가지로만 전달한다.
+
+- `PatternSet → Behavior` 플래그: 거리 제한 없는 타깃팅, 교전 후 추격 유지, 공격 중 이동을 Ability가 제어, 사거리를 중심 거리로 측정, 준비된 패턴만으로 접근 거리 계산, 이동속도 배율. 인간형은 `UASHumanoidBossPatternSet`, 거미는 `UASBossSpiderPatternSet` 생성자에서 기본값을 정한다.
+- `IASMonsterPatternPolicy`: 패턴 허용·가중치·시작 알림·공격 후 대기 시간. `HumanoidPhases` 컴포넌트가 구현하고, 전투 컴포넌트가 한 번 찾아 저장한다.
+- `ASCombatTargetSubsystem::OnPlayerDamageContact`: 플레이어 피해 접촉 알림(무적 여부 포함). 인간형 적중 로그는 이 이벤트를 구독한다. 키 큰 보스의 판정 높이 보정은 조회의 `bBroadphaseFromInstigatorFeet`로 지정한다.
+
+새 보스는 위 플래그·인터페이스로 차이를 표현하고, 공용 파일에 보스 이름을 넣지 않는다.
+
+## 에셋 위치
+
+- 보스 Blueprint: Characters/Enemy/HumanoidBoss/BP_HumanoidBoss
+- 몬스터 정의: Data/Enemy/Definitions/DA_HumanoidBoss
+- 패턴 설정: Data/Enemy/PatternSets/DA_PatternSet_HumanoidBoss
+- 공격 GA: GAS/Characters/Enemy/Abilities/HumanoidBoss
+- StateTree: Characters/Enemy/StateTree/ST_Combat_HumanoidBoss
+- 애니메이션: Characters/Enemy/HumanoidBoss/Animations. 특수 모션은 Specials, 도약 곡선은 Curves 하위에 둔다.
+- Asset170 원본과 FAB의 Mechatitan 전용 리타겟 모션은 기존 위치를 유지한다.
+- 이전 경로는 DefaultEngine.ini의 정확한 PackageRedirects로 새 위치에 연결한다. 과거 제작 도구·로컬 스크립트도 같은 에셋을 사용한다. 이동 목록은 asset_locations.json이다. organize_assets.py는 이번 이동용이며 재실행하지 않는다.
+
+- 최적화된 FAB/Mechatitan 공유 파일 목록은 mechatitan_runtime_assets.json이다. 현재 153개 에셋이며, 데모·제작용 리그·미사용 복사 모션 및 원본 이미지/FBX는 포함하지 않는다.

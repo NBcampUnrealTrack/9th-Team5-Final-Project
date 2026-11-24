@@ -4,7 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "ASMainMenuWidget.generated.h"
 
-class UASSessionSubsystem;
+class UASCreateRoomViewModel;
 class UTextBlock;
 class UWidgetSwitcher;
 class UButton;
@@ -24,6 +24,8 @@ public:
 	bool bIsHosting = false;
 
 protected:
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Session|MVVM")
+	TObjectPtr<UASCreateRoomViewModel> CreateRoomViewModel;
 	UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional))
 	TObjectPtr<UWidgetSwitcher> ScreenSwitcher;
 	UPROPERTY(BlueprintReadOnly, Category = "Session", meta = (BindWidgetOptional))
@@ -35,27 +37,24 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Session")
 	void OnHostRoomFailed(const FText& Message);
 
-	UPROPERTY(EditDefaultsOnly, Category = "Session", meta = (ClampMin = "2"))
-	int32 PublicConnections = 4;
+	UPROPERTY(EditDefaultsOnly, Category = "Session", meta = (ClampMin = "2", ClampMax = "3"))
+	int32 PublicConnections = 3;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Session")
 	FString LobbyMapPath;
+	int32 GetRoomCapacity() const;
+	virtual void FailHosting(const FText& Message);
+	virtual void ApplyHostingPresentation();
 
 private:
 	void SearchActiveJoinRoom();
+	void OpenHostedRoom();
 	FTimerHandle JoinRoomSearchTimer;
-	UFUNCTION()
-	void HandleSessionCreated(bool bSuccess);
-	UFUNCTION()
-	void HandleSessionJoined(bool bSuccess, const FString& ErrorMessage);
 
-	void FailHosting(const FText& Message);
 	UFUNCTION()
 	void ValidateRoomInput();
 	TWeakObjectPtr<UUserWidget> CreateRoomPanel;
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> CreateRoomValidationButton;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UASSessionSubsystem> SessionSubsystem;
 };

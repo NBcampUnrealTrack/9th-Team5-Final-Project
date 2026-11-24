@@ -7,6 +7,24 @@
 #include "Misc/DataValidation.h"
 #endif
 
+float UASSpawnDefinition::GetNightPlayerMultiplier(int32 PlayerCount) const
+{
+	if (PlayerCount <= 0)
+	{
+		return 0.0f;
+	}
+	if (NightPlayerCountMultipliers.IsEmpty())
+	{
+		return static_cast<float>(PlayerCount);
+	}
+	if (PlayerCount <= NightPlayerCountMultipliers.Num())
+	{
+		return NightPlayerCountMultipliers[PlayerCount - 1];
+	}
+	// 표보다 많은 인원은 마지막 값을 인원 비율로 늘린다.
+	return NightPlayerCountMultipliers.Last() * PlayerCount / NightPlayerCountMultipliers.Num();
+}
+
 bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 {
 	const int32 InitialErrorCount = OutErrors.Num();
@@ -21,6 +39,10 @@ bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 	};
 
 	CheckNonNegative(NightCircleRadius, AssetName + TEXT(": NightCircleRadius"));
+	for (int32 Index = 0; Index < NightPlayerCountMultipliers.Num(); ++Index)
+	{
+		CheckNonNegative(NightPlayerCountMultipliers[Index], FString::Printf(TEXT("%s: NightPlayerCountMultipliers[%d]"), *AssetName, Index));
+	}
 
 	const bool bValidTable = NightWaveTable && NightWaveTable->GetRowStruct() == FASZoneNightWaveRow::StaticStruct();
 	if (NightWaveTable && !bValidTable)

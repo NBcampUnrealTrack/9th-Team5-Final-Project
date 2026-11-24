@@ -3,10 +3,7 @@
 #include "Characters/Enemy/AI/StateTree/ASMonsterStateTreeTags.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
-#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
-#include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
-#include "Characters/Enemy/Data/ASHumanoidBossPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Components/StateTreeAIComponent.h"
@@ -23,12 +20,18 @@ DEFINE_LOG_CATEGORY_STATIC(LogASMonsterAI, Log, All);
 
 namespace
 {
-    bool UsesUnrestrictedBossTargeting(const AASMonsterCharacter& Monster)
+    /** Read from the definition so it is available before the combat component is configured. */
+    const FASMonsterPatternBehavior& GetPatternBehavior(const AASMonsterCharacter& Monster)
     {
+       static const FASMonsterPatternBehavior DefaultBehavior;
        const UASMonsterDefinition* Definition = Monster.GetMonsterDefinition();
        const UASMonsterPatternSet* PatternSet = Definition ? Definition->PatternSet.Get() : nullptr;
-       return PatternSet
-          && (PatternSet->IsA<UASBossSpiderPatternSet>() || PatternSet->IsA<UASHumanoidBossPatternSet>());
+       return PatternSet ? PatternSet->Behavior : DefaultBehavior;
+    }
+
+    bool UsesUnrestrictedBossTargeting(const AASMonsterCharacter& Monster)
+    {
+       return GetPatternBehavior(Monster).bIgnoreTargetingDistance;
     }
 }
 
@@ -101,7 +104,7 @@ void AASMonsterAIController::OnUnPossess()
 void AASMonsterAIController::TryStartAI()
 {
     AASMonsterCharacter* Monster = ControlledMonster.Get();
-    if (!HasAuthority() || !Monster || !Monster->IsMonsterInitialized() || Monster->IsDead())
+    if (!HasAuthority() || !Monster || !Monster->IsMonsterInitialized() || Monster->IsDead() || Monster->IsBossIntroPending())
     {
        return;
     }
@@ -128,7 +131,7 @@ void AASMonsterAIController::TryStartAI()
 void AASMonsterAIController::StartStateTree()
 {
     AASMonsterCharacter* Monster = ControlledMonster.Get();
-    if (!HasAuthority() || !Monster || Monster->IsDead() || IsAILogicRunning())
+    if (!HasAuthority() || !Monster || Monster->IsDead() || Monster->IsBossIntroPending() || IsAILogicRunning())
     {
        return;
     }
@@ -282,9 +285,16 @@ void AASMonsterAIController::UpdateAggroAndMovement()
 {
     AASMonsterCharacter* Monster = ControlledMonster.Get();
     UASMonsterTargetingComponent* Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
-    if (!HasAuthority() || !Monster || Monster->IsDead() || !Targeting)
+    if (!HasAuthority() || !Monster || Monster->IsDead() || Monster->IsBossIntroPending() || !Targeting)
     {
        return;
+    }
+
+    // Once engaged, these bosses retain pursuit even if no pattern is currently in range.
+    if (GetPatternBehavior(*Monster).bRetainPursuitOnceEngaged && Targeting->HasValidTarget())
+    {
+       bContinueTrackingNightTarget = true;
+       bReturningToSpawn = false;
     }
 
     // 보스는 배치 스폰이나 준비·낮 시간에도 살아 있는 플레이어를 거리 제한 없이 찾는다.
@@ -327,7 +337,7 @@ void AASMonsterAIController::UpdateAggroAndMovement()
     // StopMovement는 PathFollowing만 중단하며, 돌진 Ability의 Root Motion 이동은 Ability 쪽에서 계속 제어한다.
     if (const UASMonsterCombatComponent* Combat = Monster->GetCombatComponent(); Combat && Combat->IsPatternAttackActive())
     {
-       if (!Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>()) StopMovement();
+       if (!GetPatternBehavior(*Monster).bAbilityOwnsPatternMovement) StopMovement();
        MoveTarget.Reset();
        return;
     }

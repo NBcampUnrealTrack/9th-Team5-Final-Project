@@ -35,6 +35,23 @@ bool UASVisionDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 		OutErrors.Add(FString::Printf(TEXT("%s: DayNightBlendSeconds must be non-negative."), *AssetName));
 	}
 
+	if (!FMath::IsFinite(Settings.DayNightBlendLeadRatio) || Settings.DayNightBlendLeadRatio < 0.0f
+		|| Settings.DayNightBlendLeadRatio > 1.0f)
+	{
+		OutErrors.Add(FString::Printf(TEXT("%s: DayNightBlendLeadRatio must be finite and in 0..1."), *AssetName));
+	}
+
+	if (!FMath::IsFinite(Settings.DayNightUnplannedBlendRatio) || Settings.DayNightUnplannedBlendRatio < 0.0f
+		|| Settings.DayNightUnplannedBlendRatio > 1.0f)
+	{
+		OutErrors.Add(FString::Printf(TEXT("%s: DayNightUnplannedBlendRatio must be finite and in 0..1."), *AssetName));
+	}
+
+	if (!FMath::IsFinite(Settings.VisionMultiplierBlendSeconds) || Settings.VisionMultiplierBlendSeconds < 0.0f)
+	{
+		OutErrors.Add(FString::Printf(TEXT("%s: VisionMultiplierBlendSeconds must be non-negative."), *AssetName));
+	}
+
 	if (!FMath::IsFinite(Settings.UpdateHz) || Settings.UpdateHz <= 0.0f)
 	{
 		OutErrors.Add(FString::Printf(TEXT("%s: UpdateHz must be positive."), *AssetName));

@@ -9,6 +9,7 @@ class STextBlock;
 enum class EASMenuShortcut : uint8;
 class SWidget;
 class AASPlayerCameraManager;
+class FViewport;
 class AASBossEncounter;
 class UASAbilitySystemComponent;
 class UASPlayerAttackMoveComponent;
@@ -59,6 +60,8 @@ public:
 	void ToggleInGameMenu();
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void CloseInGameMenu();
+	/** 인게임 메뉴가 건 일시정지를 풀어 준다. 방 나가기처럼 월드 틱이 필요한 흐름 전에 호출한다. */
+	void ReleaseInGameMenuPause();
 	UFUNCTION(BlueprintPure, Category = "Menu")
 	bool IsInGameMenuOpen() const;
 	/** Releases held gameplay input before the module modal takes keyboard focus. */
@@ -151,6 +154,21 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerDebugGod();
 
+	UFUNCTION(Server, Reliable)
+	void ServerDebugSkipPhase();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugKillBoss();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugNoDamage();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugBossPattern(FName Pattern, FName BossActorName);
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugDayNightTimer(FName Mode);
+
 	/** CheatManager가 요청한 무기 1개를 서버에서 검증 후 지급한다. */
 	UFUNCTION(Server, Reliable)
 	void ServerDebugGiveWeapon(FName WeaponName);
@@ -184,6 +202,12 @@ private:
 	TSharedPtr<SWidget> HumanoidDistanceOverlay;
 	TSharedPtr<STextBlock> HumanoidDistanceText;
 	bool bBossIntroInputBlocked = false;
+
+	/** 솔로 플레이에서 인게임 메뉴를 열며 월드를 일시정지했는지. 메뉴를 닫거나 컨트롤러가 사라질 때 해제한다. */
+	bool bPausedByInGameMenu = false;
+
+	/** 접속자가 이 로컬 플레이어(호스트) 한 명뿐이라 월드를 멈춰도 되는지. */
+	bool CanPauseForInGameMenu() const;
 	bool bFullTickBeforeBossIntro = false;
 	bool bTickWhenPausedBeforeBossIntro = false;
 	bool IsResultPhase() const;
@@ -226,8 +250,14 @@ private:
 	/** 경직·넉다운·속박처럼 전투 상태가 플레이어 조작을 막고 있는가. */
 	bool IsPawnCombatControlBlocked() const;
 
-	/** 커서가 뷰포트 가장자리에 있는 동안 카메라를 그 방향으로 민다. */
+	/**
+	 * 커서가 뷰포트 가장자리에 있거나 방향키를 누르는 동안 카메라를 그 방향으로 민다.
+	 * 속도는 플레이어 설정의 스크롤 속도 배율을 따른다.
+	 */
 	void UpdateCameraEdgeScroll(float DeltaTime);
+
+	/** 커서가 가장자리에 있으면 그 화면 방향(X 오른쪽, Y 위쪽), 아니면 0. */
+	FVector2D GetEdgeScrollDirection(const FViewport& Viewport) const;
 
 	/** 조종 중인 폰이 내비메시 경로를 따라가게 한다. */
 	UPROPERTY(VisibleDefaultsOnly, Category = "AI")

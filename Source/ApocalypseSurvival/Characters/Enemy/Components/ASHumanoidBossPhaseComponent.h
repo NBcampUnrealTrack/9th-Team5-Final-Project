@@ -2,6 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "ActiveGameplayEffectHandle.h"
+#include "GameplayEffect.h"
+#include "Characters/Enemy/Components/ASMonsterPatternPolicy.h"
 #include "ASHumanoidBossPhaseComponent.generated.h"
 
 class UAnimMontage;
@@ -25,11 +28,26 @@ struct FASHumanoidBossPhaseState
 	GENERATED_BODY()
 	UPROPERTY() EASHumanoidBossStage Stage = EASHumanoidBossStage::OneHand;
 	UPROPERTY() float StartServerTime = 0.0f;
+	/** Montage position the transition starts from; skips the hurt clip when the grip change was not caused by a fresh hit. */
+	UPROPERTY() float StartOffset = 0.0f;
+};
+
+/**
+ * Stage speed as a compound multiplier, so the definition's Move Speed stays the attribute base
+ * and other multiplicative effects (guard, slows) scale the stage speed instead of replacing it.
+ */
+UCLASS()
+class APOCALYPSESURVIVAL_API UASHumanoidBossPhaseSpeedEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+public:
+	UASHumanoidBossPhaseSpeedEffect();
+	static FGameplayTag GetMultiplierTag();
 };
 
 /** Server-owned progression; attached only to the humanoid boss Blueprint. */
 UCLASS(ClassGroup=(Enemy), meta=(BlueprintSpawnableComponent))
-class APOCALYPSESURVIVAL_API UASHumanoidBossPhaseComponent : public UActorComponent
+class APOCALYPSESURVIVAL_API UASHumanoidBossPhaseComponent : public UActorComponent, public IASMonsterPatternPolicy
 {
 	GENERATED_BODY()
 public:
@@ -37,10 +55,13 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	static bool IsBasicMelee(FGameplayTag PatternId);
-	void OnPatternStarted(FGameplayTag PatternId);
-	float GetSelectionWeight(const FASMonsterPatternEntry& Pattern) const;
+	// IASMonsterPatternPolicy
+	virtual void OnPatternStarted(FGameplayTag PatternId) override;
+	virtual float GetSelectionWeight(const FASMonsterPatternEntry& Pattern) const override;
+	virtual bool AllowsPattern(const FASMonsterPatternEntry& Pattern) const override;
+	/** Basic melee chains without the shared post-attack recovery. */
+	virtual float GetPostAttackRecovery(FGameplayTag PatternId, float DefaultRecovery) const override;
 	void ReportHit(AActor* Player, bool bInvulnerable);
-	bool AllowsPattern(const FASMonsterPatternEntry& Pattern) const;
 	UFUNCTION(BlueprintPure) bool IsTwoHanded() const { return State.Stage == EASHumanoidBossStage::TwoHand; }
 	UFUNCTION(BlueprintPure) EASHumanoidBossStage GetStage() const { return State.Stage; }
 	static EASHumanoidBossStage DesiredStage(float HealthPercent);
@@ -54,9 +75,16 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase|Turn") TObjectPtr<UAnimMontage> TurnTwoHandRight;
 	bool IsGuarding() const { return bGuarding; }
 	UPROPERTY(EditAnywhere, Category="Phase|Dodge", meta=(ClampMin="0", ClampMax="1")) float DodgeChance = 0.2f;
-	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="1")) float WalkSpeed = 180.0f;
-	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="1")) float RunSpeed = 300.0f;
+	/** Multiplier of the definition's Move Speed while walking (DA_HumanoidBoss 180 -> 360). */
+	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.01")) float WalkSpeedMultiplier = 2.0f;
+	/** Multiplier of the definition's Move Speed while running (DA_HumanoidBoss 180 -> 648). */
+	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.01")) float RunSpeedMultiplier = 3.6f;
+	float GetStageSpeedMultiplier(EASHumanoidBossStage Stage) const;
 	UPROPERTY(EditAnywhere, Category="Phase") TObjectPtr<UAnimMontage> TransitionMontage;
+	/** After an attack that crossed 50 percent, the boss only chases this long waiting for another hit before changing grips without the hurt reaction. */
+	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0")) float DeferredGripWindow = 2.0f;
+	/** Transition montage position where the hurt clip ends and the grip change begins. */
+	float GetTransitionHurtSkipOffset() const;
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -75,7 +103,15 @@ private:
 	float TurnStartYaw = 0, TurnEndYaw = 0, TurnElapsed = 0, TurnDuration = 0;
 	uint8 TurnSavedMode = 0, TurnSavedCustomMode = 0;
 	int32 ConsecutiveBasicAttacks = 0;
-	void SetStage(EASHumanoidBossStage Stage);
+	void SetStage(EASHumanoidBossStage Stage, float StartOffset = 0.0f);
+	/** Set when 50 percent was crossed during an attack past its windup; the grip change waits for the next hit or DeferredGripWindow. */
+	bool bDeferredGrip = false, bDeferredGripWaiting = false;
+	float DeferredGripStart = 0.0f, DeferredGripHealth = 0.0f;
+	/** Cancels the active pattern when it has not reached its first hit yet; true when no pattern remains active. */
+	bool CancelPatternInWindup(class AASMonsterCharacter& Monster);
+	void ApplyStageSpeed(EASHumanoidBossStage Stage);
+	void RemoveStageSpeed();
+	FActiveGameplayEffectHandle StageSpeedEffect;
 	UFUNCTION() void OnRep_State();
 	float ServerTime() const;
 	UPROPERTY(ReplicatedUsing=OnRep_State) FASHumanoidBossPhaseState State;
@@ -83,5 +119,7 @@ private:
 	FDelegateHandle ThreatDelegate;
 	TWeakObjectPtr<AActor> FacingTarget;
 	void OnSkillThreat(const FASCombatTargetQuery& Threat);
+	FDelegateHandle ContactDelegate;
+	void OnPlayerDamageContact(AActor* Instigator, AActor* Target, bool bInvulnerable);
 	bool bAppliedInitialSpeed = false;
 };

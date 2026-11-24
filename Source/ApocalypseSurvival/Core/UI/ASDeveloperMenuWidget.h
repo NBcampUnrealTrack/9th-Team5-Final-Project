@@ -1,0 +1,91 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "ASDeveloperMenuWidget.generated.h"
+
+class UButton;
+class UEditableTextBox;
+class UScrollBox;
+class UTextBlock;
+class UWidgetSwitcher;
+class UASCheatManager;
+
+UCLASS(Abstract)
+class APOCALYPSESURVIVAL_API UASDeveloperItemEntryWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	void SetItem(const FText& Label, FSimpleDelegate InOnSelected);
+
+protected:
+	virtual void NativeOnInitialized() override;
+
+private:
+	UFUNCTION() void SelectItem();
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> ItemButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> ItemNameText;
+	FSimpleDelegate OnSelected;
+};
+
+UCLASS(Abstract)
+class APOCALYPSESURVIVAL_API UASDeveloperMenuWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	UASDeveloperMenuWidget(const FObjectInitializer& ObjectInitializer);
+	UFUNCTION() void GoBack();
+	FSimpleDelegate OnBackRequested;
+
+protected:
+	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+private:
+	enum class EPage : uint8 { Commands, Weapons, Items, ExperienceAmount, ItemAmount };
+
+	UFUNCTION() void ToggleGod();
+	UFUNCTION() void GrantFixedExp();
+	UFUNCTION() void OpenExperienceInput();
+	UFUNCTION() void KillSelf();
+	UFUNCTION() void OpenWeapons();
+	UFUNCTION() void OpenItems();
+	UFUNCTION() void SkipPhase();
+	UFUNCTION() void KillBoss();
+	UFUNCTION() void ConfirmAmount();
+
+	void ShowCommands();
+	void ShowItemList(bool bWeapons);
+	void SelectItem(FName ItemName, FText ItemLabel);
+	void ShowAmountInput(FName ItemName, const FText& ItemLabel);
+	void RefreshGodStatus();
+	UASCheatManager* GetCheats() const;
+
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> DeveloperPages;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> CommandsPage;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> ItemPickerPage;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> AmountPage;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> GodButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> GodStatusText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> FixedExpButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CustomExpButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> KillSelfButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> GiveWeaponButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> GiveItemButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> SkipPhaseButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> KillBossButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> BackButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> ItemPickerTitle;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UScrollBox> ItemList;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> EmptyItemListText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> AmountTitle;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> AmountInput;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> AmountErrorText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> ConfirmAmountButton;
+
+	EPage Page = EPage::Commands;
+	FName PendingItemName;
+};

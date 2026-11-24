@@ -6,6 +6,9 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
+#include "Core/Spawn/ASDaySpawnData.h"
+#include "Core/Spawn/ASMonsterSpawnGroupData.h"
+#include "Core/Spawn/ASWaveData.h"
 #include "MapSystem/Spawn/ASZoneLootSpawnSubsystem.h"
 #include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "Core/Framework/ASPlayerRecordComponent.h"
@@ -89,6 +92,62 @@ TSoftClassPtr<AASMonsterCharacter> AASGameMode::GetBossClassForDay(int32 Day) co
 		return *Override;
 	}
 	return BossClass;
+}
+
+const UASMapDefinition* AASGameMode::GetConfiguredMapDefinition() const
+{
+	return MapFlow ? MapFlow->GetMapDefinition() : nullptr;
+}
+
+void AASGameMode::GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn,
+	bool bHasLegacySpawnPoints) const
+{
+	for (const int32 Day : BossDays)
+	{
+		OutPaths.Add(GetBossClassForDay(Day).ToSoftObjectPath());
+	}
+	if (!bIncludeLegacySpawn) return;
+
+	const auto AddUnits = [&OutPaths](const auto& Units)
+	{
+		for (const auto& Unit : Units)
+		{
+			if (Unit.Count > 0) OutPaths.Add(Unit.GetSpawnAssetPath());
+		}
+	};
+	TSet<int32> UsedGroups;
+	if (bHasLegacySpawnPoints && DaySpawnDataTable)
+	{
+		DaySpawnDataTable->ForeachRow<FASDaySpawnDataRow>(TEXT("MonsterPreload"),
+			[&UsedGroups](const FName&, const FASDaySpawnDataRow& Row)
+			{
+				if (Row.SpawnCount <= 0) return;
+				for (const FASDayMonsterGroupSelectionEntry& Group : Row.MonsterGroupSelections)
+				{
+					if (Group.GroupWeight > 0.f) UsedGroups.Add(Group.MonsterGroupIndex);
+				}
+			});
+	}
+	if (WaveDataTable)
+	{
+		WaveDataTable->ForeachRow<FASWaveDataRow>(TEXT("MonsterPreload"),
+			[&UsedGroups, &AddUnits](const FName&, const FASWaveDataRow& Row)
+			{
+				if (Row.MonsterGroups.IsEmpty()) AddUnits(Row.Units);
+				for (const FASWaveSpawnGroupEntry& Group : Row.MonsterGroups)
+				{
+					if (Group.RepeatCount > 0) UsedGroups.Add(Group.MonsterGroupIndex);
+				}
+			});
+	}
+	if (MonsterSpawnGroupDataTable && !UsedGroups.IsEmpty())
+	{
+		MonsterSpawnGroupDataTable->ForeachRow<FASMonsterSpawnGroupDataRow>(TEXT("MonsterPreload"),
+			[&UsedGroups, &AddUnits](const FName&, const FASMonsterSpawnGroupDataRow& Row)
+			{
+				if (UsedGroups.Contains(Row.GroupIndex)) AddUnits(Row.Units);
+			});
+	}
 }
 
 bool AASGameMode::IsFinalBossDay(int32 Day) const
@@ -179,7 +238,7 @@ void AASGameMode::StartDay(int32 Day)
 	if (Day == 1) if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->StartRun();
 	const float Duration = GetDayDuration(Day);
 	GS->SetCurrentDay(Day);
-	GS->SetPhase(EGamePhase::Day, Duration);
+	GS->SetPhase(EGamePhase::Day, bDebugDayNightTimerPaused ? 0.0f : Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 낮 시작 (%.0f초)"), Day, Duration);
 
 	UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
@@ -208,6 +267,7 @@ void AASGameMode::StartDay(int32 Day)
 	}
 
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnDayTimeUp, Duration, false);
+	if (bDebugDayNightTimerPaused) GetWorldTimerManager().PauseTimer(PhaseTimerHandle);
 }
 
 void AASGameMode::OnDayTimeUp()
@@ -230,7 +290,7 @@ void AASGameMode::StartNight()
 	
 	GS->ResetWaveCounts();
 	bBossDefeatedThisNight = false;
-	GS->SetPhase(EGamePhase::Night, Duration);
+	GS->SetPhase(EGamePhase::Night, bDebugDayNightTimerPaused ? 0.0f : Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 밤 시작 (%.0f초, 보스: %s)"),
 		Day, Duration, bBossNight ? TEXT("O") : TEXT("X"));
 	
@@ -261,6 +321,7 @@ void AASGameMode::StartNight()
 	}
 	
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AASGameMode::OnNightTimeUp, Duration, false);
+	if (bDebugDayNightTimerPaused) GetWorldTimerManager().PauseTimer(PhaseTimerHandle);
 }
 
 void AASGameMode::TrySpawnNightBoss()
@@ -292,6 +353,7 @@ void AASGameMode::TrySpawnNightBoss()
 	ReportWaveSpawned(1);
 	BossEncounter = GetWorld()->SpawnActor<AASBossEncounter>();
 	if (BossEncounter) BossEncounter->InitializeBoss(ActiveBoss);
+	else if (IsValid(ActiveBoss)) ActiveBoss->SetBossIntroPending(false);
 }
 
 void AASGameMode::OnNightTimeUp()
@@ -397,6 +459,35 @@ void AASGameMode::EndGame(bool bVictory)
 }
 
 // 디버그
+
+bool AASGameMode::SetDebugDayNightTimerPaused(bool bPaused)
+{
+	AASGameState* GS = GetASGameState();
+	if (!HasAuthority() || !GS || GS->IsGameEnded()) return false;
+	if (bDebugDayNightTimerPaused == bPaused) return true;
+
+	const EGamePhase Phase = GS->GetCurrentPhase();
+	if (Phase == EGamePhase::Day || Phase == EGamePhase::Night)
+	{
+		FTimerManager& Timers = GetWorldTimerManager();
+		if (!Timers.TimerExists(PhaseTimerHandle)) return false;
+
+		if (bPaused)
+		{
+			Timers.PauseTimer(PhaseTimerHandle);
+			GS->SetPhaseTimeLimit(0.0f);
+		}
+		else
+		{
+			Timers.UnPauseTimer(PhaseTimerHandle);
+			GS->SetPhaseTimeLimit(Timers.GetTimerRemaining(PhaseTimerHandle));
+		}
+		GS->ForceNetUpdate();
+	}
+
+	bDebugDayNightTimerPaused = bPaused;
+	return true;
+}
 
 void AASGameMode::DebugSkipPhase()
 {

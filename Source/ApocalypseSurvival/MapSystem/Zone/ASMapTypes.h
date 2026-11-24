@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "ASMapTypes.generated.h"
 
 namespace ASMap
@@ -54,10 +55,15 @@ struct APOCALYPSESURVIVAL_API FASZoneRuntimeState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	int32 DangerLevel = ASMap::MinDangerLevel;
 
+	/** 다음 낮 시작에 위험도가 1 오를 구역. 밤 시작에 추첨한다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bDangerRisePending = false;
+
 	bool operator==(const FASZoneRuntimeState& Other) const
 	{
 		return ZoneId == Other.ZoneId
-			&& DangerLevel == Other.DangerLevel;
+			&& DangerLevel == Other.DangerLevel
+			&& bDangerRisePending == Other.bDangerRisePending;
 	}
 
 	bool operator!=(const FASZoneRuntimeState& Other) const { return !(*this == Other); }
@@ -119,6 +125,49 @@ struct APOCALYPSESURVIVAL_API FASCampMarkerState
 	{
 		return ZoneId == Other.ZoneId && CampId == Other.CampId && Location == Other.Location
 			&& RespawnServerTime == Other.RespawnServerTime;
+	}
+};
+
+/** 맵에 표시할 상자 하나. 서버가 쓰고 클라이언트는 발견한 상자만 그린다. 상자가 사라지면 목록에서도 빠진다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASLootChestMarkerState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	int32 ChestId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	bool operator==(const FASLootChestMarkerState& Other) const
+	{
+		return ChestId == Other.ChestId && Location == Other.Location;
+	}
+};
+
+/** 구역별 모래폭풍 일정. 모든 시각은 GameState의 서버 월드 시간을 기준으로 한다. */
+USTRUCT()
+struct APOCALYPSESURVIVAL_API FASZoneSandstormState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName ZoneId;
+
+	UPROPERTY()
+	double WarningStartServerTime = 0.0;
+
+	UPROPERTY()
+	double StartServerTime = 0.0;
+
+	UPROPERTY()
+	double EndServerTime = 0.0;
+
+	bool operator==(const FASZoneSandstormState& Other) const
+	{
+		return ZoneId == Other.ZoneId && WarningStartServerTime == Other.WarningStartServerTime
+			&& StartServerTime == Other.StartServerTime && EndServerTime == Other.EndServerTime;
 	}
 };
 

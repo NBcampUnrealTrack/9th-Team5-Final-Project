@@ -102,6 +102,7 @@
 - 13번 모션을 준비 45%와 돌진 55%로 나눈 몽타주를 사용한다. 돌진 중 몸은 플레이어를 바라보지만 이동 경로는 시작할 때 정한 직선이다.
 - 접촉한 플레이어가 있을 때만 06번 올려베기를 재생한다. 올려베기는 별도 부채꼴 예고 후 적중한 대상에게 피해와 띄우기를 시도하며, 대상이 범위를 벗어나면 맞지 않는다.
 - 거미 원본에는 적중 알림·회복 시간·바라보기의 재정의 지점만 추가했다. 거미는 기존 동작과 회복 시간을 사용한다.
+- 돌진 발먼지·정지 GameplayCue도 재정의 지점이다. 거인은 더 이상 거미 Cue(`GameplayCue.BossSpider.Charge.Move/Stop`)를 실행하지 않고, 각 Charge의 `HumanoidBossChargeConfig → Move Cue Tag`, `Stop Cue Tag`를 사용한다. 비어 있으면 재생하지 않는다(2026-11-20 기준 비어 있음). 거인 전용 Cue를 만들거나 기존 거미 Cue를 다시 쓰려면 이 두 값에 지정한다.
 - 기존 생성 에셋을 교체하는 명시적 도구: `ASHumanoidBoss -SpiderChargePreset`. 이미 전환된 Charge는 건너뛴다.
 - 빌드·에셋 저장·자동 검사 로그: `Saved/Logs/HumanoidSpiderChargeBuild.log`, `HumanoidSpiderChargeAuthor.log`, `HumanoidSpiderChargeTests.log`. 화면상 모션 연결 및 두 클라이언트 플레이는 별도 확인이 필요하다.
 
@@ -314,3 +315,85 @@
   - Specials/GA_Charge2H
 - 로컬 이동 이력과 백업: Saved/HumanoidLegacyMoved.json, Saved/HumanoidLegacyBackup/.
 - 검증: HumanoidLegacyVerify.log에서 업로드 대상의 보관 폴더 참조 0개, HumanoidLegacyTests.log에서 자동검사 9개 통과. Git ignore 적용 및 이전 위치에서 20개 제외된 것을 확인했다.
+
+
+### Mechatitan 외형 (2026-11-19)
+- BP_HumanoidBoss의 임시 Manny 외형을 FAB/Mechatitan/Character/SK_Mechatitan으로 교체했다. 호환되는 Manny 애니메이션 Skeleton을 사용하며, 기존 페이즈 애니메이션·무기·크기·충돌·판정은 유지한다.
+- 제작 명령은 ASHumanoidBoss -Mechatitan이다. 구매 에셋의 원래 패키지 경로를 현재 FAB 경로로 정리해 메시, 스켈레톤, 재질과 텍스처를 저장한다. 소스 프로젝트를 수정하지 않는다.
+- 기존 GiantPresetAndTiming 검사에 새 메시 경로, 애니메이션 Skeleton 일치, 재질 로드 검사를 추가했다. 외형 파일은 Git에서 제외되므로 팀원도 해당 FAB 폴더를 설치해야 한다.
+- 검증: MechatitanBuild.log 빌드 성공, MechatitanApply.log 에셋 적용 성공, MechatitanTests.log 자동검사 9개 통과. 임시 경로 리다이렉트 없이 새 프로세스에서 메시·재질과 Skeleton 연결을 확인했다. 화면상 외형·모션 품질은 플레이 확인이 필요하다.
+
+
+### 톱날 대검 교체 (2026-11-19)
+- Mechatitan/Weapons/SawSword/SM_BossSawSword를 보스 Greatsword 컴포넌트에 연결했다. 2K PBR 4장을 M_SawSword의 색상, 노멀, 거칠기, 금속성 입력에 연결했다. 노멀/마스크 텍스처는 sRGB를 끄고 용도에 맞는 압축을 사용한다.
+- 무기 소켓과 기존 길이를 유지하며, 긴 축 방향과 FBX 손잡이 피벗 차이를 보정했다. 충돌은 NoCollision으로 유지했다. 공격 모션/범위는 변경하지 않았다.
+- 제작 명령: ASHumanoidBoss -SawSword. GiantPresetAndTiming 검사에서 새 무기 경로, 손잡이 기준점의 소켓 일치, 길이 유지와 재질 연결을 확인한다.
+- 검증: SawSwordBuild.log 빌드 성공, SawSwordApply.log 장착 및 손잡이 기준점 일치 확인, SawSwordTests.log 보스 자동검사 9개 통과. 실제 손 모양과 재질 표현의 화면상 품질은 플레이에서 확인한다.
+
+
+### 톱날 대검 손바닥 기준 보정 (2026-11-19)
+- 기존 Socket_Weapon_LongSword는 hand_r 기준 (-29.418469, 4, 28.836672)cm의 다른 무기용 오프셋을 포함한다. 보스 4.4배 크기에서는 HandGrip_R와 약 1.6m 차이가 나므로, 그 소켓에 손잡이만 맞추면 손에서 떨어진다.
+- Greatsword 부착 소켓을 HandGrip_R로 변경했다. 공유 Skeleton의 소켓, 플레이어 무기 설정은 변경하지 않았다. 무기 길이, 메시 기준 손잡이 (7, 0, 15)cm, 재질 및 공격 판정은 유지한다.
+- 검사를 보완했다. 상대 좌표만 확인하지 않고 실제 부착 소켓 이름과 월드 공간의 손잡이/손바닥 일치를 확인한다. 기본공격 3종의 일반/달리기 상태에서 타격 시점에도 손잡이가 손바닥 위치를 따라가는지 확인한다.
+- 검증: SawSwordPalmBuild.log 빌드 성공, SawSwordPalmApply.log HandGrip_R 적용 확인, SawSwordPalmTests.log 자동검사 9개 통과. 일반공격 3종과 일반/달리기 단계 6회에서 타격 순간 손바닥과 손잡이의 월드 위치 일치를 검사했다.
+
+
+### Mechatitan 전용 Skeleton 및 손가락 리타겟 (2026-11-19, 최종 적용)
+- Mechatitan은 Manny와 뼈 이름·계층이 호환되지만, 오른손 엄지의 기준 회전은 최대 약 87.5도 차이가 나고 손가락 길이도 다르다. 공유 Skeleton 직접 재생을 원래 SKEL_Mechatitan 및 전용 애니메이션으로 교체했다.
+- 순서: ASHumanoidBoss -MechatitanSkeleton → Python prepare_mechatitan_retarget.py → ASHumanoidBoss -MechatitanRetarget. 첫 단계는 원래 Skeleton과 손바닥 소켓을 준비하고, Python은 별도 복사본을 생성하며, 마지막 단계는 보스 Blueprint·패턴·GA의 참조만 바꾼다.
+- 최종 에셋은 FAB/Mechatitan/BossRetarget/Final에 위치한다. 기존 공유 Skeleton과 Manny 원본 애니메이션을 수정하지 않는다. 복사 모션 168개와 전용 AnimBP 1개를 연결했으며, Source PlayLength·RootMotion/RootLock 설정을 보존한다.
+- AnimBP는 기존 보스의 Native AnimInstance 부모와 이동·페이즈·가드 그래프를 복사하고, TargetSkeleton 및 모션 참조를 전용 에셋으로 바꿔 컴파일했다. 한손·양손 패턴, 타격 노티파이, 도약·돌진 타이밍은 유지한다.
+- MechatitanFingers 검사 추가: 원래 Skeleton 사용 여부, 스킨 메시와 Skeleton의 손가락 기준 회전 일치, 한손 대기·한손 공격·양손 대기에서 양손 손가락 30개 이상의 유한 변환과 실제 길이 보존을 검사한다.
+- MechatitanRetargetBuild.log 빌드 성공, MechatitanRetargetApply.log 169개 매핑과 관련 에셋 8개 연결 확인, MechatitanRetargetTests.log 전체 보스 자동검사 10개 통과. MechatitanRetargetVerify.log에서 중간 생성본 참조 없음 확인.
+- 화면상 손가락 모양과 대검 파지 품질은 실제 플레이에서 최종 확인한다. FAB 폴더 전체는 별도 공유해야 한다.
+
+
+### 실행·Blueprint의 손가락을 원본 기준 자세로 복원 (2026-11-19)
+- 스켈레톤 편집창에서는 정상이나 Blueprint/실행 중 손가락이 꺾인다는 확인에 따라, 최종 리타겟 AnimSequence 118개의 thumb/index/middle/ring/pinky 계열(손등 관절 포함) 키를 Mechatitan 메시의 원본 로컬 기준 자세로 복원했다.
+- 원본 메시와 Skeleton의 기준 자세, 손목·팔·몸통·다리 키는 변경하지 않았다. 손가락의 쥐고 펴는 애니메이션은 현재 기준 자세로 고정된다. 무기 소켓과 무기 보정값은 유지한다.
+- 명령: ASHumanoidBoss -MechatitanFingerRest. 전용 FAB 복사본만 수정한다. 다시 리타겟해 새 파일을 생성한다면 해당 명령도 다시 실행해야 한다.
+- 각 모션 처리 전후에 손가락 외 모든 뼈의 0초/중간 시점 변환과 재생 길이가 유지되는지 검사했다. 적용 로그 MechatitanFingerRestApply.log: Clips=118, NonFingerMotionPreserved=1.
+- MechatitanFingers 검사에 실행 모션의 손가락 회전이 원본 메시 기준 회전과 일치하는지 확인하는 검사를 추가했다.
+- 적용 전 전용 모션 백업: Saved/MechatitanFingerPoseBackup/.
+- 검증: MechatitanFingerRestBuild.log 빌드 성공, MechatitanFingerRestTests.log 자동검사 10개 통과. 별도 조정된 Greatsword 위치·회전은 보존했으며, 무기 검사는 고정된 초기 위치값 대신 현재 설정된 상대 오프셋을 포함해 손 소켓을 추종하는지 확인한다. 손가락의 화면상 모양은 에디터를 다시 열어 확인한다.
+
+
+### 손가락 고정 취소 및 모션별 기본 동작 복구 (2026-11-19, 현재 기준)
+- 손이 정상적으로 쥐어지는 기본 모션을 사용하기 위해, 열린 기준 자세로 고정했던 손가락 키를 고정 전 MechatitanFingerPoseBackup의 모션별 키로 복구했다. 전용 시퀀스 118개에 적용했다.
+- 전체 파일을 과거 버전으로 덮어쓰지 않고 손가락 트랙만 복원했다. 손가락 외 뼈의 0초/중간 시점 변환과 재생 시간이 유지되는지, 복원된 손가락 변환이 백업과 일치하는지 검사했다. 사용자가 저장한 보스 Blueprint·칼 위치는 파일 해시가 유지되는 것을 확인했다.
+- 기존 MechatitanFingerRest 명령은 제거했다. 백업 기반 복구 명령은 ASHumanoidBoss -MechatitanFingerAnimation이며, Saved/MechatitanFingerPoseBackup이 필요하다.
+- MechatitanFingers 검사는 손가락을 모두 열린 기준 자세로 고정하는 변경이 다시 들어오지 않는지 검사한다. 원래 Mechatitan Skeleton과 전용 리타겟 연결은 유지한다.
+- 적용 전 사본: Saved/MechatitanBeforeFingerAnimationRestore. 적용 로그: MechatitanFingerAnimationApply.log, Clips=118, NonFingerMotionPreserved=1.
+- 검증: MechatitanFingerAnimationBuild.log 빌드 성공, MechatitanFingerAnimationTests.log 전체 자동검사 10개 통과. 손가락이 열린 기준 자세로 고정되지 않는 것을 확인했다. 수동으로 조정된 칼 크기는 보존하며 검사도 해당 조정을 허용한다. 테스트용 월드는 구성요소의 EndPlay를 먼저 실행한 뒤 해제하도록 정리해 프로필 종료 시 GC 오류를 방지했다. 게임 런타임의 프로필 코드는 변경하지 않았다.
+
+
+### 일반공격 속도·추적·돌진 확정 연계 조정 (2026-11-19)
+- 한손 일반공격 1/2/3은 몽타주 타격 Notify를 유지하고 재생 배율만 조정하여 Approach1H 1타의 준비시간에 맞춘다. 체력 70% 초과는 약 1.0417초, 50% 초과~70% 이하는 약 0.8333초이며 타격 이후 모션은 기존 1초에 맞춘다. 양손 기본공격의 속도는 변경하지 않는다.
+- Approach1H 2타 WindupTimeScale을 0.5에서 1로 복원한다. 원본 45프레임 타격 위치와 단계별 준비시간 배율을 유지한다. 1타 후딜의 0.5배 시간, 총 전진거리 360cm 및 2타 타격 이후 정지는 유지한다.
+- 한손·양손 기본공격 5종과 접근 베기 1타의 반경을 접근 베기 2타와 같은 650cm로 맞춘다. 기존에도 동일한 값이었으며 공격 각도와 시전 거리는 유지한다.
+- 기본 이동속도는 180→360cm/s, 달리기는 변경된 기본속도의 1.8배인 648cm/s다. 기존 달리기 단계에서 RunSpeed에 다시 2를 곱하던 처리를 제거한다. 기술 자체의 돌진·도약·전진 속도는 변경하지 않는다.
+- 거인 보스는 유효한 플레이어와 교전한 뒤 낮에도 거리·홈 귀환 조건으로 추적을 해제하지 않는다. 대상 사망·다운 이후에도 기존 야간 지속 추적 경로를 통해 다른 유효한 플레이어를 찾는다. 다른 몬스터의 추적 규칙은 유지한다.
+- 돌진 후 베어올리기는 ContactTarget을 직접 타격하며 거리를 재판정하지 않는다. 타격 시 대상이 유효하고 사망·다운 상태가 아니어야 하며 기존 무적 처리는 유지한다. 다른 플레이어에게 범위 피해는 주지 않는다. 기존 예고 표시와 타격 로그는 유지한다.
+- 에셋 적용 명령: ASHumanoidBoss -CombatTuning. 적용 전 BP와 패턴 데이터 사본은 Saved/HumanoidCombatTuningBackup에 보관한다.
+- 검증: Development Editor 빌드 및 에셋 저장 성공. 기존 자동검사 9개 통과 후 BasicTempo 재검사도 통과하여 전체 10개를 확인했다. 기본공격 3종의 두 단계별 실제 타격·후딜 시간, 접근 베기 연계 간격, 원거리 대상 유지·추적 요청, 범위 밖으로 이동한 돌진 적중 대상의 베어올리기 및 주변 플레이어 제외를 검사했다. 실제 NavMesh 추격 화면과 멀티플레이 실행은 별도 플레이 확인이 필요하다.
+- 로그: Saved/Logs/HumanoidCombatTuningBuild.log, HumanoidCombatTuningApply.log, HumanoidCombatTuningTests.log, HumanoidCombatTuningRetest.log.
+
+
+### 가드 추적 방향 및 시전 거리 변경 (2026-11-19)
+- 가드 추격 상태에서는 타깃의 현재 위치를 향해 최대 360도/초로 회전한다. 가드 시작 모션·피격 움찔 중 대기는 유지한다. 가드 해제 이후와 다른 공격 실행 중에는 기존 방향 고정을 유지한다.
+- 한손 기본공격 3종 및 양손 기본공격 2종의 시전 거리는 보스·플레이어 중심의 수평 거리 0~600cm다. 타격 반경은 아직 650cm이며 800cm 변경은 보류 상태다.
+- 양 페이즈 돌진 시전 거리는 600~2500cm다. 기존 대상 거리+300cm 이동 규칙을 유지하도록 MaxTravelDistance도 2800cm로 확장했다. 몸체 접촉·벽 정지·적중 대상 베어올리기와 돌진 속도는 유지한다.
+- 1페이즈 차지 도약 시전 거리는 800~1500cm이며 양 끝 경계를 포함한다. 피해 반경 650~1500cm와 차징·도약 시간은 유지한다. 비활성 양손 도약은 변경하지 않는다.
+- 적용 명령: ASHumanoidBoss -CastRanges. 패턴 데이터 적용 전 사본: Saved/HumanoidGuardRangesBackup.
+- 검증: Development Editor 빌드 성공. 전체 검사 중 9개 통과 후, 테스트 전용 20m 제한을 새 최대거리에 맞춰 수정하여 SpiderChargeReuse 재검사도 통과했다. 가드 회전·가드 해제 후 방향 고정, 8m/15m 도약 경계, 25m 돌진 및 28m 실제 이동을 확인했다. 실게임 화면과 멀티플레이는 별도 확인이 필요하다.
+- 로그: HumanoidGuardRangesBuild.log, HumanoidGuardRangesApply.log, HumanoidGuardRangesTests.log, HumanoidGuardRangesRetest.log.
+- 거미 보스 기준 피해량 조정 및 기본공격·접근 베기 타격 반경 8m 변경은 이번 요청에 포함하지 않았으며 보류 상태로 유지한다.
+
+
+### 거미 보스 양식에 맞춘 에셋 폴더 정리 (2026-11-19)
+- 거인 에셋 121개를 이동했다. 정의 DA 1개는 Data/Enemy/Definitions, 패턴 DA 1개는 Data/Enemy/PatternSets, GA 18개는 GAS/Characters/Enemy/Abilities/HumanoidBoss, StateTree 1개는 Characters/Enemy/StateTree에 둔다.
+- 모션·AnimBP·BlendSpace·곡선 100개는 Characters/Enemy/HumanoidBoss/Animations에 둔다. 특수 모션은 Specials, 곡선은 Curves 하위에 분리했다. BP_HumanoidBoss, Asset170 원본, FAB 리타겟 폴더는 유지했다.
+- 언리얼 AssetTools로 이동하고 참조 에셋을 재저장했다. 이전 경로 호환은 DefaultEngine.ini의 정확한 PackageRedirects 121개로 유지한다. 신규 DA/StateTree의 제작 도구 직접 로드 경로와 자동검사 경로도 갱신했다.
+- 이동 목록: Tools/HumanoidBoss/asset_locations.json. 실행 기록: Saved/HumanoidFolderMoveReport.json. 적용 전 에셋과 참조 에셋 사본은 Saved/HumanoidFolderMoveBackup에 보관한다.
+- Development Editor 빌드 성공, 121개 모두 새 위치와 이전 호환 경로가 같은 에셋을 로드함을 확인했다. 자동검사 9개 통과 후 FrameSchedule 경로 갱신 재검사도 통과했다. 로그는 HumanoidFolderMoveBuild.log, HumanoidFolderMoveVerify.log, HumanoidFolderMoveTests.log, HumanoidFolderMoveRetest.log다.
+- FAB 내부 리타겟 에셋도 필요한 참조를 재저장했으므로 팀원에게는 최신 FAB/Mechatitan을 별도로 공유한다. 전투 수치는 변경하지 않았다.

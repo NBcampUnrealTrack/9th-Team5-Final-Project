@@ -4,6 +4,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "ASMapViewModelSubsystem.generated.h"
 
+class AASFogOfWarManager;
 class UASMapViewModel;
 class UASZoneHudViewModel;
 
@@ -27,11 +28,14 @@ public:
 		FVector Location = FVector::ZeroVector;
 		/** 전멸한 캠프가 다시 나올 때까지 남은 초. 살아 있는 캠프는 음수다. */
 		float RespawnRemainingSeconds = -1.0f;
+		/** 전멸 후 처음 본 남은 시간. 진행률 계산용이며 살아 있으면 음수다. */
+		float RespawnTotalSeconds = -1.0f;
 	};
 
 	struct FMarkerData
 	{
 		TArray<FVector> MassEnemyMarkerLocations;
+		/** 로컬 팀 시야에 한 번이라도 들어온, 아직 남아 있는 상자. */
 		TArray<FVector> LootChestMarkerLocations;
 		/** Personal active objective regions, visible through fog for navigation. */
 		TArray<FVector> QuestMarkerLocations;
@@ -62,8 +66,9 @@ protected:
 private:
 	void RefreshZoneHud();
 	void UnregisterViewModels();
-	/** 로컬 팀 시야에 들어온 캠프를 발견 목록에 넣는다(Tick, 0.1초 간격). */
-	void DiscoverCamps();
+	/** 로컬 팀 시야에 들어온 캠프와 상자를 발견 목록에 넣는다(Tick, 0.1초 간격). */
+	void DiscoverMarkers();
+	void RefreshLootChestMarkers(const AASFogOfWarManager* FogManager);
 	/** 발견한 캠프의 위치와 남은 재등장 시간을 모은다. */
 	void RefreshCampMarkers();
 
@@ -72,8 +77,10 @@ private:
 
 	/** 이 클라이언트가 발견한 (구역, CampId). 새 매치(MatchId 변경)에서 비운다. */
 	TSet<TPair<FName, int32>> DiscoveredCamps;
-	int32 DiscoveredCampsMatchId = INDEX_NONE;
-	double LastCampDiscoveryTime = -1.0;
+	TMap<TPair<FName, int32>, float> CampRespawnTotals;
+	TSet<int32> DiscoveredLootChests;
+	int32 DiscoveredMatchId = INDEX_NONE;
+	double LastDiscoveryTime = -1.0;
 
 	/** 모든 구역을 잠시 벗어났을 때 HUD에 유지할 마지막 구역. */
 	FName HeldZoneId;

@@ -99,7 +99,9 @@ namespace
 			Config.ChargePatternId,
 			Config.WebTrapPatternId,
 			Config.CeilingSlamPatternId,
-			Config.EggSummonPatternId
+			Config.EggSummonPatternId,
+			CombatComponent.GetDebugLockedPatternId() == Config.CloseEscapePatternId
+				? Config.CloseEscapePatternId : FGameplayTag()
 		};
 
 		for (const FGameplayTag PatternId : GeneralPatternIds)
@@ -440,24 +442,39 @@ EStateTreeRunStatus FASBossSpiderSelectExecutablePatternTask::EnterState(
 		return EStateTreeRunStatus::Succeeded;
 	}
 
-	TArray<FGameplayTag> GeneralPatternIds;
-	GeneralPatternIds.Reserve(7);
-	GeneralPatternIds.Add(Config->BasicMelee1PatternId);
-	GeneralPatternIds.Add(Config->BasicMelee2PatternId);
-	GeneralPatternIds.Add(Config->FanPatternId);
-	GeneralPatternIds.Add(Config->ChargePatternId);
-	GeneralPatternIds.Add(Config->WebTrapPatternId);
-	GeneralPatternIds.Add(Config->CeilingSlamPatternId);
-	if (!InstanceData.bHasActiveEggs)
-	{
-		GeneralPatternIds.Add(Config->EggSummonPatternId);
-	}
-
 	FGameplayTag SelectedGeneralPattern;
-	if (InstanceData.CombatComponent->SelectWeightedExecutablePattern(Target, GeneralPatternIds,
-		InstanceData.LastStartedPatternId, InstanceData.PreviousStartedPatternId,
-		Config->SamePatternRepeatMultiplier, Config->RecentPatternRepeatMultiplier,
-		true, SelectedGeneralPattern))
+	const FGameplayTag LockedPattern = InstanceData.CombatComponent->GetDebugLockedPatternId();
+	if (LockedPattern.IsValid())
+	{
+		// CaptureCharge is requested by the trap event. CloseEscape is handled by the pressure check above.
+		if (LockedPattern != Config->CaptureChargePatternId && LockedPattern != Config->CloseEscapePatternId
+			&& (LockedPattern != Config->EggSummonPatternId || !InstanceData.bHasActiveEggs)
+			&& InstanceData.CombatComponent->CanRequestPatternById(LockedPattern, Target))
+		{
+			SelectedGeneralPattern = LockedPattern;
+		}
+	}
+	else
+	{
+		TArray<FGameplayTag> GeneralPatternIds;
+		GeneralPatternIds.Reserve(7);
+		GeneralPatternIds.Add(Config->BasicMelee1PatternId);
+		GeneralPatternIds.Add(Config->BasicMelee2PatternId);
+		GeneralPatternIds.Add(Config->FanPatternId);
+		GeneralPatternIds.Add(Config->ChargePatternId);
+		GeneralPatternIds.Add(Config->WebTrapPatternId);
+		GeneralPatternIds.Add(Config->CeilingSlamPatternId);
+		if (!InstanceData.bHasActiveEggs)
+		{
+			GeneralPatternIds.Add(Config->EggSummonPatternId);
+		}
+
+		InstanceData.CombatComponent->SelectWeightedExecutablePattern(Target, GeneralPatternIds,
+			InstanceData.LastStartedPatternId, InstanceData.PreviousStartedPatternId,
+			Config->SamePatternRepeatMultiplier, Config->RecentPatternRepeatMultiplier,
+			true, SelectedGeneralPattern);
+	}
+	if (SelectedGeneralPattern.IsValid())
 	{
 		InstanceData.SelectedPatternId = SelectedGeneralPattern;
 		++InstanceData.SelectionSerial;
@@ -513,6 +530,12 @@ EStateTreeRunStatus FASBossSpiderRequestCaptureChargeTask::Tick(FStateTreeExecut
 
 	if (!InstanceData.bRequestStarted)
 	{
+		const FGameplayTag LockedPattern = InstanceData.CombatComponent->GetDebugLockedPatternId();
+		if (LockedPattern.IsValid() && LockedPattern != InstanceData.CaptureChargePatternId)
+		{
+			return EStateTreeRunStatus::Failed;
+		}
+
 		InstanceData.PreparationElapsedTime += FMath::Max(0.0f, DeltaTime);
 		if (InstanceData.PreparationElapsedTime >= FMath::Max(0.05f, InstanceData.MaxPreparationDuration))
 		{

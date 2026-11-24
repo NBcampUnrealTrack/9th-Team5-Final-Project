@@ -35,6 +35,7 @@ class APOCALYPSESURVIVAL_API AASMonsterAttackIndicatorActor : public AActor
 public:
     AASMonsterAttackIndicatorActor();
 
+    virtual void PreRegisterAllComponents() override;
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -137,6 +138,7 @@ private:
     void NotifyIndicatorInitialized();
     UMaterialInterface* GetShapeMaterial(EASMonsterAttackIndicatorShape InShape) const;
     void ConfigureCommonIndicatorVisual();
+    void TryShowIndicatorDecal();
     bool PositionIndicatorOnGround();
     void UpdateCommonIndicatorProgress(float Progress);
     void ApplyCommonIndicatorMaterialParameters();

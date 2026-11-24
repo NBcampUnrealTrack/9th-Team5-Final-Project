@@ -2,6 +2,12 @@
 
 #include "Misc/AutomationTest.h"
 #include "Core/Framework/ASBossEncounter.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Core/Framework/ASPlayerController.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Slate/SceneViewport.h"
+#include "Widgets/SViewport.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -71,6 +77,78 @@ bool FASBossIntroPauseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Health is full before the hold"), AASBossEncounter::GetHealthFill(2.75f), 1.0f);
 	TestEqual(TEXT("Camera remains on the boss during the hold"), AASBossEncounter::GetCameraBlend(3.5f), 1.0f);
 	TestEqual(TEXT("Camera returns exactly to its previous view"), AASBossEncounter::GetCameraBlend(AASBossEncounter::IntroDuration), 0.0f);
+	Instance->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASBossIntroReplicationRecoveryTest,
+	"ApocalypseSurvival.BossIntro.ReplicationRecovery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASBossIntroReplicationRecoveryTest::RunTest(const FString& Parameters)
+{
+	UGameInstance* Instance = NewObject<UGameInstance>(GEngine);
+	Instance->InitializeStandalone(FName(TEXT("BossIntroReplicationRecoveryTest")));
+	UWorld* World = Instance->GetWorld();
+	if (!TestNotNull(TEXT("Test world"), World)) return false;
+	World->InitializeActorsForPlay(FURL());
+	APlayerController* Player = World->SpawnActor<APlayerController>();
+	Player->PlayerState = World->SpawnActor<APlayerState>();
+	AASBossEncounter* Encounter = World->SpawnActor<AASBossEncounter>();
+	Encounter->IntroState = 1;
+	Encounter->OnRep_IntroState();
+	TestTrue(TEXT("Replicated state starts an intro without its multicast"), Encounter->bIntroStarted);
+	TestFalse(TEXT("Presentation waits for a boss and local viewport"), Encounter->bLocalIntroActive);
+	const double StartTime = Encounter->IntroStartTime;
+	Encounter->MulticastBeginIntro_Implementation();
+	TestEqual(TEXT("A later multicast does not restart the intro timer"), Encounter->IntroStartTime, StartTime);
+	Encounter->IntroState = 2;
+	Encounter->OnRep_IntroState();
+	TestTrue(TEXT("Replicated completion restores the world without its multicast"), Encounter->bIntroFinished);
+	TestFalse(TEXT("Completion unpauses the world"), World->IsPaused());
+	Encounter->MulticastBeginIntro_Implementation();
+	TestFalse(TEXT("A stale start cannot pause a completed encounter"), World->IsPaused());
+
+	Encounter = World->SpawnActor<AASBossEncounter>();
+	Encounter->IntroState = 2;
+	Encounter->OnRep_IntroState();
+	TestTrue(TEXT("Receiving only completion is supported"), Encounter->bIntroFinished);
+	Encounter->Tick(0.0f);
+	TestFalse(TEXT("A completed encounter does not restart while recovering its health bar"), Encounter->bIntroStarted);
+	Player->Destroy();
+	UClass* ControllerClass = LoadClass<AASPlayerController>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Core/Framework/BP_PlayerController.BP_PlayerController_C"));
+	AASPlayerController* LocalController = ControllerClass ? World->SpawnActor<AASPlayerController>(ControllerClass) : nullptr;
+	UClass* BossClass = LoadClass<AASMonsterCharacter>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/BP_HumanoidBoss.BP_HumanoidBoss_C"));
+	AASMonsterCharacter* Boss = BossClass ? World->SpawnActor<AASMonsterCharacter>(BossClass) : nullptr;
+	if (TestNotNull(TEXT("Humanoid boss"), Boss))
+	{
+		Encounter = World->SpawnActor<AASBossEncounter>();
+		Encounter->Boss = Boss;
+		Encounter->IntroState = 2;
+		Encounter->OnRep_IntroState();
+		TestFalse(TEXT("Health bar waits while the local viewport is missing"), Encounter->HealthProgress.IsValid());
+		UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
+		Instance->GetWorldContext()->GameViewport = Viewport;
+		Viewport->Init(*Instance->GetWorldContext(), Instance, false);
+		const TSharedRef<SViewport> ViewportWidget = SNew(SViewport);
+		const TSharedRef<FSceneViewport> SceneViewport = Viewport->CreateViewport(ViewportWidget);
+		TestTrue(TEXT("The viewport client is bound to the test viewport"), Viewport->GetGameViewport() == &SceneViewport.Get());
+		FString Error;
+		ULocalPlayer* Local = Instance->CreateLocalPlayer(0, Error, false);
+		if (TestNotNull(TEXT("Local player"), Local) && TestNotNull(TEXT("Local controller"), LocalController))
+		{
+			LocalController->SetPlayer(Local);
+			Encounter->Tick(0.0f);
+			TestTrue(TEXT("Completion without start recovers the health bar once the viewport is ready"), Encounter->HealthProgress.IsValid());
+			TestTrue(TEXT("Recovered health bar does not intercept gameplay input"), Encounter->HealthBar.IsValid() && Encounter->HealthBar->GetVisibility() == EVisibility::HitTestInvisible);
+		}
+		Encounter->Destroy();
+	}
+
 	Instance->Shutdown();
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

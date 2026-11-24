@@ -103,6 +103,40 @@ struct FASMonsterPatternEntry
     }
 };
 
+/**
+ * Encounter-level combat behavior. Shared AI/combat code reads these flags instead of checking
+ * which boss class or component it is driving. Read from the referenced asset; not merged from ParentPatternSet.
+ */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASMonsterPatternBehavior
+{
+    GENERATED_BODY()
+
+    /** Find and keep targets at any distance, at any time of day (bosses). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+    bool bIgnoreTargetingDistance = false;
+
+    /** Once a target is engaged, keep pursuing it instead of dropping back to day/leash rules. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+    bool bRetainPursuitOnceEngaged = false;
+
+    /** Pattern abilities control movement while attacking; shared AI does not stop path following on commit or during the pattern. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+    bool bAbilityOwnsPatternMovement = false;
+
+    /** Pattern Min/Max Range are center-to-center distances instead of capsule surface gaps. Approach stops 1m inside the boundary. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+    bool bMeasureRangeFromCenter = false;
+
+    /** Approach distance only considers patterns that can start now (cooldown, phase gating). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+    bool bApproachUsingReadyPatternsOnly = false;
+
+    /** Applied to the definition's resolved Move Speed at spawn. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior", meta = (ClampMin = "0.01"))
+    float MoveSpeedMultiplier = 1.0f;
+};
+
 /** ParentPatternSet을 모두 적용한 뒤 런타임이 읽는 불변 스냅샷이다. */
 USTRUCT()
 struct FASResolvedMonsterPatternSet
@@ -121,12 +155,18 @@ struct FASResolvedMonsterPatternSet
  * 모든 몬스터 패턴의 공통 Data Asset. 부모/자식 Asset의 직접 비교는 금지하고 Resolver API만 사용한다.
  * 같은 PatternId를 자식에 작성하면 Entry 전체를 교체한다. 이는 암묵적 필드 병합을 피하기 위한 규칙이다.
  */
-UCLASS(BlueprintType, Const)
+UCLASS(BlueprintType, Const, Config = Game, DefaultConfig)
 class APOCALYPSESURVIVAL_API UASMonsterPatternSet : public UDataAsset
 {
     GENERATED_BODY()
 
 public:
+    /** Cue roots configured for this PatternSet class when native code emits the cues directly. */
+    TConstArrayView<FName> GetNativePreloadCueRoots() const
+    {
+        return GetClass()->GetDefaultObject<UASMonsterPatternSet>()->NativePreloadCueRoots;
+    }
+
     /** 선택 사항. 순환 참조는 Data Validation과 런타임 Resolver에서 거부한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern Set|Inheritance")
     TObjectPtr<UASMonsterPatternSet> ParentPatternSet;
@@ -153,6 +193,9 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern Set|Patterns", meta = (TitleProperty = "PatternId"))
     TArray<FASMonsterPatternEntry> PatternEntries;
 
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern Set|Behavior")
+    FASMonsterPatternBehavior Behavior;
+
     /** 부모부터 명시적으로 병합해 실행 가능한 최종 PatternSet을 만든다. */
     bool ResolvePatternSet(FASResolvedMonsterPatternSet& OutResolved) const;
 
@@ -164,6 +207,9 @@ public:
 #endif
 
 private:
+    UPROPERTY(Config)
+    TArray<FName> NativePreloadCueRoots;
+
     bool ResolvePatternSetInternal(FASResolvedMonsterPatternSet& OutResolved,
         TSet<const UASMonsterPatternSet*>& VisitingSets) const;
 };

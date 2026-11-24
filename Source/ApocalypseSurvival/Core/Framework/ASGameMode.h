@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameMode.h"
 #include "Core/Framework/ASGameTypes.h"
+#include "UObject/SoftObjectPath.h"
 #include "ASGameMode.generated.h"
 
 class AASGameState;
 class AASRespawnPoint;
 class UASPlayerRecordComponent;
 class UASMapGameFlowComponent;
+class UASMapDefinition;
 class UASVisionSetupComponent;
 class UASZoneEffectComponent;
 class UDataTable;
@@ -74,6 +76,8 @@ public:
 	bool IsActiveBoss(const AASMonsterCharacter* Monster) const { return ActiveBoss == Monster; }
 	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
 	TSoftClassPtr<AASMonsterCharacter> GetBossClassForDay(int32 Day) const;
+	const UASMapDefinition* GetConfiguredMapDefinition() const;
+	void GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn, bool bHasLegacySpawnPoints) const;
 
 	// 밤이 끝날 때 웨이브 결과 (보상 시스템 등이 참조)
 	UPROPERTY(BlueprintAssignable, Category = "GameFlow")
@@ -107,6 +111,8 @@ bool IsMultiplayerRules() const;
 	// 디버그 (콘솔에서 입력)
 	UFUNCTION(Exec)
 	void DebugSkipPhase();
+
+	bool SetDebugDayNightTimerPaused(bool bPaused);
 	
 	UFUNCTION(Exec)
 	void DebugAddKillCount();
@@ -269,6 +275,8 @@ protected:
 	FTimerHandle BossSpawnRetryHandle;
 
 private:
+	bool bDebugDayNightTimerPaused = false;
+
 	// 서 있는 플레이어(살아 있고 쓰러지지 않음)가 한 명도 없으면 패배
 	void CheckPartyWipe();
 	

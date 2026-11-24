@@ -1,6 +1,7 @@
 #include "Mass/Monster/Processors/ASMassMonsterChargeAttackProcessor.h"
 
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
@@ -219,8 +220,14 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					ImpactContext.Element = Config.Element;
 					const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
 						Context, Entity, CurrentTime);
-					ASMassMonsterDamage::ApplyToActor(Snapshot.Actor.Get(), RuntimeStats[EntityIt].AttackPower * DealtMultiplier,
-						Start, Snapshot.Location, nullptr, ImpactContext);
+					AActor* Target = Snapshot.Actor.Get();
+					const ASMassMonsterDamage::EApplyResult DamageResult = ASMassMonsterDamage::ApplyToActor(
+						Target, RuntimeStats[EntityIt].AttackPower * DealtMultiplier, Start, Snapshot.Location, nullptr, ImpactContext);
+					if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target);
+						IsValid(Player) && DamageResult != ASMassMonsterDamage::EApplyResult::InvalidTarget)
+					{
+						Player->ApplyChargeKnockback(ChargeRuntime.LockedDirection, DamageResult == ASMassMonsterDamage::EApplyResult::Applied);
+					}
 					HitTargets.Add(Snapshot.Handle);
 				}
 

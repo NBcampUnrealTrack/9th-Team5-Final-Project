@@ -5,6 +5,7 @@
 #include "MassCommonFragments.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
@@ -123,6 +124,11 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	BuildContext.AddFragment<FASMassMonsterTargetFragment>();
 	BuildContext.AddFragment<FASMassMonsterThreatFragment>();
 	BuildContext.AddFragment<FASMassMonsterCombatFragment>();
+	if (ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
+		|| Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile)
+	{
+		BuildContext.AddFragment<FASMassMonsterAttackTimingFragment>();
+	}
 	if (Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile)
 	{
 		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(RangedConfig));

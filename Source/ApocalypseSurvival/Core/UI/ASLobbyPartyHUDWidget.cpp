@@ -1,6 +1,7 @@
 #include "Core/UI/ASLobbyPartyHUDWidget.h"
 #include "Core/Settings/ASFrontendSettings.h"
 
+#include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
@@ -14,7 +15,6 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerState.h"
-#include "Items/UI/ASMenuStyle.h"
 #include "Modules/Persistence/ASPlayerProfileComponent.h"
 #include "TimerManager.h"
 
@@ -42,6 +42,8 @@ void UASLobbyPartyMemberWidget::SetMember(const FASLobbyPartyMember& Member)
 		ReadyStateText->SetText(Member.bReady ? NSLOCTEXT("PartyHUD", "MemberReady", "준비 완료") : NSLOCTEXT("PartyHUD", "MemberWaiting", "준비 전"));
 		ReadyStateText->SetColorAndOpacity(Member.bReady ? ReadyTextColor : WaitingTextColor);
 	}
+	if (ReadyBadge)
+		ReadyBadge->SetBrushColor(Member.bReady ? ReadyBadgeColor : WaitingBadgeColor);
 	// Shade only the portrait (including its fallback), keeping the check above it at full brightness.
 	if (ReadyShade) ReadyShade->SetVisibility(Member.bReady ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (ReadyCheck) ReadyCheck->SetVisibility(Member.bReady ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -55,6 +57,9 @@ void UASLobbyPartyHUDWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	ViewModel = NewObject<UASLobbyPartyViewModel>(this);
+	ViewModel->AddFieldValueChangedDelegate(UASLobbyPartyViewModel::FFieldNotificationClassDescriptor::Presentation,
+		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { ApplyPartyPresentation(); }));
 	if (ReadyButton) ReadyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleReady);
 	if (StartGameButton) StartGameButton->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame);
 	if (ExpandPartyButton) ExpandPartyButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenMatchmaking);
@@ -78,6 +83,7 @@ void UASLobbyPartyHUDWidget::NativeDestruct()
 		GetWorld()->GameStateSetEvent.RemoveAll(this);
 	}
 	if (BoundState) BoundState->OnLobbyStateChanged.RemoveDynamic(this, &ThisClass::RefreshParty);
+	if (ViewModel) ViewModel->RemoveAllFieldValueChangedDelegates(this);
 	if (ReadyButton) ReadyButton->OnClicked.RemoveDynamic(this, &ThisClass::ToggleReady);
 	if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &ThisClass::StartGame);
 	if (ExpandPartyButton) ExpandPartyButton->OnClicked.RemoveDynamic(this, &ThisClass::OpenMatchmaking);
@@ -114,6 +120,11 @@ void UASLobbyPartyHUDWidget::RefreshParty()
 	const bool bVisible = bInRoom && bMatchmakingMinimized && AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()) && BoundState
 		&& BoundState->LobbyPhase == EASLobbyPhase::Waiting && !BoundState->bGameStarting && !(UI && UI->HasOpenScreens());
 	SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (ExpandPartyButton) ExpandPartyButton->SetIsEnabled(BoundState && !BoundState->bGameStarting);
+}
+
+void UASLobbyPartyHUDWidget::ApplyPartyPresentation()
+{
 	const auto& Data = ViewModel->Presentation;
 	if (PartyTitleText) PartyTitleText->SetText(Data.Title);
 	if (PartyStatusText) PartyStatusText->SetText(Data.Status);
@@ -124,11 +135,10 @@ void UASLobbyPartyHUDWidget::RefreshParty()
 		StartGameButton->SetVisibility(Data.bShowStart ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 		StartGameButton->SetIsEnabled(Data.bStartEnabled);
 	}
-	if (ExpandPartyButton) ExpandPartyButton->SetIsEnabled(BoundState && !BoundState->bGameStarting);
 	if (!MembersPanel) return;
 	if (Rows.Num() != Data.Members.Num())
 	{
-	const auto Class = (MemberWidgetClass.IsNull() ? GetDefault<UASFrontendSettings>()->PartyMemberWidgetClass : MemberWidgetClass).LoadSynchronous();
+		const auto Class = (MemberWidgetClass.IsNull() ? GetDefault<UASFrontendSettings>()->PartyMemberWidgetClass : MemberWidgetClass).LoadSynchronous();
 		if (!Class) return;
 		MembersPanel->ClearChildren(); Rows.Reset();
 		for (int32 Index = 0; Index < Data.Members.Num(); ++Index)

@@ -2,7 +2,9 @@
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ApocalypseSurvival.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Components/SceneComponent.h"
+#include "Core/Framework/ASGameMode.h"
 #include "CoreGlobals.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -78,9 +80,19 @@ void AASFogOfWarManager::SetDebugMapRevealed(bool bEnabled)
 void AASFogOfWarManager::OnRep_DebugMapRevealed()
 {
 	FogDisplayComponent->SetDebugMapRevealed(bDebugMapRevealed);
+	if (UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
+	{
+		Subsystem->RefreshFogMaterials();
+	}
 }
 
 void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
+{
+	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
+	SetNight(bNight, bImmediate, BlendSeconds);
+}
+
+void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate, float BlendSeconds)
 {
 	const float Target = bNight ? 1.0f : 0.0f;
 	if (!HasAuthority() || (Target == NightBlend.ToAlpha && (!bImmediate || NightBlend.FromAlpha == Target)))
@@ -89,10 +101,10 @@ void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 	}
 
 	const double Now = UASVisionFunctionLibrary::GetServerTimeSeconds(this);
-	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
-	NightBlend.FromAlpha = bImmediate ? Target : NightBlend.Evaluate(Now, BlendSeconds);
+	NightBlend.FromAlpha = bImmediate ? Target : NightBlend.Evaluate(Now);
 	NightBlend.ToAlpha = Target;
 	NightBlend.StartServerTime = Now;
+	NightBlend.BlendSeconds = !bImmediate && FMath::IsFinite(BlendSeconds) ? FMath::Max(0.0f, BlendSeconds) : 0.0f;
 	ForceNetUpdate();
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Vision night target %.0f (from %.3f, immediate=%s)."),
 		Target, NightBlend.FromAlpha, bImmediate ? TEXT("true") : TEXT("false"));
@@ -100,8 +112,7 @@ void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 
 float AASFogOfWarManager::GetNightAlpha() const
 {
-	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
-	return NightBlend.Evaluate(UASVisionFunctionLibrary::GetServerTimeSeconds(this), BlendSeconds);
+	return NightBlend.Evaluate(UASVisionFunctionLibrary::GetServerTimeSeconds(this));
 }
 
 void AASFogOfWarManager::ResetExploredForAllPlayers()
@@ -173,6 +184,13 @@ void AASFogOfWarManager::UpdateVision()
 	{
 		FogDisplayComponent->UpdateLocalMask();
 		FogDisplayComponent->UpdateWorldFog();
+		if (const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
+		{
+			for (UASVisibilityComponent* Target : Subsystem->GetVisibilityTargets())
+			{
+				Target->RefreshFogPresentation();
+			}
+		}
 	}
 }
 
@@ -503,8 +521,16 @@ void AASFogOfWarManager::ServerEvaluateVisibility()
 		}
 	}
 
+	const AASGameMode* GameMode = World->GetAuthGameMode<AASGameMode>();
 	for (UASVisibilityComponent* Target : Subsystem->GetVisibilityTargets())
 	{
+		// 보스는 지도에서 항상 보스 아이콘으로 그린다.
+		if (const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Target->GetOwner());
+			GameMode && Monster && Target->GetMarkerType() != EASMapMarkerType::Boss && GameMode->IsActiveBoss(Monster))
+		{
+			Target->SetMarkerType(EASMapMarkerType::Boss);
+		}
+
 		if (IsDebugMapRevealed() || Target->IsAlwaysVisible())
 		{
 			Target->ServerSetVisibleTeamMask(0xFF);

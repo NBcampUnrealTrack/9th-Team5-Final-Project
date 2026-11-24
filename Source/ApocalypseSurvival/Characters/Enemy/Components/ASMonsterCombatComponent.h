@@ -34,6 +34,12 @@ public:
         const TArray<FGameplayAbilitySpecHandle>& InAbilityHandles,
         EASMonsterPatternSelectionPolicy InSelectionPolicy = EASMonsterPatternSelectionPolicy::WeightedRandom);
 
+    /** Encounter-level behavior from the definition's PatternSet; shared code reads this instead of checking boss types. */
+    void SetPatternBehavior(const FASMonsterPatternBehavior& InBehavior) { PatternBehavior = InBehavior; }
+    const FASMonsterPatternBehavior& GetPatternBehavior() const { return PatternBehavior; }
+    /** First owner component implementing IASMonsterPatternPolicy, resolved once per pattern configuration. */
+    class IASMonsterPatternPolicy* GetPatternPolicy() const;
+
     /** 기존 Blueprint Telegraph 래퍼의 직렬화 호환용이다. 새 PatternSet Ability는 사용하지 않는다. */
     void ConfigureLegacyTelegraphPatterns(const TArray<FASMonsterAttackPattern>& InPatterns);
 
@@ -55,6 +61,12 @@ public:
     /** 패턴 목록을 사용 중인지. 비어 있으면 기존 단일 공격 경로를 유지한다. */
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
     bool UsesAttackPatterns() const { return !AttackPatterns.IsEmpty(); }
+
+#if !UE_BUILD_SHIPPING
+	TArray<FGameplayTag> GetDebugAvailablePatternIds() const;
+	void SetDebugLockedPatternId(FGameplayTag PatternId);
+#endif
+	FGameplayTag GetDebugLockedPatternId() const;
 
     /** 현재 몬스터의 체력 비율 (0.0 ~ 1.0)을 반환한다. */
     UFUNCTION(BlueprintPure, Category = "Enemy|Combat")
@@ -125,6 +137,7 @@ public:
 	/** StateTree가 성공한 패턴만 관찰해 그룹 실행 간격과 교대 상태를 갱신하는 데 사용한다. */
 	uint32 GetPatternStartSerial() const { return PatternStartSerial; }
 	FGameplayTag GetLastStartedPatternId() const { return LastStartedPatternId; }
+	FGameplayAbilitySpecHandle GetActivePatternAbilityHandle() const { return ActivePatternAbilityHandle; }
 
 	/** 쿨다운과 무관하게 해당 PatternId의 거리 조건만 검사한다. */
 	bool IsTargetInPatternRangeById(FGameplayTag PatternId, const AActor* Target) const;
@@ -199,6 +212,9 @@ private:
 
     double GetWorldTimeSeconds() const;
 	float GetPatternSelectionWeight(const FASMonsterPatternEntry& Pattern) const;
+	FASMonsterPatternBehavior PatternBehavior;
+	mutable TWeakObjectPtr<UActorComponent> PatternPolicyComponent;
+	mutable bool bPatternPolicyResolved = false;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
     float AttackRange = 180.0f;
@@ -220,6 +236,9 @@ private:
 
     TArray<FASMonsterPatternEntry> AttackPatterns;
     TArray<FPatternRuntime> PatternRuntime;
+#if !UE_BUILD_SHIPPING
+	FGameplayTag DebugLockedPatternId;
+#endif
     TArray<FASMonsterAttackPattern> LegacyTelegraphPatterns;
     double NextAttackAllowedTime = 0.0;
     bool bWaitingForPatternAttackEnd = false;

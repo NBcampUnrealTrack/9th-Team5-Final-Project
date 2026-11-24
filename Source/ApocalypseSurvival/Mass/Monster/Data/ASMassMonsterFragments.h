@@ -212,6 +212,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterNavigationFragment : public FMassFra
 {
 	GENERATED_BODY()
 
+	FVector MovementStart = FVector::ZeroVector;
+	uint64 MovementStartFrame = MAX_uint64;
 	FVector LastRequestedGoal = FVector::ZeroVector;
 	FVector LastProgressLocation = FVector::ZeroVector;
 	float PathRefreshTimeRemaining = 0.0f;
@@ -283,6 +285,14 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.01", Units = "s"))
 	float AttackCooldown = 1.0f;
+
+	/** 근접·원거리 몬스터가 처음 공격 가능해졌을 때 적용할 무작위 지연의 상한이다. */
+	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", Units = "s"))
+	float InitialAttackJitter = 0.16f;
+
+	/** 기본 쿨다운에 더하거나 뺄 최대 비율이다. 0.12는 ±12%를 뜻한다. */
+	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "0.5"))
+	float AttackCooldownVariance = 0.12f;
 
 	UPROPERTY(EditAnywhere, Category = "Combat")
 	EASMassMonsterAttackPattern AttackPattern = EASMassMonsterAttackPattern::Melee;

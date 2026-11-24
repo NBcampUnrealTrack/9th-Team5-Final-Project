@@ -5,6 +5,7 @@
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterSkeletalPresentationActor.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
@@ -12,12 +13,65 @@
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
+#include "MassEntityManager.h"
 #include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
+#include "Math/RandomStream.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterRangedAttackProcessor)
+
+namespace
+{
+	struct FAttackCandidate
+	{
+		FMassEntityHandle Entity;
+		double ReadyAt = 0.0;
+		double DistanceSquared = 0.0;
+		float InitialJitter = 0.0f;
+		float Windup = 0.0f;
+	};
+
+	void SelectCandidate(TMap<FASTargetHandle, FAttackCandidate>& Candidates, const FASTargetHandle Target,
+		const FAttackCandidate& Candidate)
+	{
+		FAttackCandidate& Best = Candidates.FindOrAdd(Target);
+		if (!Best.Entity.IsSet() || Candidate.ReadyAt < Best.ReadyAt
+			|| (Candidate.ReadyAt == Best.ReadyAt && (Candidate.DistanceSquared < Best.DistanceSquared
+				|| (Candidate.DistanceSquared == Best.DistanceSquared && Candidate.Entity.Index < Best.Entity.Index))))
+		{
+			Best = Candidate;
+		}
+	}
+
+	float GetIrregularShotGap(const FMassEntityHandle Entity, const uint8 AttackSequence)
+	{
+		const uint32 Seed = HashCombineFast(GetTypeHash(Entity), static_cast<uint32>(AttackSequence) + 0x53a17u);
+		FRandomStream Random(static_cast<int32>(Seed));
+		return Random.FRandRange(0.025f, 0.115f);
+	}
+}
+
+bool UASMassMonsterRangedAttackProcessor::FShotWindow::CanTakeTurn(const double Now) const
+{
+	return Now >= NextTurnAt && (Times.Num() < MaxShotsInWindow || Now >= Times[0] + ShotWindowSeconds);
+}
+
+bool UASMassMonsterRangedAttackProcessor::FShotWindow::IsExpired(const double Now) const
+{
+	return Times.IsEmpty() || Now >= Times.Last() + ShotWindowSeconds;
+}
+
+void UASMassMonsterRangedAttackProcessor::FShotWindow::Record(const double Now, const float Gap)
+{
+	if (Times.Num() == MaxShotsInWindow)
+	{
+		Times.RemoveAt(0, 1, EAllowShrinking::No);
+	}
+	Times.Add(Now);
+	NextTurnAt = Now + Gap;
+}
 
 UASMassMonsterRangedAttackProcessor::UASMassMonsterRangedAttackProcessor()
 	: EntityQuery(*this)
@@ -36,6 +90,8 @@ void UASMassMonsterRangedAttackProcessor::ConfigureQueries(const TSharedRef<FMas
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterAttackTimingFragment>(
+		EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
@@ -63,31 +119,42 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 	const double CurrentTime = World->GetTimeSeconds();
 	// A frame hitch should not turn the spider most of the way around in one rendered frame.
 	const float AimDeltaTime = FMath::Clamp(Context.GetDeltaTimeSeconds(), 0.0f, 1.0f / 30.0f);
-	EntityQuery.ForEachEntityChunk(Context, [World, TargetSubsystem, CurrentTime, AimDeltaTime](FMassExecutionContext& Context)
+	for (auto It = TargetShotWindows.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Windups.IsExpired(CurrentTime) && It.Value().Shots.IsExpired(CurrentTime))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	TMap<FASTargetHandle, FAttackCandidate> WindupCandidates;
+	TMap<FASTargetHandle, FAttackCandidate> ShotCandidates;
+	EntityQuery.ForEachEntityChunk(Context,
+		[this, TargetSubsystem, CurrentTime, AimDeltaTime, &WindupCandidates, &ShotCandidates](FMassExecutionContext& Context)
 	{
 		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterTargetFragment> Targets = Context.GetFragmentView<FASMassMonsterTargetFragment>();
 		const TArrayView<FASMassMonsterCombatFragment> Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
-		const TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 		const auto Healths = Context.GetFragmentView<FASMassMonsterHealthFragment>();
 		const auto RangedRuntimes = Context.GetMutableFragmentView<FASMassMonsterRangedRuntimeFragment>();
-		const auto PresentationActors = Context.GetMutableFragmentView<FMassActorFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 		const FASMassMonsterRangedConfigFragment& Ranged = Context.GetConstSharedFragment<FASMassMonsterRangedConfigFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
+			FASMassMonsterRangedRuntimeFragment& Runtime = RangedRuntimes[EntityIt];
 			if (Healths[EntityIt].CurrentHealth <= 0.0f || HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				Combat.PhaseEndTimeSeconds = CurrentTime;
 				Combat.AttackState = EASMassMonsterAttackState::Ready;
+				Runtime = FASMassMonsterRangedRuntimeFragment{};
 				continue;
 			}
 
-			FASMassMonsterRangedRuntimeFragment& Runtime = RangedRuntimes[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			FTransform& Transform = Transforms[EntityIt].GetMutableTransform();
 			const FVector EntityLocation = Transform.GetLocation();
 			if (Combat.AttackState == EASMassMonsterAttackState::Recovering)
@@ -104,6 +171,7 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 				if (CurrentTime < Combat.NextAttackTimeSeconds
 					|| Behaviors[EntityIt].State != EASMassMonsterState::Attack || !Targets[EntityIt].HasTarget())
 				{
+					Runtime = FASMassMonsterRangedRuntimeFragment{};
 					continue;
 				}
 
@@ -112,9 +180,15 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 					|| !Target.bAlive || !Target.bAttackable || !Target.Actor.IsValid()
 					|| FVector::DistSquared2D(EntityLocation, Target.Location) > FMath::Square(Config.AttackRange))
 				{
+					Runtime = FASMassMonsterRangedRuntimeFragment{};
 					continue;
 				}
 
+				if (Runtime.Target != Target.Handle || Runtime.WaitingSince < 0.0)
+				{
+					Runtime.Target = Target.Handle;
+					Runtime.WaitingSince = CurrentTime;
+				}
 				const FVector Facing = (Target.Location - EntityLocation).GetSafeNormal2D();
 				if (!Facing.IsNearlyZero())
 				{
@@ -134,20 +208,103 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 					continue;
 				}
 
-				Combat.BeginAttack(EASMassMonsterAttackState::Windup, CurrentTime, CurrentTime + Ranged.Windup);
+				SelectCandidate(WindupCandidates, Target.Handle,
+					{Entity, Runtime.WaitingSince, FVector::DistSquared2D(EntityLocation, Target.Location),
+						Config.InitialAttackJitter, Ranged.Windup});
+				continue;
 			}
 
-			if (Combat.AttackState != EASMassMonsterAttackState::Windup || CurrentTime < Combat.PhaseEndTimeSeconds)
+			if (Combat.AttackState != EASMassMonsterAttackState::Windup)
+			{
+				continue;
+			}
+
+			FASTargetSnapshot Target;
+			if (!TargetSubsystem->ResolveTarget(Runtime.Target, Target) || !Target.bAlive || !Target.Actor.IsValid())
+			{
+				Combat.PhaseEndTimeSeconds = CurrentTime;
+				Combat.AttackState = EASMassMonsterAttackState::Ready;
+				Runtime = FASMassMonsterRangedRuntimeFragment{};
+				continue;
+			}
+
+			FTargetShotWindows& Windows = TargetShotWindows.FindOrAdd(Runtime.Target);
+			if (Runtime.WaitingSince >= 0.0)
+			{
+				// Record the windup once, after its attack actually starts.
+				Windows.Windups.Record(Combat.AttackStartTimeSeconds, GetIrregularShotGap(Entity, Combat.AttackSequence));
+				Runtime.WaitingSince = -1.0;
+			}
+			if (CurrentTime >= Combat.PhaseEndTimeSeconds && Windows.Shots.CanTakeTurn(CurrentTime))
+			{
+				SelectCandidate(ShotCandidates, Runtime.Target, {Entity, Combat.PhaseEndTimeSeconds});
+			}
+		}
+	});
+
+	// Stagger windups ahead of the shot window. Several spiders can be charging for the same target.
+	for (const auto& Pair : WindupCandidates)
+	{
+		const FTargetShotWindows* Windows = TargetShotWindows.Find(Pair.Key);
+		if (Windows && !Windows->Windups.CanTakeTurn(CurrentTime))
+		{
+			continue;
+		}
+		const FAttackCandidate& Candidate = Pair.Value;
+		if (auto* Timing = EntityManager.GetFragmentDataPtr<FASMassMonsterAttackTimingFragment>(Candidate.Entity))
+		{
+			Timing->Request(Candidate.Entity, Pair.Key, CurrentTime, Candidate.InitialJitter, Candidate.Windup);
+		}
+		else
+		{
+			auto& Combat = EntityManager.GetFragmentDataChecked<FASMassMonsterCombatFragment>(Candidate.Entity);
+			Combat.BeginAttack(EASMassMonsterAttackState::Windup, CurrentTime, CurrentTime + Candidate.Windup);
+		}
+	}
+
+	if (ShotCandidates.IsEmpty())
+	{
+		return;
+	}
+
+	EntityQuery.ForEachEntityChunk(Context, [this, World, CurrentTime, &ShotCandidates](FMassExecutionContext& Context)
+	{
+		const auto Transforms = Context.GetFragmentView<FTransformFragment>();
+		const auto Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
+		const auto Timings = Context.GetFragmentView<FASMassMonsterAttackTimingFragment>();
+		const auto RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
+		const auto RangedRuntimes = Context.GetMutableFragmentView<FASMassMonsterRangedRuntimeFragment>();
+		const auto PresentationActors = Context.GetMutableFragmentView<FMassActorFragment>();
+		const auto& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
+		const auto& Ranged = Context.GetConstSharedFragment<FASMassMonsterRangedConfigFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
+			if (Combat.AttackState != EASMassMonsterAttackState::Windup)
+			{
+				continue;
+			}
+			FASMassMonsterRangedRuntimeFragment& Runtime = RangedRuntimes[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+			const FAttackCandidate* Candidate = ShotCandidates.Find(Runtime.Target);
+			if (!Candidate || Candidate->Entity != Entity)
 			{
 				continue;
 			}
 
 			Combat.AttackState = EASMassMonsterAttackState::Recovering;
 			Combat.PhaseEndTimeSeconds = CurrentTime + Ranged.Recovery;
-			Combat.NextAttackTimeSeconds = CurrentTime + Config.AttackCooldown;
+			const float Cooldown = !Timings.IsEmpty()
+				? ASMassMonsterAttackTiming::GetCooldown(Entity, Combat.AttackSequence, Config.AttackCooldown, Config.AttackCooldownVariance)
+				: Config.AttackCooldown;
+			Combat.NextAttackTimeSeconds = CurrentTime + Cooldown;
 
+			const FTransform& Transform = Transforms[EntityIt].GetTransform();
 			const FVector SpawnLocation = Ranged.GetMuzzleLocation(Transform);
 			const FVector Direction = Runtime.LockedDirection;
+			const FASTargetHandle ShotTarget = Runtime.Target;
+			Runtime = FASMassMonsterRangedRuntimeFragment{};
 			const FTransform SpawnTransform(Direction.Rotation(), SpawnLocation);
 			UClass* ProjectileClass = Config.RangedProjectileClass
 				? Config.RangedProjectileClass.Get()
@@ -165,10 +322,9 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 			ImpactContext.HitLocation = SpawnLocation;
 			ImpactContext.HitDirection = Direction;
 			ImpactContext.Element = Config.Element;
-			const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
-				Context, Context.GetEntity(EntityIt), CurrentTime);
+			const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(Context, Entity, CurrentTime);
 			const float Damage = (RuntimeStats[EntityIt].AttackPower * Ranged.AttackPowerScale + Ranged.BaseDamage) * DealtMultiplier;
-			Projectile->InitializeProjectile(Damage, EntityLocation, Direction,
+			Projectile->InitializeProjectile(Damage, Transform.GetLocation(), Direction,
 				Config.RangedProjectileSpeed, Config.RangedProjectileMaxRange, ImpactContext);
 			UNiagaraComponent* ChargeVFX = nullptr;
 			if (Ranged.ProjectileVFX && !PresentationActors.IsEmpty())
@@ -180,6 +336,8 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 			}
 			Projectile->InitializeRangedPattern(Ranged, ChargeVFX);
 			Projectile->FinishSpawning(SpawnTransform);
+			TargetShotWindows.FindChecked(ShotTarget).Shots.Record(CurrentTime,
+				GetIrregularShotGap(Entity, Combat.AttackSequence));
 		}
 	});
 }

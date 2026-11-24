@@ -1,5 +1,7 @@
 #include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
 #include "Engine/World.h"
 #include "MassCommonFragments.h"
 #include "MassEntityManager.h"
@@ -24,6 +26,68 @@ void UASMassMonsterTargetQuerySubsystem::Initialize(FSubsystemCollectionBase& Co
 	Super::Initialize(Collection);
 	Collection.InitializeDependency<UMassEntitySubsystem>();
 	EntitySubsystem = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+}
+
+void UASMassMonsterTargetQuerySubsystem::SetBodySnapshot(TArray<ASMassMonsterBodyCollision::FBody>&& Bodies)
+{
+	check(IsInGameThread());
+	BodySnapshot = MoveTemp(Bodies);
+}
+
+void UASMassMonsterTargetQuerySubsystem::ForEachVisibleMonsterTypeInRange(const FVector& Origin,
+	const float Radius, TFunctionRef<void(const UDataAsset&)> Visitor) const
+{
+	if (!EntitySubsystem) return;
+	FMassEntityManager& Manager = EntitySubsystem->GetMutableEntityManager();
+	if (Manager.IsProcessing()) return;
+
+	FMassEntityQuery Query(Manager.AsShared());
+	Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	Query.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
+	Query.AddRequirement<FASMassMonsterFogVisibilityFragment>(EMassFragmentAccess::ReadOnly);
+	Query.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
+	if (GetWorld()->GetNetMode() == NM_Client)
+		Query.AddTagRequirement<FASMassMonsterClientReplicaTag>(EMassFragmentPresence::All);
+
+	TSet<const UDataAsset*> Found;
+	const double RadiusSquared = FMath::Square(static_cast<double>(Radius));
+	FMassExecutionContext Context(Manager, 0.0f, false);
+	Query.ForEachEntityChunk(Context, [&](FMassExecutionContext& Chunk)
+	{
+		const auto& Config = Chunk.GetConstSharedFragment<FASMassMonsterConfigFragment>();
+		const UDataAsset* Definition = Config.SourceMonsterDefinition.Get();
+		if (!Definition) Definition = Config.StatDefinition.Get();
+		if (!Definition || Found.Contains(Definition)) return;
+
+		const auto Transforms = Chunk.GetFragmentView<FTransformFragment>();
+		const auto Health = Chunk.GetFragmentView<FASMassMonsterHealthFragment>();
+		const auto Fog = Chunk.GetFragmentView<FASMassMonsterFogVisibilityFragment>();
+		for (auto Entity = Chunk.CreateEntityIterator(); Entity; ++Entity)
+		{
+			if (Health[Entity].CurrentHealth > 0.0f && Fog[Entity].bInitialized && Fog[Entity].bVisibleToLocalTeam
+				&& FVector::DistSquared(Origin, Transforms[Entity].GetTransform().GetLocation()) <= RadiusSquared)
+			{
+				Found.Add(Definition);
+				break;
+			}
+		}
+	});
+	for (const UDataAsset* Definition : Found) Visitor(*Definition);
+}
+
+bool UASMassMonsterTargetQuerySubsystem::FindBodyContact(const ASMassMonsterBodyCollision::FBody& Mover,
+	const FVector& Delta, double& InOutTime, FVector& OutNormal) const
+{
+	check(IsInGameThread());
+	bool bHit = false;
+	for (const ASMassMonsterBodyCollision::FBody& Body : BodySnapshot)
+	{
+		if (ASMassMonsterBodyCollision::FindContact(Mover, Delta, Body, InOutTime, OutNormal))
+		{
+			bHit = true;
+		}
+	}
+	return bHit;
 }
 
 bool UASMassMonsterTargetQuerySubsystem::FindBestAliveMonsterTarget(

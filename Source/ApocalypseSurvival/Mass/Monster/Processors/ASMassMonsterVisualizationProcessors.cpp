@@ -16,6 +16,7 @@
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterFogMaterialSubsystem.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterPresentationSettingsSubsystem.h"
 #include "MassExecutionContext.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -178,7 +179,8 @@ void UASMassMonsterVisualizationProcessor::Execute(
 	UWorld* World = GetWorld();
 	const UASVisionWorldSubsystem* VisionSubsystem = UASVisionWorldSubsystem::Get(World);
 	const AASFogOfWarManager* FogManager = VisionSubsystem ? VisionSubsystem->GetFogOfWarManager() : nullptr;
-	if (World && World->GetNetMode() != NM_DedicatedServer)
+	const bool bHasLocalRendering = World && World->GetNetMode() != NM_DedicatedServer;
+	if (bHasLocalRendering)
 	{
 		if (UASMassMonsterFogMaterialSubsystem* FogMaterials =
 			World->GetSubsystem<UASMassMonsterFogMaterialSubsystem>())
@@ -186,21 +188,17 @@ void UASMassMonsterVisualizationProcessor::Execute(
 			FogMaterials->Refresh(FogManager);
 		}
 	}
-	const bool bUseFogCulling = World && World->GetNetMode() != NM_DedicatedServer
-		&& HasLocalPlayer(World) && FogManager && FogManager->HasLocalVisionMask();
-
-	if (!bUseFogCulling)
+	if (!bHasLocalRendering || !FogManager)
 	{
-		// 안개가 없는 맵에서는 항상 표시한다. 안개는 있지만 첫 시야 마스크가 아직 없으면 위치 노출을 막기 위해 숨긴다.
-		const bool bVisibleWithoutMask = FogManager == nullptr;
-		FogVisibilityQuery.ForEachEntityChunk(Context, [bVisibleWithoutMask](FMassExecutionContext& QueryContext)
+		const bool bVisibleWithoutFog = FogManager == nullptr;
+		FogVisibilityQuery.ForEachEntityChunk(Context, [bVisibleWithoutFog](FMassExecutionContext& QueryContext)
 		{
 			for (FASMassMonsterFogVisibilityFragment& FogState :
 				QueryContext.GetMutableFragmentView<FASMassMonsterFogVisibilityFragment>())
 			{
 				FogState.bInitialized = true;
-				FogState.bVisibleToLocalTeam = bVisibleWithoutMask;
-				FogState.bRetainedInFogBuffer = bVisibleWithoutMask;
+				FogState.bVisibleToLocalTeam = bVisibleWithoutFog;
+				FogState.bRetainedInFogBuffer = bVisibleWithoutFog;
 				FogState.SecondsOutsideFogBuffer = 0.0f;
 			}
 		});
@@ -208,12 +206,18 @@ void UASMassMonsterVisualizationProcessor::Execute(
 		return;
 	}
 
+	const bool bHasLocalVisionMask = HasLocalPlayer(World) && FogManager->HasLocalVisionMask();
+	const UASMassMonsterPresentationSettingsSubsystem* PresentationSettings =
+		UASMassMonsterPresentationSettingsSubsystem::GetForWorld(World);
+	const bool bCanRetainHiddenRepresentation =
+		PresentationSettings && !PresentationSettings->IsMassMonsterShadowsEnabled();
 	const double Now = World->GetTimeSeconds();
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	const float CullDelaySeconds = FogManager->GetVisionDefinition()
 		? FogManager->GetVisionDefinition()->Settings.MassVisibilityCullDelaySeconds
 		: 0.2f;
-	FogVisibilityQuery.ForEachEntityChunk(Context, [FogManager, Now, DeltaTime, CullDelaySeconds](FMassExecutionContext& QueryContext)
+	FogVisibilityQuery.ForEachEntityChunk(Context,
+		[FogManager, bHasLocalVisionMask, bCanRetainHiddenRepresentation, Now, DeltaTime, CullDelaySeconds](FMassExecutionContext& QueryContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = QueryContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FASMassMonsterCombatFragment> Combats =
@@ -230,7 +234,7 @@ void UASMassMonsterVisualizationProcessor::Execute(
 		{
 			FASMassMonsterFogVisibilityFragment& FogState = FogVisibility[EntityIt];
 			const FVector Location = Transforms[EntityIt].GetTransform().GetLocation();
-			const bool bVisibleByTerrain = FogManager->IsLocationVisibleLocally(Location);
+			const bool bVisibleByTerrain = bHasLocalVisionMask && FogManager->IsLocationVisibleLocally(Location);
 			const bool bCombatRevealed = bIsReplica
 				? FogState.bCombatRevealed
 				: (!Combats.IsEmpty() && !Healths.IsEmpty()
@@ -238,7 +242,6 @@ void UASMassMonsterVisualizationProcessor::Execute(
 						|| Now < Healths[EntityIt].PlayerDamageRevealEndTimeSeconds));
 			const bool bInLocalTeamVision = bVisibleByTerrain
 				&& (bCombatRevealed || !FogManager->IsLocationConcealedByBushLocally(Location));
-			const bool bInFogBuffer = FogManager->IsLocationInLocalVisionBuffer(Location);
 
 			if (bInLocalTeamVision)
 			{
@@ -247,15 +250,16 @@ void UASMassMonsterVisualizationProcessor::Execute(
 				FogState.bRetainedInFogBuffer = true;
 				FogState.SecondsOutsideFogBuffer = 0.0f;
 			}
-			else if (bVisibleByTerrain)
+			else if (!bHasLocalVisionMask || !bCanRetainHiddenRepresentation || bVisibleByTerrain)
 			{
-				// 안개 재질은 수풀을 판별하지 못하므로 ISM을 즉시 제거한다.
+				// 시야 마스크가 없거나 수풀에 가려진 몬스터는 즉시 제거한다.
+				// 그림자가 켜져 있으면 머티리얼로 숨겨도 그림자가 남을 수 있어 인스턴스도 제거한다.
 				FogState.bInitialized = true;
 				FogState.bVisibleToLocalTeam = false;
 				FogState.bRetainedInFogBuffer = false;
 				FogState.SecondsOutsideFogBuffer = CullDelaySeconds;
 			}
-			else if (bInFogBuffer)
+			else if (FogManager->IsLocationInLocalVisionBuffer(Location))
 			{
 				// Buffer 안에서는 ISM을 유지하지만 적 위치가 노출되지 않도록 즉시 숨긴다.
 				FogState.bInitialized = true;

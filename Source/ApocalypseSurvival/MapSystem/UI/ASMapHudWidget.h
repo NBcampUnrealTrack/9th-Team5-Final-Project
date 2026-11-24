@@ -4,8 +4,10 @@
 #include "Blueprint/UserWidget.h"
 #include "ASMapHudWidget.generated.h"
 
+class UASZoneEffectHudWidget;
+
 /**
- * 팀 HUD(WBP_GameHUD)에 배치하는 미니맵·구역 HUD 묶음. 구역이 없는 레벨에서는 접힌다.
+ * 팀 HUD(WBP_GameHUD)에 배치하는 미니맵·구역 효과 HUD 묶음. 구역이 없는 레벨에서는 접힌다.
  * 확장 맵은 화면 중앙의 별도 레이어로 띄운다.
  */
 UCLASS(Blueprintable, meta = (DisplayName = "AS Map HUD"))
@@ -17,8 +19,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
 	TSoftClassPtr<UUserWidget> MinimapWidgetClass;
 
+	/** 미니맵의 가로·세로 크기(정사각형). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map", meta = (ClampMin = "64.0"))
+	float MinimapSize = 360.0f;
+
+	/** 미니맵 아래에 현재 적용 중인 구역 효과를 보여 준다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
-	TSoftClassPtr<UUserWidget> ZoneHudWidgetClass;
+	bool bShowZoneEffects = true;
+
+	/** 미니맵 아래에 표시할 구역 효과 HUD 클래스. 비워 두면 네이티브 클래스를 사용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
+	TSoftClassPtr<UASZoneEffectHudWidget> ZoneHudWidgetClass{FSoftObjectPath(
+		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_ZoneHud.WBP_ZoneHud_C"))};
 
 	/** 화면 중앙 레이어에 띄우는 확장 맵. 팀 HUD 인스턴스에서 지정한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")

@@ -111,7 +111,7 @@ bool UASBossSpiderWebTrapAbility::ResolveWebTrapConfig(FASBossSpiderWebTrapConfi
         return false;
     }
 
-    for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+    for (const FGameplayTag& PatternId : CurrentSpec->GetDynamicSpecSourceTags())
     {
         FASMonsterPatternEntry Pattern;
         if (Definition->PatternSet->ResolvePatternConfig(PatternId, Pattern))

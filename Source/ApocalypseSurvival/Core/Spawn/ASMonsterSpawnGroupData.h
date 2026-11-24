@@ -35,6 +35,12 @@ struct FASMonsterSpawnGroupUnitEntry
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Monster Spawn Group")
 	TArray<FVector> LocalOffsets;
+
+	FSoftObjectPath GetSpawnAssetPath() const
+	{
+		return SpawnBackend == EASMonsterSpawnBackend::Mass
+			? MassEntityConfig.ToSoftObjectPath() : MonsterClass.ToSoftObjectPath();
+	}
 };
 
 /**
