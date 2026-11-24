@@ -348,6 +348,10 @@ private:
 	/** 클릭한 지점이 내비메시에서 이만큼 떨어져 있어도 근처 지점을 찾아 걸어간다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	FVector NavProjectExtent = FVector(400.0f, 400.0f, 500.0f);
+	
+	/** 캐릭터에서 이 거리 안을 찍으면 이동하지 않고 그 방향으로 몸만 돌린다. 짧은 이동이 미끄러져 보이는 것을 막는다 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0.0", Units = "cm"))
+	float MinMoveDistance = 80.0f;
 
 	double LastMoveRequestTime = 0.0;
 	bool bInteractionClickHeld = false;

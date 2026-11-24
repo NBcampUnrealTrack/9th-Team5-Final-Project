@@ -1061,6 +1061,25 @@ void AASPlayerController::RequestMoveTo(const FVector& Destination)
 	{
 		return;
 	}
+	
+	// 발밑 근처를 찍으면 걷지 않고 그쪽으로 몸만 돌린다.
+	const FVector ToDestination = NavLocation.Location - GetPawn()->GetActorLocation();
+	if (ToDestination.SizeSquared2D() < FMath::Square(MinMoveDistance))
+	{
+		StopMovement();
+		AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
+		if (PlayerCharacter && !ToDestination.GetSafeNormal2D().IsNearlyZero())
+		{
+			const float TargetYaw = ToDestination.Rotation().Yaw;
+			PlayerCharacter->TurnToYaw(TargetYaw);
+			if (!HasAuthority())
+			{
+				PlayerCharacter->ServerTurnToYaw(TargetYaw);
+			}
+		}
+		LastMoveRequestTime = GetWorld()->GetTimeSeconds();
+		return;
+	}
 
 	UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, NavLocation.Location);
 	LastMoveRequestTime = GetWorld()->GetTimeSeconds();

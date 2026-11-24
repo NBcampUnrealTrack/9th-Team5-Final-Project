@@ -70,6 +70,11 @@ void AASPlayerCharacter::TurnToYaw(const float TargetYaw)
 	SetActorTickEnabled(true);
 }
 
+void AASPlayerCharacter::ServerTurnToYaw_Implementation(const float TargetYaw)
+{
+	TurnToYaw(TargetYaw);
+}
+
 void AASPlayerCharacter::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
