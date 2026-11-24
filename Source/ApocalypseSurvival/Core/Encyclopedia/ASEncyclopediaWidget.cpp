@@ -31,13 +31,17 @@ void UASEncyclopediaEntryWidget::NativeOnInitialized()
 	EntryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ClickEntry);
 }
 
-void UASEncyclopediaEntryWidget::SetEntry(const FASEncyclopediaEntry& Entry)
+void UASEncyclopediaEntryWidget::SetEntry(const FASEncyclopediaEntry& Entry, const FLinearColor* RarityTextColor)
 {
 	EntryId = Entry.Id;
 	EntryName->SetText(Entry.Name);
-	EntryButton->SetToolTipText(Entry.Name);
 	EntryCategory->SetText(Entry.Category);
 	EntryStatus->SetText(Entry.Status);
+	if (RarityTextColor)
+	{
+		EntryName->SetColorAndOpacity(FSlateColor(*RarityTextColor));
+		EntryStatus->SetColorAndOpacity(FSlateColor(*RarityTextColor));
+	}
 	EntryStatus->SetVisibility(Entry.Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const float Opacity = Entry.bLocked ? LockedContentOpacity : 1.0f;
 	EntryName->SetRenderOpacity(Opacity);
@@ -54,6 +58,13 @@ void UASEncyclopediaEntryWidget::SetSelected(FName SelectedId)
 void UASEncyclopediaEntryWidget::ClickEntry()
 {
 	OnEntryClicked.Broadcast(EntryId);
+}
+
+void UASEncyclopediaWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	DefaultDetailNameColor = DetailName->GetColorAndOpacity();
+	DefaultDetailStatusColor = DetailStatus->GetColorAndOpacity();
 }
 
 void UASEncyclopediaWidget::NativeConstruct()
@@ -172,7 +183,7 @@ void UASEncyclopediaWidget::RenderEntries()
 	{
 		auto* Tile = CreateWidget<UASEncyclopediaEntryWidget>(GetOwningPlayer(), TileClass);
 		if (!Tile) continue;
-		Tile->SetEntry(Entry);
+		Tile->SetEntry(Entry, GetRarityTextColor(Entry));
 		Tile->OnEntryClicked.AddUObject(ViewModel, &UASEncyclopediaViewModel::SelectEntry);
 		EntryGrid->AddChildToWrapBox(Tile);
 	}
@@ -192,6 +203,9 @@ void UASEncyclopediaWidget::RenderSelection()
 	DetailName->SetText(Entry.Name);
 	DetailCategory->SetText(Entry.Category);
 	DetailStatus->SetText(Entry.Status);
+	const FLinearColor* RarityTextColor = GetRarityTextColor(Entry);
+	DetailName->SetColorAndOpacity(RarityTextColor ? FSlateColor(*RarityTextColor) : DefaultDetailNameColor);
+	DetailStatus->SetColorAndOpacity(RarityTextColor ? FSlateColor(*RarityTextColor) : DefaultDetailStatusColor);
 	DetailStatus->SetVisibility(Entry.Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	DetailDescription->SetText(Entry.Description);
 	DetailDescription->SetVisibility(Entry.Description.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -208,4 +222,11 @@ void UASEncyclopediaWidget::RenderSelection()
 		MonsterPortraitFrame->SetVisibility(ESlateVisibility::Collapsed);
 		RenderIcon(*DetailIcon, *DetailIconFrame, Entry.Icon);
 	}
+}
+
+const FLinearColor* UASEncyclopediaWidget::GetRarityTextColor(const FASEncyclopediaEntry& Entry) const
+{
+	return ViewModel->ActiveTab == EASEncyclopediaTab::Items && !Entry.Id.IsNone()
+		? ItemRarityTextColors.Find(Entry.Rarity)
+		: nullptr;
 }

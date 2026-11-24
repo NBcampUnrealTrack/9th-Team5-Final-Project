@@ -38,9 +38,14 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
+#include "InputKeyEventArgs.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/Loot/ASDroppedItem.h"
 #include "Slate/SGameLayerManager.h"
+#include "TimerManager.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASUIManagerLifecycleTest,
 	"ApocalypseSurvival.UI.Manager.ModalLifecycle",
@@ -280,6 +285,111 @@ bool FASDeveloperModeMenuTest::RunTest(const FString& Parameters)
 	World->DestroyWorld(false);
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASDroppedItemNameTest, "ApocalypseSurvival.UI.DroppedItemName",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASDroppedItemNameTest::RunTest(const FString& Parameters)
+{
+	UGameInstance* Instance = NewObject<UGameInstance>(GEngine);
+	Instance->InitializeStandalone(FName(TEXT("DroppedItemNameTest")));
+	UWorld* World = Instance->GetWorld();
+	World->InitializeActorsForPlay(FURL());
+	auto* Viewport = NewObject<UGameViewportClient>(GEngine);
+	Instance->GetWorldContext()->GameViewport = Viewport;
+	Viewport->Init(*Instance->GetWorldContext(), Instance, false);
+	ON_SCOPE_EXIT
+	{
+		Instance->Shutdown();
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+	};
+
+	FString Error;
+	ULocalPlayer* Local = Instance->CreateLocalPlayer(0, Error, false);
+	UClass* ControllerClass = LoadClass<AASPlayerController>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Core/Framework/BP_PlayerController.BP_PlayerController_C"));
+	if (!TestNotNull(TEXT("Local player"), Local) || !TestNotNull(TEXT("Controller class"), ControllerClass)) return false;
+	auto* Player = World->SpawnActor<AASPlayerController>(ControllerClass);
+	if (!TestNotNull(TEXT("Local player controller"), Player)) return false;
+	Player->SetPlayer(Local);
+	if (!TestNotNull(TEXT("Player input"), Player->PlayerInput.Get())) return false;
+	auto* Interaction = Player->GetItemInteractionComponent();
+	TestFalse(TEXT("Always-show starts disabled"), Interaction->AreDroppedItemNamesVisible());
+
+	AASDroppedItem* Drop = World->SpawnActor<AASDroppedItem>();
+	if (!TestNotNull(TEXT("Spawned dropped item"), Drop)) return false;
+	Drop->DispatchBeginPlay();
+	auto* Component = Drop->FindComponentByClass<UASDroppedItemNameComponent>();
+	auto* Label = Component ? Cast<UASDroppedItemNameWidget>(Component->GetUserWidgetObject()) : nullptr;
+	if (!TestNotNull(TEXT("The drop creates its authored nameplate"), Label)) return false;
+	TestNotNull(TEXT("The nameplate is a Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(Label->GetClass()));
+	TestEqual(TEXT("An empty drop starts hidden"), Label->GetVisibility(), ESlateVisibility::Collapsed);
+
+	const auto* Name = Cast<UTextBlock>(Label->GetWidgetFromName(TEXT("ItemName")));
+	if (!TestNotNull(TEXT("The nameplate has an authored text control"), Name)) return false;
+	auto* Item = NewObject<UASItemDefinition>();
+	Item->ItemId = TEXT("DroppedNameTestItem");
+	Item->DisplayName = FText::FromString(TEXT("Test item"));
+	Item->ItemType = EASItemType::CraftingMaterial;
+	Item->MaxStackSize = 10;
+	TestEqual(TEXT("Grant a stack to the drop"), Drop->GetLootInventory()->AddItem(Item, 2), 2);
+	TestEqual(TEXT("The label preserves stacked quantities"), Name->GetText().ToString(), FString(TEXT("Test item x2")));
+	TestEqual(TEXT("The label is visible once populated"), Label->GetVisibility(), ESlateVisibility::Visible);
+	TestTrue(TEXT("Uncommon names remain white"), Name->GetColorAndOpacity().GetSpecifiedColor() == FLinearColor::White);
+
+	TArray<FLinearColor> Colors;
+	for (const EASLootRarity Rarity : {EASLootRarity::Rare, EASLootRarity::Epic, EASLootRarity::Legendary})
+	{
+		Item->Rarity = Rarity;
+		Drop->GetLootInventory()->AddItem(Item);
+		const FLinearColor Color = Name->GetColorAndOpacity().GetSpecifiedColor();
+		Colors.AddUnique(Color);
+		TestTrue(TEXT("The nameplate uses a lighter color than the original rarity accent"),
+			Color.GetLuminance() > GetLootRarityColor(Rarity).GetLuminance());
+	}
+	TestEqual(TEXT("Each colored rarity has distinct text"), Colors.Num(), 3);
+
+	uint64 TestFrame = GFrameCounter;
+	const auto AdvanceTimers = [World, &TestFrame](float DeltaTime)
+	{
+		TGuardValue<uint64> Frame(GFrameCounter, ++TestFrame);
+		World->GetTimerManager().Tick(DeltaTime);
+	};
+	AdvanceTimers(0.0f);
+	AdvanceTimers(2.99f);
+	TestEqual(TEXT("The nameplate is visible just before three seconds"), Label->GetVisibility(), ESlateVisibility::Visible);
+	Drop->GetLootInventory()->AddItem(Item);
+	AdvanceTimers(0.02f);
+	TestEqual(TEXT("The nameplate hides after three seconds even if its stack changed"),
+		Label->GetVisibility(), ESlateVisibility::Collapsed);
+
+	const auto SetAlt = [Player, Interaction](const FKey& Key, bool bDown)
+	{
+		FInputKeyEventArgs Input;
+		Input.Key = Key;
+		Input.Event = bDown ? IE_Pressed : IE_Released;
+		Input.AmountDepressed = bDown ? 1.0f : 0.0f;
+		static_cast<APlayerController*>(Player)->InputKey(Input);
+		Player->PlayerInput->ProcessInputStack({}, 0.016f, false);
+		static_cast<UActorComponent*>(Interaction)->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	};
+	SetAlt(EKeys::LeftAlt, true);
+	TestEqual(TEXT("Holding Alt reveals an expired nameplate"), Label->GetVisibility(), ESlateVisibility::Visible);
+	SetAlt(EKeys::LeftAlt, false);
+	TestEqual(TEXT("Releasing Alt hides an expired nameplate"), Label->GetVisibility(), ESlateVisibility::Collapsed);
+	Interaction->ToggleDroppedItemNames();
+	TestEqual(TEXT("Always-show reveals expired nameplates"), Label->GetVisibility(), ESlateVisibility::Visible);
+	SetAlt(EKeys::RightAlt, true);
+	SetAlt(EKeys::RightAlt, false);
+	TestEqual(TEXT("Releasing Alt keeps always-show active"), Label->GetVisibility(), ESlateVisibility::Visible);
+	SetAlt(EKeys::RightAlt, true);
+	Interaction->ToggleDroppedItemNames();
+	TestEqual(TEXT("Turning off always-show keeps a held Alt reveal active"), Label->GetVisibility(), ESlateVisibility::Visible);
+	SetAlt(EKeys::RightAlt, false);
+	TestEqual(TEXT("Releasing Alt ends the last reveal"), Label->GetVisibility(), ESlateVisibility::Collapsed);
+	return true;
+}
+
 #endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMatchmakingBrowserTest,

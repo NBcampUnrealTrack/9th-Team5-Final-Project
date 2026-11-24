@@ -139,13 +139,31 @@ bool FASEncyclopediaInteractionTest::RunTest(const FString& Parameters)
 		const double TileStride = TileSize->GetWidthOverride() + Grid->GetInnerSlotPadding().X;
 		TestEqual(TEXT("The authored grid fits four columns"),
 			FMath::FloorToInt32((Grid->GetWrapSize() + Grid->GetInnerSlotPadding().X) / TileStride), 4);
-		CastChecked<UButton>(Tile->GetWidgetFromName(TEXT("EntryButton")))->OnClicked.Broadcast();
+		auto* TileButton = CastChecked<UButton>(Tile->GetWidgetFromName(TEXT("EntryButton")));
+		TestTrue(TEXT("An encyclopedia tile has no hover tooltip"),
+			TileButton->GetToolTipText().IsEmpty() && !TileButton->GetToolTip());
+		TileButton->OnClicked.Broadcast();
 		TestEqual(TEXT("Clicking a tile opens details"), Details->GetVisibility(), ESlateVisibility::Visible);
 		const auto* TileName = CastChecked<UTextBlock>(Tile->GetWidgetFromName(TEXT("EntryName")));
 		TestTrue(TEXT("Details belong to the clicked tile"), DetailName->GetText().EqualTo(TileName->GetText()));
 	}
 	Filter->OnSelectionChanged.Broadcast(Filter->GetOptionAtIndex(1), ESelectInfo::OnMouseClick);
 	TestTrue(TEXT("The bag filter leaves a populated subset"), Grid->GetChildrenCount() > 0 && Grid->GetChildrenCount() < ItemCount);
+	TArray<FLinearColor> BagRarityColors;
+	const auto* DetailStatus = CastChecked<UTextBlock>(Screen->GetWidgetFromName(TEXT("DetailStatus")));
+	for (UWidget* Child : Grid->GetAllChildren())
+	{
+		const auto* Tile = CastChecked<UUserWidget>(Child);
+		const auto* TileName = CastChecked<UTextBlock>(Tile->GetWidgetFromName(TEXT("EntryName")));
+		const auto* TileStatus = CastChecked<UTextBlock>(Tile->GetWidgetFromName(TEXT("EntryStatus")));
+		const FSlateColor Color = TileName->GetColorAndOpacity();
+		BagRarityColors.AddUnique(Color.GetSpecifiedColor());
+		TestTrue(TEXT("The tile's name and rarity use the same color"), TileStatus->GetColorAndOpacity() == Color);
+		CastChecked<UButton>(Tile->GetWidgetFromName(TEXT("EntryButton")))->OnClicked.Broadcast();
+		TestTrue(TEXT("Details use the same rarity color as the selected tile"),
+			DetailName->GetColorAndOpacity() == Color && DetailStatus->GetColorAndOpacity() == Color);
+	}
+	TestEqual(TEXT("The four bag rarities have distinct text colors"), BagRarityColors.Num(), 4);
 
 	Click(TEXT("ModulesButton"));
 	TestTrue(TEXT("Module tab uses the balance table"), Grid->GetChildrenCount() > 0);
