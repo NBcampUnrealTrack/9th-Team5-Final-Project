@@ -5,6 +5,7 @@
 
 class APlayerController;
 class APawn;
+class UTexture2D;
 
 UENUM(BlueprintType)
 enum class EASQuestJournalTab : uint8
@@ -29,8 +30,12 @@ struct FASQuestItemPresentation
 	GENERATED_BODY()
 	UPROPERTY(BlueprintReadOnly) FText Name;
 	UPROPERTY(BlueprintReadOnly) FText Acquisition;
+	UPROPERTY(BlueprintReadOnly) TSoftObjectPtr<UTexture2D> Icon;
 	UPROPERTY(BlueprintReadOnly) bool bAcquired = false;
-	bool operator==(const FASQuestItemPresentation& Other) const { return Name.EqualTo(Other.Name) && Acquisition.EqualTo(Other.Acquisition) && bAcquired == Other.bAcquired; }
+	bool operator==(const FASQuestItemPresentation& Other) const
+	{
+		return Name.EqualTo(Other.Name) && Acquisition.EqualTo(Other.Acquisition) && Icon == Other.Icon && bAcquired == Other.bAcquired;
+	}
 };
 
 USTRUCT(BlueprintType)

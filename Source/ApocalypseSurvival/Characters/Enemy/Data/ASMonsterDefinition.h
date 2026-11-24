@@ -16,6 +16,7 @@ class UASMonsterHealthBarWidget;
 class UASMonsterPatternSet;
 class UASMonsterStatDefinition;
 class UStateTree;
+class UTexture2D;
 
 /** 장판(Telegraph) 인디케이터의 모양 종류. */
 UENUM(BlueprintType)
@@ -136,6 +137,12 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster")
     FText DisplayName;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI|Encyclopedia", meta = (MultiLine = true))
+    FText EncyclopediaDescription;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI|Encyclopedia")
+    TSoftObjectPtr<UTexture2D> EncyclopediaIcon;
 
     /** 플레이어가 이 몬스터를 처치했을 때 지급할 기본 경험치. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rewards", meta = (ClampMin = "0"))

@@ -88,6 +88,7 @@ void UASQuestInventoryViewModel::Refresh()
 			if (Item.QuestId != Quest.QuestId || !Item.ItemDefinition) continue;
 			FASQuestItemPresentation& Evidence = Entry.Items.AddDefaulted_GetRef();
 			Evidence.Name = Item.ItemDefinition->DisplayName; Evidence.bAcquired = Item.Quantity > 0;
+			Evidence.Icon = Item.ItemDefinition->Icon;
 			Evidence.Acquisition = FText::Format(NSLOCTEXT("QuestUI", "ItemCount", "{0} / {1}  ·  {2}"), FText::AsNumber(Item.Quantity), FText::AsNumber(Item.RequiredCount),
 				Evidence.bAcquired ? NSLOCTEXT("QuestUI", "Acquired", "확보") : NSLOCTEXT("QuestUI", "Missing", "미확보"));
 		}
