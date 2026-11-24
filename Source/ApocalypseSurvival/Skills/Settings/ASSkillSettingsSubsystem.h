@@ -2,9 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
+#include "Templates/SharedPointer.h"
 #include "ASSkillSettingsSubsystem.generated.h"
 
 class APlayerController;
+class FASSkillPreloadRequest;
+class UASLoadingFlowSubsystem;
 
 //스킬 시전 방식 (롤과 같은 3가지)
 UENUM(BlueprintType)
@@ -29,6 +32,7 @@ class APOCALYPSESURVIVAL_API UASSkillSettingsSubsystem : public ULocalPlayerSubs
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	//사거리 밖을 지정했을 때 걸어가서 시전하는지 (false = 사거리 끝에 시전)
 	UFUNCTION(BlueprintPure, Category = "AS|Skill|Settings")
@@ -58,6 +62,15 @@ public:
 
 private:
 	void SaveSettings() const;
+
+	//로딩 화면 시작 신호. 준비 중에 스킬 프리로드를 로딩 작업으로 등록
+	UFUNCTION()
+	void HandleLoadingStarted();
+
+	UASLoadingFlowSubsystem* GetLoadingFlow() const;
+
+	//스킬 에셋 프리로드. 이 서브시스템은 맵 이동에도 유지되므로 로드한 에셋을 게임 내내 들고 있음
+	TSharedPtr<FASSkillPreloadRequest> SkillPreload;
 
 	bool bWalkToCastWhenOutOfRange = true;
 
