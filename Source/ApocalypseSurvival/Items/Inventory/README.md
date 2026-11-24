@@ -11,6 +11,8 @@
 
 입력 액션은 `/Game/ApocalypseSurvival/Core/Input/Actions`의 `IA_ToggleInventory`, `IA_ToggleItemNames`(기본 `Z`), `IA_QuickSlot01`–`IA_QuickSlot10`이다. `IMC_Default`에서 키를 매핑하고 `BP_PlayerController`의 Input → Inventory에서 액션을 지정한다. Quick Slot Actions 배열은 슬롯 0–9 순서다. 게임 내 키 설정의 변경·초기화는 기존 로컬 설정 저장을 사용하며, 퀵슬롯의 키 표시도 ViewModel을 통해 갱신한다. 창을 닫는 키 역시 변경된 인벤토리 매핑을 따른다.
 
+드롭 아이템 이름표는 떨어진 직후 3초 동안 표시된다. 이후에는 `Alt`를 누르는 동안 표시되며, 이름 항상 표시(기본 `Z`)를 켜면 키를 떼어도 표시된다.
+
 ## 조작
 
 - 클릭: 아이템 사용 또는 장착. 장착 중인 가방을 클릭하면 해제를 요청한다.

@@ -421,6 +421,9 @@ FActiveGameplayEffectHandle UASZoneEffectComponent::ApplyEffect(UAbilitySystemCo
 		return FActiveGameplayEffectHandle();
 	}
 	// 지속 정책과 그룹의 SetByCaller 규칙은 시작할 때 ValidateDefinition이 검사한다.
+	// 주기 효과의 행 값은 초당 값이다. 한 번 실행할 때마다 주기만큼 나눠 적용한다.
+	const float Period = Spec.Data->GetPeriod();
+	const float PerExecutionScale = Period > 0.0f ? Period : 1.0f;
 	for (const FASZoneEffectRow* Row : Rows)
 	{
 		if (!Row->DataTag.IsValid())
@@ -432,7 +435,7 @@ FActiveGameplayEffectHandle UASZoneEffectComponent::ApplyEffect(UAbilitySystemCo
 		{
 			return FActiveGameplayEffectHandle();
 		}
-		Spec.Data->SetSetByCallerMagnitude(Row->DataTag, Value);
+		Spec.Data->SetSetByCallerMagnitude(Row->DataTag, Value * PerExecutionScale);
 	}
 	return ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
 }

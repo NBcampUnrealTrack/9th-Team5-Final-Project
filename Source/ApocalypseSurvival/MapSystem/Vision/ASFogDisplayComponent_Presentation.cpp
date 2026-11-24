@@ -3,6 +3,8 @@
 // UASFogDisplayComponent 구현: 로컬 표시 확정과 A 채널 페이드, 텍스처 업로드, 월드 안개 머티리얼과 포스트 프로세스.
 
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -11,6 +13,7 @@
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -325,9 +328,20 @@ float UASFogDisplayComponent::GetStormFogTarget() const
 		return 0.0f;
 	}
 
-	// HUD와 같은 구역 판정을 사용하되 틱에서 표시 이름과 색상은 조회하지 않는다.
+	// 화면이 보고 있는 지점의 구역을 쓴다. 확장 맵으로 시점을 옮기면 그곳의 모래폭풍을 따른다.
+	const APlayerController* Controller = World->GetFirstPlayerController();
+	const AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
 	const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
-	const FName ZoneId = ViewPawn ? UASMapFunctionLibrary::FindZoneIdAtLocation(this, ViewPawn->GetActorLocation()) : NAME_None;
+	TOptional<FVector> ViewLocation;
+	if (Camera)
+	{
+		ViewLocation = Camera->GetFocusLocation();
+	}
+	else if (ViewPawn)
+	{
+		ViewLocation = ViewPawn->GetActorLocation();
+	}
+	const FName ZoneId = ViewLocation.IsSet() ? UASMapFunctionLibrary::FindZoneIdAtLocation(this, ViewLocation.GetValue()) : NAME_None;
 	if (ZoneId.IsNone() || !MapState->GetSnapshot().FindZone(ZoneId))
 	{
 		return 0.0f;
@@ -431,6 +445,10 @@ void UASFogDisplayComponent::UpdateLocalVisionParameters()
 	// FogTexture와 같은 UpdateLocalMask Snapshot만 렌더링에 공개한다.
 	// 여기서 현재 Pawn 위치나 낮/밤 반경을 다시 계산하면, 텍스처와 서로 다른 시점의
 	// 시야가 섞여 대시·반경 축소 때 밝은 잔상이 생긴다.
+	if (UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
+	{
+		Subsystem->RefreshFogMaterials();
+	}
 	if (WorldFogMaterial)
 	{
 		WorldFogMaterial->SetVectorParameterValue(TEXT("LocalVisionCenter"),

@@ -49,6 +49,10 @@ namespace ASGameplayTags
 
 	/** State.Staggered 중 넉다운 연출을 구분하는 하위 상태. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_KnockedDown);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_KnockdownPhase_Falling);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_KnockdownPhase_Lying);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_KnockdownPhase_GettingUp);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_KnockdownPhase_Groggy);
 
 	/** 피격 제어만 무시하는 슈퍼아머. 피해와 피격 표현은 그대로 적용된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_SuperArmor);
