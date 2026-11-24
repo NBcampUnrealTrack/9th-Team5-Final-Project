@@ -136,9 +136,10 @@ private:
 	 * 폰이 걸어서 멀어지면 포커스가 그만큼 끌려간다.
 	 * 참고로 최대 줌(3850)에서 화면에 담기는 바닥은 포커스 기준 좌우 약 14m,
 	 * 아래쪽 약 8m, 위쪽 약 11m 다.
+	 * 기본값 3000(30m)은 이 화면 범위보다 훨씬 멀리까지 포커스를 옮길 수 있는 거리다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0.0", Units = "cm"))
-	float MaxPanDistanceFromPawn = 1200.0f;
+	float MaxPanDistanceFromPawn = 3000.0f;
 
 	/** Focus 를 Center 에서 MaxPanDistanceFromPawn 안으로 당긴다. 수평(XY)만 보고 높이는 그대로 둔다. */
 	FVector ClampFocusAround(const FVector& Focus, const FVector& Center) const;
