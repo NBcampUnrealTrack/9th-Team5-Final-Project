@@ -68,6 +68,7 @@
 #include "Items/UI/ASInventoryPanelWidget.h"
 #include "Items/UI/ASCraftingWidget.h"
 #include "Items/UI/ASMenuStyle.h"
+#include "Items/Loot/ASDroppedItem.h"
 #include "Core/Encyclopedia/ASEncyclopediaWidget.h"
 #include "Core/Encyclopedia/ASEncyclopediaMonsterCatalog.h"
 
@@ -200,6 +201,48 @@ struct FBindings
   Binding.DestinationPath.SetPropertyPath(BP,UE::MVVM::FMVVMConstFieldVariant(Property));
  }
 };
+void AuthorDroppedItemName()
+{
+	const TCHAR* AssetVersion = TEXT("DroppedItemName1");
+	auto* BP = Asset(Items + TEXT("WBP_DroppedItemName"), UASDroppedItemNameWidget::StaticClass(), AssetVersion);
+	if (!BP) return;
+
+	FAuthor Author(BP);
+	auto* Root = Author.Node<UOverlay>(TEXT("NameRoot"));
+	BP->WidgetTree->RootWidget = Root;
+	auto* Background = Author.Border(TEXT("NameBackground"), FLinearColor(0.015f, 0.018f, 0.022f, 0.3f),
+		FMargin(12.0f, 5.0f));
+	Background->SetVisibility(ESlateVisibility::HitTestInvisible);
+	auto* BackgroundSlot = Root->AddChildToOverlay(Background);
+	BackgroundSlot->SetPadding(FMargin(4.0f));
+	BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
+	BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
+
+	auto* Name = Author.Node<UTextBlock>(TEXT("ItemName"));
+	FSlateFontInfo Font = Name->GetFont();
+	Font.Size = 14;
+	Font.TypefaceFontName = TEXT("Bold");
+	Font.OutlineSettings.OutlineSize = 1;
+	Name->SetFont(Font);
+	Name->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+	Name->SetJustification(ETextJustify::Center);
+	Name->SetShadowColorAndOpacity(FLinearColor::Black);
+	Name->SetShadowOffset(FVector2D(1, 1));
+	Background->SetContent(Name);
+
+	auto* Defaults = BP->GeneratedClass->GetDefaultObject<UASDroppedItemNameWidget>();
+	Defaults->SetCursor(EMouseCursor::Hand);
+	auto* Colors = FindFProperty<FMapProperty>(UASDroppedItemNameWidget::StaticClass(), TEXT("RarityTextColors"))
+		->ContainerPtrToValuePtr<TMap<EASLootRarity, FLinearColor>>(Defaults);
+	*Colors = {
+		{EASLootRarity::Uncommon, FLinearColor::White},
+		{EASLootRarity::Rare, FLinearColor(FColor(142, 188, 255))},
+		{EASLootRarity::Epic, FLinearColor(FColor(202, 155, 255))},
+		{EASLootRarity::Legendary, FLinearColor(FColor(255, 155, 148))}
+	};
+	Save(BP, AssetVersion);
+}
+
 namespace EncyclopediaAuthoring
 {
 const FString Folder = TEXT("/Game/ApocalypseSurvival/Core/UI/Encyclopedia/");
@@ -1283,6 +1326,7 @@ UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=fal
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
  if(FParse::Param(*Params,TEXT("EncyclopediaPortraits"))) return ASAuthorEncyclopediaPortraits() ? 0 : 1;
+ if(FParse::Param(*Params,TEXT("DroppedItemName"))){AuthorDroppedItemName();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("Encyclopedia")))
  {
   EncyclopediaAuthoring::AuthorEntry(TEXT("WBP_EncyclopediaEntry"), 56, 32);

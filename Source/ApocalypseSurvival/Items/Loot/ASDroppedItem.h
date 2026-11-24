@@ -6,6 +6,8 @@
 #include "Components/WidgetComponent.h"
 #include "Interaction/ASInteractable.h"
 #include "Items/Data/ASItemAssetLoading.h"
+#include "Items/Data/ASItemTypes.h"
+#include "MVVMViewModelBase.h"
 #include "ASDroppedItem.generated.h"
 
 class AASDroppedItem;
@@ -17,6 +19,22 @@ class UWidgetComponent;
 class UTextBlock;
 class UBorder;
 class UASItemInteractionComponent;
+
+UCLASS()
+class UASDroppedItemNameViewModel : public UMVVMViewModelBase
+{
+	GENERATED_BODY()
+public:
+	void SetItem(const UASItemInstance* Item);
+	bool CanShow(const AASDroppedItem* Drop, const UASItemInteractionComponent* Interaction) const;
+	bool RequestPickup(AASDroppedItem* Drop, UASItemInteractionComponent* Interaction) const;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Item")
+	FText DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Item")
+	EASLootRarity Rarity = EASLootRarity::Uncommon;
+};
 
 /** Moves a hovered nameplate above other world labels while preserving the same widget and input. */
 UCLASS()
@@ -32,7 +50,7 @@ private:
 };
 
 /** Screen-facing item name; the only mouse pickup target for a dropped item. */
-UCLASS()
+UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASDroppedItemNameWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -41,22 +59,37 @@ public:
 	void RefreshVisibility();
 	void SetWorldHovered(bool bHovered);
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual bool Initialize() override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 	virtual void NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event) override;
 	virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
 	virtual void NativeDestruct() override;
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
 		FSlateWindowElementList& Elements, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const override;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> ItemName;
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UBorder> NameBackground;
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	TMap<EASLootRarity, FLinearColor> RarityTextColors;
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	FLinearColor HoverBackgroundColor = FLinearColor(0.015f, 0.018f, 0.022f, 0.68f);
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	FLinearColor HoverBracketColor = FLinearColor(1, 1, 1, 0.95f);
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance", meta = (ClampMin = "0.0"))
+	float HoverBracketLength = 8.0f;
+
 private:
+	void RenderRarity();
 	void RefreshHoverAppearance();
 	UASItemInteractionComponent* GetLocalInteraction() const;
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AASDroppedItem> ItemActor;
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> NameText;
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> NameBackground;
+	TObjectPtr<UASDroppedItemNameViewModel> ViewModel;
+	FLinearColor DefaultBackgroundColor;
+	FSlateColor DefaultTextColor;
 	bool bPointerHovered = false;
 	bool bWorldHovered = false;
 };
@@ -73,8 +106,11 @@ public:
 	int32 Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory);
 	/** Local cosmetic state only; each player's item interaction component updates it. */
 	void SetWorldHovered(bool bHovered);
+	UFUNCTION()
 	void RefreshNameVisibility();
+	bool IsInInitialNameReveal() const { return bInInitialNameReveal; }
 
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual bool CanInteract_Implementation(AActor* Interactor) const override;
 	virtual void Interact_Implementation(AActor* Interactor) override;
 	virtual FVector GetInteractionLocation_Implementation() const override { return GetActorLocation(); }
@@ -85,6 +121,7 @@ protected:
 private:
 	/** Server placement shared by inventory, chest and monster drops, including late mesh loads. */
 	void SeparateFromNearbyDrops();
+	void FinishInitialNameReveal();
 	float GetDropFootprintRadius() const;
 	/** Minimum centre-to-centre distance. Larger meshes also reserve their actual footprint. */
 	UPROPERTY(EditDefaultsOnly, Category = "Item|Drop", meta = (ClampMin = "30.0", Units = "cm"))
@@ -102,8 +139,15 @@ private:
 	TObjectPtr<UStaticMeshComponent> LegendaryBeam;
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UWidgetComponent> NameLabel;
+	UPROPERTY(EditDefaultsOnly, Category = "Item|Appearance")
+	TSoftClassPtr<UASDroppedItemNameWidget> NameWidgetClass = TSoftClassPtr<UASDroppedItemNameWidget>(FSoftObjectPath(
+		TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_DroppedItemName.WBP_DroppedItemName_C")));
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UASInventoryComponent> DroppedInventory;
+	UPROPERTY(ReplicatedUsing = RefreshNameVisibility)
+	bool bInInitialNameReveal = false;
+	FTimerHandle InitialNameRevealTimer;
 	FASItemAssetRequest MeshAssetRequest;
+	bool bStartedInitialNameReveal = false;
 	bool bWorldHovered = false;
 };

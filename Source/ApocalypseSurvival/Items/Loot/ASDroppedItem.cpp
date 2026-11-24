@@ -3,11 +3,8 @@
 #include "GameFramework/PlayerState.h"
 
 #include "AbilitySystemComponent.h"
-#include "Blueprint/WidgetTree.h"
 #include "Components/BoxComponent.h"
 #include "Components/Border.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetComponent.h"
@@ -24,8 +21,15 @@
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Net/UnrealNetwork.h"
 #include "Rendering/DrawElements.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+constexpr float InitialNameRevealSeconds = 3.0f;
+}
 
 void UASDroppedItemNameComponent::SetRaised(const bool bRaised)
 {
@@ -47,34 +51,57 @@ void UASDroppedItemNameComponent::TickComponent(float DeltaTime, ELevelTick Tick
 		if (UASDroppedItemNameWidget* Label = Cast<UASDroppedItemNameWidget>(GetUserWidgetObject())) Label->RefreshVisibility();
 }
 
-TSharedRef<SWidget> UASDroppedItemNameWidget::RebuildWidget()
+void UASDroppedItemNameViewModel::SetItem(const UASItemInstance* Item)
 {
-	if (WidgetTree && !WidgetTree->RootWidget)
-	{
-		UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("NameRoot"));
-		NameBackground = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("NameBackground"));
-		NameBackground->SetPadding(FMargin(12.0f, 5.0f));
-		NameBackground->SetVisibility(ESlateVisibility::HitTestInvisible);
-		NameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ItemName"));
-		FSlateFontInfo Font = NameText->GetFont();
-		Font.Size = 14;
-		Font.TypefaceFontName = TEXT("Bold");
-		Font.OutlineSettings.OutlineSize = 1;
-		NameText->SetFont(Font);
-		NameText->SetJustification(ETextJustify::Center);
-		NameText->SetShadowColorAndOpacity(FLinearColor::Black);
-		NameText->SetShadowOffset(FVector2D(1, 1));
-		NameBackground->SetContent(NameText);
-		UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(NameBackground);
-		// Leave a small gap between the background and the hover brackets.
-		BackgroundSlot->SetPadding(FMargin(4.0f));
-		BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
-		BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
-		WidgetTree->RootWidget = Root;
-		SetCursor(EMouseCursor::Hand);
-	}
-	SetItem(ItemActor.Get());
-	return Super::RebuildWidget();
+	FText Text = Item ? Item->GetItemDefinition()->DisplayName : FText::GetEmpty();
+	if (Item && Item->GetQuantity() > 1)
+		Text = FText::Format(NSLOCTEXT("Items", "DroppedStackName", "{0} x{1}"), Text, FText::AsNumber(Item->GetQuantity()));
+	UE_MVVM_SET_PROPERTY_VALUE(DisplayName, Text);
+	UE_MVVM_SET_PROPERTY_VALUE(Rarity, Item ? Item->GetRarity() : EASLootRarity::Uncommon);
+}
+
+bool UASDroppedItemNameViewModel::CanShow(const AASDroppedItem* Drop, const UASItemInteractionComponent* Interaction) const
+{
+	const UASItemInstance* Item = Drop ? Drop->GetDroppedItem() : nullptr;
+	if (!Item) return false;
+	const bool bNameVisible = Interaction ? Interaction->CanShowDroppedItemName(*Drop) : Drop->IsInInitialNameReveal();
+	if (!bNameVisible) return false;
+	const UASItemDefinition* Definition = Item->GetItemDefinition();
+	if (Definition->ItemType != EASItemType::Quest) return true;
+	const APlayerController* PC = Interaction ? Cast<APlayerController>(Interaction->GetOwner()) : nullptr;
+	const UASQuestComponent* Quests = PC && PC->PlayerState ? PC->PlayerState->FindComponentByClass<UASQuestComponent>() : nullptr;
+	return Quests && Quests->GetCollectibleQuestItemCount(Definition) > 0;
+}
+
+bool UASDroppedItemNameViewModel::RequestPickup(AASDroppedItem* Drop, UASItemInteractionComponent* Interaction) const
+{
+	return Drop && Interaction && Interaction->RequestPickupDroppedItem(Drop);
+}
+
+bool UASDroppedItemNameWidget::Initialize()
+{
+	if (!Super::Initialize()) return false;
+	if (IsDesignTime()) return true;
+
+	DefaultBackgroundColor = NameBackground->GetBrushColor();
+	DefaultTextColor = ItemName->GetColorAndOpacity();
+	ViewModel = NewObject<UASDroppedItemNameViewModel>(this);
+	using FFields = UASDroppedItemNameViewModel::FFieldNotificationClassDescriptor;
+	using FDelegate = INotifyFieldValueChanged::FFieldValueChangedDelegate;
+	ViewModel->AddFieldValueChangedDelegate(FFields::DisplayName, FDelegate::CreateWeakLambda(this,
+		[this](UObject*, UE::FieldNotification::FFieldId) { ItemName->SetText(ViewModel->DisplayName); }));
+	ViewModel->AddFieldValueChangedDelegate(FFields::Rarity, FDelegate::CreateWeakLambda(this,
+		[this](UObject*, UE::FieldNotification::FFieldId) { RenderRarity(); }));
+	ItemName->SetText(ViewModel->DisplayName);
+	RenderRarity();
+	RefreshVisibility();
+	return true;
+}
+
+void UASDroppedItemNameWidget::RenderRarity()
+{
+	const FLinearColor* Color = RarityTextColors.Find(ViewModel->Rarity);
+	ItemName->SetColorAndOpacity(Color ? FSlateColor(*Color) : DefaultTextColor);
 }
 
 void UASDroppedItemNameWidget::SetItem(AASDroppedItem* InItem)
@@ -87,28 +114,15 @@ void UASDroppedItemNameWidget::SetItem(AASDroppedItem* InItem)
 		bWorldHovered = false;
 	}
 	ItemActor = InItem;
-	UASItemInstance* Item = IsValid(InItem) ? InItem->GetDroppedItem() : nullptr;
+	if (ViewModel) ViewModel->SetItem(IsValid(InItem) ? InItem->GetDroppedItem() : nullptr);
 	RefreshVisibility();
-	if (!NameText) return;
-	FText Text = Item ? Item->GetItemDefinition()->DisplayName : FText::GetEmpty();
-	if (Item && Item->GetQuantity() > 1)
-		Text = FText::Format(NSLOCTEXT("Items", "DroppedStackName", "{0} x{1}"), Text, FText::AsNumber(Item->GetQuantity()));
-	NameText->SetText(Text);
-	NameText->SetColorAndOpacity(Item ? GetLootRarityColor(Item->GetRarity()) : FLinearColor::White);
 	RefreshHoverAppearance();
 }
 
 void UASDroppedItemNameWidget::RefreshVisibility()
 {
 	UASItemInteractionComponent* Interaction = GetLocalInteraction();
-	bool bVisible = ItemActor.IsValid() && ItemActor->GetDroppedItem()
-		&& (!Interaction || Interaction->AreDroppedItemNamesVisible());
-	if (bVisible && ItemActor->GetDroppedItem()->GetItemDefinition()->ItemType == EASItemType::Quest)
-	{
-		const APlayerController* PC = Interaction ? Cast<APlayerController>(Interaction->GetOwner()) : nullptr;
-		const UASQuestComponent* Quests = PC && PC->PlayerState ? PC->PlayerState->FindComponentByClass<UASQuestComponent>() : nullptr;
-		bVisible = Quests && Quests->GetCollectibleQuestItemCount(ItemActor->GetDroppedItem()->GetItemDefinition()) > 0;
-	}
+	const bool bVisible = ViewModel && ViewModel->CanShow(ItemActor.Get(), Interaction);
 	if (!bVisible)
 	{
 		if (Interaction) Interaction->SetHoveredDroppedItemLabel(ItemActor.Get(), false);
@@ -139,7 +153,7 @@ void UASDroppedItemNameWidget::RefreshHoverAppearance()
 		if (UASDroppedItemNameComponent* NameComponent = Item->FindComponentByClass<UASDroppedItemNameComponent>())
 			NameComponent->SetRaised(bPointerHovered || bWorldHovered);
 	if (NameBackground)
-		NameBackground->SetBrushColor(FLinearColor(0.015f, 0.018f, 0.022f, bPointerHovered || bWorldHovered ? 0.68f : 0.3f));
+		NameBackground->SetBrushColor(bPointerHovered || bWorldHovered ? HoverBackgroundColor : DefaultBackgroundColor);
 	InvalidateLayoutAndVolatility();
 }
 
@@ -175,8 +189,8 @@ int32 UASDroppedItemNameWidget::NativePaint(const FPaintArgs& Args, const FGeome
 	const int32 ContentLayer = Super::NativePaint(Args, Geometry, CullingRect, Elements, LayerId, Style, bParentEnabled);
 	if ((!bPointerHovered && !bWorldHovered) || !ItemActor.IsValid() || !ItemActor->GetDroppedItem()) return ContentLayer;
 	const FVector2f Size(Geometry.GetLocalSize());
-	const float Right = Size.X - 1.0f, Bottom = Size.Y - 1.0f, Length = 8.0f;
-	const FLinearColor Color = FLinearColor(1,1,1,0.95f) * Style.GetColorAndOpacityTint();
+	const float Right = Size.X - 1.0f, Bottom = Size.Y - 1.0f, Length = HoverBracketLength;
+	const FLinearColor Color = HoverBracketColor * Style.GetColorAndOpacityTint();
 	for (const TArray<FVector2f>& Corner : {
 		TArray<FVector2f>{{1,Length},{1,1},{Length,1}},
 		TArray<FVector2f>{{Right-Length,1},{Right,1},{Right,Length}},
@@ -188,13 +202,8 @@ int32 UASDroppedItemNameWidget::NativePaint(const FPaintArgs& Args, const FGeome
 
 FReply UASDroppedItemNameWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-	if (Event.GetEffectingButton() == EKeys::RightMouseButton && ItemActor.IsValid())
-	{
-		if (UASItemInteractionComponent* Interaction = GetLocalInteraction())
-		{
-			if (Interaction->RequestPickupDroppedItem(ItemActor.Get())) return FReply::Handled();
-		}
-	}
+	if (Event.GetEffectingButton() == EKeys::RightMouseButton && ViewModel
+		&& ViewModel->RequestPickup(ItemActor.Get(), GetLocalInteraction())) return FReply::Handled();
 	return Super::NativeOnMouseButtonDown(Geometry, Event);
 }
 
@@ -232,7 +241,6 @@ AASDroppedItem::AASDroppedItem()
 	NameLabel->SetupAttachment(InteractionCollision);
 	NameLabel->SetRelativeLocation(FVector(0, 0, 55));
 	NameLabel->SetWidgetSpace(EWidgetSpace::Screen);
-	NameLabel->SetWidgetClass(UASDroppedItemNameWidget::StaticClass());
 	NameLabel->SetDrawSize(FVector2D(240, 28));
 	NameLabel->SetDrawAtDesiredSize(true);
 	NameLabel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -243,13 +251,24 @@ void AASDroppedItem::BeginPlay()
 {
 	Super::BeginPlay();
 	DroppedInventory->OnInventoryChanged.AddUniqueDynamic(this, &ThisClass::HandleInventoryChanged);
-	if (GetNetMode() != NM_DedicatedServer) NameLabel->InitWidget();
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		NameLabel->SetWidgetClass(NameWidgetClass.LoadSynchronous());
+		NameLabel->InitWidget();
+	}
 	// Server contents arrive after spawning; initial replicated contents may already exist on clients.
 	if (!HasAuthority() || GetDroppedItem()) HandleInventoryChanged();
 }
 
+void AASDroppedItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AASDroppedItem, bInInitialNameReveal);
+}
+
 void AASDroppedItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(InitialNameRevealTimer);
 	MeshAssetRequest.Reset();
 	DroppedInventory->OnInventoryChanged.RemoveDynamic(this, &ThisClass::HandleInventoryChanged);
 	Super::EndPlay(EndPlayReason);
@@ -269,6 +288,13 @@ void AASDroppedItem::RefreshNameVisibility()
 	{
 		Label->RefreshVisibility();
 	}
+}
+
+void AASDroppedItem::FinishInitialNameReveal()
+{
+	bInInitialNameReveal = false;
+	RefreshNameVisibility();
+	ForceNetUpdate();
 }
 
 UASItemInstance* AASDroppedItem::GetDroppedItem() const
@@ -295,9 +321,6 @@ int32 AASDroppedItem::Pickup(APawn* Interactor, UASInventoryComponent* TargetInv
 {
 	if (!HasAuthority() || !IsValid(Interactor) || !IsValid(TargetInventory)
 		|| FVector::DistSquared(Interactor->GetActorLocation(), GetActorLocation()) > FMath::Square(GetInteractionRange_Implementation())) return 0;
-	const AController* Controller = Interactor->GetController();
-	const UASItemInteractionComponent* Interaction = Controller ? Controller->FindComponentByClass<UASItemInteractionComponent>() : nullptr;
-	if (Interaction && !Interaction->AreDroppedItemNamesVisible()) return 0;
 	UAbilitySystemComponent* ASC = UASItemAbilityLibrary::ResolveInventoryAbilitySystem(TargetInventory, Interactor);
 	UASItemInstance* Item = GetDroppedItem();
 	if (!ASC || ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead) || !Item) return 0;
@@ -404,6 +427,13 @@ void AASDroppedItem::HandleInventoryChanged()
 		if (UASDroppedItemNameWidget* Label = Cast<UASDroppedItemNameWidget>(NameLabel->GetUserWidgetObject())) Label->SetItem(nullptr);
 		if (HasAuthority()) Destroy();
 		return;
+	}
+	if (HasAuthority() && !bStartedInitialNameReveal)
+	{
+		bStartedInitialNameReveal = true;
+		bInInitialNameReveal = true;
+		GetWorldTimerManager().SetTimer(InitialNameRevealTimer, this, &ThisClass::FinishInitialNameReveal, InitialNameRevealSeconds, false);
+		ForceNetUpdate();
 	}
 	const UASItemDefinition* Definition = Item->GetItemDefinition();
 	MeshAssetRequest.Request(Definition->WorldMesh.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this,
