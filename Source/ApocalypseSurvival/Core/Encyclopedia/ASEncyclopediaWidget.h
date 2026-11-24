@@ -20,7 +20,7 @@ class APOCALYPSESURVIVAL_API UASEncyclopediaEntryWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	void SetEntry(const FASEncyclopediaEntry& Entry);
+	void SetEntry(const FASEncyclopediaEntry& Entry, const FLinearColor* RarityTextColor);
 	void SetSelected(FName SelectedId);
 	FASEncyclopediaEntryClicked OnEntryClicked;
 
@@ -65,6 +65,7 @@ public:
 	TSubclassOf<UASEncyclopediaEntryWidget> MonsterEntryWidgetClass;
 
 protected:
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
@@ -99,6 +100,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Encyclopedia|Appearance")
 	FLinearColor InactiveTabColor = FLinearColor::Gray;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Encyclopedia|Appearance")
+	TMap<EASLootRarity, FLinearColor> ItemRarityTextColors;
+
 private:
 	UFUNCTION() void ShowItems();
 	UFUNCTION() void ShowModules();
@@ -110,7 +114,11 @@ private:
 	void RenderTab();
 	void RenderEntries();
 	void RenderSelection();
+	const FLinearColor* GetRarityTextColor(const FASEncyclopediaEntry& Entry) const;
 	FKey GetShortcut() const;
+
+	FSlateColor DefaultDetailNameColor;
+	FSlateColor DefaultDetailStatusColor;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASEncyclopediaViewModel> ViewModel;

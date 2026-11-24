@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Items/Data/ASItemTypes.h"
 #include "MVVMViewModelBase.h"
 #include "ASEncyclopediaViewModel.generated.h"
 
@@ -34,6 +35,9 @@ struct FASEncyclopediaEntry
 
 	UPROPERTY(BlueprintReadOnly, Category = "Encyclopedia")
 	FText Status;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Encyclopedia")
+	EASLootRarity Rarity = EASLootRarity::Uncommon;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Encyclopedia")
 	FText Description;

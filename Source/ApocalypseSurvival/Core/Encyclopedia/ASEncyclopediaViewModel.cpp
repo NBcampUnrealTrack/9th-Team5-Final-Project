@@ -188,6 +188,7 @@ void UASEncyclopediaViewModel::LoadItems()
 		Entry.Group = ItemGroup(Data.ItemType);
 		Entry.Category = FilterOptions[Entry.Group];
 		Entry.Status = ItemRarity(Data.Rarity);
+		Entry.Rarity = Data.Rarity;
 		Entry.Description = Data.Description;
 		Entry.Icon = Data.Icon;
 	});
