@@ -33,13 +33,13 @@ void UASSkillSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 	}
 
-	//스킬 프리로드: 로딩 화면 신호를 받고, 지금 바로도 시작 (로딩 화면 없이 들어온 경우는 뒤에서 진행)
+	//스킬 프리로드: 로딩 레벨에 들어가서 OnLoadingStarted가 오면 시작 (메인메뉴 -> 로비 첫 로딩에서 처리)
+	//메인메뉴에서 바로 시작하면 로딩 맵 이동이 스킬 에셋 로드 뒤로 밀려서 까만 화면이 생김
 	SkillPreload = MakeShared<FASSkillPreloadRequest>();
 	if (UASLoadingFlowSubsystem* LoadingFlow = GetLoadingFlow())
 	{
 		LoadingFlow->OnLoadingStarted.AddUniqueDynamic(this, &ThisClass::HandleLoadingStarted);
 	}
-	SkillPreload->Start(GetLoadingFlow(), this);
 }
 
 void UASSkillSettingsSubsystem::Deinitialize()
