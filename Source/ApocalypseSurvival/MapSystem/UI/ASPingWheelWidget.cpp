@@ -100,6 +100,12 @@ void UASPingWheelWidget::RenderSelection()
 	RenderHighlight(OnMyWayHighlight, EASPingType::OnMyWay);
 	RenderHighlight(HelpHighlight, EASPingType::Help);
 	RenderHighlight(EnemyHighlight, EASPingType::Enemy);
+
+	if (CancelMark)
+	{
+		CancelMark->SetVisibility(SelectedType == EASPingType::Default
+			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UASPingWheelWidget::UpdateWheelPosition(const FGeometry& Geometry)
@@ -125,4 +131,5 @@ void UASPingWheelWidget::UpdateWheelPosition(const FGeometry& Geometry)
 	{
 		WheelSlot->SetPosition(Position);
 	}
+	ViewModel->SetWheelCenterScreenPosition(FVector2D(Geometry.LocalToAbsolute(Position)));
 }

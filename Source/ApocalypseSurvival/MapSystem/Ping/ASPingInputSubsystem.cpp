@@ -34,7 +34,6 @@
 
 namespace
 {
-	constexpr double DragThresholdSlateUnits = 20.0;
 	constexpr double GroundTraceDistance = 100000.0;
 	constexpr double MapBoundsTolerance = 0.01;
 	constexpr int32 WorldZOrder = -10;
@@ -122,10 +121,6 @@ public:
 			return false;
 		}
 
-		if (Event.GetEffectingButton() == EKeys::RightMouseButton && bConsumeLeftRelease && Event.GetUserIndex() == GestureUser)
-		{
-			return Owner->CancelGesture();
-		}
 		if (Event.GetEffectingButton() != EKeys::LeftMouseButton)
 		{
 			return false;
@@ -198,12 +193,6 @@ public:
 			Slate.GetPlatformApplication()->SetCapture(nullptr);
 		}
 		return true;
-	}
-
-	virtual bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override
-	{
-		return Owner.IsValid() && bConsumeLeftRelease && Event.GetUserIndex() == GestureUser
-			&& Event.GetKey() == EKeys::Escape && Owner->CancelGesture();
 	}
 
 private:
@@ -392,7 +381,7 @@ bool UASPingInputSubsystem::BeginGestureAtScreen(const FVector2D& ScreenPosition
 	// 플레이어 레이어의 기하에는 윈도우 및 UMG DPI 배율이 포함된다.
 	const FGeometry& PlayerGeometry = WorldWidget ? WorldWidget->GetTickSpaceGeometry() : ViewportGeometry;
 	const FGeometry& GestureGeometry = PlayerGeometry.GetLocalSize().X > 0.0f ? PlayerGeometry : ViewportGeometry;
-	DragThreshold = DragThresholdSlateUnits * GestureGeometry.GetAccumulatedLayoutTransform().GetScale();
+	DragThreshold = HubRadiusSlateUnits * GestureGeometry.GetAccumulatedLayoutTransform().GetScale();
 
 	// 히트 경로를 안쪽부터 검색하면 위에 그려진 맵의 실제 기하를 사용한다.
 	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
@@ -463,23 +452,26 @@ void UASPingInputSubsystem::MoveGesture(const FVector2D& ScreenPosition)
 		return;
 	}
 
-	const FVector2D Delta = ScreenPosition - PressPosition;
-	if (SelectedType == EASPingType::Default && Delta.SizeSquared() <= FMath::Square(DragThreshold))
+	const FVector2D& Origin = bWheelShown ? WheelViewModel->GetWheelCenterScreenPosition() : PressPosition;
+	const FVector2D Delta = ScreenPosition - Origin;
+	if (Delta.SizeSquared() <= FMath::Square(DragThreshold))
 	{
-		return;
+		if (!bWheelShown)
+		{
+			return;
+		}
+		SelectedType = EASPingType::Default;
 	}
-	if (!Delta.IsNearlyZero())
+	else if (FMath::Abs(Delta.X) >= FMath::Abs(Delta.Y))
 	{
-		if (FMath::Abs(Delta.X) >= FMath::Abs(Delta.Y))
-		{
-			SelectedType = Delta.X >= 0.0 ? EASPingType::OnMyWay : EASPingType::Enemy;
-		}
-		else
-		{
-			SelectedType = Delta.Y < 0.0 ? EASPingType::Danger : EASPingType::Help;
-		}
+		SelectedType = Delta.X >= 0.0 ? EASPingType::OnMyWay : EASPingType::Enemy;
+	}
+	else
+	{
+		SelectedType = Delta.Y < 0.0 ? EASPingType::Danger : EASPingType::Help;
 	}
 
+	bWheelShown = true;
 	WheelViewModel->ShowAt(PressPosition, SelectedType);
 	if (!WheelWidget && !bWheelWidgetClassLoadFailed)
 	{
@@ -504,6 +496,12 @@ void UASPingInputSubsystem::MoveGesture(const FVector2D& ScreenPosition)
 
 bool UASPingInputSubsystem::EndGesture()
 {
+	if (bWheelShown && SelectedType == EASPingType::Default)
+	{
+		CancelGesture();
+		return false;
+	}
+
 	const TOptional<FVector> Point = TargetPoint;
 	const EASPingType Type = SelectedType;
 	CancelGesture();
@@ -516,6 +514,7 @@ bool UASPingInputSubsystem::CancelGesture()
 	const bool bHadTarget = TargetPoint.IsSet();
 	TargetPoint.Reset();
 	SelectedType = EASPingType::Default;
+	bWheelShown = false;
 	if (WheelViewModel)
 	{
 		WheelViewModel->Hide();

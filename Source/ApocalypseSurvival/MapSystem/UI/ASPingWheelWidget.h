@@ -49,6 +49,9 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> EnemyHighlight;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> CancelMark;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ping")
 	float HighlightOpacity = 0.55f;
 

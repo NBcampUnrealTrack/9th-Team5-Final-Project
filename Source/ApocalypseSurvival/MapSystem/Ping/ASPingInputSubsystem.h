@@ -45,6 +45,9 @@ private:
 	friend class AASMapTestPlayerController;
 	friend class FASPingInputProcessor;
 
+	// 휠 가운데 원의 반지름. 이 안에서 놓으면 여기 핑, 휠이 뜬 뒤 다시 들어오면 취소
+	static constexpr double HubRadiusSlateUnits = 34.0;
+
 	void HandleWorldTick(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void HandleApplicationActivationChanged(bool bActive);
@@ -91,6 +94,7 @@ private:
 	TWeakObjectPtr<UASPingSubsystem> PingSubsystem;
 	FVector2D PressPosition = FVector2D::ZeroVector;
 	TOptional<FVector> TargetPoint;
-	double DragThreshold = 20.0;
+	double DragThreshold = HubRadiusSlateUnits;
 	EASPingType SelectedType = EASPingType::Default;
+	bool bWheelShown = false;
 };
