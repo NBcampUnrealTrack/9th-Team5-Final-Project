@@ -1085,19 +1085,29 @@ void UASMapWidget::DrawPings(const FPaintContext& Context, int32 Layer) const
 		const FSlateRoundedBoxBrush Disc(FLinearColor::White, Outline, 2.0f);
 		DrawRect(Context.Out, Layer + 1, Context.Geometry, &Disc, Position - FVector2D(Radius), Diameter, Color);
 
-		const TCHAR* Glyph = TEXT("•");
-		switch (Ping.Type)
+		const FLinearColor TextColor = (Color.GetLuminance() > 0.35f ? FLinearColor::Black : FLinearColor::White)
+			.CopyWithNewOpacity(Color.A);
+		const FSlateBrush* Icon = PingIcons.Find(Ping.Type);
+		if (Icon && (Icon->GetResourceObject() || !Icon->GetResourceName().IsNone()))
 		{
-		case EASPingType::Danger: Glyph = TEXT("!"); break;
-		case EASPingType::OnMyWay: Glyph = TEXT("→"); break;
-		case EASPingType::Help: Glyph = TEXT("?"); break;
-		case EASPingType::Enemy: Glyph = TEXT("×"); break;
-		default: break;
+			const FVector2D IconSize(Radius * 1.4f);
+			DrawRect(Context.Out, Layer + 2, Context.Geometry, Icon, Position - IconSize * 0.5, IconSize, TextColor);
 		}
-		const FText Text = FText::AsCultureInvariant(Glyph);
-		const FLinearColor TextColor = Color.GetLuminance() > 0.35f ? FLinearColor::Black : FLinearColor::White;
-		DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, Text, Font, FontMeasure->Measure(Text, Font),
-			Position, TextColor.CopyWithNewOpacity(Color.A));
+		else
+		{
+			const TCHAR* Glyph = TEXT("•");
+			switch (Ping.Type)
+			{
+			case EASPingType::Danger: Glyph = TEXT("!"); break;
+			case EASPingType::OnMyWay: Glyph = TEXT("→"); break;
+			case EASPingType::Help: Glyph = TEXT("?"); break;
+			case EASPingType::Enemy: Glyph = TEXT("×"); break;
+			default: break;
+			}
+			const FText Text = FText::AsCultureInvariant(Glyph);
+			DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, Text, Font, FontMeasure->Measure(Text, Font),
+				Position, TextColor);
+		}
 		++DrawnPingCount;
 	}
 }

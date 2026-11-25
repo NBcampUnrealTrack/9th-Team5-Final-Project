@@ -6,6 +6,7 @@
 
 class UASPingWheelOptionWidget;
 class UASPingWheelViewModel;
+class UImage;
 
 /** Alt 드래그 시작점을 중심으로 네 방향의 핑 종류를 표시한다. */
 UCLASS()
@@ -35,6 +36,24 @@ protected:
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UASPingWheelOptionWidget> EnemyOption;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> DangerHighlight;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> OnMyWayHighlight;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> HelpHighlight;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> EnemyHighlight;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> CancelMark;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ping")
+	float HighlightOpacity = 0.55f;
 
 private:
 	void RenderVisibility();
