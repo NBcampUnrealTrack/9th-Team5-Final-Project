@@ -4,9 +4,9 @@
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
+#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
@@ -23,6 +23,22 @@ void UASVisionSetupComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (UWorld* World = GetWorld(); World && GetOwner() && GetOwner()->HasAuthority())
+	{
+		if (World->GetBegunPlay())
+		{
+			SetupVision();
+		}
+		else
+		{
+			// 레벨에 배치된 안개 매니저가 BeginPlay에서 등록된 뒤에 조회한다.
+			World->OnWorldBeginPlay.AddUObject(this, &UASVisionSetupComponent::SetupVision);
+		}
+	}
+}
+
+void UASVisionSetupComponent::SetupVision()
+{
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !Owner->HasAuthority() || !World)
@@ -39,17 +55,8 @@ void UASVisionSetupComponent::BeginPlay()
 	const UASMapGameFlowComponent* MapFlow = Owner->FindComponentByClass<UASMapGameFlowComponent>();
 	const UASMapDefinition* MapDefinition = MapFlow ? MapFlow->GetMapDefinition() : nullptr;
 	UASVisionDefinition* VisionDefinition = MapDefinition ? MapDefinition->VisionDefinition.Get() : nullptr;
-	TActorIterator<AASFogOfWarManager> ExistingFog(World);
-	AASFogOfWarManager* FogManager = ExistingFog ? *ExistingFog : nullptr;
-	if (FogManager)
-	{
-		++ExistingFog;
-		if (ExistingFog)
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Multiple AASFogOfWarManager actors exist in the world; using '%s'."),
-				*FogManager->GetPathName());
-		}
-	}
+	const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
+	AASFogOfWarManager* FogManager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
 	if (!FogManager && !VisionDefinition)
 	{
 		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Vision disabled: the map definition has no VisionDefinition."));
@@ -96,6 +103,7 @@ void UASVisionSetupComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UWorld* World = GetWorld())
 	{
+		World->OnWorldBeginPlay.RemoveAll(this);
 		World->GetTimerManager().ClearTimer(DayNightBlendLeadTimer);
 	}
 	if (AASGameState* GS = GameState.Get())

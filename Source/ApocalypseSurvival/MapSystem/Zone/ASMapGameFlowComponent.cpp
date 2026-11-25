@@ -80,10 +80,7 @@ void UASMapGameFlowComponent::RestartMap(int32 NewSeed)
 
 	StopMap();
 	const int32 Seed = NewSeed != 0 ? NewSeed : FMath::RandRange(1, MAX_int32 - 1);
-	if (StartMap(Seed))
-	{
-		ApplyCurrentPhase();
-	}
+	StartMap(Seed);
 }
 
 void UASMapGameFlowComponent::HandleGamePhaseChanged(EGamePhase NewPhase)
@@ -197,10 +194,7 @@ bool UASMapGameFlowComponent::InitializeMap(UASMapDefinition* InMapDefinition, U
 
 	// 맵이 준비되면 바로 시작한다.
 	const int32 Seed = MatchSeed != 0 ? MatchSeed : FMath::RandRange(1, MAX_int32 - 1);
-	if (StartMap(Seed))
-	{
-		ApplyCurrentPhase();
-	}
+	StartMap(Seed);
 	return true;
 }
 
@@ -222,6 +216,7 @@ bool UASMapGameFlowComponent::StartMap(int32 InMatchSeed)
 	WriteSnapshot(Snapshot);
 
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map started. MatchSeed=%d MatchId=%d"), ActiveMatchSeed, Snapshot.MatchId);
+	ApplyCurrentPhase();
 	return true;
 }
 

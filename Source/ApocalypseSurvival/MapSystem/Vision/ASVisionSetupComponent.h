@@ -43,6 +43,7 @@ private:
 	UFUNCTION()
 	void HandlePhaseChanged(EGamePhase NewPhase);
 
+	void SetupVision();
 	void ApplyPhase(EGamePhase NewPhase, bool bImmediate);
 	void CheckDayNightBlendLead();
 
