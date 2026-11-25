@@ -43,6 +43,9 @@ struct FASSettingsValues
 	/** 화면 밝기 배율. 1 이 기본 밝기다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float Brightness = 1.0f;
+	/** 게임 창이 놓인 모니터 번호(0부터). 알 수 없으면 INDEX_NONE. */
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	int32 MonitorIndex = INDEX_NONE;
 	/** 게임 창이 포커스를 잃으면 소리를 끈다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	ECheckBoxState MuteWhenUnfocusedState = ECheckBoxState::Checked;

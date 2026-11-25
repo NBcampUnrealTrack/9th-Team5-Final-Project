@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/ComboBoxString.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "ASSettingsWidget.generated.h"
 
 class UButton;
@@ -14,6 +15,7 @@ class UInputMappingContext;
 class UASKeyBindingsWidget;
 class UASVideoModeConfirmationWidget;
 class UASSettingsViewModel;
+class UGameUserSettings;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASSettingsWidget : public UUserWidget
@@ -86,6 +88,12 @@ protected:
 	TObjectPtr<USlider> BrightnessSlider;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> BrightnessPercentage;
+	/** 게임 창을 띄울 모니터. 모니터가 하나뿐이면 비활성화된다. WBP에 같은 이름의 콤보박스가 있을 때만 사용한다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UComboBoxString> MonitorComboBox;
+	/** 창 모드에서 다른 모니터로 옮길 때 모니터 좌상단에서 안쪽으로 들이는 거리(픽셀). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (ClampMin = "0"))
+	int32 WindowedMonitorInset = 60;
 	/** 게임 창이 포커스를 잃으면 소리를 끈다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UCheckBox> MuteWhenUnfocusedCheckBox;
@@ -152,6 +160,10 @@ private:
 	void ShowTab(int32 TabIndex);
 	void PopulateOptions();
 	TArray<FIntPoint> Resolutions;
+	/** PopulateOptions 가 읽은 모니터 목록. MonitorComboBox 옵션 순서와 같다. */
+	TArray<FMonitorInfo> Monitors;
+	/** 게임 창이 놓인 모니터 번호. 알 수 없으면 INDEX_NONE. */
+	int32 FindCurrentMonitorIndex(UGameUserSettings* Settings) const;
 	TArray<float> FrameRates;
 	bool bUpdatingUI = false;
 	int32 PendingOverallQuality = INDEX_NONE;

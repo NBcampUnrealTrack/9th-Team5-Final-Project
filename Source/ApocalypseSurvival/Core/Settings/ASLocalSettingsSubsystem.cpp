@@ -195,6 +195,25 @@ void UASLocalSettingsSubsystem::SetCameraScrollSpeed(const float Speed)
 	SaveSettings();
 }
 
+int32 UASLocalSettingsSubsystem::FindMonitorIndexForPoint(const TArray<FMonitorInfo>& Monitors, const FIntPoint Point)
+{
+	int32 PrimaryIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < Monitors.Num(); ++Index)
+	{
+		const FPlatformRect& Rect = Monitors[Index].DisplayRect;
+		if (Point.X >= Rect.Left && Point.X < Rect.Right && Point.Y >= Rect.Top && Point.Y < Rect.Bottom) return Index;
+		if (PrimaryIndex == INDEX_NONE && Monitors[Index].bIsPrimary) PrimaryIndex = Index;
+	}
+	return PrimaryIndex;
+}
+
+FString UASLocalSettingsSubsystem::MakeMonitorLabel(const FMonitorInfo& Monitor, const int32 MonitorIndex)
+{
+	const int32 Width = Monitor.DisplayRect.Right - Monitor.DisplayRect.Left;
+	const int32 Height = Monitor.DisplayRect.Bottom - Monitor.DisplayRect.Top;
+	return FString::Printf(TEXT("모니터 %d%s (%d x %d)"), MonitorIndex + 1, Monitor.bIsPrimary ? TEXT(" (주)") : TEXT(""), Width, Height);
+}
+
 float UASLocalSettingsSubsystem::GetBrightness() const
 {
 	return Settings ? FMath::Clamp(Settings->Brightness, MinBrightness, MaxBrightness) : 1.0f;
