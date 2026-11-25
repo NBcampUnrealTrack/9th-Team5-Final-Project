@@ -7,6 +7,7 @@
 class AASFogOfWarManager;
 class UASMapViewModel;
 class UASZoneHudViewModel;
+class UInputAction;
 
 /**
  * 이 월드의 로컬 플레이어용 맵 뷰모델을 소유하고 최신 상태로 유지한다.
@@ -65,6 +66,7 @@ protected:
 
 private:
 	void RefreshZoneHud();
+	FText ResolveToggleMapKeyText();
 	void UnregisterViewModels();
 	/** 로컬 팀 시야에 들어온 캠프와 상자를 발견 목록에 넣는다(Tick, 0.1초 간격). */
 	void DiscoverMarkers();
@@ -91,4 +93,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASMapViewModel> MapViewModel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ToggleMapAction;
+
+	bool bTriedLoadingToggleMapAction = false;
 };

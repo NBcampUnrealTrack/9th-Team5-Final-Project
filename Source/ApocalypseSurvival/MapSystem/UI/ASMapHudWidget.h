@@ -4,11 +4,12 @@
 #include "Blueprint/UserWidget.h"
 #include "ASMapHudWidget.generated.h"
 
+class UASMapSidePanelWidget;
 class UASZoneEffectHudWidget;
 
 /**
  * 팀 HUD(WBP_GameHUD)에 배치하는 미니맵·구역 효과 HUD 묶음. 구역이 없는 레벨에서는 접힌다.
- * 확장 맵은 화면 중앙의 별도 레이어로 띄운다.
+ * 확장 맵과 왼쪽 패널은 별도 뷰포트 레이어로 띄운다.
  */
 UCLASS(Blueprintable, meta = (DisplayName = "AS Map HUD"))
 class APOCALYPSESURVIVAL_API UASMapHudWidget : public UUserWidget
@@ -32,9 +33,13 @@ public:
 	TSoftClassPtr<UASZoneEffectHudWidget> ZoneHudWidgetClass{FSoftObjectPath(
 		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_ZoneHud.WBP_ZoneHud_C"))};
 
-	/** 화면 중앙 레이어에 띄우는 확장 맵. 팀 HUD 인스턴스에서 지정한다. */
+	/** 별도 뷰포트 레이어에 띄우는 확장 맵. 팀 HUD 인스턴스에서 지정한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
 	TSoftClassPtr<UUserWidget> ExpandedMapWidgetClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map")
+	TSoftClassPtr<UASMapSidePanelWidget> MapSidePanelWidgetClass{FSoftObjectPath(
+		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_MapSidePanel.WBP_MapSidePanel_C"))};
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -45,4 +50,9 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ExpandedMapWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASMapSidePanelWidget> MapSidePanelWidget;
+
+	bool bMapSidePanelWidgetClassLoadFailed = false;
 };

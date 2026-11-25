@@ -385,7 +385,7 @@ private:
 	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
 		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
-	void DrawSquareMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
+	void DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
@@ -408,6 +408,8 @@ private:
 
 	/** 기본 브러시: 사각형과 다각형에 전달한 색상으로 틴트한다. */
 	FSlateBrush SolidBrush;
+	/** 몬스터 기본 마커용 원 브러시 */
+	FSlateBrush CircleBrush;
 	FSlateBrush MapTextureBrush;
 	FSlateBrush FogBrush;
 };
