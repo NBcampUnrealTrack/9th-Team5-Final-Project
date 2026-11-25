@@ -20,6 +20,9 @@ UASGameplayAbility_Dodge::UASGameplayAbility_Dodge()
 
 	// 실행 중에는 State.Dodging 을 갖고, 그 태그가 있으면 다시 발동하지 못한다(연타 방지).
 	ActivationOwnedTags.AddTag(ASGameplayTags::State_Dodging);
+	
+	// 회피 중에는 피해를 받지 않는다. 어빌리티가 끝나면(이동 종료·취소) 자동으로 떨어진다.
+	ActivationOwnedTags.AddTag(ASGameplayTags::State_Invulnerable_Dodge);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Dodging);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
 }

@@ -1539,9 +1539,10 @@ void AASPlayerCharacter::HandleInvulnerableTagChanged(const FGameplayTag Tag, in
 		return;
 	}
 
-	// 부모 태그 개수에는 치트 무적(하위 태그)도 포함된다. 그만큼 빼서 실제 무적 효과만 본다.
+	// 부모 태그 개수에는 치트 무적·회피 무적(하위 태그)도 포함된다. 그만큼 빼서 실제 무적 효과만 본다.
 	const int32 DebugCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Debug);
-	OnInvulnerableChanged(NewCount - DebugCount > 0);
+	const int32 DodgeCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Dodge);
+	OnInvulnerableChanged(NewCount - DebugCount - DodgeCount > 0);
 }
 
 bool AASPlayerCharacter::IsWebBound() const
