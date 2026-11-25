@@ -382,6 +382,63 @@ namespace
 	}
 
 	/** WBP_SettingsPanel 을 화면·사운드·조작·키 바인딩 4탭으로 재배치하고 새 항목 줄을 넣는다. 이미 적용됐으면 0 을 돌려주고 끝낸다. */
+	/** 화면 탭의 창 모드 줄을 본보기로 모니터 선택 줄(라벨, 콤보박스)을 만들어 창 모드 줄 바로 위에 넣는다. 이미 있으면 아무것도 하지 않는다. */
+	int32 AddMonitorRow()
+	{
+		UWidgetBlueprint* Panel = LoadObject<UWidgetBlueprint>(nullptr, PanelPath);
+		if (!Panel || !Panel->WidgetTree)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[SettingsPanelAuthoring] Missing %s"), PanelPath);
+			return 1;
+		}
+		UWidgetTree* Tree = Panel->WidgetTree;
+		if (Tree->FindWidget(TEXT("MonitorComboBox")))
+		{
+			UE_LOG(LogTemp, Display, TEXT("[SettingsPanelAuthoring] MonitorComboBox already exists. Nothing changed."));
+			return 0;
+		}
+		const UComboBoxString* SourceCombo = Cast<UComboBoxString>(Tree->FindWidget(TEXT("WindowModeComboBox")));
+		const USizeBox* SourceSize = SourceCombo ? Cast<USizeBox>(SourceCombo->GetParent()) : nullptr;
+		const UHorizontalBox* SourceRow = SourceSize ? Cast<UHorizontalBox>(SourceSize->GetParent()) : nullptr;
+		UVerticalBox* Page = SourceRow ? Cast<UVerticalBox>(SourceRow->GetParent()) : nullptr;
+		const UTextBlock* SourceLabel = SourceRow ? Cast<UTextBlock>(SourceRow->GetChildAt(0)) : nullptr;
+		if (!SourceCombo || !SourceSize || !SourceRow || !Page || !SourceLabel)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[SettingsPanelAuthoring] The window mode row does not have the expected layout. Run -Dump to inspect it."));
+			return 1;
+		}
+		Panel->Modify();
+		Tree->Modify();
+
+		UHorizontalBox* Row = Make<UHorizontalBox>(Tree, TEXT("MonitorRow"));
+		UTextBlock* Label = CloneLeaf(Tree, SourceLabel, TEXT("MonitorLabel"));
+		Label->bIsVariable = false;
+		Label->SetText(FText::FromString(TEXT("모니터")));
+		USizeBox* Size = Make<USizeBox>(Tree, TEXT("MonitorSizeBox"));
+		CopyDeclaredProperties(SourceSize, Size, USizeBox::StaticClass());
+		UComboBoxString* Combo = CloneLeaf(Tree, SourceCombo, TEXT("MonitorComboBox"));
+		// 옵션과 선택값은 런타임에 코드가 채운다.
+		Combo->ClearOptions();
+		const auto Attach = [](UPanelWidget* Parent, UWidget* Child, const UWidget* Template)
+		{
+			UPanelSlot* NewSlot = Parent->AddChild(Child);
+			if (NewSlot && Template && Template->Slot && Template->Slot->GetClass() == NewSlot->GetClass())
+			{
+				CopyDeclaredProperties(Template->Slot, NewSlot, NewSlot->GetClass());
+			}
+		};
+		Attach(Row, Label, SourceLabel);
+		Attach(Row, Size, SourceSize);
+		Attach(Size, Combo, SourceCombo);
+
+		UPanelSlot* RowSlot = Page->InsertChildAt(Page->GetChildIndex(const_cast<UHorizontalBox*>(SourceRow)), Row);
+		if (RowSlot && SourceRow->Slot && SourceRow->Slot->GetClass() == RowSlot->GetClass())
+		{
+			CopyDeclaredProperties(SourceRow->Slot, RowSlot, RowSlot->GetClass());
+		}
+		return CompileAndSave(Panel) ? 0 : 1;
+	}
+
 	int32 BuildTabs()
 	{
 		UWidgetBlueprint* Panel = LoadObject<UWidgetBlueprint>(nullptr, PanelPath);
@@ -526,6 +583,7 @@ int32 UASSettingsPanelAuthoringCommandlet::Main(const FString& Params)
 {
 	if (Params.Contains(TEXT("-Tabs"))) return BuildTabs();
 	if (Params.Contains(TEXT("-Polish"))) return Polish();
+	if (Params.Contains(TEXT("-Monitor"))) return AddMonitorRow();
 	FString AssetName;
 	FParse::Value(*Params, TEXT("-Asset="), AssetName);
 	const FString Path = AssetName.IsEmpty() ? FString(PanelPath) : MenuRoot + AssetName + TEXT(".") + AssetName;

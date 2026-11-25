@@ -49,6 +49,14 @@ bool FASSettingsViewModelTest::RunTest(const FString& Parameters)
 	Model->RefreshValues(Extra);
 	TestEqual(TEXT("Brightness clamps to the maximum"), Model->GetSettingsValues().Brightness, 1.5f);
 	TestEqual(TEXT("Brightness percentage"), Model->GetBrightnessText().ToString(), FString(TEXT("150%")));
+	const int32 ChangesBeforeMonitor = Changes;
+	FASSettingsValues Monitor = Model->GetSettingsValues();
+	Monitor.MonitorIndex = 1;
+	Model->RefreshValues(Monitor);
+	TestEqual(TEXT("Monitor index is stored"), Model->GetSettingsValues().MonitorIndex, 1);
+	TestEqual(TEXT("Monitor change notifies"), Changes, ChangesBeforeMonitor + 1);
+	Model->RefreshValues(Monitor);
+	TestEqual(TEXT("Same monitor does not notify"), Changes, ChangesBeforeMonitor + 1);
 	TestEqual(TEXT("Tab starts at display"), Model->GetActiveTab(), 0);
 	Model->SetActiveTab(3);
 	TestEqual(TEXT("Tab changes"), Model->GetActiveTab(), 3);

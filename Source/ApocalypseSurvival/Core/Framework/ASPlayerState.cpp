@@ -14,6 +14,7 @@
 #include "Core/Input/ASInputTags.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
 #include "Core/Framework/ASGameMode.h"
+#include "Core/Settings/ASTestMapSettings.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASLobbyGameMode.h"
 #include "GameFramework/PlayerController.h"
@@ -242,16 +243,37 @@ void AASPlayerState::SetCharacterDefinition(const UASCharacterDefinition* InDefi
 	OnCharacterDefinitionChanged.Broadcast();
 }
 
+/** 테스트 맵 설정에 현재 맵이 있으면 최대·현재 체력을 그 값으로 맞춘다. */
+static void ApplyTestMapHealthOverride(const UWorld* World, UAbilitySystemComponent* ASC)
+{
+	if (!World || !ASC || !ASC->HasAttributeSetForAttribute(UASHealthAttributeSet::GetMaxHealthAttribute()))
+	{
+		return;
+	}
+
+	const FName MapName(*UWorld::RemovePIEPrefix(World->GetMapName()));
+	float MaxHealth = 0.0f;
+	if (!GetDefault<UASTestMapSettings>()->FindPlayerMaxHealth(MapName, MaxHealth))
+	{
+		return;
+	}
+
+	ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetMaxHealthAttribute(), MaxHealth);
+	ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), MaxHealth);
+	UE_LOG(LogTemp, Log, TEXT("[PlayerState] 테스트 맵 %s: 플레이어 체력 %.0f"), *MapName.ToString(), MaxHealth);
+}
+
 void AASPlayerState::ApplyCharacterDefinitionOnce()
 {
 	if (!HasAuthority() || bCharacterDefinitionApplied)
 	{
 		return;
 	}
-	
+
 	if (!IsValid(CharacterDefinition))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[PlayerState] 캐릭터 정의가 없어 어트리뷰트 기본값(C++)을 그대로 사용"));
+		ApplyTestMapHealthOverride(GetWorld(), AbilitySystemComponent);
 		return;
 	}
 	
@@ -273,7 +295,8 @@ void AASPlayerState::ApplyCharacterDefinitionOnce()
 			AbilitySystemComponent->SetNumericAttributeBase(Entry.Attribute, Value);
 		}
 	}
-	
+
+	ApplyTestMapHealthOverride(GetWorld(), AbilitySystemComponent);
 	bCharacterDefinitionApplied = true;
 	UE_LOG(LogTemp, Log, TEXT("[PlayerState] 캐릭터 정의 적용: %s"), *GetNameSafe(CharacterDefinition));
 }

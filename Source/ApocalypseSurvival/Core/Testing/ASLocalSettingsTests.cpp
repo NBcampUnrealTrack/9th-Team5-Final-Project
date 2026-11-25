@@ -45,4 +45,33 @@ bool FASKeyBindingLabelsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMonitorSelectionTest,
+	"ApocalypseSurvival.Settings.MonitorSelection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASMonitorSelectionTest::RunTest(const FString& Parameters)
+{
+	const auto MakeMonitor = [](const int32 Left, const int32 Right, const bool bPrimary)
+	{
+		FMonitorInfo Monitor;
+		Monitor.bIsPrimary = bPrimary;
+		Monitor.DisplayRect = FPlatformRect(Left, 0, Right, 1080);
+		return Monitor;
+	};
+	TArray<FMonitorInfo> Monitors;
+	Monitors.Add(MakeMonitor(0, 1920, true));
+	Monitors.Add(MakeMonitor(1920, 3840, false));
+	TestEqual(TEXT("Point on primary"), UASLocalSettingsSubsystem::FindMonitorIndexForPoint(Monitors, FIntPoint(100, 100)), 0);
+	TestEqual(TEXT("Point on secondary"), UASLocalSettingsSubsystem::FindMonitorIndexForPoint(Monitors, FIntPoint(2500, 500)), 1);
+	TestEqual(TEXT("Shared edge belongs to the right monitor"), UASLocalSettingsSubsystem::FindMonitorIndexForPoint(Monitors, FIntPoint(1920, 0)), 1);
+	TestEqual(TEXT("Outside falls back to primary"), UASLocalSettingsSubsystem::FindMonitorIndexForPoint(Monitors, FIntPoint(-5000, 9000)), 0);
+	TestEqual(TEXT("No monitors"), UASLocalSettingsSubsystem::FindMonitorIndexForPoint(TArray<FMonitorInfo>(), FIntPoint(0, 0)), static_cast<int32>(INDEX_NONE));
+	TArray<FMonitorInfo> NoPrimary;
+	NoPrimary.Add(MakeMonitor(0, 1920, false));
+	TestEqual(TEXT("Outside without primary"), UASLocalSettingsSubsystem::FindMonitorIndexForPoint(NoPrimary, FIntPoint(5000, 0)), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("Primary label"), UASLocalSettingsSubsystem::MakeMonitorLabel(Monitors[0], 1), FString(TEXT("모니터 2 (주) (1920 x 1080)")));
+	TestEqual(TEXT("Secondary label"), UASLocalSettingsSubsystem::MakeMonitorLabel(Monitors[1], 1), FString(TEXT("모니터 2 (1920 x 1080)")));
+	return true;
+}
+
 #endif
