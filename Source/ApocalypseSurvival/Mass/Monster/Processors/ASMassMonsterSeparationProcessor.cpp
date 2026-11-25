@@ -8,7 +8,6 @@
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterActorSeparationProcessor.h"
-#include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
 #include "MassEntityManager.h"
@@ -202,13 +201,8 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 		}
 	});
 
-	auto* Targets = World->GetSubsystem<UASMassMonsterTargetQuerySubsystem>();
 	if (Moves.IsEmpty())
 	{
-		if (Targets)
-		{
-			Targets->SetBodySnapshot({});
-		}
 		return;
 	}
 
@@ -254,11 +248,5 @@ void UASMassMonsterSeparationProcessor::Execute(FMassEntityManager& EntityManage
 			}
 		}
 		Grid.MoveBody(Index, Position);
-	}
-
-	if (Targets)
-	{
-		Bodies.SetNum(Moves.Num(), EAllowShrinking::No);
-		Targets->SetBodySnapshot(MoveTemp(Bodies));
 	}
 }

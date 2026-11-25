@@ -1,6 +1,10 @@
 #include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 
 #include "Engine/World.h"
+#include "MapSystem/Vision/ASFogOfWarManager.h"
+#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MassCommonFragments.h"
 #include "MassEntityManager.h"
 #include "MassEntityQuery.h"
@@ -10,6 +14,7 @@
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterTargetQuerySubsystem)
 
@@ -26,7 +31,7 @@ void UASMassMonsterTargetQuerySubsystem::Initialize(FSubsystemCollectionBase& Co
 	EntitySubsystem = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
 }
 
-void UASMassMonsterTargetQuerySubsystem::SetBodySnapshot(TArray<ASMassMonsterBodyCollision::FBody>&& Bodies)
+void UASMassMonsterTargetQuerySubsystem::SetBodySnapshot(TArray<FBodySnapshotEntry>&& Bodies)
 {
 	check(IsInGameThread());
 	BodySnapshot = MoveTemp(Bodies);
@@ -37,14 +42,131 @@ bool UASMassMonsterTargetQuerySubsystem::FindBodyContact(const ASMassMonsterBody
 {
 	check(IsInGameThread());
 	bool bHit = false;
-	for (const ASMassMonsterBodyCollision::FBody& Body : BodySnapshot)
+	for (const FBodySnapshotEntry& Entry : BodySnapshot)
 	{
-		if (ASMassMonsterBodyCollision::FindContact(Mover, Delta, Body, InOutTime, OutNormal))
+		if (ASMassMonsterBodyCollision::FindContact(Mover, Delta, Entry.Body, InOutTime, OutNormal))
 		{
 			bHit = true;
 		}
 	}
 	return bHit;
+}
+
+bool UASMassMonsterTargetQuerySubsystem::FindVisibleBodyContact(const ASMassMonsterBodyCollision::FBody& Mover,
+	const FVector& Delta, double& InOutTime, FVector& OutNormal) const
+{
+	check(IsInGameThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterFindVisibleBodyContact);
+	bool bFilterByTeamVisibility = false;
+	if (!CanReadVisibleBodies(bFilterByTeamVisibility))
+	{
+		return false;
+	}
+	if (!bFilterByTeamVisibility)
+	{
+		return FindBodyContact(Mover, Delta, InOutTime, OutNormal);
+	}
+
+	bool bHit = false;
+	for (const FBodySnapshotEntry& Entry : BodySnapshot)
+	{
+		if (Entry.bVisibleToLocalTeam
+			&& ASMassMonsterBodyCollision::FindContact(Mover, Delta, Entry.Body, InOutTime, OutNormal))
+		{
+			bHit = true;
+		}
+	}
+	return bHit;
+}
+
+bool UASMassMonsterTargetQuerySubsystem::CanReadVisibleBodies(bool& bFilterByTeamVisibility) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || BodySnapshot.IsEmpty())
+	{
+		return false;
+	}
+
+	const UASVisionWorldSubsystem* Vision = UASVisionWorldSubsystem::Get(World);
+	const AASFogOfWarManager* FogManager = Vision ? Vision->GetFogOfWarManager() : nullptr;
+	if (!FogManager)
+	{
+		const UASMapDefinition* Map = UASMapFunctionLibrary::GetMapDefinition(World);
+		// The replicated map definition and fog manager can arrive in different frames.
+		const bool bAwaitingFog = Map ? Map->VisionDefinition != nullptr
+			: World->GetNetMode() == NM_Client && UASMapFunctionLibrary::LevelHasMapZones(World);
+		return !bAwaitingFog;
+	}
+	bFilterByTeamVisibility = true;
+	return FogManager->HasLocalVisionMask();
+}
+
+bool UASMassMonsterTargetQuerySubsystem::HasVisibleBodyContactDuringTurn(const ASMassMonsterBodyCollision::FBody& Mover,
+	TConstArrayView<FVector> Steps, double StepSeconds) const
+{
+	check(IsInGameThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterPredictVisibleBodyContact);
+	bool bFilterByTeamVisibility = false;
+	if (!CanReadVisibleBodies(bFilterByTeamVisibility))
+	{
+		return false;
+	}
+
+	double PlayerTravel = 0.0;
+	for (const FVector& Step : Steps)
+	{
+		PlayerTravel += Step.Size2D();
+	}
+	const double Horizon = Steps.Num() * StepSeconds;
+	for (const FBodySnapshotEntry& Entry : BodySnapshot)
+	{
+		if (bFilterByTeamVisibility && !Entry.bVisibleToLocalTeam)
+		{
+			continue;
+		}
+		const double MonsterTravel = Entry.SteeringVelocity.Size2D() * FMath::Min(Horizon, static_cast<double>(Entry.SteeringSeconds));
+		if (FVector::DistSquared2D(Mover.Base, Entry.Body.Base)
+			> FMath::Square(Mover.Radius + Entry.Body.Radius + PlayerTravel + MonsterTravel))
+		{
+			continue;
+		}
+
+		ASMassMonsterBodyCollision::FBody Player = Mover;
+		ASMassMonsterBodyCollision::FBody Blocker = Entry.Body;
+		double RemainingSteering = Entry.SteeringSeconds;
+		for (const FVector& Step : Steps)
+		{
+			const double MovingSeconds = FMath::Min(StepSeconds, RemainingSteering);
+			const FVector BlockerStep = FVector(Entry.SteeringVelocity) * MovingSeconds;
+			double ContactTime = 1.0;
+			FVector Normal;
+			if (ASMassMonsterBodyCollision::FindContact(Player, Step - BlockerStep, Blocker, ContactTime, Normal))
+			{
+				return true;
+			}
+			Player.Base += Step;
+			Blocker.Base += BlockerStep;
+			RemainingSteering -= MovingSeconds;
+		}
+	}
+	return false;
+}
+
+bool UASMassMonsterTargetQuerySubsystem::IsBodyOccupied(const ASMassMonsterBodyCollision::FBody& Mover) const
+{
+	check(IsInGameThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterIsBodyOccupied);
+
+	for (const FBodySnapshotEntry& Entry : BodySnapshot)
+	{
+		const ASMassMonsterBodyCollision::FBody& Body = Entry.Body;
+		if (Mover.Base.Z < Body.Base.Z + Body.Height && Body.Base.Z < Mover.Base.Z + Mover.Height
+			&& FVector::DistSquared2D(Mover.Base, Body.Base) < FMath::Square(Mover.Radius + Body.Radius))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UASMassMonsterTargetQuerySubsystem::FindBestAliveMonsterTarget(

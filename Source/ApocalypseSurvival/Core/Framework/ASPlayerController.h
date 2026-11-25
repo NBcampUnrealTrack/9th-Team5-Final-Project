@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/Navigation/NavigationTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayTagContainer.h"
 #include "ASPlayerController.generated.h"
@@ -19,7 +20,7 @@ class UASCraftingComponent;
 class UInputAction;
 class UInputMappingContext;
 class UNiagaraSystem;
-class UPathFollowingComponent;
+class UASPlayerGroundPathFollowingComponent;
 class UASItemInteractionComponent;
 class AActor;
 class UASInGameMenuWidget;
@@ -56,6 +57,7 @@ public:
 	void SetBossIntroInputBlocked(bool bBlocked);
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
+	virtual void StopMovement() override;
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void ToggleInGameMenu();
 	UFUNCTION(BlueprintCallable, Category = "Menu")
@@ -76,12 +78,15 @@ public:
 	/** 커서가 바닥을 맞히지 못했을 때(맵 밖 등) 캐릭터 높이의 수평면에 커서를 투영한 위치 */
 	bool GetCursorPlaneLocation(FVector& OutLocation) const;
 
-	/**
-	 * 이동 클릭의 목적지. 커서 광선이 처음 닿는 "걸어서 갈 수 있는 곳"을 돌려준다.
-	 * 높은 건물이나 지붕처럼 걸을 수 없는 것에 맞으면 그것을 지나쳐, 그 뒤에 가려진 땅을 찾는다.
-	 * 광선이 걸을 수 있는 곳에 끝내 닿지 않으면 마지막으로 닿은 곳을 돌려준다(RequestMoveTo 가 가장 가까운 길로 보낸다).
-	 */
-	bool GetCursorMoveLocation(FVector& OutLocation) const;
+	/** UI에서 월드 지면으로 넘긴 클릭 한 번을 처리한다. */
+	void RequestCursorGroundMove();
+	bool IsMoveInputKeyMapped(FKey Key) const;
+	virtual bool ShouldPostponePathUpdates() const override;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Drives the real MoveAction bindings in PIE without viewport input simulation. */
+	bool SetGroundMoveTestInput(const FVector& GroundCursor, bool bPressed);
+#endif
 
 	/** 조종 중인 폰을 Destination 에서 가장 가까운 이동 가능 지점으로 걸어가게 한다. */
 	UFUNCTION(BlueprintCallable, Category = "Movement")
@@ -225,6 +230,9 @@ private:
 	void OnMoveHeld();
 	void OnMoveCompleted();
 	void OnStop();
+	void MoveTowardCursor(bool bInitialClick, uint32 DebugClickId = 0);
+	bool DeprojectCursorRay(FVector& Origin, FVector& Direction) const;
+	bool ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit, TOptional<double> GroundMoveFloorMaxZ = {}) const;
 	void OnCameraLockToggled();
 	void OnCameraCenterStarted();
 	void OnCameraCenterCompleted();
@@ -260,7 +268,7 @@ private:
 
 	/** 조종 중인 폰이 내비메시 경로를 따라가게 한다. */
 	UPROPERTY(VisibleDefaultsOnly, Category = "AI")
-	TObjectPtr<UPathFollowingComponent> PathFollowingComponent;
+	TObjectPtr<UASPlayerGroundPathFollowingComponent> PathFollowingComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASItemInteractionComponent> ItemInteractionComponent;
@@ -349,7 +357,21 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	FVector NavProjectExtent = FVector(400.0f, 400.0f, 500.0f);
 
-	double LastMoveRequestTime = 0.0;
+	struct FGroundMoveCursorIntent
+	{
+		FVector Location = FVector::ZeroVector;
+		FVector WalkableNormal = FVector::ZeroVector;
+		double SurfaceReferenceHeight = 0.0;
+	};
+
+	TOptional<FGroundMoveCursorIntent> LastGroundMoveIntent;
+	TOptional<FNavLocation> LastGroundMoveDestination;
+#if WITH_DEV_AUTOMATION_TESTS
+	TOptional<FVector> GroundMoveTestCursor;
+#endif
+	double NextGroundMoveUpdateTime = 0.0;
+	bool bMoveInputHeld = false;
+	bool bGroundMoveHoldStopped = false;
 	bool bInteractionClickHeld = false;
 	TWeakObjectPtr<AActor> PendingAttackMoveTarget;
 	FVector PendingAttackMoveTargetLocation = FVector::ZeroVector;
