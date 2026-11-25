@@ -69,8 +69,8 @@ private:
 	/** 로컬 팀 시야에 들어온 캠프와 상자를 발견 목록에 넣는다(Tick, 0.1초 간격). */
 	void DiscoverMarkers();
 	void RefreshLootChestMarkers(const AASFogOfWarManager* FogManager);
-	/** 발견한 캠프의 위치와 남은 재등장 시간을 모은다. */
-	void RefreshCampMarkers();
+	/** 발견했거나 디버그 공개로 표시되는 캠프의 위치와 남은 재등장 시간을 모은다. */
+	void RefreshCampMarkers(const AASFogOfWarManager* FogManager);
 
 	FMarkerData MarkerData;
 	double LastMarkerRefreshTime = -1.0;

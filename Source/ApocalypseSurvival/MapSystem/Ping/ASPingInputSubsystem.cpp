@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Ping/ASPingInputSubsystem.h"
 
+#include "ApocalypseSurvival.h"
 #include "CollisionQueryParams.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/Framework/ASPlayerController.h"
@@ -18,10 +19,12 @@
 #include "Layout/WidgetPath.h"
 #include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/UI/ASMapWidget.h"
+#include "MapSystem/UI/ASPingWheelViewModel.h"
 #include "MapSystem/UI/ASPingWheelWidget.h"
 #include "MapSystem/UI/ASPingWorldWidget.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
 #include "Math/Box2D.h"
 #include "Slate/SObjectWidget.h"
 #include "Slate/SceneViewport.h"
@@ -222,6 +225,7 @@ private:
 void UASPingInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	WheelViewModel = NewObject<UASPingWheelViewModel>(this);
 	FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &UASPingInputSubsystem::HandleWorldTick);
 	FWorldDelegates::OnWorldCleanup.AddUObject(this, &UASPingInputSubsystem::HandleWorldCleanup);
 }
@@ -231,6 +235,7 @@ void UASPingInputSubsystem::Deinitialize()
 	FWorldDelegates::OnWorldPostActorTick.RemoveAll(this);
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 	DetachFromWorld();
+	WheelViewModel = nullptr;
 	Super::Deinitialize();
 }
 
@@ -332,6 +337,13 @@ void UASPingInputSubsystem::DetachFromWorld()
 bool UASPingInputSubsystem::HasBlockingScreen() const
 {
 	const ULocalPlayer& Player = *GetLocalPlayerChecked();
+	const UWorld* World = Player.GetWorld();
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(World);
+	if ((World && World->IsPaused()) || (MapState && !MapState->GetSnapshot().bMapRunning))
+	{
+		return true;
+	}
+
 	const UASUIManagerSubsystem* UIManager = Player.GetSubsystem<UASUIManagerSubsystem>();
 	if (UIManager && UIManager->HasOpenScreens())
 	{
@@ -457,18 +469,25 @@ void UASPingInputSubsystem::MoveGesture(const FVector2D& ScreenPosition)
 		}
 	}
 
-	if (!WheelWidget)
+	WheelViewModel->ShowAt(PressPosition, SelectedType);
+	if (!WheelWidget && !bWheelWidgetClassLoadFailed)
 	{
-		WheelWidget = CreateWidget<UASPingWheelWidget>(GetLocalPlayerChecked()->PlayerController.Get());
-	}
-	if (WheelWidget)
-	{
-		WheelWidget->ShowAt(PressPosition, SelectedType);
-		if (!WheelWidget->IsInViewport())
+		if (UClass* WheelClass = WheelWidgetClass.LoadSynchronous(LOAD_NoWarn))
 		{
-			// 확장 맵이 들어 있는 공용 뷰포트 레이어 위에 같은 소유자의 휠을 놓는다.
-			WheelWidget->AddToViewport(WheelZOrder);
+			WheelWidget = CreateWidget<UASPingWheelWidget>(GetLocalPlayerChecked()->PlayerController.Get(), WheelClass);
 		}
+		else
+		{
+			bWheelWidgetClassLoadFailed = true;
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping wheel widget class '%s'."),
+				*WheelWidgetClass.ToString());
+		}
+	}
+	if (WheelWidget && !WheelWidget->IsInViewport())
+	{
+		WheelWidget->SetViewModel(WheelViewModel);
+		// 확장 맵이 들어 있는 공용 뷰포트 레이어 위에 같은 소유자의 휠을 놓는다.
+		WheelWidget->AddToViewport(WheelZOrder);
 	}
 }
 
@@ -486,9 +505,9 @@ bool UASPingInputSubsystem::CancelGesture()
 	const bool bHadTarget = TargetPoint.IsSet();
 	TargetPoint.Reset();
 	SelectedType = EASPingType::Default;
-	if (WheelWidget && WheelWidget->IsVisible())
+	if (WheelViewModel)
 	{
-		WheelWidget->SetVisibility(ESlateVisibility::Collapsed);
+		WheelViewModel->Hide();
 	}
 	return bHadTarget;
 }

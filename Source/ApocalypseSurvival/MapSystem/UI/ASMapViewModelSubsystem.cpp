@@ -103,7 +103,7 @@ const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarker
 		const AASFogOfWarManager* FogManager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
 		ASMapViewModelSubsystemPrivate::RefreshMassEnemyMarkerLocations(World, MarkerData.MassEnemyMarkerLocations);
 		RefreshLootChestMarkers(FogManager);
-		RefreshCampMarkers();
+		RefreshCampMarkers(FogManager);
 		const UGameInstance* Instance = World->GetGameInstance();
 		const APlayerController* Player = Instance ? Instance->GetFirstLocalPlayerController(World) : nullptr;
 		const UASQuestComponent* Quests = Player && Player->PlayerState
@@ -180,7 +180,7 @@ void UASMapViewModelSubsystem::RefreshLootChestMarkers(const AASFogOfWarManager*
 	}
 }
 
-void UASMapViewModelSubsystem::RefreshCampMarkers()
+void UASMapViewModelSubsystem::RefreshCampMarkers(const AASFogOfWarManager* FogManager)
 {
 	MarkerData.CampMarkers.Reset();
 	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
@@ -190,10 +190,11 @@ void UASMapViewModelSubsystem::RefreshCampMarkers()
 		return;
 	}
 	const double Now = GameState->GetServerWorldTimeSeconds();
+	const bool bDebugRevealed = FogManager && FogManager->IsDebugMapRevealed();
 	for (const FASCampMarkerState& Camp : State->GetCampMarkers())
 	{
 		const TPair<FName, int32> Key(Camp.ZoneId, Camp.CampId);
-		if (!DiscoveredCamps.Contains(Key))
+		if (!bDebugRevealed && !DiscoveredCamps.Contains(Key))
 		{
 			continue;
 		}

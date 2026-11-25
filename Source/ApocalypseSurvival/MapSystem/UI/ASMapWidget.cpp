@@ -457,11 +457,14 @@ void UASMapWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLost
 
 bool UASMapWidget::MoveCameraToExpandedLocal(FVector2D Local)
 {
+	const UASMapDefinition* Definition = PaintedDefinition.Get();
 	FVector World;
-	if (!ExpandedLocalToWorld(Local, World))
+	if (!Definition || !ExpandedLocalToWorld(Local, World))
 	{
 		return false;
 	}
+	World.X = FMath::Clamp(World.X, Definition->MapWorldMin.X, Definition->MapWorldMax.X);
+	World.Y = FMath::Clamp(World.Y, Definition->MapWorldMin.Y, Definition->MapWorldMax.Y);
 
 	const APlayerController* Controller = GetOwningPlayer();
 	AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
