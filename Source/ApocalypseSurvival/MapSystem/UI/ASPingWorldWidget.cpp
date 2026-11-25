@@ -85,16 +85,28 @@ int32 UASPingWorldWidget::NativePaint(const FPaintArgs& Args, const FGeometry& G
 		const double ViewDepth = Projection.ViewRotationMatrix.TransformVector(Ping.Location - Projection.ViewOrigin).Z;
 		const bool bOnScreen = ViewDepth > 0.0 && Clip.W > UE_SMALL_NUMBER
 			&& FMath::Abs(Clip.X) <= Clip.W && FMath::Abs(Clip.Y) <= Clip.W;
+		const FSlateBrush* Icon = PingIcons.Find(Ping.Type);
+		const bool bHasIcon = Icon && (Icon->GetResourceObject() || !Icon->GetResourceName().IsNone());
 		FVector2D LabelPosition;
 		FText Label;
 		if (bOnScreen)
 		{
 			const FVector2D Position = Center + ClipOffset / Clip.W;
-			constexpr float RingRadius = 11.0f;
-			const FSlateRoundedBoxBrush RingBrush(FLinearColor::Transparent, Color, 2.0f);
-			FSlateDrawElement::MakeBox(Out, Layer + 1,
-				Geometry.ToPaintGeometry(FVector2f(RingRadius * 2.0f), FSlateLayoutTransform(FVector2f(Position - FVector2D(RingRadius)))),
-				&RingBrush, ESlateDrawEffect::None, FLinearColor::Transparent);
+			if (bHasIcon)
+			{
+				const FVector2D IconSize(24.0);
+				FSlateDrawElement::MakeBox(Out, Layer + 1,
+					Geometry.ToPaintGeometry(FVector2f(IconSize), FSlateLayoutTransform(FVector2f(Position - IconSize * 0.5))),
+					Icon, ESlateDrawEffect::None, Color);
+			}
+			else
+			{
+				constexpr float RingRadius = 11.0f;
+				const FSlateRoundedBoxBrush RingBrush(FLinearColor::Transparent, Color, 2.0f);
+				FSlateDrawElement::MakeBox(Out, Layer + 1,
+					Geometry.ToPaintGeometry(FVector2f(RingRadius * 2.0f), FSlateLayoutTransform(FVector2f(Position - FVector2D(RingRadius)))),
+					&RingBrush, ESlateDrawEffect::None, FLinearColor::Transparent);
+			}
 			LabelPosition = Position + FVector2D(0.0, -23.0);
 			Label = UASPingSubsystem::GetTypeLabel(Ping.Type);
 		}
@@ -121,14 +133,26 @@ int32 UASPingWorldWidget::NativePaint(const FPaintArgs& Args, const FGeometry& G
 		}
 
 		const FVector2D TextSize = FontMeasure->Measure(Label, Font);
-		const FVector2D PlateSize = TextSize + FVector2D(10.0, 4.0);
+		const bool bShowDistanceIcon = !bOnScreen && bHasIcon;
+		const FVector2D DistanceIconSize(14.0);
+		const double IconSpace = bShowDistanceIcon ? DistanceIconSize.X + 4.0 : 0.0;
+		const double ContentHeight = bShowDistanceIcon ? FMath::Max(TextSize.Y, DistanceIconSize.Y) : TextSize.Y;
+		const FVector2D PlateSize(TextSize.X + IconSpace + 10.0, ContentHeight + 4.0);
 		const FVector2D PlatePosition = (LabelPosition - PlateSize * 0.5).ComponentMax(FVector2D::ZeroVector)
 			.ComponentMin((LocalSize - PlateSize).ComponentMax(FVector2D::ZeroVector));
 		FSlateDrawElement::MakeBox(Out, Layer + 2,
 			Geometry.ToPaintGeometry(FVector2f(PlateSize), FSlateLayoutTransform(FVector2f(PlatePosition))),
 			&PlateBrush, ESlateDrawEffect::None, FLinearColor(0.02f, 0.025f, 0.03f, 0.85f * Fade * Tint.A));
+		if (bShowDistanceIcon)
+		{
+			const FVector2D IconPosition = PlatePosition + FVector2D(5.0, (PlateSize.Y - DistanceIconSize.Y) * 0.5);
+			FSlateDrawElement::MakeBox(Out, Layer + 3,
+				Geometry.ToPaintGeometry(FVector2f(DistanceIconSize), FSlateLayoutTransform(FVector2f(IconPosition))),
+				Icon, ESlateDrawEffect::None, Color);
+		}
+		const FVector2D TextPosition = PlatePosition + FVector2D(5.0 + IconSpace, (PlateSize.Y - TextSize.Y) * 0.5);
 		FSlateDrawElement::MakeText(Out, Layer + 3,
-			Geometry.ToPaintGeometry(FVector2f(TextSize), FSlateLayoutTransform(FVector2f(PlatePosition + FVector2D(5.0, 2.0)))),
+			Geometry.ToPaintGeometry(FVector2f(TextSize), FSlateLayoutTransform(FVector2f(TextPosition))),
 			Label, Font, ESlateDrawEffect::None, Color);
 		++DrawnPingCount;
 	}

@@ -4,6 +4,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "MapSystem/Ping/ASPingTypes.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
+#include "Templates/SubclassOf.h"
 #include "ASPingInputSubsystem.generated.h"
 
 class AASMapTestPlayerController;
@@ -65,6 +66,11 @@ private:
 	TSoftClassPtr<UASPingWheelWidget> WheelWidgetClass{FSoftObjectPath(
 		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_PingWheel.WBP_PingWheel_C"))};
 
+	/** 월드 핑을 화면에 표시할 위젯 클래스. */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Ping")
+	TSoftClassPtr<UASPingWorldWidget> WorldWidgetClass{FSoftObjectPath(
+		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_PingWorld.WBP_PingWorld_C"))};
+
 	UPROPERTY(Transient)
 	TObjectPtr<UASPingWheelViewModel> WheelViewModel;
 
@@ -75,6 +81,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASPingWorldWidget> WorldWidget;
+
+	UPROPERTY(Transient)
+	TSubclassOf<UASPingWorldWidget> LoadedWorldWidgetClass;
+
+	bool bWorldWidgetClassLoadFailed = false;
 
 	TSharedPtr<FASPingInputProcessor> InputProcessor;
 	TWeakObjectPtr<UASPingSubsystem> PingSubsystem;

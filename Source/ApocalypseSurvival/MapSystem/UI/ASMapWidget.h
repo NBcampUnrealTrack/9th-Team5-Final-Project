@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Fonts/SlateFontInfo.h"
+#include "MapSystem/Ping/ASPingTypes.h"
 #include "Styling/SlateBrush.h"
 #include "ASMapWidget.generated.h"
 
@@ -257,6 +258,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	TMap<EASMapIconType, FASMapMarkerStyle> MarkerStyles;
+
+	/** 핑 종류별 아이콘. 흰 실루엣을 글자색으로 틴트한다. 비우면 글자 기호로 그린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Ping")
+	TMap<EASPingType, FSlateBrush> PingIcons;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor MarkerOutlineColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.85f);

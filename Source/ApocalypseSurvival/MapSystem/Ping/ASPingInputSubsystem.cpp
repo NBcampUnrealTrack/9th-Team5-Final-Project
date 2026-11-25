@@ -282,7 +282,18 @@ void UASPingInputSubsystem::HandleWorldTick(UWorld* World, ELevelTick, float)
 	}
 	if (!WorldWidget)
 	{
-		WorldWidget = CreateWidget<UASPingWorldWidget>(Controller);
+		if (!LoadedWorldWidgetClass && !bWorldWidgetClassLoadFailed)
+		{
+			LoadedWorldWidgetClass = WorldWidgetClass.LoadSynchronous(LOAD_NoWarn);
+			if (!LoadedWorldWidgetClass)
+			{
+				bWorldWidgetClassLoadFailed = true;
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping world widget class '%s'. Using the native widget."),
+					*WorldWidgetClass.ToString());
+			}
+		}
+		WorldWidget = CreateWidget<UASPingWorldWidget>(Controller,
+			bWorldWidgetClassLoadFailed ? UASPingWorldWidget::StaticClass() : LoadedWorldWidgetClass.Get());
 	}
 	if (WorldWidget && !WorldWidget->IsInViewport())
 	{
