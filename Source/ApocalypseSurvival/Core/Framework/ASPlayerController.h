@@ -243,6 +243,15 @@ private:
 	UASAbilitySystemComponent* GetPawnAbilitySystemComponent() const;
 	void HandleAttackMoveRequest(const FASPrimaryAttackRequest& Request);
 	void TryActivatePrimaryAttack();
+	
+	/** 남은 공격 간격이 선입력 시간 안인가. 이 안이면 입력을 버리지 않고 저장한다. */
+	bool CanBufferPrimaryAttack() const;
+
+	/** 저장된 선입력과 대기 중인 공격 요청을 모두 지운다. 이동 명령이 들어오면 부른다. */
+	void ClearBufferedPrimaryAttack();
+
+	/** 지금 장착된 일반 공격이 공격 이동(A+클릭) 방식인가. 방향 공격이면 선입력 무장을 하지 않는다. */
+	bool HasAttackMovePrimaryAttack() const;
 
 	/** 조종 중인 폰이 죽어 있는가. 죽은 동안은 클릭 이동과 상호작용을 받지 않는다. 어빌리티 입력은 ASC 가 막는다. */
 	bool IsPawnDead() const;
@@ -360,4 +369,15 @@ private:
 	FVector PendingAttackMoveTargetLocation = FVector::ZeroVector;
 	uint32 PendingAttackMoveMassTargetNetworkId = 0;
 	bool bHasPendingAttackMoveRequest = false;
+	
+	/** 공격이 가능해지기 이 시간 안에 들어온 평타 입력은 버리지 않고 저장했다가, 가능해지는 순간 실행한다 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "s"))
+	float PrimaryAttackInputBufferTime = 0.3f;
+
+	/** 서버는 네트워크 지연만큼 늦게 공격 간격을 시작한다. 원격 클라이언트의 선입력 공격이 거부되지 않게 주는 여유 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "s"))
+	float ServerAttackIntervalTolerance = 0.1f;
+
+	/** 공격 간격 중에 들어와 저장된 공격 요청이 있다. PlayerTick에서 가능해지면 실행한다. */
+	bool bHasBufferedPrimaryAttack = false;
 };
