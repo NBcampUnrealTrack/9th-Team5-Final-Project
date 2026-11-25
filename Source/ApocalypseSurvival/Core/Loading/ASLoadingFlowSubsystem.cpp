@@ -41,6 +41,7 @@ void UASLoadingFlowSubsystem::Deinitialize()
 	bAwaitingMatchStart = false;
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
+	GrenadePreload.Reset();
 	Super::Deinitialize();
 }
 
@@ -150,7 +151,20 @@ void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& Destin
 	Publish();
 	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Preparation started IN %s for %s"), *GetWorld()->GetOutermost()->GetName(), *PreparationDestination);
 	OnLoadingStarted.Broadcast();
+	StartGrenadePreload();
 	BeginDestinationPreload();
+}
+
+void UASLoadingFlowSubsystem::StartGrenadePreload()
+{
+	const FSoftObjectPath GrenadeDefinition(
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Grenade.PDA_Item_Grenade"));
+	const FGuid Task = ASItemAssetLoading::AreLoaded({GrenadeDefinition}, /*bIncludeItemVisuals=*/ true)
+		? FGuid() : BeginTask(NSLOCTEXT("ASLoading", "PreloadGrenade", "Preparing grenade assets..."), this);
+	// The asset request logs missing dependencies. A failed optional resource should still let the match start.
+	const bool bRequested = GrenadePreload.Request(GrenadeDefinition, FStreamableDelegate::CreateWeakLambda(this,
+		[this, Task] { CompleteTask(Task); }), /*bIncludeItemVisuals=*/ true);
+	if (!bRequested) CompleteTask(Task);
 }
 
 void UASLoadingFlowSubsystem::BeginDestinationPreload()
@@ -359,6 +373,7 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 	{
 		ReleaseDestinationPreload();
 		ReleaseMonsterPreload();
+		GrenadePreload.Reset();
 	}
 	Status.Phase = bCompleted ? EASLoadingPhase::Completed : EASLoadingPhase::Cancelled;
 	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->HideLoadingScreen();
@@ -453,6 +468,7 @@ void UASLoadingFlowSubsystem::Fail(const FText& Error)
 	Tasks.Empty();
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
+	GrenadePreload.Reset();
 	UE_LOG(LogTemp, Warning, TEXT("[Loading] %s"), *Error.ToString());
 	Publish();
 	OnLoadingFailed.Broadcast(Error);
@@ -467,6 +483,7 @@ void UASLoadingFlowSubsystem::CancelLoading()
 	Tasks.Empty();
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
+	GrenadePreload.Reset();
 	Status.Phase = EASLoadingPhase::Cancelled;
 	bPreparingInLoadingLevel = false;
 	bPreparationReported = false;

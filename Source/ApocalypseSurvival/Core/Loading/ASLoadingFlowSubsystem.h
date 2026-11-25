@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Items/Data/ASItemAssetLoading.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -115,6 +116,10 @@ private:
 	/** Keeps the read-ahead worlds alive across the transition world's garbage collection. */
 	TArray<TStrongObjectPtr<UWorld>> PreloadedMapObjects;
 	FString FailedReadAheadPackage;
+
+	void StartGrenadePreload();
+	/** Keeps grenade dependencies resident across seamless travel and throughout the match. */
+	FASItemAssetRequest GrenadePreload;
 
 	// The same task barrier gates monster assets, but their handles outlive the map read-ahead.
 	void StartMonsterPreload();

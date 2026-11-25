@@ -101,6 +101,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Grenade|Visual")
 	TSoftObjectPtr<UNiagaraSystem> ExplosionEffect;
 
+	/** World Z offset applied only to the Niagara spawn position. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Grenade|Visual", meta = (Units = "cm"))
+	float ExplosionEffectHeightOffset = 15.0f;
+
 	/** Radius of the authored effect at scale 1. The effect must support component scaling. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Grenade|Visual", meta = (ClampMin = "1.0", Units = "cm"))
 	float ExplosionEffectReferenceRadius = 100.0f;
