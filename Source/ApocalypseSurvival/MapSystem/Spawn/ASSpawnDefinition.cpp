@@ -91,6 +91,28 @@ EDataValidationResult UASSpawnDefinition::IsDataValid(FDataValidationContext& Co
 		Result = EDataValidationResult::Invalid;
 	}
 
+	if (NightWaveTable && NightWaveTable->GetRowStruct() == FASZoneNightWaveRow::StaticStruct())
+	{
+		for (const auto& Pair : NightWaveTable->GetRowMap())
+		{
+			const FASZoneNightWaveRow* Row = reinterpret_cast<const FASZoneNightWaveRow*>(Pair.Value);
+			if (!Row)
+			{
+				continue;
+			}
+			for (int32 Index = 0; Index < Row->Units.Num(); ++Index)
+			{
+				const FASMonsterSpawnGroupUnitEntry& Unit = Row->Units[Index];
+				if (Unit.Count < 0 || (Unit.Count > 0 && Unit.GetSpawnAssetPath().IsNull()))
+				{
+					Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s: NightWaveTable[%s].Units[%d] %s."),
+						*GetName(), *Pair.Key.ToString(), Index, Unit.Count < 0
+							? TEXT("has Count < 0") : TEXT("needs a spawn asset for its backend when Count > 0"))));
+				}
+			}
+		}
+	}
+
 	return Result;
 }
 #endif

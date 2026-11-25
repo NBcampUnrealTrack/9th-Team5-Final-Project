@@ -6,6 +6,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "ASZoneEffectHudWidget.generated.h"
 
+class UASZoneEffectDefinition;
 class UVerticalBox;
 
 /**
@@ -59,6 +60,8 @@ private:
 	TObjectPtr<UVerticalBox> List;
 
 	bool bWarnedAboutMissingList = false;
+	TWeakObjectPtr<const UASZoneEffectDefinition> ValidatedEffectDefinition;
+	bool bEffectDefinitionValid = false;
 
 	TArray<FString> DisplayedLines;
 	/** 줄 내용과 색이 바뀔 때만 다시 만든다. */

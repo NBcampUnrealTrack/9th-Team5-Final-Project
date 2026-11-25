@@ -10,6 +10,7 @@ class AASMapTestPlayerController;
 class FASPingInputProcessor;
 class SViewport;
 class UASPingSubsystem;
+class UASPingWheelViewModel;
 class UASPingWheelWidget;
 class UASPingWorldWidget;
 class USoundBase;
@@ -59,8 +60,18 @@ private:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Ping")
 	TArray<FASPingSoundEntry> PingSounds;
 
+	/** 드래그로 핑 종류를 고를 때 표시할 휠 클래스. */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Ping")
+	TSoftClassPtr<UASPingWheelWidget> WheelWidgetClass{FSoftObjectPath(
+		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_PingWheel.WBP_PingWheel_C"))};
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASPingWheelViewModel> WheelViewModel;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UASPingWheelWidget> WheelWidget;
+
+	bool bWheelWidgetClassLoadFailed = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASPingWorldWidget> WorldWidget;

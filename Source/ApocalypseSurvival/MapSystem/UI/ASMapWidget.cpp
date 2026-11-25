@@ -19,6 +19,7 @@
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
+#include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/UI/ASZoneHudViewModel.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
@@ -229,6 +230,11 @@ UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 {
 	// 미니맵이 마우스 휠 이벤트를 받도록 한다.
 	SetVisibilityInternal(ESlateVisibility::Visible);
+
+	CircleBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	CircleBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::HalfHeightRadius;
+	CircleBrush.OutlineSettings.Width = 0.0f;
+	CircleBrush.TintColor = FLinearColor::White;
 }
 
 void UASMapWidget::SetVisibility(ESlateVisibility InVisibility)
@@ -457,11 +463,14 @@ void UASMapWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLost
 
 bool UASMapWidget::MoveCameraToExpandedLocal(FVector2D Local)
 {
+	const UASMapDefinition* Definition = PaintedDefinition.Get();
 	FVector World;
-	if (!ExpandedLocalToWorld(Local, World))
+	if (!Definition || !ExpandedLocalToWorld(Local, World))
 	{
 		return false;
 	}
+	World.X = FMath::Clamp(World.X, Definition->MapWorldMin.X, Definition->MapWorldMax.X);
+	World.Y = FMath::Clamp(World.Y, Definition->MapWorldMin.Y, Definition->MapWorldMax.Y);
 
 	const APlayerController* Controller = GetOwningPlayer();
 	AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
@@ -480,6 +489,15 @@ void UASMapWidget::NativeConstruct()
 void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (Mode == EASMapWidgetMode::Expanded && PaintedDefinition.IsValid())
+	{
+		const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+		if (UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr)
+		{
+			ViewModel->SetExpandedMapContentWidth(static_cast<float>(PaintedView.Size.X));
+		}
+	}
 
 	// 핑이 들어오거나 페이드·펄스가 진행 중일 때 캐시된 페인트를 갱신한다.
 	const UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this);
@@ -728,7 +746,7 @@ bool UASMapWidget::DrawIcon(const FPaintContext& Context, EASMapIconType Type, c
 	return true;
 }
 
-void UASMapWidget::DrawSquareMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
+void UASMapWidget::DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 	const FLinearColor& Color, int32 Layer) const
 {
 	using namespace ASMapWidgetPrivate;
@@ -738,14 +756,16 @@ void UASMapWidget::DrawSquareMarker(const FPaintContext& Context, EASMapIconType
 		return;
 	}
 
+	const bool bCircleMarker = Type == EASMapIconType::Enemy || Type == EASMapIconType::MassEnemy;
+	const FSlateBrush* MarkerBrush = bCircleMarker ? &CircleBrush : &SolidBrush;
 	if (MarkerOutlineThickness > 0.0f)
 	{
 		const FVector2D OutlineSize(Size + 2.0f * MarkerOutlineThickness);
-		DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Center - OutlineSize * 0.5, OutlineSize,
+		DrawRect(Context.Out, Layer, Context.Geometry, MarkerBrush, Center - OutlineSize * 0.5, OutlineSize,
 			MarkerOutlineColor * Context.ColorAndOpacityTint);
 	}
 	const FVector2D FillSize(Size);
-	DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, Center - FillSize * 0.5, FillSize,
+	DrawRect(Context.Out, Layer + 1, Context.Geometry, MarkerBrush, Center - FillSize * 0.5, FillSize,
 		Color * Context.ColorAndOpacityTint);
 }
 
@@ -1403,7 +1423,7 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 
 		EASMapIconType IconType;
 		const FLinearColor Color = GetMarkerColor(static_cast<uint8>(Target->GetMarkerType()), IconType);
-		DrawSquareMarker(Context, IconType, Context.WorldToLocal(Owner->GetActorLocation()), MarkerSize, Color, Layer);
+		DrawMarker(Context, IconType, Context.WorldToLocal(Owner->GetActorLocation()), MarkerSize, Color, Layer);
 	}
 }
 
@@ -1418,7 +1438,7 @@ void UASMapWidget::DrawBossMarkers(const FPaintContext& Context, const UASVision
 		{
 			continue;
 		}
-		DrawSquareMarker(Context, IconType, Context.WorldToLocal(Monster->GetActorLocation()), BossMarkerSize, Color, Layer);
+		DrawMarker(Context, IconType, Context.WorldToLocal(Monster->GetActorLocation()), BossMarkerSize, Color, Layer);
 	}
 }
 
@@ -1427,7 +1447,7 @@ void UASMapWidget::DrawLocationMarkers(const FPaintContext& Context, const TArra
 {
 	for (const FVector& Location : Locations)
 	{
-		DrawSquareMarker(Context, Type, Context.WorldToLocal(Location), MarkerSize, Color, Layer);
+		DrawMarker(Context, Type, Context.WorldToLocal(Location), MarkerSize, Color, Layer);
 	}
 }
 
@@ -1436,7 +1456,7 @@ void UASMapWidget::DrawQuestMarkers(const FPaintContext& Context, int32 Layer) c
 	const float Size = FMath::Max(2.0f, QuestMarkerSize);
 	for (const FVector& Location : GetQuestMarkerLocations())
 	{
-		DrawSquareMarker(Context, EASMapIconType::Quest, Context.WorldToLocal(Location), Size, QuestMarkerColor, Layer);
+		DrawMarker(Context, EASMapIconType::Quest, Context.WorldToLocal(Location), Size, QuestMarkerColor, Layer);
 	}
 }
 
@@ -1462,11 +1482,11 @@ void UASMapWidget::DrawCampMarkers(const FPaintContext& Context, int32 Layer) co
 		const FLinearColor& Color = bCleared ? ClearedCampColor : CampColor;
 		if (!Context.bCanDrawCustomVerts)
 		{
-			DrawSquareMarker(Context, IconType, Position, Half * 2.0f, Color, Layer);
+			DrawMarker(Context, IconType, Position, Half * 2.0f, Color, Layer);
 		}
 		else if (!DrawIcon(Context, IconType, Position, Half * 2.0f, Color, Layer + 1))
 		{
-			// 사각형 마커(상자·적)와 구분되도록 테두리가 있는 마름모로 그린다.
+			// 상자·적 마커와 구분되도록 테두리가 있는 마름모로 그린다.
 			const auto DrawDiamond = [&Context, &Position](float Radius, const FLinearColor& DrawColor, int32 DrawLayer)
 			{
 				const FVector2D Up(0.0, -Radius);
@@ -1535,7 +1555,7 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 		{
 			if (DeadPlayerColor.A > 0.0f)
 			{
-				DrawSquareMarker(Context, EASMapIconType::DeadPlayer, Context.WorldToLocal(Pawn->GetActorLocation()),
+				DrawMarker(Context, EASMapIconType::DeadPlayer, Context.WorldToLocal(Pawn->GetActorLocation()),
 					MarkerSize, DeadPlayerColor, Layer);
 			}
 			continue;
@@ -1549,7 +1569,7 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 		const FLinearColor& Color = bLocal ? LocalPlayerColor : AllyColor;
 		if (!Context.bCanDrawCustomVerts)
 		{
-			DrawSquareMarker(Context, IconType, Position, Size, Color, MarkerLayer);
+			DrawMarker(Context, IconType, Position, Size, Color, MarkerLayer);
 			continue;
 		}
 
