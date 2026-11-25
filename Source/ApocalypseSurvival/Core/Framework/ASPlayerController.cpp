@@ -412,6 +412,16 @@ void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 				AbilitySystemComponent->LocalInputCancel();
 				return;
 			}
+			
+			if (!IsPrimaryAttackReady())
+			{
+				// 공격 간격 중 A 입력: 곧 가능해지면 무장만 해 두고, 이어지는 좌클릭을 공격 명령으로 받는다.
+				if (CanBufferPrimaryAttack() && HasAttackMovePrimaryAttack())
+				{
+					AttackMoveComponent->ArmAttackMove();
+				}
+				return;
+			}
 
 			AbilitySystemComponent->AbilityInputTagPressed(InputTag);
 
@@ -538,7 +548,13 @@ UASAbilitySystemComponent* AASPlayerController::GetPawnAbilitySystemComponent() 
 bool AASPlayerController::IsPrimaryAttackReady() const
 {
 	const UWorld* World = GetWorld();
-	return !World || World->GetTimeSeconds() >= NextPrimaryAttackTime;
+	if (!World)
+	{
+		return true;
+	}
+	// 서버가 원격 클라이언트의 공격을 판단할 때만 네트워크 지연만큼 여유를 준다.
+	const double Tolerance = (HasAuthority() && !IsLocalController()) ? ServerAttackIntervalTolerance : 0.0;
+	return World->GetTimeSeconds() + Tolerance >= NextPrimaryAttackTime;
 }
 
 void AASPlayerController::StartPrimaryAttackCooldown(const float AttackInterval)
@@ -547,6 +563,40 @@ void AASPlayerController::StartPrimaryAttackCooldown(const float AttackInterval)
 	{
 		NextPrimaryAttackTime = World->GetTimeSeconds() + FMath::Max(0.01f, AttackInterval);
 	}
+}
+
+bool AASPlayerController::CanBufferPrimaryAttack() const
+{
+	const UWorld* World = GetWorld();
+	return World && NextPrimaryAttackTime - World->GetTimeSeconds() <= PrimaryAttackInputBufferTime;
+}
+
+void AASPlayerController::ClearBufferedPrimaryAttack()
+{
+	bHasBufferedPrimaryAttack = false;
+	PendingAttackMoveTarget.Reset();
+	PendingAttackMoveTargetLocation = FVector::ZeroVector;
+	PendingAttackMoveMassTargetNetworkId = 0;
+	bHasPendingAttackMoveRequest = false;
+}
+
+bool AASPlayerController::HasAttackMovePrimaryAttack() const
+{
+	const UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
+	if (!AbilitySystemComponent)
+	{
+		return false;
+	}
+	for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+	{
+		const UASGameplayAbility_CharacterPrimaryAttack* PrimaryAttack =
+			Cast<UASGameplayAbility_CharacterPrimaryAttack>(Spec.Ability);
+		if (PrimaryAttack && PrimaryAttack->IsAttackMoveAbility())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void AASPlayerController::CancelMovementForCommittedAbility()
@@ -573,6 +623,20 @@ void AASPlayerController::HandleAttackMoveRequest(const FASPrimaryAttackRequest&
 	PendingAttackMoveTargetLocation = Request.TargetLocation;
 	PendingAttackMoveMassTargetNetworkId = Request.MassTargetNetworkId;
 	bHasPendingAttackMoveRequest = true;
+	if (!IsPrimaryAttackReady())
+	{
+		// 공격 간격 중이면 곧 가능해질 때만 저장했다가 PlayerTick에서 실행한다. 너무 이르면 명령을 버린다.
+		if (CanBufferPrimaryAttack())
+		{
+			bHasBufferedPrimaryAttack = true;
+		}
+		else
+		{
+			ClearBufferedPrimaryAttack();
+			AttackMoveComponent->CancelAttackMove();
+		}
+		return;
+	}
 	TryActivatePrimaryAttack();
 }
 
@@ -737,6 +801,13 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	}
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
+
+	// 공격 간격 중에 저장해 둔 공격을 가능해지는 순간 실행한다.
+	if (bHasBufferedPrimaryAttack && IsPrimaryAttackReady())
+	{
+		bHasBufferedPrimaryAttack = false;
+		TryActivatePrimaryAttack();
+	}
 #if !UE_BUILD_SHIPPING
 	if (IsLocalController())
 	{
@@ -1086,6 +1157,25 @@ void AASPlayerController::RequestMoveTo(const FVector& Destination)
 	{
 		return;
 	}
+	
+	// 발밑 근처를 찍으면 걷지 않고 그쪽으로 몸만 돌린다.
+	const FVector ToDestination = NavLocation.Location - GetPawn()->GetActorLocation();
+	if (ToDestination.SizeSquared2D() < FMath::Square(MinMoveDistance))
+	{
+		StopMovement();
+		AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
+		if (PlayerCharacter && !ToDestination.GetSafeNormal2D().IsNearlyZero())
+		{
+			const float TargetYaw = ToDestination.Rotation().Yaw;
+			PlayerCharacter->TurnToYaw(TargetYaw);
+			if (!HasAuthority())
+			{
+				PlayerCharacter->ServerTurnToYaw(TargetYaw);
+			}
+		}
+		LastMoveRequestTime = GetWorld()->GetTimeSeconds();
+		return;
+	}
 
 	UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, NavLocation.Location);
 	LastMoveRequestTime = GetWorld()->GetTimeSeconds();
@@ -1147,6 +1237,8 @@ void AASPlayerController::OnMoveStarted()
 		AbilitySystemComponent->LocalInputCancel();
 	}
 	AttackMoveComponent->NotifyExternalMoveRequested();
+	// 이동이든 몬스터 우클릭이든 새 명령이므로 저장된 선입력은 버린다. 몬스터 우클릭은 아래에서 새로 시작한다.
+	ClearBufferedPrimaryAttack();
 	// 상호작용 대상은 광선이 지나는 것 가운데 가장 가까운 것을 고른다. 건물에 가려 있어도 커서 자리에 있으면 잡힌다.
 	if (ASPlayerControllerPrivate::ForEachCursorHit(*this, CursorTraceChannel, [this](const FHitResult& Hit)
 		{

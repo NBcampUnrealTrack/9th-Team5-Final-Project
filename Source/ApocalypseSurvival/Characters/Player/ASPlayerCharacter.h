@@ -61,7 +61,11 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** 지정한 방향으로 몸을 부드럽게 돌린다 (공격 방향 전환용, 판정 방향과는 별개인 보이는 회전) */
-	void TurnToYaw(float TargetYaw);
+	void TurnToYaw(float TargetYaw);	
+	
+	/** 본인 클라이언트에서 정한 회전을 서버에도 적용한다. 다른 화면에도 보이게 하려는 것 (짧은 클릭 회전용) */
+	UFUNCTION(Server, Unreliable)
+	void ServerTurnToYaw(float TargetYaw);
 
 	/** 서버: 빙의되는 시점에는 PlayerState 가 이미 있다. 기본 어빌리티도 여기서 부여한다. */
 	virtual void PossessedBy(AController* NewController) override;
