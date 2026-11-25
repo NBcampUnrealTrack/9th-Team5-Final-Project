@@ -1,6 +1,8 @@
 ﻿#include "MapSystem/UI/ASPingWheelWidget.h"
 
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
+#include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/UI/ASPingWheelOptionWidget.h"
 #include "MapSystem/UI/ASPingWheelViewModel.h"
 
@@ -76,6 +78,28 @@ void UASPingWheelWidget::RenderSelection()
 	OnMyWayOption->SetSelected(SelectedType == EASPingType::OnMyWay);
 	HelpOption->SetSelected(SelectedType == EASPingType::Help);
 	EnemyOption->SetSelected(SelectedType == EASPingType::Enemy);
+
+	const auto RenderHighlight = [this, SelectedType](UImage* Highlight, EASPingType Type)
+	{
+		if (!Highlight)
+		{
+			return;
+		}
+
+		const bool bSelected = SelectedType == Type;
+		if (bSelected)
+		{
+			FLinearColor TypeColor = UASPingSubsystem::GetTypeColor(Type);
+			TypeColor.A = HighlightOpacity;
+			Highlight->SetColorAndOpacity(TypeColor);
+		}
+		Highlight->SetVisibility(bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	};
+
+	RenderHighlight(DangerHighlight, EASPingType::Danger);
+	RenderHighlight(OnMyWayHighlight, EASPingType::OnMyWay);
+	RenderHighlight(HelpHighlight, EASPingType::Help);
+	RenderHighlight(EnemyHighlight, EASPingType::Enemy);
 }
 
 void UASPingWheelWidget::UpdateWheelPosition(const FGeometry& Geometry)

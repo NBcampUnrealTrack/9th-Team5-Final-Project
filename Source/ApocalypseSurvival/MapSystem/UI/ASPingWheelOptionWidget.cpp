@@ -1,6 +1,5 @@
 ﻿#include "MapSystem/UI/ASPingWheelOptionWidget.h"
 
-#include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "MapSystem/Ping/ASPingSubsystem.h"
@@ -27,20 +26,17 @@ void UASPingWheelOptionWidget::NativePreConstruct()
 
 void UASPingWheelOptionWidget::SetSelected(bool bSelected)
 {
-	if (!Frame || !Fill || !Label)
+	if (!Label)
 	{
 		return;
 	}
 
-	FLinearColor TypeColor = UASPingSubsystem::GetTypeColor(PingType);
-	TypeColor.A = bSelected ? 1.0f : UnselectedFrameAlpha;
-	Frame->SetBrushColor(TypeColor);
-	Fill->SetBrushColor(bSelected ? TypeColor : UnselectedFillColor);
-	const FLinearColor LabelColor = bSelected && TypeColor.GetLuminance() > DarkTextLuminance
-		? SelectedDarkTextColor : TextColor;
-	Label->SetColorAndOpacity(LabelColor);
+	Label->SetColorAndOpacity(bSelected ? SelectedTextColor : TextColor);
 	if (Icon)
 	{
-		Icon->SetColorAndOpacity(LabelColor);
+		// 선택한 칸은 종류 색으로 강조되므로 아이콘을 글자색으로 바꿔 대비를 유지한다.
+		FLinearColor TypeColor = UASPingSubsystem::GetTypeColor(PingType);
+		TypeColor.A = UnselectedIconOpacity;
+		Icon->SetColorAndOpacity(bSelected ? SelectedTextColor : TypeColor);
 	}
 }
