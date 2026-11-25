@@ -83,11 +83,6 @@ public:
 	bool IsMoveInputKeyMapped(FKey Key) const;
 	virtual bool ShouldPostponePathUpdates() const override;
 
-#if WITH_DEV_AUTOMATION_TESTS
-	/** Drives the real MoveAction bindings in PIE without viewport input simulation. */
-	bool SetGroundMoveTestInput(const FVector& GroundCursor, bool bPressed);
-#endif
-
 	/** 조종 중인 폰을 Destination 에서 가장 가까운 이동 가능 지점으로 걸어가게 한다. */
 	UFUNCTION(BlueprintCallable, Category = "Movement")
 	void RequestMoveTo(const FVector& Destination);
@@ -231,7 +226,6 @@ private:
 	void OnMoveCompleted();
 	void OnStop();
 	void MoveTowardCursor(bool bInitialClick, uint32 DebugClickId = 0);
-	bool DeprojectCursorRay(FVector& Origin, FVector& Direction) const;
 	bool ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit, TOptional<double> GroundMoveFloorMaxZ = {}) const;
 	void OnCameraLockToggled();
 	void OnCameraCenterStarted();
@@ -366,9 +360,6 @@ private:
 
 	TOptional<FGroundMoveCursorIntent> LastGroundMoveIntent;
 	TOptional<FNavLocation> LastGroundMoveDestination;
-#if WITH_DEV_AUTOMATION_TESTS
-	TOptional<FVector> GroundMoveTestCursor;
-#endif
 	double NextGroundMoveUpdateTime = 0.0;
 	bool bMoveInputHeld = false;
 	bool bGroundMoveHoldStopped = false;

@@ -56,15 +56,6 @@ public:
 	//컨트롤러의 로컬 플레이어 설정 (로컬이 아니면 null)
 	static UASSkillSettingsSubsystem* Get(const APlayerController* PlayerController);
 
-#if WITH_DEV_AUTOMATION_TESTS
-	// PIE uses its own subsystem. Keep the replay independent of the user's saved settings.
-	void SetWalkToCastTestSettings()
-	{
-		bWalkToCastWhenOutOfRange = true;
-		CastMode = EASSkillCastMode::NormalCast;
-	}
-#endif
-
 private:
 	void SaveSettings() const;
 

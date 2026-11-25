@@ -46,7 +46,6 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Framework/Application/SlateApplication.h"
-#include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "MapSystem/UI/ASMapViewModel.h"
@@ -60,9 +59,6 @@
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-#if WITH_DEV_AUTOMATION_TESTS
-	if (GroundMoveTestCursor.IsSet()) SetGroundMoveTestInput(FVector::ZeroVector, false);
-#endif
 	ReleaseInGameMenuPause();
 	if (HumanoidDistanceOverlay && GetLocalPlayer() && GetWorld()->GetGameViewport())
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef());
@@ -90,9 +86,6 @@ void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
 {
-#if WITH_DEV_AUTOMATION_TESTS
-	if (GroundMoveTestCursor.IsSet()) SetGroundMoveTestInput(FVector::ZeroVector, false);
-#endif
 	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
@@ -849,50 +842,6 @@ namespace ASPlayerControllerPrivate
 	}
 }
 
-#if WITH_DEV_AUTOMATION_TESTS
-bool AASPlayerController::SetGroundMoveTestInput(const FVector& GroundCursor, bool bPressed)
-{
-	UEnhancedInputLocalPlayerSubsystem* Subsystem =
-		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
-	if (!Subsystem || !IsValid(MoveAction) || !GetWorld() || GetWorld()->WorldType != EWorldType::PIE)
-	{
-		return false;
-	}
-	if (bPressed)
-	{
-		if (GroundCursor.ContainsNaN())
-		{
-			return false;
-		}
-		if (!GroundMoveTestCursor.IsSet())
-		{
-			Subsystem->StartContinuousInputInjectionForAction(MoveAction,
-				FInputActionValue(MoveAction->ValueType, FVector::ForwardVector), {}, {});
-		}
-		GroundMoveTestCursor = GroundCursor;
-	}
-	else
-	{
-		Subsystem->StopContinuousInputInjectionForAction(MoveAction);
-		GroundMoveTestCursor.Reset();
-	}
-	return true;
-}
-#endif
-
-bool AASPlayerController::DeprojectCursorRay(FVector& Origin, FVector& Direction) const
-{
-#if WITH_DEV_AUTOMATION_TESTS
-	if (GroundMoveTestCursor.IsSet())
-	{
-		Origin = GroundMoveTestCursor.GetValue() + FVector(0.0, 0.0, 600.0);
-		Direction = FVector::DownVector;
-		return true;
-	}
-#endif
-	return DeprojectMousePositionToWorld(Origin, Direction);
-}
-
 /**
  * 커서 광선에 걸리는 것을 가까운 것부터 차례로 Visit 에 넘긴다.
  * Visit 가 true 를 돌려주거나 가릴 수 없는 땅에 닿으면 탐색을 멈춘다.
@@ -903,7 +852,7 @@ bool AASPlayerController::ForEachCursorHit(TFunctionRef<bool(const FHitResult&)>
 	const UWorld* World = GetWorld();
 	FVector Origin;
 	FVector Direction;
-	if (!World || !DeprojectCursorRay(Origin, Direction))
+	if (!World || !DeprojectMousePositionToWorld(Origin, Direction))
 	{
 		return false;
 	}
@@ -1230,7 +1179,7 @@ bool AASPlayerController::GetCursorPlaneLocation(FVector& OutLocation) const
 	const APawn* ControlledPawn = GetPawn();
 	FVector WorldOrigin;
 	FVector WorldDirection;
-	if (!ControlledPawn || !DeprojectCursorRay(WorldOrigin, WorldDirection)
+	if (!ControlledPawn || !DeprojectMousePositionToWorld(WorldOrigin, WorldDirection)
 		|| FMath::IsNearlyZero(WorldDirection.Z))
 	{
 		return false;
