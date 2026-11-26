@@ -94,6 +94,12 @@ void UASZoneEffectHudWidget::Refresh()
 	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 	const UASMapDefinition* MapDefinition = MapState ? MapState->GetMapDefinition() : nullptr;
 	const UASZoneEffectDefinition* Effects = MapDefinition ? MapDefinition->ZoneEffectDefinition.Get() : nullptr;
+	if (ValidatedEffectDefinition.Get() != Effects)
+	{
+		ValidatedEffectDefinition = Effects;
+		TArray<FString> Errors;
+		bEffectDefinitionValid = Effects && Effects->ValidateDefinition(Errors);
+	}
 	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
 	const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
 	const FASZoneHudInfo Info = Pawn ? UASMapFunctionLibrary::GetZoneHudInfoAtLocation(this, Pawn->GetActorLocation()) : FASZoneHudInfo();
@@ -117,7 +123,7 @@ void UASZoneEffectHudWidget::Refresh()
 		}
 	}
 
-	if (bInRunningZone && Effects && AbilitySystem && AbilitySystem->GetAvatarActor() == Pawn
+	if (bInRunningZone && Effects && bEffectDefinitionValid && AbilitySystem && AbilitySystem->GetAvatarActor() == Pawn
 		&& !AbilitySystem->HasAnyMatchingGameplayTags(Effects->BlockedTags))
 	{
 		Effects->BuildDisplayLines(Info.ZoneId, Info.DangerLevel, EASZoneEffectTarget::Players, Context, Lines);

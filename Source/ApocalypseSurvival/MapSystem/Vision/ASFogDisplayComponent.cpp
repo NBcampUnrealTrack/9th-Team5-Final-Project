@@ -48,8 +48,9 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 		OthersVisibleCells.Init(0, CellCount);
 		ExploredCells.Init(0, CellCount);
 		RawAlpha.Init(0, CellCount);
-		TargetAlpha.SetNumUninitialized(CellCount);
-		ShownAlpha.SetNumUninitialized(CellCount);
+		const uint8 Unexplored = VisionDefinition->UnexploredAlpha;
+		TargetAlpha.Init(Unexplored, CellCount);
+		ShownAlpha.Init(Unexplored, CellCount);
 		FadeFromAlpha.Init(0, CellCount);
 		DisplayRawAlpha.Init(0, CellCount);
 		DisplayTargetAlpha.SetNumUninitialized(CellCount);
@@ -90,7 +91,6 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 				FogTexture->Filter = TF_Bilinear;
 				FogTexture->AddressX = TA_Clamp;
 				FogTexture->AddressY = TA_Clamp;
-				const uint8 Unexplored = VisionDefinition->UnexploredAlpha;
 				FTexture2DMipMap& Mip = FogTexture->GetPlatformData()->Mips[0];
 				uint8* Pixels = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
 				for (int32 Index = 0; Index < CellCount; ++Index)
@@ -326,7 +326,17 @@ bool UASFogDisplayComponent::IsLocationVisibleLocally(const FVector& Location) c
 
 bool UASFogDisplayComponent::IsLocationInLocalVisionBuffer(const FVector& Location) const
 {
-	if (bDebugMapRevealed) return true;
+	return bDebugMapRevealed || IsLocationInLocalVisionBufferCell(Location);
+}
+
+bool UASFogDisplayComponent::IsLocationSeenForSpawning(const FVector& Location) const
+{
+	// 실제 마스크가 준비되기 전에는 생성을 기다린다.
+	return !bHasLocalVisionMask || IsLocationInLocalVisionBufferCell(Location);
+}
+
+bool UASFogDisplayComponent::IsLocationInLocalVisionBufferCell(const FVector& Location) const
+{
 	const int32 Index = GridIndexAt(Location);
 	return MassVisibilityBufferCells.IsValidIndex(Index) && MassVisibilityBufferCells[Index] != 0;
 }

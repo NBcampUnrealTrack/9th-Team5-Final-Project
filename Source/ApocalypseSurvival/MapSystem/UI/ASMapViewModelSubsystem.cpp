@@ -1,5 +1,8 @@
 ﻿#include "MapSystem/UI/ASMapViewModelSubsystem.h"
 
+#include "Core/Framework/ASGameState.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputAction.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "MassCommonFragments.h"
@@ -9,6 +12,7 @@
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
@@ -20,6 +24,9 @@
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASZoneHudViewModel.h"
+#include "UObject/UObjectGlobals.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogASMapViewModelSubsystem, Log, All);
 
 namespace ASMapViewModelSubsystemPrivate
 {
@@ -92,7 +99,7 @@ const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarker
 		return MarkerData;
 	}
 
-	// 위젯의 요청이 없으면 월드를 조회하지 않는다. 일시 정지 중에도 갱신 간격을 유지한다.
+	// 요청이 없으면 월드를 조회하지 않는다. 일시 정지 중에도 갱신 간격을 유지한다.
 	const double Now = World->GetRealTimeSeconds();
 	if (LastMarkerRefreshTime < 0.0 || Now < LastMarkerRefreshTime
 		|| Now - LastMarkerRefreshTime >= ASMapViewModelSubsystemPrivate::MarkerRefreshInterval)
@@ -103,7 +110,7 @@ const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarker
 		const AASFogOfWarManager* FogManager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
 		ASMapViewModelSubsystemPrivate::RefreshMassEnemyMarkerLocations(World, MarkerData.MassEnemyMarkerLocations);
 		RefreshLootChestMarkers(FogManager);
-		RefreshCampMarkers();
+		RefreshCampMarkers(FogManager);
 		const UGameInstance* Instance = World->GetGameInstance();
 		const APlayerController* Player = Instance ? Instance->GetFirstLocalPlayerController(World) : nullptr;
 		const UASQuestComponent* Quests = Player && Player->PlayerState
@@ -180,7 +187,7 @@ void UASMapViewModelSubsystem::RefreshLootChestMarkers(const AASFogOfWarManager*
 	}
 }
 
-void UASMapViewModelSubsystem::RefreshCampMarkers()
+void UASMapViewModelSubsystem::RefreshCampMarkers(const AASFogOfWarManager* FogManager)
 {
 	MarkerData.CampMarkers.Reset();
 	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
@@ -190,10 +197,11 @@ void UASMapViewModelSubsystem::RefreshCampMarkers()
 		return;
 	}
 	const double Now = GameState->GetServerWorldTimeSeconds();
+	const bool bDebugRevealed = FogManager && FogManager->IsDebugMapRevealed();
 	for (const FASCampMarkerState& Camp : State->GetCampMarkers())
 	{
 		const TPair<FName, int32> Key(Camp.ZoneId, Camp.CampId);
-		if (!DiscoveredCamps.Contains(Key))
+		if (!bDebugRevealed && !DiscoveredCamps.Contains(Key))
 		{
 			continue;
 		}
@@ -279,6 +287,31 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	RefreshZoneHud();
+	if (MapViewModel)
+	{
+		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
+			GameState ? GameState->GetWaveSpawnedCount() : 0,
+			GameState ? GameState->GetWaveKilledCount() : 0);
+
+		if (MapViewModel->IsExpandedMapOpen())
+		{
+			MapViewModel->SetToggleMapKeyText(ResolveToggleMapKeyText());
+
+			const FMarkerData& Markers = GetMarkerData();
+			int32 RespawningCamps = 0;
+			for (const FCampMarker& Marker : Markers.CampMarkers)
+			{
+				if (Marker.RespawnRemainingSeconds >= 0.0f)
+				{
+					++RespawningCamps;
+				}
+			}
+			MapViewModel->SetMapStatus(GameState ? GameState->GetTeamRevivesRemaining() : 0,
+				Markers.CampMarkers.Num(), RespawningCamps, Markers.LootChestMarkerLocations.Num());
+		}
+	}
+
 	// 맵 위젯이 그려지지 않는 동안에도 시야에 들어온 캠프와 상자를 발견으로 남긴다.
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	if (LastDiscoveryTime < 0.0 || Now < LastDiscoveryTime
@@ -287,6 +320,37 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 		LastDiscoveryTime = Now;
 		DiscoverMarkers();
 	}
+}
+
+FText UASMapViewModelSubsystem::ResolveToggleMapKeyText()
+{
+	if (!bTriedLoadingToggleMapAction)
+	{
+		bTriedLoadingToggleMapAction = true;
+		constexpr const TCHAR* ActionPath = TEXT("/Game/ApocalypseSurvival/Core/Input/Actions/IA_ToggleMap.IA_ToggleMap");
+		ToggleMapAction = LoadObject<UInputAction>(nullptr, ActionPath, {}, LOAD_NoWarn | LOAD_Quiet);
+		if (!ToggleMapAction)
+		{
+			UE_LOG(LogASMapViewModelSubsystem, Warning, TEXT("Failed to load map toggle input action: %s"), ActionPath);
+		}
+	}
+
+	const ULocalPlayer* LocalPlayer = GetWorld()->GetFirstLocalPlayerFromController();
+	const UEnhancedInputLocalPlayerSubsystem* EnhancedInput = LocalPlayer
+		? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	if (ToggleMapAction && EnhancedInput)
+	{
+		// 현재 적용된 입력 매핑에서 키 재지정 결과를 읽는다.
+		for (const FKey& Key : EnhancedInput->QueryKeysMappedToAction(ToggleMapAction))
+		{
+			if (Key.IsValid() && !Key.IsGamepadKey())
+			{
+				return Key.GetDisplayName();
+			}
+		}
+	}
+
+	return NSLOCTEXT("ASMapViewModelSubsystem", "UnboundToggleMapKey", "미지정");
 }
 
 void UASMapViewModelSubsystem::RefreshZoneHud()

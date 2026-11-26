@@ -6,15 +6,16 @@
 #include "ASSkillRangeIndicatorActor.generated.h"
 
 class APawn;
-class UDecalComponent;
+class UPostProcessComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 
 /**
  * 스킬 조준 중 바닥에 범위를 표시하는 로컬 전용 액터 (복제 안 함)
- * RangeDecal = 사거리 원 (시전자 중심), AreaDecal = 실제 범위 (원·부채꼴·직선)
+ * 포스트 프로세스 머티리얼(M_PP_SkillIndicator) 하나로 사거리 원과 실제 범위(원·부채꼴·직선)를 함께 그림
+ * 데칼과 달리 높이 차이에 끊기지 않고, 캐릭터(커스텀 스텐실)와 벽(노멀)은 머티리얼에서 제외함
  * 본인 화면에서만 생성하고 매 프레임 시전자와 커서를 따라감
- * 머티리얼과 색은 BP 자식에서 지정
+ * 색·투명도는 BP 자식에 지정한 머티리얼 인스턴스에서 정함
  */
 UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API AASSkillRangeIndicatorActor : public AActor
@@ -52,55 +53,37 @@ public:
 	AActor* GetSnapTarget() const { return SnapTarget.Get(); }
 
 protected:
-	//초기화 직후 호출. BP에서 색 등 머티리얼 파라미터 추가 설정
+	//초기화 직후 호출. BP에서 IndicatorMID 파라미터 추가 설정
 	UFUNCTION(BlueprintImplementableEvent, Category = "AS|Skill|Indicator")
 	void BP_OnIndicatorInitialized();
 
-	//달라붙는 적이 바뀔 때 호출 (nullptr = 바닥). BP에서 데칼 색 바꾸기 등
+	//달라붙는 적이 바뀔 때 호출 (nullptr = 바닥). BP에서 IndicatorMID 색 바꾸기 등
 	UFUNCTION(BlueprintImplementableEvent, Category = "AS|Skill|Indicator")
 	void BP_OnSnapTargetChanged(AActor* NewSnapTarget);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
 
-	//사거리 원
+	//인디케이터를 그리는 포스트 프로세스 (본인 화면에만 생성되므로 화면 전체에 적용)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UDecalComponent> RangeDecal;
+	TObjectPtr<UPostProcessComponent> PostProcess;
 
-	//실제 범위 (원·부채꼴·직선)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UDecalComponent> AreaDecal;
-
+	//포스트 프로세스 머티리얼 (M_PP_SkillIndicator 또는 그 인스턴스)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
-	TObjectPtr<UMaterialInterface> RangeMaterial;
+	TObjectPtr<UMaterialInterface> IndicatorMaterial;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
-	TObjectPtr<UMaterialInterface> CircleMaterial;
-
-	//비우면 CircleMaterial 사용
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
-	TObjectPtr<UMaterialInterface> ConeMaterial;
-
-	//비우면 CircleMaterial 사용
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
-	TObjectPtr<UMaterialInterface> LineMaterial;
-	
 	//인디케이터 편의성을 위한 라인 범위 조정
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
 	float LineWidthDisplayScale = 0.95f;
-	
+
 	//인디케이터 편의성을 위한 라인 거리 조정
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
 	float LineRadiusDisplayScale = 0.95f;
 
-	//부채꼴 각도(도)를 넘길 머티리얼 스칼라 파라미터 이름 (부채꼴은 데칼 앞쪽을 향하게 그림)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
-	FName ConeAngleParameterName = TEXT("Angle");
-	
 	//인디케이터 편의성을 위한 부채꼴 범위 조정
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
 	float ConeAngleDisplayScale = 0.95f;
-	
+
 	//인디케이터 편의성을 위한 부채꼴 거리 조정
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
 	float ConeRadiusDisplayScale = 0.95f;
@@ -108,25 +91,20 @@ protected:
 	//인디케이터 편의성을 위한 원 범위 조정
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator")
 	float CircleRadiusDisplayScale = 0.95f;
-	
-	//데칼 투영 깊이 (경사·계단에서 끊기지 않게)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Indicator", meta = (ClampMin = "1.0", Units = "cm"))
-	float DecalDepth = 60.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Indicator")
 	FASSkillIndicatorSettings Settings;
 
+	//실행 중 파라미터를 넣는 머티리얼 인스턴스
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "AS|Skill|Indicator")
-	TObjectPtr<UMaterialInstanceDynamic> RangeMID;
-
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "AS|Skill|Indicator")
-	TObjectPtr<UMaterialInstanceDynamic> AreaMID;
+	TObjectPtr<UMaterialInstanceDynamic> IndicatorMID;
 
 private:
-	//시전자·커서 위치로 데칼 위치와 방향 갱신
+	//시전자·커서 위치로 목표 지점과 방향을 계산하고 머티리얼에 넘김
 	void UpdateIndicator();
 
-	UMaterialInterface* GetAreaMaterial() const;
+	//모양·크기 파라미터를 머티리얼에 넘김 (초기화 때 한 번)
+	void ApplyShapeParameters();
 
 	TWeakObjectPtr<APawn> Caster;
 

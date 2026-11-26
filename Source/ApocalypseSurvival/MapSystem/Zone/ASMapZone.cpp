@@ -245,6 +245,14 @@ bool AASMapZone::ValidateCampTable(TArray<FString>& OutWarnings) const
 			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': invalid CampTable row '%s' (CampId >= 1, danger 1..5, Min <= Max, finite Weight/RespawnSeconds >= 0, non-empty Units required); this zone's camps are disabled."),
 				*ZoneId.ToString(), *Pair.Key.ToString()));
 		}
+		else if (Row->Weight > 0.0f && !Row->Units.ContainsByPredicate([](const FASMonsterSpawnGroupUnitEntry& Unit)
+		{
+			return Unit.Count > 0 && !Unit.GetSpawnAssetPath().IsNull();
+		}))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("Zone '%s': CampTable row '%s' with positive Weight needs at least one unit with Count > 0 and a spawn asset for its backend; this zone's camps are disabled."),
+				*ZoneId.ToString(), *Pair.Key.ToString()));
+		}
 	}
 	return OutWarnings.Num() == InitialWarningCount;
 }

@@ -50,6 +50,7 @@ public:
 	bool IsLocationVisibleLocally(const FVector& Location) const;
 	/** 현재 로컬 팀 시야 주변의 Mass ISM 유지 Buffer에 위치하는지 반환한다. */
 	bool IsLocationInLocalVisionBuffer(const FVector& Location) const;
+	bool IsLocationSeenForSpawning(const FVector& Location) const;
 	void ResetExplored();
 	/** bDisplayOnly는 마지막 팀 마스크를 유지하고 로컬 표시 Snapshot만 갱신한다. */
 	void UpdateLocalMask(bool bDisplayOnly = false);
@@ -98,6 +99,7 @@ private:
 	FVector2D GetFogWorldSize() const { return (FogWorldMax - FogWorldMin).ComponentMax(FVector2D(1.0, 1.0)); }
 	FVector2D WorldToGrid(const FVector& Location) const;
 	int32 GridIndexAt(const FVector& Location) const;
+	bool IsLocationInLocalVisionBufferCell(const FVector& Location) const;
 	void RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii, bool bMarkTiles = true);
 	void RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C, bool bMarkTiles = true);
 	bool HasLocalPlayer() const;

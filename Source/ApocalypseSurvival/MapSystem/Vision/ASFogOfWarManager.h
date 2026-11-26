@@ -96,6 +96,9 @@ public:
 	/** 현재 로컬 팀 시야 주변의 Mass ISM 유지 Buffer에 위치하는지 반환한다. */
 	bool IsLocationInLocalVisionBuffer(const FVector& Location) const;
 
+	/** 스폰 판정용. 디버그 맵 공개와 무관하게 실제 시야 버퍼를 사용한다. */
+	bool IsLocationSeenForSpawning(const FVector& Location) const;
+
 	/** 로컬 팀의 현재 시야 마스크가 준비됐는지 반환한다. 로컬 표시 전용 시스템에서 사용한다. */
 	bool HasLocalVisionMask() const;
 
@@ -147,6 +150,16 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_ExploredResetCount)
 	int32 ExploredResetCount = 0;
 
+	struct FLocalTeamVisionSource
+	{
+		FVector Location;
+		float Radius;
+		TWeakObjectPtr<const AActor> Owner;
+	};
+
+	mutable TArray<FLocalTeamVisionSource> LocalTeamVisionSources;
+	mutable uint64 LocalTeamVisionSourcesFrame = MAX_uint64;
+
 	struct FLocalTeamBushSource
 	{
 		FVector2D Location;
@@ -155,6 +168,9 @@ private:
 
 	mutable TMap<FName, TArray<FLocalTeamBushSource>> LocalTeamBushSources;
 	mutable uint64 LocalTeamBushSourcesFrame = MAX_uint64;
+	TWeakObjectPtr<UASVisionDefinition> LastValidatedVisionDefinition;
+	bool bHasAppliedVisionDefinition = false;
+	bool bDuplicateManager = false;
 	bool bWallOcclusionInitialized = false;
 	bool bConfigurationErrorLogged = false;
 	bool bAutoAttachInitialized = false;

@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Ping/ASPingInputSubsystem.h"
 
+#include "ApocalypseSurvival.h"
 #include "CollisionQueryParams.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/Framework/ASPlayerController.h"
@@ -18,10 +19,12 @@
 #include "Layout/WidgetPath.h"
 #include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/UI/ASMapWidget.h"
+#include "MapSystem/UI/ASPingWheelViewModel.h"
 #include "MapSystem/UI/ASPingWheelWidget.h"
 #include "MapSystem/UI/ASPingWorldWidget.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
 #include "Math/Box2D.h"
 #include "Slate/SObjectWidget.h"
 #include "Slate/SceneViewport.h"
@@ -31,7 +34,6 @@
 
 namespace
 {
-	constexpr double DragThresholdSlateUnits = 20.0;
 	constexpr double GroundTraceDistance = 100000.0;
 	constexpr double MapBoundsTolerance = 0.01;
 	constexpr int32 WorldZOrder = -10;
@@ -119,10 +121,6 @@ public:
 			return false;
 		}
 
-		if (Event.GetEffectingButton() == EKeys::RightMouseButton && bConsumeLeftRelease && Event.GetUserIndex() == GestureUser)
-		{
-			return Owner->CancelGesture();
-		}
 		if (Event.GetEffectingButton() != EKeys::LeftMouseButton)
 		{
 			return false;
@@ -197,12 +195,6 @@ public:
 		return true;
 	}
 
-	virtual bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override
-	{
-		return Owner.IsValid() && bConsumeLeftRelease && Event.GetUserIndex() == GestureUser
-			&& Event.GetKey() == EKeys::Escape && Owner->CancelGesture();
-	}
-
 private:
 	void CancelIfBlocked(const FSlateApplication& Slate) const
 	{
@@ -222,6 +214,7 @@ private:
 void UASPingInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	WheelViewModel = NewObject<UASPingWheelViewModel>(this);
 	FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &UASPingInputSubsystem::HandleWorldTick);
 	FWorldDelegates::OnWorldCleanup.AddUObject(this, &UASPingInputSubsystem::HandleWorldCleanup);
 }
@@ -231,6 +224,7 @@ void UASPingInputSubsystem::Deinitialize()
 	FWorldDelegates::OnWorldPostActorTick.RemoveAll(this);
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 	DetachFromWorld();
+	WheelViewModel = nullptr;
 	Super::Deinitialize();
 }
 
@@ -277,7 +271,18 @@ void UASPingInputSubsystem::HandleWorldTick(UWorld* World, ELevelTick, float)
 	}
 	if (!WorldWidget)
 	{
-		WorldWidget = CreateWidget<UASPingWorldWidget>(Controller);
+		if (!LoadedWorldWidgetClass && !bWorldWidgetClassLoadFailed)
+		{
+			LoadedWorldWidgetClass = WorldWidgetClass.LoadSynchronous(LOAD_NoWarn);
+			if (!LoadedWorldWidgetClass)
+			{
+				bWorldWidgetClassLoadFailed = true;
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping world widget class '%s'. Using the native widget."),
+					*WorldWidgetClass.ToString());
+			}
+		}
+		WorldWidget = CreateWidget<UASPingWorldWidget>(Controller,
+			bWorldWidgetClassLoadFailed ? UASPingWorldWidget::StaticClass() : LoadedWorldWidgetClass.Get());
 	}
 	if (WorldWidget && !WorldWidget->IsInViewport())
 	{
@@ -332,6 +337,13 @@ void UASPingInputSubsystem::DetachFromWorld()
 bool UASPingInputSubsystem::HasBlockingScreen() const
 {
 	const ULocalPlayer& Player = *GetLocalPlayerChecked();
+	const UWorld* World = Player.GetWorld();
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(World);
+	if ((World && World->IsPaused()) || (MapState && !MapState->GetSnapshot().bMapRunning))
+	{
+		return true;
+	}
+
 	const UASUIManagerSubsystem* UIManager = Player.GetSubsystem<UASUIManagerSubsystem>();
 	if (UIManager && UIManager->HasOpenScreens())
 	{
@@ -369,7 +381,7 @@ bool UASPingInputSubsystem::BeginGestureAtScreen(const FVector2D& ScreenPosition
 	// 플레이어 레이어의 기하에는 윈도우 및 UMG DPI 배율이 포함된다.
 	const FGeometry& PlayerGeometry = WorldWidget ? WorldWidget->GetTickSpaceGeometry() : ViewportGeometry;
 	const FGeometry& GestureGeometry = PlayerGeometry.GetLocalSize().X > 0.0f ? PlayerGeometry : ViewportGeometry;
-	DragThreshold = DragThresholdSlateUnits * GestureGeometry.GetAccumulatedLayoutTransform().GetScale();
+	DragThreshold = HubRadiusSlateUnits * GestureGeometry.GetAccumulatedLayoutTransform().GetScale();
 
 	// 히트 경로를 안쪽부터 검색하면 위에 그려진 맵의 실제 기하를 사용한다.
 	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
@@ -440,40 +452,56 @@ void UASPingInputSubsystem::MoveGesture(const FVector2D& ScreenPosition)
 		return;
 	}
 
-	const FVector2D Delta = ScreenPosition - PressPosition;
-	if (SelectedType == EASPingType::Default && Delta.SizeSquared() <= FMath::Square(DragThreshold))
+	const FVector2D& Origin = bWheelShown ? WheelViewModel->GetWheelCenterScreenPosition() : PressPosition;
+	const FVector2D Delta = ScreenPosition - Origin;
+	if (Delta.SizeSquared() <= FMath::Square(DragThreshold))
 	{
-		return;
-	}
-	if (!Delta.IsNearlyZero())
-	{
-		if (FMath::Abs(Delta.X) >= FMath::Abs(Delta.Y))
+		if (!bWheelShown)
 		{
-			SelectedType = Delta.X >= 0.0 ? EASPingType::OnMyWay : EASPingType::Enemy;
+			return;
+		}
+		SelectedType = EASPingType::Default;
+	}
+	else if (FMath::Abs(Delta.X) >= FMath::Abs(Delta.Y))
+	{
+		SelectedType = Delta.X >= 0.0 ? EASPingType::OnMyWay : EASPingType::Enemy;
+	}
+	else
+	{
+		SelectedType = Delta.Y < 0.0 ? EASPingType::Danger : EASPingType::Help;
+	}
+
+	bWheelShown = true;
+	WheelViewModel->ShowAt(PressPosition, SelectedType);
+	if (!WheelWidget && !bWheelWidgetClassLoadFailed)
+	{
+		if (UClass* WheelClass = WheelWidgetClass.LoadSynchronous(LOAD_NoWarn))
+		{
+			WheelWidget = CreateWidget<UASPingWheelWidget>(GetLocalPlayerChecked()->PlayerController.Get(), WheelClass);
 		}
 		else
 		{
-			SelectedType = Delta.Y < 0.0 ? EASPingType::Danger : EASPingType::Help;
+			bWheelWidgetClassLoadFailed = true;
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping wheel widget class '%s'."),
+				*WheelWidgetClass.ToString());
 		}
 	}
-
-	if (!WheelWidget)
+	if (WheelWidget && !WheelWidget->IsInViewport())
 	{
-		WheelWidget = CreateWidget<UASPingWheelWidget>(GetLocalPlayerChecked()->PlayerController.Get());
-	}
-	if (WheelWidget)
-	{
-		WheelWidget->ShowAt(PressPosition, SelectedType);
-		if (!WheelWidget->IsInViewport())
-		{
-			// 확장 맵이 들어 있는 공용 뷰포트 레이어 위에 같은 소유자의 휠을 놓는다.
-			WheelWidget->AddToViewport(WheelZOrder);
-		}
+		WheelWidget->SetViewModel(WheelViewModel);
+		// 확장 맵이 들어 있는 공용 뷰포트 레이어 위에 같은 소유자의 휠을 놓는다.
+		WheelWidget->AddToViewport(WheelZOrder);
 	}
 }
 
 bool UASPingInputSubsystem::EndGesture()
 {
+	if (bWheelShown && SelectedType == EASPingType::Default)
+	{
+		CancelGesture();
+		return false;
+	}
+
 	const TOptional<FVector> Point = TargetPoint;
 	const EASPingType Type = SelectedType;
 	CancelGesture();
@@ -486,9 +514,10 @@ bool UASPingInputSubsystem::CancelGesture()
 	const bool bHadTarget = TargetPoint.IsSet();
 	TargetPoint.Reset();
 	SelectedType = EASPingType::Default;
-	if (WheelWidget && WheelWidget->IsVisible())
+	bWheelShown = false;
+	if (WheelViewModel)
 	{
-		WheelWidget->SetVisibility(ESlateVisibility::Collapsed);
+		WheelViewModel->Hide();
 	}
 	return bHadTarget;
 }

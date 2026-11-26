@@ -15,7 +15,7 @@ UASVisionDefinition::UASVisionDefinition()
 	AttackRevealAbilityTags.AddTag(ASGameplayTags::Ability_Monster_Attack);
 }
 
-bool UASVisionDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
+bool UASVisionDefinition::ValidateDefinition(TArray<FString>& OutErrors, TArray<FString>* OutWarnings) const
 {
 	const int32 InitialErrorCount = OutErrors.Num();
 	const FString AssetName = GetName();
@@ -56,6 +56,12 @@ bool UASVisionDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 	{
 		OutErrors.Add(FString::Printf(TEXT("%s: UpdateHz must be positive."), *AssetName));
 	}
+	// 에디터 범위 밖 값은 실행 중 잘라 쓰므로 시야를 끄지 않고 경고만 한다.
+	else if (OutWarnings && (Settings.UpdateHz < 1.0f || Settings.UpdateHz > 60.0f))
+	{
+		OutWarnings->Add(FString::Printf(TEXT("%s: UpdateHz (%g) is outside 1..60; it is clamped to %g at runtime."),
+			*AssetName, Settings.UpdateHz, FMath::Clamp(Settings.UpdateHz, 1.0f, 60.0f)));
+	}
 
 	if (!FMath::IsFinite(Settings.AttackRevealSeconds) || Settings.AttackRevealSeconds < 0.0f)
 	{
@@ -72,9 +78,28 @@ bool UASVisionDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 		OutErrors.Add(FString::Printf(TEXT("%s: UnexploredAlpha must be greater than 0; at 0 unexplored areas look the same as visible areas on the fog display."), *AssetName));
 	}
 
+	// 0인 값은 위에서 따로 보고한다.
+	if (UnexploredAlpha > 0 && ExploredAlpha >= UnexploredAlpha)
+	{
+		OutErrors.Add(FString::Printf(TEXT("%s: ExploredAlpha (%d) must be less than UnexploredAlpha (%d)."),
+			*AssetName, ExploredAlpha, UnexploredAlpha));
+	}
+
 	if (Settings.FogEdgeBlurTexels < 0 || Settings.FogEdgeBlurTexels > 8)
 	{
 		OutErrors.Add(FString::Printf(TEXT("%s: FogEdgeBlurTexels must be in 0..8."), *AssetName));
+	}
+
+	if (OutWarnings && (Settings.OcclusionRayCount < 16 || Settings.OcclusionRayCount > 512))
+	{
+		OutWarnings->Add(FString::Printf(TEXT("%s: OcclusionRayCount (%d) is outside 16..512; it is clamped to %d at runtime."),
+			*AssetName, Settings.OcclusionRayCount, FMath::Clamp(Settings.OcclusionRayCount, 16, 512)));
+	}
+
+	if (OutWarnings && (Settings.MaskResolution < 64 || Settings.MaskResolution > 2048))
+	{
+		OutWarnings->Add(FString::Printf(TEXT("%s: MaskResolution (%d) is outside the editor range 64..2048."),
+			*AssetName, Settings.MaskResolution));
 	}
 
 	if (!FMath::IsFinite(Settings.LocalVisionSoftness) || Settings.LocalVisionSoftness < 1.0f)
@@ -85,6 +110,12 @@ bool UASVisionDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 	if (!FMath::IsFinite(Settings.FogFadeSeconds) || Settings.FogFadeSeconds < 0.0f || Settings.FogFadeSeconds > 2.0f)
 	{
 		OutErrors.Add(FString::Printf(TEXT("%s: FogFadeSeconds must be finite and in 0..2."), *AssetName));
+	}
+	else if (OutWarnings && FMath::IsFinite(Settings.UpdateHz) && Settings.UpdateHz > 0.0f
+		&& Settings.FogFadeSeconds > 1.0f / Settings.UpdateHz)
+	{
+		OutWarnings->Add(FString::Printf(TEXT("%s: FogFadeSeconds (%g) exceeds 1/UpdateHz (%g s); the fog fade can restart before it finishes."),
+			*AssetName, Settings.FogFadeSeconds, 1.0f / Settings.UpdateHz));
 	}
 
 	if (!FMath::IsFinite(Settings.MassVisibilityBufferDistance) || Settings.MassVisibilityBufferDistance < 0.0f)
@@ -107,13 +138,18 @@ EDataValidationResult UASVisionDefinition::IsDataValid(FDataValidationContext& C
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
 	TArray<FString> Errors;
-	if (!ValidateDefinition(Errors))
+	TArray<FString> Warnings;
+	if (!ValidateDefinition(Errors, &Warnings))
 	{
 		for (const FString& Error : Errors)
 		{
 			Context.AddError(FText::FromString(Error));
 		}
 		Result = EDataValidationResult::Invalid;
+	}
+	for (const FString& Warning : Warnings)
+	{
+		Context.AddWarning(FText::FromString(Warning));
 	}
 
 	return Result;
