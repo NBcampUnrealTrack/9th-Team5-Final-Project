@@ -1080,6 +1080,10 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 		Intent.SurfaceReferenceHeight = Movement->GetFeetLocation().Z;
 	}
 
+	const auto IsWithinTurnDistance = [&](const FVector& Point)
+	{
+		return FVector::DistSquared2D(Point, Context.FeetLocation) < FMath::Square(MinMoveDistance);
+	};
 	if (!bInitialClick)
 	{
 		if (!bHasIntent) return;
@@ -1090,7 +1094,12 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 				? Intent.Location.Z - LastGroundMoveIntent->SurfaceReferenceHeight
 				: FVector::DotProduct(Delta, LastGroundMoveIntent->WalkableNormal);
 			const bool bChangedSurface = bHasWalkableSurface && FMath::Abs(SurfaceOffset) >= HeldGroundSurfaceChange;
-			if (Delta.SizeSquared2D() < FMath::Square(HeldGroundMoveDistance) && !bChangedSurface) return;
+			const bool bCrossedTurnDistance = IsWithinTurnDistance(Intent.Location)
+				!= IsWithinTurnDistance(LastGroundMoveIntent->Location);
+			if (Delta.SizeSquared2D() < FMath::Square(HeldGroundMoveDistance) && !bChangedSurface && !bCrossedTurnDistance)
+			{
+				return;
+			}
 		}
 	}
 	if (DebugClickId == 0 && !bInitialClick)
@@ -1158,6 +1167,36 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, Goal);
 		}
 	};
+	const auto TryTurnInPlace = [&](const FVector& Goal)
+	{
+		// 다른 층이나 먼 장애물 클릭의 우회 목표가 가까이 잡혀도 원래 이동 의도를 유지한다.
+		if (!Movement->IsMovingOnGround() || !IsWithinTurnDistance(SearchLocation) || !IsWithinTurnDistance(Goal)
+			|| FMath::Abs(SearchLocation.Z - Context.FeetLocation.Z) > CursorSurfaceSearchHeight
+			|| FMath::Abs(Goal.Z - Context.FeetLocation.Z) > CursorSurfaceSearchHeight)
+		{
+			return false;
+		}
+		AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(ControlledCharacter);
+		if (!PlayerCharacter)
+		{
+			return false;
+		}
+
+		// 경로만 멈춰 우클릭을 누른 상태에서 먼 지점으로 다시 이동할 수 있게 한다.
+		Super::StopMovement();
+		const FVector TurnDirection = (SearchLocation - Context.FeetLocation).GetSafeNormal2D();
+		if (!TurnDirection.IsNearlyZero())
+		{
+			const float TargetYaw = TurnDirection.Rotation().Yaw;
+			PlayerCharacter->TurnToYaw(TargetYaw);
+			if (!HasAuthority())
+			{
+				PlayerCharacter->ServerTurnToYaw(TargetYaw);
+			}
+		}
+		RecordAcceptedGoal(Goal, nullptr);
+		return true;
+	};
 	const auto KeepHeldGoal = [&](const FVector& Target, bool bDirect)
 	{
 		if (bInitialClick || !PathFollowingComponent->IsFollowingGroundGoal(Target, bDirect))
@@ -1171,12 +1210,12 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 		}
 		return true;
 	};
-	const auto SubmitDirect = [&](const TArray<FVector>& Points, const TCHAR* Reason) -> FAIRequestID
+	const auto SubmitDirect = [&](const TArray<FVector>& Points, const TCHAR* Reason)
 	{
 		const FVector& ApprovedGoal = Points.Last();
 		if (KeepHeldGoal(ApprovedGoal, true))
 		{
-			return PathFollowingComponent->GetCurrentRequestId();
+			return true;
 		}
 		const FAIRequestID ID = PathFollowingComponent->RequestDirectGroundMove(Points, DebugClickId, !bInitialClick);
 		if (DebugClickId)
@@ -1196,18 +1235,21 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 		{
 			RecordAcceptedGoal(ApprovedGoal, nullptr);
 		}
-		return ID;
+		return ID.IsValid();
 	};
-	const auto FindAndSubmitDirect = [&](const FVector& Target, const TCHAR* Reason) -> FAIRequestID
+	const auto FindAndSubmitDirect = [&](const FVector& Target, const TCHAR* Reason)
 	{
 		TArray<FVector> Points;
-		if (FindDirectRoute(Context, Target, Points)) return SubmitDirect(Points, Reason);
+		if (FindDirectRoute(Context, Target, Points))
+		{
+			return TryTurnInPlace(Points.Last()) || SubmitDirect(Points, Reason);
+		}
 		if (DebugClickId)
 		{
 			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u direct_rejected reason=no_safe_direct_route fallback=%s target=%s"),
 				DebugClickId, Reason, *Target.ToCompactString());
 		}
-		return FAIRequestID::InvalidRequest;
+		return false;
 	};
 	if (!PathFollowingComponent->IsPathFollowingAllowed())
 	{
@@ -1223,19 +1265,23 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 	const FNavLocation* Previous = LastGroundMoveDestination.IsSet() ? &LastGroundMoveDestination.GetValue() : nullptr;
 	if (!FindDestination(Context, SearchLocation, bHasWalkableSurface, Destination, Previous))
 	{
-		if (!FindAndSubmitDirect(SearchLocation, bHasNavigationContext ? TEXT("no_valid_nav_destination") : TEXT("missing_nav_context")).IsValid())
+		if (!FindAndSubmitDirect(SearchLocation, bHasNavigationContext ? TEXT("no_valid_nav_destination") : TEXT("missing_nav_context")))
 		{
 			CancelPrevious();
 		}
 		return;
 	}
+	const FVector Goal = Destination.Location.Location;
+	if (TryTurnInPlace(Goal))
+	{
+		return;
+	}
 	if (!Destination.DirectPoints.IsEmpty())
 	{
-		if (!SubmitDirect(Destination.DirectPoints, TEXT("exact_ground_route")).IsValid()) CancelPrevious();
+		if (!SubmitDirect(Destination.DirectPoints, TEXT("exact_ground_route"))) CancelPrevious();
 		return;
 	}
 
-	const FVector Goal = Destination.Location.Location;
 	if (Destination.Path.IsValid())
 	{
 		if (KeepHeldGoal(Goal, false))
@@ -1259,12 +1305,12 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 		// A nearby click still drives input up to the standing point.
 		const FVector DirectTarget = FVector::DistSquared2D(Goal, Movement->GetFeetLocation()) <= UE_SMALL_NUMBER
 			? SearchLocation : Goal;
-		if (FindAndSubmitDirect(DirectTarget, TEXT("nearby_standing_point")).IsValid())
+		if (FindAndSubmitDirect(DirectTarget, TEXT("nearby_standing_point")))
 		{
 			return;
 		}
 	}
-	if (!FindAndSubmitDirect(SearchLocation, TEXT("validated_path_request_rejected")).IsValid())
+	if (!FindAndSubmitDirect(SearchLocation, TEXT("validated_path_request_rejected")))
 	{
 		CancelPrevious();
 	}
@@ -1409,25 +1455,6 @@ void AASPlayerController::RequestMoveTo(const FVector& Destination)
 	FNavLocation NavLocation;
 	if (!ASPlayerControllerPrivate::FindNearestNavLocation(*NavSys, Destination, NavProjectExtent, NavLocation))
 	{
-		return;
-	}
-	
-	// 발밑 근처를 찍으면 걷지 않고 그쪽으로 몸만 돌린다.
-	const FVector ToDestination = NavLocation.Location - GetPawn()->GetActorLocation();
-	if (ToDestination.SizeSquared2D() < FMath::Square(MinMoveDistance))
-	{
-		StopMovement();
-		AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
-		if (PlayerCharacter && !ToDestination.GetSafeNormal2D().IsNearlyZero())
-		{
-			const float TargetYaw = ToDestination.Rotation().Yaw;
-			PlayerCharacter->TurnToYaw(TargetYaw);
-			if (!HasAuthority())
-			{
-				PlayerCharacter->ServerTurnToYaw(TargetYaw);
-			}
-		}
-		LastMoveRequestTime = GetWorld()->GetTimeSeconds();
 		return;
 	}
 

@@ -361,7 +361,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	FVector NavProjectExtent = FVector(400.0f, 400.0f, 500.0f);
 	
-	/** 캐릭터에서 이 거리 안을 찍으면 이동하지 않고 그 방향으로 몸만 돌린다. 짧은 이동이 미끄러져 보이는 것을 막는다 (임시값) */
+	/** 캐릭터에서 이 거리 안의 지면을 우클릭하면 이동 대신 클릭한 방향으로 몸을 돌린다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0.0", Units = "cm"))
 	float MinMoveDistance = 80.0f;
 
