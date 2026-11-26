@@ -25,6 +25,7 @@
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
 #include "Skills/ASSkillTags.h"
+#include "Skills/ASSkillEventNotify.h"
 #include "Skills/Indicator/ASSkillRangeIndicatorActor.h"
 
 UASGameplayAbility_CharacterPrimaryAttack::UASGameplayAbility_CharacterPrimaryAttack()
@@ -155,6 +156,35 @@ void UASGameplayAbility_CharacterPrimaryAttack::EndAbility(
 	CachedRequestedTarget.Reset();
 	ActiveMontage = nullptr;
 	ActiveHitEventTag = FGameplayTag();
+	bUseCancelWindowNotify = false;
+	// 점사 타이머가 아직 돌고 있으면 몽타주가 먼저 끝난 것이다. 마지막 발이 나갈 때까지 이동 잠금을 유지하고
+	// 타이머(EnterCancelWindow)가 풀게 둔다. 그 밖의 경우는 여기서 바로 푼다.
+	UWorld* EndWorld = GetWorld();
+	const bool bBurstStillFiring = bAddedAttackingTag && EndWorld
+		&& EndWorld->GetTimerManager().IsTimerActive(CancelWindowTimer);
+	if (!bBurstStillFiring)
+	{
+		if (EndWorld)
+		{
+			EndWorld->GetTimerManager().ClearTimer(CancelWindowTimer);
+		}
+		if (bAddedAttackingTag)
+		{
+			if (UAbilitySystemComponent* AttackingASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr)
+			{
+				AttackingASC->RemoveLooseGameplayTag(ASGameplayTags::State_Attacking);
+			}
+			bAddedAttackingTag = false;
+		}
+	}
+	if (bAddedCancelableTag)
+	{
+		if (UAbilitySystemComponent* CancelableASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr)
+		{
+			CancelableASC->RemoveLooseGameplayTag(ASGameplayTags::State_AttackCancelable);
+		}
+		bAddedCancelableTag = false;
+	}
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(ActorInfo ? ActorInfo->PlayerController.Get() : nullptr))
 	{
 		PlayerController->GetAttackMoveComponent()->NotifyAttackFinished();
@@ -695,6 +725,16 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 		}
 		AttackingCharacter->GetCharacterMovement()->StopMovementImmediately();
 	}
+	
+	// 공격 몽타주가 도는 동안 이동 입력을 잠근다. 이동 요청은 본인 화면에서만 나오므로 로컬 태그로 충분하다.
+	if (IsLocallyControlled() && !bAddedAttackingTag)
+	{
+		if (UAbilitySystemComponent* AttackingASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			AttackingASC->AddLooseGameplayTag(ASGameplayTags::State_Attacking);
+			bAddedAttackingTag = true;
+		}
+	}
 	const float AttackYaw = CachedAimDirection.Rotation().Yaw;
     
 	// 원거리는 0프레임에 총알·총구 화염·반동이 함께 나온다. 몽타주 시작 전에 즉시 돌려 둬야
@@ -734,6 +774,34 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 	UAnimMontage* ResolvedMontage = nullptr;
 	ResolveAnimation(Context, ResolvedMontage, ActiveHitEventTag, bScaleToInterval);
 	ActiveMontage = ResolvedMontage;
+	
+	// 근접처럼 이펙트가 타격보다 늦게 나오는 몽타주는 평캔 시점을 노티파이로 따로 지정한다(본인 화면에서만).
+	bUseCancelWindowNotify = false;
+	if (bAddedAttackingTag && ActiveMontage)
+	{
+		for (const FAnimNotifyEvent& NotifyEvent : ActiveMontage->Notifies)
+		{
+			const UASSkillEventNotify* EventNotify = Cast<UASSkillEventNotify>(NotifyEvent.Notify);
+			if (EventNotify && EventNotify->GetEventTag() == ASGameplayTags::Event_Attack_CancelWindow)
+			{
+				bUseCancelWindowNotify = true;
+				break;
+			}
+		}
+	}
+	if (bUseCancelWindowNotify)
+	{
+		UAbilityTask_WaitGameplayEvent* CancelWindowTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
+			this, ASGameplayTags::Event_Attack_CancelWindow, nullptr, true, true);
+		CancelWindowTask->EventReceived.AddDynamic(this, &UASGameplayAbility_CharacterPrimaryAttack::OnCancelWindowEvent);
+		CancelWindowTask->ReadyForActivation();
+	}
+	
+	// 타격 이벤트가 없는 공격은 시작 즉시 타격이다. 타격 이벤트가 있으면 OnHitEvent에서 같은 처리를 한다.
+	if (!ActiveHitEventTag.IsValid() && !bUseCancelWindowNotify)
+	{
+		ScheduleCancelWindow();
+	}
 	if (ActiveMontage)
 	{
 		if (ActiveHitEventTag.IsValid())
@@ -832,6 +900,89 @@ FName UASGameplayAbility_CharacterPrimaryAttack::PickAttackSection(const UAnimMo
 void UASGameplayAbility_CharacterPrimaryAttack::OnHitEvent(FGameplayEventData Payload)
 {
 	PerformHit();
+	// 평캔 노티파이가 따로 있으면 그 시점(OnCancelWindowEvent)까지 기다린다.
+	if (!bUseCancelWindowNotify)
+	{
+		ScheduleCancelWindow();
+	}
+}
+
+void UASGameplayAbility_CharacterPrimaryAttack::OnCancelWindowEvent(FGameplayEventData Payload)
+{
+	ScheduleCancelWindow();
+}
+
+void UASGameplayAbility_CharacterPrimaryAttack::EnterCancelWindow()
+{
+	// 타격(발사)이 끝났다. 이제부터 이동 입력은 공격을 끊고 바로 이동한다(평캔).
+	if (!bAddedAttackingTag)
+	{
+		return;
+	}
+
+	if (UAbilitySystemComponent* AttackingASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		AttackingASC->RemoveLooseGameplayTag(ASGameplayTags::State_Attacking);
+		// 점사가 끝나기 전에 몽타주(어빌리티)가 먼저 끝났으면 끊을 공격이 없다. 잠금만 풀고 평캔 상태는 붙이지 않는다.
+		if (IsActive())
+		{
+			AttackingASC->AddLooseGameplayTag(ASGameplayTags::State_AttackCancelable);
+			bAddedCancelableTag = true;
+		}
+	}
+	bAddedAttackingTag = false;
+}
+
+void UASGameplayAbility_CharacterPrimaryAttack::ScheduleCancelWindow()
+{
+	if (!bAddedAttackingTag || GetWorld()->GetTimerManager().IsTimerActive(CancelWindowTimer))
+	{
+		return;
+	}
+
+	// 점사는 마지막 발 뒤 한 간격까지 기다린다. 그 전에 이동하면 남은 탄이 움직인 위치에서 나간다.
+	const UASRifleBurstAttackProfile* BurstProfile = Cast<UASRifleBurstAttackProfile>(CachedExecutionContext.Profile);
+	const float FireDuration = BurstProfile
+		? FMath::Max(0.0f, BurstProfile->BurstCount * BurstProfile->BurstShotInterval)
+		: 0.0f;
+	if (FireDuration > 0.0f)
+	{
+		// 엔진의 EndAbility는 이 어빌리티가 소유한 타이머를 전부 지운다. 몽타주가 점사보다 먼저 끝나도
+		// 잠금이 풀리도록 타이머 소유자를 ASC로 둔다.
+		UAbilitySystemComponent* TimerOwnerASC = GetAbilitySystemComponentFromActorInfo();
+		TWeakObjectPtr<UASGameplayAbility_CharacterPrimaryAttack> WeakThis(this);
+		GetWorld()->GetTimerManager().SetTimer(CancelWindowTimer,
+			FTimerDelegate::CreateWeakLambda(TimerOwnerASC, [WeakThis]()
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->EnterCancelWindow();
+				}
+			}),
+			FireDuration, false);
+	}
+	else
+	{
+		EnterCancelWindow();
+	}
+}
+
+void UASGameplayAbility_CharacterPrimaryAttack::CancelForMove()
+{
+	if (!IsActive() || !CurrentActorInfo)
+	{
+		return;
+	}
+
+	// 서버: 클라이언트 화면은 타격이 끝났어도 서버 몽타주는 아직 타격 전일 수 있다. 피해가 빠지지 않게 먼저 처리한다.
+	const bool bAuthority = CurrentActorInfo->IsNetAuthority();
+	if (bAuthority && bAttackStarted && !bHitPerformed)
+	{
+		PerformHit();
+	}
+
+	// 클라이언트는 자기 쪽만 끝낸다. 서버 종료는 컨트롤러의 Server RPC가 맡고, 서버가 종료를 복제한다.
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, bAuthority, true);
 }
 
 void UASGameplayAbility_CharacterPrimaryAttack::OnMontageFinished()

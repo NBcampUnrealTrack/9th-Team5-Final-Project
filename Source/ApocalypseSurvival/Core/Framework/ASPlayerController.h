@@ -258,6 +258,22 @@ private:
 
 	/** 경직·넉다운·속박처럼 전투 상태가 플레이어 조작을 막고 있는가. */
 	bool IsPawnCombatControlBlocked() const;
+	
+	/** 평타 몽타주가 재생 중이라 이동 입력을 받지 않는가. bLockMoveDuringAttack 이 꺼져 있으면 항상 false. */
+	bool IsMoveLockedByAttack() const;
+
+	/** true면 평타 몽타주가 도는 동안 우클릭 이동을 무시한다. (테스트용, 팀 논의 후 확정) */
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Attack")
+	bool bLockMoveDuringAttack = true;
+	
+	/** 평타 타격(발사)이 끝나 이동 입력으로 공격을 끊을 수 있는가. bLockMoveDuringAttack 이 꺼져 있으면 항상 false. */
+	bool IsAttackCancelableByMove() const;
+
+	/** 평캔. 본인 쪽 평타를 끝내고 서버에도 취소를 요청한다. */
+	void CancelPrimaryAttackForMove();
+
+	UFUNCTION(Server, Reliable)
+	void ServerCancelPrimaryAttackForMove();
 
 	/**
 	 * 커서가 뷰포트 가장자리에 있거나 방향키를 누르는 동안 카메라를 그 방향으로 민다.
