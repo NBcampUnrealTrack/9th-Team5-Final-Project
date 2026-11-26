@@ -11,6 +11,7 @@
 #include "Core/Loading/ASLoadingDefinition.h"
 #include "Core/Framework/ASGameInstance.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
+#include "Core/Framework/ASPlayerState.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
@@ -92,6 +93,16 @@ bool UASLoadingFlowSubsystem::IsLoadingLevelMap(const FString& MapName) const
 
 bool UASLoadingFlowSubsystem::TravelThroughLoadingLevel(const FString& DestinationMap)
 {
+	return StartLoadingLevelTravel(DestinationMap, false);
+}
+
+bool UASLoadingFlowSubsystem::TravelToMatchThroughLoadingLevel(const FString& DestinationMap)
+{
+	return StartLoadingLevelTravel(DestinationMap, true);
+}
+
+bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& DestinationMap, bool bBoarding)
+{
 	UWorld* World = GetWorld();
 	AGameModeBase* Mode = World ? World->GetAuthGameMode() : nullptr;
 	const FString Target = NormalizeMapName(DestinationMap);
@@ -117,8 +128,20 @@ bool UASLoadingFlowSubsystem::TravelThroughLoadingLevel(const FString& Destinati
 	PendingDestination = Target;
 	PendingTravelId = FGuid::NewGuid();
 	ExpectedPlayers = 0;
+	PendingBoardingParty.Reset();
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-		if (It->IsValid() && It->Get()->PlayerState) ++ExpectedPlayers;
+	{
+		const APlayerController* Player = It->Get();
+		if (!Player || !Player->PlayerState) continue;
+		++ExpectedPlayers;
+		if (bBoarding)
+		{
+			const AASPlayerState* PlayerState = Player->GetPlayerState<AASPlayerState>();
+			if (PlayerState && PlayerState->GetCharacterDefinition()) PendingBoardingParty.Add(PlayerState->GetCharacterDefinition());
+		}
+	}
+	if (PendingBoardingParty.Num() != ExpectedPlayers || ExpectedPlayers > UASSessionSubsystem::MaxRoomPlayers)
+		PendingBoardingParty.Reset();
 	ExpectedPlayers = FMath::Max(1, ExpectedPlayers);
 	const bool bOldSeamless = Mode->bUseSeamlessTravel;
 	Mode->bUseSeamlessTravel = true;
@@ -129,18 +152,21 @@ bool UASLoadingFlowSubsystem::TravelThroughLoadingLevel(const FString& Destinati
 		PendingDestination.Empty();
 		PendingTravelId.Invalidate();
 		ExpectedPlayers = 0;
+		PendingBoardingParty.Reset();
 		return false;
 	}
 	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Lobby -> %s -> %s (%d players)"), *Loading, *Target, ExpectedPlayers);
 	return true;
 }
 
-void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float TimeoutSeconds)
+void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float TimeoutSeconds,
+	bool bHasBoardingScene)
 {
 	if (bPreparingInLoadingLevel && PreparationId == TravelId) return;
 	if (!GetWorld() || !IsLoadingLevelMap(GetWorld()->GetOutermost()->GetName())) return;
 	// Feature preparation starts only after entering the actual loading world.
 	bActive = false;
+	bBoardingPresentationPending = bHasBoardingScene;
 	BeginLoading(NSLOCTEXT("ASLoading", "LevelTitle", "Preparing game"), TimeoutSeconds, true);
 	bPreparingInLoadingLevel = true;
 	bPreparationReported = false;
@@ -155,10 +181,16 @@ void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& Destin
 	BeginDestinationPreload();
 }
 
+void UASLoadingFlowSubsystem::FinishBoardingPresentation()
+{
+	if (!bBoardingPresentationPending) return;
+	bBoardingPresentationPending = false;
+	Publish();
+}
+
 void UASLoadingFlowSubsystem::StartGrenadePreload()
 {
-	const FSoftObjectPath GrenadeDefinition(
-		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Grenade.PDA_Item_Grenade"));
+	const FSoftObjectPath& GrenadeDefinition = ASItemAssetLoading::GetGrenadeDefinitionPath();
 	const FGuid Task = ASItemAssetLoading::AreLoaded({GrenadeDefinition}, /*bIncludeItemVisuals=*/ true)
 		? FGuid() : BeginTask(NSLOCTEXT("ASLoading", "PreloadGrenade", "Preparing grenade assets..."), this);
 	// The asset request logs missing dependencies. A failed optional resource should still let the match start.
@@ -355,6 +387,8 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 	PendingDestination.Empty();
 	PendingTravelId.Invalidate();
 	ExpectedPlayers = 0;
+	PendingBoardingParty.Reset();
+	bBoardingPresentationPending = false;
 	if (bCompleted && !IsRunningDedicatedServer())
 	{
 		// The destination still has to be attached to the world on each machine, at each machine's own speed.
@@ -463,6 +497,7 @@ void UASLoadingFlowSubsystem::FailTask(FGuid TaskId, FText Error)
 void UASLoadingFlowSubsystem::Fail(const FText& Error)
 {
 	bActive = false;
+	bBoardingPresentationPending = false;
 	Status.Phase = EASLoadingPhase::Failed;
 	Status.Message = Error;
 	Tasks.Empty();
@@ -492,6 +527,8 @@ void UASLoadingFlowSubsystem::CancelLoading()
 	PendingDestination.Empty();
 	PendingTravelId.Invalidate();
 	ExpectedPlayers = 0;
+	PendingBoardingParty.Reset();
+	bBoardingPresentationPending = false;
 	Status.bInLoadingLevel = false;
 	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->HideLoadingScreen();
 	Publish();
@@ -513,7 +550,7 @@ void UASLoadingFlowSubsystem::ReturnToMainMenu()
 void UASLoadingFlowSubsystem::Publish()
 {
 	Status.PendingTasks = Tasks.Num();
-	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->UpdateLoadingStatus(Status);
+	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->UpdateLoadingStatus(Status, bBoardingPresentationPending);
 	OnStatusChanged.Broadcast(Status);
 }
 

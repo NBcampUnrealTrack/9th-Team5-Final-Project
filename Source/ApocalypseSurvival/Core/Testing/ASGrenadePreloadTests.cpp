@@ -11,8 +11,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASGrenadePreloadTest, "ApocalypseSurvival.Item
 
 bool FASGrenadePreloadTest::RunTest(const FString& Parameters)
 {
-	const FSoftObjectPath DefinitionPath(
-		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Grenade.PDA_Item_Grenade"));
+	const FSoftObjectPath& DefinitionPath = ASItemAssetLoading::GetGrenadeDefinitionPath();
 	const auto Request = MakeShared<FASItemAssetRequest>();
 	const auto Finished = MakeShared<bool>(false);
 	if (!TestTrue(TEXT("Request grenade data and its visuals before any grenade is spawned"),

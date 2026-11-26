@@ -68,6 +68,13 @@ namespace
 	}
 }
 
+const FSoftObjectPath& ASItemAssetLoading::GetGrenadeDefinitionPath()
+{
+	static const FSoftObjectPath Path(
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Grenade.PDA_Item_Grenade"));
+	return Path;
+}
+
 TArray<FSoftObjectPath> ASItemAssetLoading::Gather(const UASItemDefinition& Definition, const bool bIncludeVisuals)
 {
 	TArray<FSoftObjectPath> Paths;

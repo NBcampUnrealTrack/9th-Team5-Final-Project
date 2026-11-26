@@ -11,6 +11,7 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Items/Use/ASGrenadeActor.h"
 #include "Items/Use/ASGrenadeTrajectoryWidget.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Skills/Indicator/ASSkillRangeIndicatorActor.h"
 
 AASGrenadeTrajectoryPreview::AASGrenadeTrajectoryPreview()
@@ -63,25 +64,21 @@ bool AASGrenadeTrajectoryPreview::InitializePreview(APawn* InCaster, TSubclassOf
 			Player->ViewportClient->AddViewportWidgetForPlayer(Player, TrajectoryWidget.ToSharedRef(), 5);
 		}
 	}
-	if (InIndicator)
-	{
-		AddTickPrerequisiteActor(InIndicator);
-		UpdatePreview();
-	}
+	if (InIndicator) AddTickPrerequisiteActor(InIndicator);
 	return true;
 }
 
-bool AASGrenadeTrajectoryPreview::PredictTrajectory(const FVector& GroundTarget, TArray<FVector>& OutPath,
-	FVector& OutExplosionLocation)
+void AASGrenadeTrajectoryPreview::PredictTrajectory(const FVector& GroundTarget, TArray<FVector>& OutPath)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASGrenade_PredictTrajectory);
 	OutPath.Reset();
 	APawn* Avatar = Caster.Get();
-	if (!IsValid(Avatar) || !SimulationMovement || GroundTarget.ContainsNaN()) return false;
+	if (!IsValid(Avatar) || !SimulationMovement || GroundTarget.ContainsNaN()) return;
 	const FTransform Launch = AASGrenadeActor::MakeThrowTransform(Avatar, GroundTarget, SpawnOffset);
 	const float Radius = SimulationCollision->GetScaledSphereRadius();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ASGrenadePreviewSpawn), false, Avatar);
 	FHitResult Obstruction;
-	if (GetWorld()->LineTraceSingleByChannel(Obstruction, Avatar->GetActorLocation(), Launch.GetLocation(), ECC_Visibility, Params)) return false;
+	if (GetWorld()->LineTraceSingleByChannel(Obstruction, Avatar->GetActorLocation(), Launch.GetLocation(), ECC_Visibility, Params)) return;
 	SimulationCollision->SetWorldTransform(Launch, false, nullptr, ETeleportType::TeleportPhysics);
 	AASGrenadeActor::ConfigureGrenadeCollision(SimulationCollision);
 	SimulationMovement->SetUpdatedComponent(SimulationCollision);
@@ -99,25 +96,18 @@ bool AASGrenadeTrajectoryPreview::PredictTrajectory(const FVector& GroundTarget,
 		// Discard all deferred hit/overlap notifications: aiming must never activate world gameplay.
 		FScopedMovementUpdate PredictionScope(SimulationCollision, EScopedUpdate::DeferredUpdates);
 		float RemainingTime = FuseTime;
-		bool bCollectPath = true;
-		while (RemainingTime > UE_KINDA_SMALL_NUMBER && SimulationMovement->UpdatedComponent)
+		while (RemainingTime > UE_KINDA_SMALL_NUMBER && SimulationMovement->UpdatedComponent && !bReachedGround)
 		{
 			const float Step = FMath::Min(RemainingTime, 1.0f / 60.0f);
 			SimulationMovement->TickComponent(Step, LEVELTICK_All, nullptr);
-			if (bCollectPath)
-			{
-				// Keep the exact contact point rather than the end of a step that may already have bounced.
-				OutPath.Add(bReachedGround ? FirstGroundContact : SimulationCollision->GetComponentLocation());
-				bCollectPath = !bReachedGround;
-			}
+			// Keep the exact contact point even if the projectile bounced within this step.
+			OutPath.Add(bReachedGround ? FirstGroundContact : SimulationCollision->GetComponentLocation());
 			RemainingTime -= Step;
 		}
-		OutExplosionLocation = SimulationCollision->GetComponentLocation();
 		PredictionScope.RevertMove();
 	}
 	SimulationMovement->SetUpdatedComponent(nullptr);
 	SimulationCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	return !OutExplosionLocation.ContainsNaN();
 }
 
 void AASGrenadeTrajectoryPreview::HandlePredictionBounce(const FHitResult& ImpactResult, const FVector& ImpactVelocity)
@@ -143,10 +133,9 @@ void AASGrenadeTrajectoryPreview::Tick(float DeltaSeconds)
 
 void AASGrenadeTrajectoryPreview::UpdatePreview()
 {
-	TArray<FVector> Path;
-	FVector ExplosionLocation = FVector::ZeroVector;
-	PredictTrajectory(Indicator->GetAimTargetLocation(), Path, ExplosionLocation);
 	if (!TrajectoryWidget.IsValid()) return;
+	TArray<FVector> Path;
+	PredictTrajectory(Indicator->GetAimTargetLocation(), Path);
 	const APlayerController* PC = Cast<APlayerController>(Caster->GetController());
 	TArray<FVector2D> ScreenPoints;
 	for (const FVector& Position : Path)

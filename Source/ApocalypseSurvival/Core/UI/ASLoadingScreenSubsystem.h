@@ -22,7 +22,7 @@ public:
 	virtual void Deinitialize() override;
 	void ShowLoadingScreen(const FSimpleDelegate& OnCancel = FSimpleDelegate());
 	void HideLoadingScreen();
-	void UpdateLoadingStatus(const FASLoadingStatus& Status);
+	void UpdateLoadingStatus(const FASLoadingStatus& Status, bool bBoardingPresentationPending);
 
 private:
 	void HandleNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type FailureType, const FString& Error);

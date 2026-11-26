@@ -8,6 +8,7 @@ class UASLoadingFlowSubsystem;
 
 namespace ASItemAssetLoading
 {
+	APOCALYPSESURVIVAL_API const FSoftObjectPath& GetGrenadeDefinitionPath();
 	/** Gameplay excludes optional icon/world mesh references. Empty soft references are not requested. */
 	APOCALYPSESURVIVAL_API TArray<FSoftObjectPath> Gather(const UASItemDefinition& Definition, bool bIncludeVisuals);
 	APOCALYPSESURVIVAL_API bool AreLoaded(const TArray<FSoftObjectPath>& Paths, bool bIncludeItemVisuals = false);
