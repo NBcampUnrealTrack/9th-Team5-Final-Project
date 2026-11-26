@@ -2,10 +2,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "Blueprint/UserWidget.h"
-#include "Core/UI/ASUIManagerSubsystem.h"
-#include "Engine/LocalPlayer.h"
-#include "TimerManager.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Characters/Player/Data/ASProgressionData.h"
 #include "Engine/Engine.h"
@@ -43,10 +39,6 @@ UASSkillUpgradeComponent::UASSkillUpgradeComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(true);
-
-	//[임시] 토글 위젯 기본 경로 (MVVM 전환 시 삭제)
-	TempToggleWidgetClass = TSoftClassPtr<UUserWidget>(FSoftObjectPath(
-		TEXT("/Game/ApocalypseSurvival/Core/UI/SkillUpgrade/WBP_SkillUpgradeToggle.WBP_SkillUpgradeToggle_C")));
 }
 
 void UASSkillUpgradeComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -61,9 +53,6 @@ void UASSkillUpgradeComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 void UASSkillUpgradeComponent::BeginPlay()
 {
 	Super::BeginPlay();
-
-	//[임시] 로컬 플레이어면 토글 UI 열기 (서버·클라이언트 공통, MVVM 전환 시 삭제)
-	TryOpenTempToggleUI();
 
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -83,11 +72,6 @@ void UASSkillUpgradeComponent::BeginPlay()
 
 void UASSkillUpgradeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(TempToggleUITimerHandle);
-	}
-
 	if (UASProgressionComponent* Progression = GetProgressionComponent())
 	{
 		Progression->OnSkillUpgradeUnlocked.RemoveDynamic(this, &ThisClass::HandleSkillUpgradeUnlocked);
@@ -462,52 +446,6 @@ UAbilitySystemComponent* UASSkillUpgradeComponent::GetAbilitySystemComponent() c
 UASProgressionComponent* UASSkillUpgradeComponent::GetProgressionComponent() const
 {
 	return GetOwner() ? GetOwner()->FindComponentByClass<UASProgressionComponent>() : nullptr;
-}
-
-// ---------- [임시] 토글 UI 자동 열기 ----------
-// TODO(SkillUpgrade): MVVM/정식 HUD로 옮기면 이 함수와 헤더의 TempUI 블록, BeginPlay·EndPlay·생성자의 [임시] 줄을 삭제
-
-void UASSkillUpgradeComponent::TryOpenTempToggleUI()
-{
-	constexpr float RetryInterval = 0.2f;
-	constexpr int32 MaxRetryCount = 50;
-
-	UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_DedicatedServer || TempToggleWidgetClass.IsNull())
-	{
-		return;
-	}
-
-	//이 PlayerState 주인 컨트롤러가 이 화면의 플레이어인지 확인 (다른 플레이어 것은 무시)
-	//GetFirstPlayerController는 리슨 서버에서 원격 클라이언트 컨트롤러를 돌려줄 수 있어서 쓰지 않음
-	const APlayerState* OwnerPlayerState = Cast<APlayerState>(GetOwner());
-	APlayerController* LocalPC = OwnerPlayerState ? OwnerPlayerState->GetPlayerController() : nullptr;
-	if (!LocalPC || LocalPC->PlayerState != OwnerPlayerState)
-	{
-		//컨트롤러·PlayerState 연결이 늦을 수 있어 잠시 후 다시 확인 (다른 플레이어 것은 클라이언트에서 끝까지 비어 있음)
-		if (++TempToggleUIRetryCount <= MaxRetryCount)
-		{
-			World->GetTimerManager().SetTimer(TempToggleUITimerHandle, this, &ThisClass::TryOpenTempToggleUI, RetryInterval, false);
-		}
-		return;
-	}
-
-	if (!LocalPC->IsLocalController())
-	{
-		return;
-	}
-
-	ULocalPlayer* LocalPlayer = LocalPC->GetLocalPlayer();
-	UASUIManagerSubsystem* UI = LocalPlayer ? LocalPlayer->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
-	UClass* WidgetClass = TempToggleWidgetClass.LoadSynchronous();
-	if (!UI || !WidgetClass)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[SkillUpgrade] 임시 토글 UI를 열 수 없음 (UI 매니저 또는 위젯 클래스 없음: %s)"), *TempToggleWidgetClass.ToString());
-		return;
-	}
-
-	//같은 이름이면 UI 매니저가 기존 것을 돌려주므로 중복 생성 없음
-	UI->OpenHUD(TEXT("SkillUpgradeToggle"), WidgetClass, 10);
 }
 
 // ---------- 복제 ----------
