@@ -6,6 +6,7 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Encyclopedia/ASEncyclopediaWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -33,7 +34,7 @@ public:
 		const TSharedPtr<SWidget> Focus = Slate.GetUserFocusedWidget(Event.GetUserIndex());
 		if (Focus && Focus->GetTypeAsString().Contains(TEXT("EditableText"))) return false;
 		const auto* UI = Owner->GetLocalPlayer()->GetSubsystem<UASUIManagerSubsystem>();
-		if (UI && UI->GetScreen(TEXT("KeyBindings"))) return false;
+		if (UI && (UI->GetScreen(TEXT("KeyBindings")) || UI->GetScreen(UASEncyclopediaWidget::ScreenName))) return false;
 		APlayerController* Player = Owner->GetLocalPlayer()->GetPlayerController(Owner->GetWorld());
 		if (!Player || (!Player->IsA<AASLobbyPlayerController>() && !Player->IsA<AASPlayerController>())) return false;
 		const AASGameState* State = Player->GetWorld()->GetGameState<AASGameState>();

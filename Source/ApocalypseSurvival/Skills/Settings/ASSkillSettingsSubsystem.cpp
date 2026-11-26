@@ -1,8 +1,11 @@
 ﻿#include "Skills/Settings/ASSkillSettingsSubsystem.h"
 
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Skills/Preload/ASSkillPreloadRequest.h"
 #include "Skills/Settings/ASSkillSettingsSaveGame.h"
 
 namespace ASSkillSettingsPrivate
@@ -29,6 +32,44 @@ void UASSkillSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			}
 		}
 	}
+
+	//스킬 프리로드: 로딩 레벨에 들어가서 OnLoadingStarted가 오면 시작 (메인메뉴 -> 로비 첫 로딩에서 처리)
+	//메인메뉴에서 바로 시작하면 로딩 맵 이동이 스킬 에셋 로드 뒤로 밀려서 까만 화면이 생김
+	SkillPreload = MakeShared<FASSkillPreloadRequest>();
+	if (UASLoadingFlowSubsystem* LoadingFlow = GetLoadingFlow())
+	{
+		LoadingFlow->OnLoadingStarted.AddUniqueDynamic(this, &ThisClass::HandleLoadingStarted);
+	}
+}
+
+void UASSkillSettingsSubsystem::Deinitialize()
+{
+	if (UASLoadingFlowSubsystem* LoadingFlow = GetLoadingFlow())
+	{
+		LoadingFlow->OnLoadingStarted.RemoveDynamic(this, &ThisClass::HandleLoadingStarted);
+	}
+	if (SkillPreload)
+	{
+		SkillPreload->Cancel();
+		SkillPreload.Reset();
+	}
+
+	Super::Deinitialize();
+}
+
+void UASSkillSettingsSubsystem::HandleLoadingStarted()
+{
+	if (SkillPreload)
+	{
+		SkillPreload->Start(GetLoadingFlow(), this);
+	}
+}
+
+UASLoadingFlowSubsystem* UASSkillSettingsSubsystem::GetLoadingFlow() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
 }
 
 void UASSkillSettingsSubsystem::SetWalkToCastWhenOutOfRange(bool bEnabled)

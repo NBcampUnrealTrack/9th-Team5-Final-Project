@@ -1,6 +1,7 @@
 ﻿#include "MapSystem/Zone/ASMapStateComponent.h"
 
 #include "GameFramework/Actor.h"
+#include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "Net/UnrealNetwork.h"
 
@@ -19,6 +20,7 @@ void UASMapStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(UASMapStateComponent, CampMarkers);
 	DOREPLIFETIME(UASMapStateComponent, LootChestMarkers);
 	DOREPLIFETIME(UASMapStateComponent, Sandstorms);
+	DOREPLIFETIME(UASMapStateComponent, Pings);
 }
 
 bool UASMapStateComponent::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutState) const
@@ -74,6 +76,15 @@ void UASMapStateComponent::ServerWriteSnapshot(const FASMapStateSnapshot& NewSna
 	const FASMapStateSnapshot OldSnapshot = Snapshot;
 	Snapshot = NewSnapshot;
 
+	if (OldSnapshot.MatchId != Snapshot.MatchId || (OldSnapshot.bMapRunning && !Snapshot.bMapRunning))
+	{
+		if (UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this))
+		{
+			PingSubsystem->ResetServerMatch();
+		}
+		ServerWritePings({});
+	}
+
 	// 리플리케이션은 클라이언트에서만 OnRep를 호출하므로 서버는 직접 브로드캐스트한다.
 	BroadcastDifference(OldSnapshot, Snapshot);
 }
@@ -99,6 +110,27 @@ void UASMapStateComponent::ServerWriteSandstorms(const TArray<FASZoneSandstormSt
 	if (GetOwner() && GetOwner()->HasAuthority() && Sandstorms != NewSandstorms)
 	{
 		Sandstorms = NewSandstorms;
+	}
+}
+
+void UASMapStateComponent::ServerWritePings(const TArray<FASPingState>& NewPings)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || Pings == NewPings)
+	{
+		return;
+	}
+
+	const TArray<FASPingState> OldPings = MoveTemp(Pings);
+	Pings = NewPings;
+	GetOwner()->ForceNetUpdate();
+	OnRep_Pings(OldPings);
+}
+
+void UASMapStateComponent::OnRep_Pings(const TArray<FASPingState>& OldPings)
+{
+	if (UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this))
+	{
+		PingSubsystem->BroadcastAddedPings(OldPings, Pings);
 	}
 }
 

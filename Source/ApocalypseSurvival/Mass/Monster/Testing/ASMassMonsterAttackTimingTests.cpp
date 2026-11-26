@@ -55,7 +55,7 @@ bool FASMassMonsterAttackTimingBurstTest::RunTest(const FString& Parameters)
 {
 	using namespace ASMassMonsterAttackTiming;
 	constexpr int32 BaselinePerFrame = 12;
-	constexpr double MaxDeferralSeconds = 0.16;
+	constexpr double TestMaxDeferralSeconds = 0.16;
 	constexpr float FrameSeconds = 1.0f / 60.0f;
 
 	TArray<FStartRequest> Requests;
@@ -64,21 +64,21 @@ bool FASMassMonsterAttackTimingBurstTest::RunTest(const FString& Parameters)
 		Requests.Add({FMassEntityHandle(Index, Index), 10.0});
 	}
 	Requests.Last().EligibleAt = 9.95;
-	const int32 InitialStarts = GetStartCount(Requests, 10.0, FrameSeconds, BaselinePerFrame, MaxDeferralSeconds);
+	const int32 InitialStarts = GetStartCount(Requests, 10.0, FrameSeconds, BaselinePerFrame, TestMaxDeferralSeconds);
 	TestTrue(TEXT("200개 동시 요청은 여러 프레임에 분산한다."), InitialStarts > BaselinePerFrame && InitialStarts < 200);
 	TestEqual(TEXT("먼저 기다린 요청을 우선한다."), Requests[0].Entity.Index, 1);
 
 	for (int32 Frame = 0; !Requests.IsEmpty() && Frame <= 9; ++Frame)
 	{
 		const double Now = 10.0 + static_cast<double>(Frame) * FrameSeconds;
-		const int32 Starts = GetStartCount(Requests, Now, FrameSeconds, BaselinePerFrame, MaxDeferralSeconds);
+		const int32 Starts = GetStartCount(Requests, Now, FrameSeconds, BaselinePerFrame, TestMaxDeferralSeconds);
 		Requests.RemoveAt(0, Starts, EAllowShrinking::No);
 	}
 	TestTrue(TEXT("동시 요청 200개가 0.16초 이내에 모두 시작한다."), Requests.IsEmpty());
 
 	Requests.SetNum(40);
 	TestEqual(TEXT("긴 프레임 지연 후 만료된 요청을 계속 대기시키지 않는다."),
-		GetStartCount(Requests, 0.20, FrameSeconds, BaselinePerFrame, MaxDeferralSeconds), 40);
+		GetStartCount(Requests, 0.20, FrameSeconds, BaselinePerFrame, TestMaxDeferralSeconds), 40);
 	return true;
 }
 

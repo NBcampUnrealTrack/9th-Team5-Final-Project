@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "Core/Framework/ASGameTypes.h"
 #include "ASVisionSetupComponent.generated.h"
 
@@ -42,7 +43,12 @@ private:
 	UFUNCTION()
 	void HandlePhaseChanged(EGamePhase NewPhase);
 
+	void SetupVision();
 	void ApplyPhase(EGamePhase NewPhase, bool bImmediate);
+	void CheckDayNightBlendLead();
+
+	FTimerHandle DayNightBlendLeadTimer;
+	bool bStartedLeadBlend = false;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AASGameState> GameState;

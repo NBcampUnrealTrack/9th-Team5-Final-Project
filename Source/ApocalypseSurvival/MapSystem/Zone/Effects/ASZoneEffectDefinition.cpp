@@ -2,6 +2,7 @@
 
 #include "Core/Team/ASTeamTypes.h"
 #include "GameplayEffect.h"
+#include "MapSystem/Zone/Effects/ASZoneStaminaDrainCalculation.h"
 #include "NativeGameplayTags.h"
 #include "Templates/Tuple.h"
 
@@ -23,6 +24,15 @@ namespace ASZoneEffectDefinitionPrivate
 	// GE가 SetByCaller로 읽는 값을 모은다. 이름(DataName)으로만 읽는 값은 행에서 넣을 수 없어 따로 모은다.
 	void CollectSetByCaller(const FGameplayEffectModifierMagnitude& Magnitude, TSet<FGameplayTag>& OutTags, TSet<FName>& OutNames)
 	{
+		if (Magnitude.GetMagnitudeCalculationType() == EGameplayEffectMagnitudeCalculation::CustomCalculationClass)
+		{
+			const UClass* CalculationClass = Magnitude.GetCustomMagnitudeCalculationClass().Get();
+			if (CalculationClass && CalculationClass->IsChildOf(UASZoneStaminaDrainCalculation::StaticClass()))
+			{
+				OutTags.Add(StaminaDrainTag);
+			}
+			return;
+		}
 		if (Magnitude.GetMagnitudeCalculationType() != EGameplayEffectMagnitudeCalculation::SetByCaller)
 		{
 			return;

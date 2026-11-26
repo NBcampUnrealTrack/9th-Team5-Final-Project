@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "MapSystem/Ping/ASPingTypes.h"
 #include "MapSystem/Zone/ASMapTypes.h"
 #include "ASMapStateComponent.generated.h"
 
@@ -52,6 +53,9 @@ public:
 	/** 경고 또는 진행 중이면 true. 남은 시간은 해당 구간의 종료까지다. */
 	bool GetSandstormState(FName ZoneId, double ServerTime, bool& bWarning, bool& bActive, double& SecondsLeft) const;
 
+	/** 모든 플레이어에게 공유하는 핑 목록. UI는 핑 서브시스템에서 만료를 걸러 읽는다. */
+	const TArray<FASPingState>& GetPings() const { return Pings; }
+
 	// 서버 측 기록.
 
 	void ServerSetMapDefinition(UASMapDefinition* InMapDefinition);
@@ -67,6 +71,9 @@ public:
 	/** 모래폭풍 일정을 교체한다. 서버 전용(구역 효과 컴포넌트가 기록). */
 	void ServerWriteSandstorms(const TArray<FASZoneSandstormState>& NewSandstorms);
 
+	/** 핑 목록을 교체한다. 서버 전용. */
+	void ServerWritePings(const TArray<FASPingState>& NewPings);
+
 	/** 스냅샷이 변경되면 발생한다. */
 	UPROPERTY(BlueprintAssignable, Category = "AS|Map")
 	FASOnMapStateEventSignature OnMapStateUpdated;
@@ -78,6 +85,9 @@ public:
 private:
 	UFUNCTION()
 	void OnRep_Snapshot(const FASMapStateSnapshot& OldSnapshot);
+
+	UFUNCTION()
+	void OnRep_Pings(const TArray<FASPingState>& OldPings);
 
 	void BroadcastDifference(const FASMapStateSnapshot& OldSnapshot, const FASMapStateSnapshot& NewSnapshot);
 
@@ -95,4 +105,7 @@ private:
 
 	UPROPERTY(Replicated)
 	TArray<FASZoneSandstormState> Sandstorms;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Pings)
+	TArray<FASPingState> Pings;
 };

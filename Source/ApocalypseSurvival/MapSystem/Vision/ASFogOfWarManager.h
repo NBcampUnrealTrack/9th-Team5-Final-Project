@@ -58,11 +58,14 @@ public:
 	bool IsDebugMapRevealed() const { return bDebugMapRevealed; }
 	void SetDebugMapRevealed(bool bEnabled);
 
-	/** 서버 전용. 현재 밤 비율에서 새 목표까지 전환하며 즉시 적용할 수도 있다. */
+	/** 서버 전용. 기본 보간 시간으로 전환하며 즉시 적용할 수도 있다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Vision")
 	void SetNight(bool bNight, bool bImmediate = false);
 
-	/** 복제된 서버 시간으로 평가한 현재 밤 비율 (0: 낮, 1: 밤). */
+	/** 서버 전용. 현재 밤 비율에서 새 목표까지 지정한 시간 동안 전환한다. */
+	void SetNight(bool bNight, bool bImmediate, float BlendSeconds);
+
+	/** 복제된 전환 상태로 평가한 현재 밤 비율 (0: 낮, 1: 밤). */
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	float GetNightAlpha() const;
 
@@ -92,6 +95,9 @@ public:
 
 	/** 현재 로컬 팀 시야 주변의 Mass ISM 유지 Buffer에 위치하는지 반환한다. */
 	bool IsLocationInLocalVisionBuffer(const FVector& Location) const;
+
+	/** 스폰 판정용. 디버그 맵 공개와 무관하게 실제 시야 버퍼를 사용한다. */
+	bool IsLocationSeenForSpawning(const FVector& Location) const;
 
 	/** 로컬 팀의 현재 시야 마스크가 준비됐는지 반환한다. 로컬 표시 전용 시스템에서 사용한다. */
 	bool HasLocalVisionMask() const;
@@ -144,6 +150,16 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_ExploredResetCount)
 	int32 ExploredResetCount = 0;
 
+	struct FLocalTeamVisionSource
+	{
+		FVector Location;
+		float Radius;
+		TWeakObjectPtr<const AActor> Owner;
+	};
+
+	mutable TArray<FLocalTeamVisionSource> LocalTeamVisionSources;
+	mutable uint64 LocalTeamVisionSourcesFrame = MAX_uint64;
+
 	struct FLocalTeamBushSource
 	{
 		FVector2D Location;
@@ -152,6 +168,9 @@ private:
 
 	mutable TMap<FName, TArray<FLocalTeamBushSource>> LocalTeamBushSources;
 	mutable uint64 LocalTeamBushSourcesFrame = MAX_uint64;
+	TWeakObjectPtr<UASVisionDefinition> LastValidatedVisionDefinition;
+	bool bHasAppliedVisionDefinition = false;
+	bool bDuplicateManager = false;
 	bool bWallOcclusionInitialized = false;
 	bool bConfigurationErrorLogged = false;
 	bool bAutoAttachInitialized = false;

@@ -30,9 +30,10 @@ class UASBossHealthBarWidget;
 class UASResultWidget;
 class UASRunModuleRewardWidget;
 class UASModuleTooltipWidget;
+class UASEncyclopediaWidget;
 
 UENUM(BlueprintType)
-enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting, ToggleQuestJournal, CraftSelectedRecipe };
+enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting, ToggleQuestJournal, CraftSelectedRecipe, ToggleEncyclopedia };
 
 struct FASMenuShortcutDefinition
 {
@@ -63,6 +64,7 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASLobbyPartyHUDWidget> PartyHUDWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASMatchmakingWindowWidget> MatchmakingWindowClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleMenuWidget> ModuleMenuWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASEncyclopediaWidget> EncyclopediaWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingWidget> CraftingWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingEntryWidget> CraftingRecipeEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingEntryWidget> CraftingMaterialEntryClass;
@@ -90,6 +92,7 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey ModuleActionKey = EKeys::F;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey CraftingMenuKey = EKeys::C;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey QuestJournalKey = EKeys::L;
+ UPROPERTY(Config, EditAnywhere, Category="Input") FKey EncyclopediaKey = EKeys::Semicolon;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey CraftActionKey = EKeys::F;
  UPROPERTY(Config, EditAnywhere, Category="Input", meta=(TitleProperty="Action")) TArray<FASKeyBindingLabel> KeyBindingLabels;
  /** 설정된 표시 이름. 없으면 빈 텍스트. */
@@ -107,6 +110,7 @@ public:
    case EASMenuShortcut::ToggleCrafting: return CraftingMenuKey;
    case EASMenuShortcut::ToggleQuestJournal: return QuestJournalKey;
    case EASMenuShortcut::CraftSelectedRecipe: return CraftActionKey;
+   case EASMenuShortcut::ToggleEncyclopedia: return EncyclopediaKey;
    default: return FKey();
   }
  }

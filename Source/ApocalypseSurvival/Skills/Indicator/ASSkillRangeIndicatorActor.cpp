@@ -1,6 +1,6 @@
 ﻿#include "Skills/Indicator/ASSkillRangeIndicatorActor.h"
 
-#include "Components/DecalComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Framework/ASPlayerController.h"
@@ -11,24 +11,32 @@
 
 namespace ASSkillRangeIndicatorPrivate
 {
-	//데칼은 로컬 X축으로 투영되므로 아래를 보게 눕힘. 이때 로컬 Z축이 Yaw 방향(앞)을 향함
-	FRotator MakeDecalRotation(float Yaw)
+	//M_PP_SkillIndicator 파라미터 이름
+	const FName ShapeParam(TEXT("Shape"));
+	const FName RadiusParam(TEXT("Radius"));
+	const FName AngleParam(TEXT("Angle"));
+	const FName LengthParam(TEXT("Length"));
+	const FName HalfWidthParam(TEXT("HalfWidth"));
+	const FName RingRadiusParam(TEXT("RingRadius"));
+	const FName CenterParam(TEXT("Center"));
+	const FName OriginParam(TEXT("Origin"));
+	const FName ForwardParam(TEXT("Forward"));
+
+	//머티리얼의 Shape 값 (0: 원, 1: 부채꼴, 2: 직선)
+	float ToShapeValue(EASSkillIndicatorShape Shape)
 	{
-		return FRotator(-90.0f, Yaw, 0.0f);
+		switch (Shape)
+		{
+		case EASSkillIndicatorShape::Cone: return 1.0f;
+		case EASSkillIndicatorShape::Line: return 2.0f;
+		default: return 0.0f;
+		}
 	}
 
-	UDecalComponent* CreateDecal(AActor* Owner, USceneComponent* Parent, const FName Name, int32 SortOrder)
+	//좌표·방향을 벡터 파라미터로 넘길 때 사용
+	FLinearColor ToParam(const FVector& Vector)
 	{
-		UDecalComponent* Decal = Owner->CreateDefaultSubobject<UDecalComponent>(Name);
-		Decal->SetupAttachment(Parent);
-		Decal->SetUsingAbsoluteLocation(true);
-		Decal->SetUsingAbsoluteRotation(true);
-		Decal->SetUsingAbsoluteScale(true);
-		Decal->SetVisibility(false);
-		Decal->SortOrder = SortOrder;
-		//화면에서 작아져도 사라지지 않게
-		Decal->FadeScreenSize = 0.0f;
-		return Decal;
+		return FLinearColor(static_cast<float>(Vector.X), static_cast<float>(Vector.Y), static_cast<float>(Vector.Z), 0.0f);
 	}
 }
 
@@ -44,8 +52,10 @@ AASSkillRangeIndicatorActor::AASSkillRangeIndicatorActor()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	RootComponent = SceneRoot;
 
-	RangeDecal = ASSkillRangeIndicatorPrivate::CreateDecal(this, SceneRoot, TEXT("RangeDecal"), 0);
-	AreaDecal = ASSkillRangeIndicatorPrivate::CreateDecal(this, SceneRoot, TEXT("AreaDecal"), 1);
+	//이 액터는 본인 화면에서만 생성되므로 범위 제한 없이 화면 전체에 적용
+	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
+	PostProcess->SetupAttachment(SceneRoot);
+	PostProcess->bUnbound = true;
 }
 
 void AASSkillRangeIndicatorActor::InitIndicator(APawn* InCaster, const FASSkillIndicatorSettings& InSettings)
@@ -53,61 +63,51 @@ void AASSkillRangeIndicatorActor::InitIndicator(APawn* InCaster, const FASSkillI
 	Caster = InCaster;
 	Settings = InSettings;
 
-	if (RangeMaterial)
+	if (IndicatorMaterial)
 	{
-		RangeMID = UMaterialInstanceDynamic::Create(RangeMaterial, this);
-		RangeDecal->SetDecalMaterial(RangeMID);
-	}
-
-	if (UMaterialInterface* AreaMaterial = GetAreaMaterial())
-	{
-		AreaMID = UMaterialInstanceDynamic::Create(AreaMaterial, this);
-		AreaDecal->SetDecalMaterial(AreaMID);
-
-		if (Settings.Shape == EASSkillIndicatorShape::Cone && !ConeAngleParameterName.IsNone())
-		{
-			AreaMID->SetScalarParameterValue(ConeAngleParameterName, Settings.Angle * ConeAngleDisplayScale);
-		}
-	}
-
-	//DecalSize = (투영 깊이, 좌우 절반, 앞뒤 절반)
-	const float RingRadius = FMath::Max(0.0f, Settings.RangeRingRadius);
-	
-	//RangeDecal->DecalSize = FVector(DecalDepth, RingRadius, RingRadius);
-	
-	if (Settings.Shape == EASSkillIndicatorShape::Cone)
-	{
-		RangeDecal->DecalSize = FVector(DecalDepth, RingRadius * ConeRadiusDisplayScale, RingRadius * ConeRadiusDisplayScale);
-	}
-	else if (Settings.Shape == EASSkillIndicatorShape::Line)
-	{
-		RangeDecal->DecalSize = FVector(DecalDepth, RingRadius * LineRadiusDisplayScale, RingRadius * LineRadiusDisplayScale);
+		IndicatorMID = UMaterialInstanceDynamic::Create(IndicatorMaterial, this);
+		PostProcess->Settings.AddBlendable(IndicatorMID, 1.0f);
+		ApplyShapeParameters();
 	}
 	else
 	{
-		RangeDecal->DecalSize = FVector(DecalDepth, RingRadius, RingRadius);
+		UE_LOG(LogTemp, Warning, TEXT("[SkillIndicator] %s에 IndicatorMaterial이 지정되지 않아 범위를 표시하지 않습니다."), *GetClass()->GetName());
 	}
-	
-	RangeDecal->MarkRenderStateDirty();
-	RangeDecal->SetVisibility(RingRadius > 0.0f && RangeMID != nullptr);
-
-	if (Settings.Shape == EASSkillIndicatorShape::Line)
-	{
-		AreaDecal->DecalSize = FVector(DecalDepth, Settings.Width * 0.5f * LineWidthDisplayScale, Settings.Length * 0.5f * LineRadiusDisplayScale);
-	}
-	else if (Settings.Shape == EASSkillIndicatorShape::Cone)
-	{
-		AreaDecal->DecalSize = FVector(DecalDepth, Settings.Radius * ConeRadiusDisplayScale, Settings.Radius * ConeRadiusDisplayScale);
-	}
-	else
-	{
-		AreaDecal->DecalSize = FVector(DecalDepth, Settings.Radius * CircleRadiusDisplayScale, Settings.Radius * CircleRadiusDisplayScale);
-	}
-	AreaDecal->MarkRenderStateDirty();
-	AreaDecal->SetVisibility(AreaMID != nullptr);
 
 	UpdateIndicator();
 	BP_OnIndicatorInitialized();
+}
+
+void AASSkillRangeIndicatorActor::ApplyShapeParameters()
+{
+	using namespace ASSkillRangeIndicatorPrivate;
+
+	if (!IndicatorMID)
+	{
+		return;
+	}
+
+	//크기 보정은 데칼 시절과 같은 규칙 (DisplayScale)
+	float Radius = Settings.Radius * CircleRadiusDisplayScale;
+	float RingRadius = FMath::Max(0.0f, Settings.RangeRingRadius);
+
+	if (Settings.Shape == EASSkillIndicatorShape::Cone)
+	{
+		Radius = Settings.Radius * ConeRadiusDisplayScale;
+		RingRadius *= ConeRadiusDisplayScale;
+	}
+	else if (Settings.Shape == EASSkillIndicatorShape::Line)
+	{
+		RingRadius *= LineRadiusDisplayScale;
+	}
+
+	IndicatorMID->SetScalarParameterValue(ShapeParam, ToShapeValue(Settings.Shape));
+	IndicatorMID->SetScalarParameterValue(RadiusParam, Radius);
+	IndicatorMID->SetScalarParameterValue(AngleParam, Settings.Angle * ConeAngleDisplayScale);
+	IndicatorMID->SetScalarParameterValue(LengthParam, Settings.Length * LineRadiusDisplayScale);
+	IndicatorMID->SetScalarParameterValue(HalfWidthParam, Settings.Width * 0.5f * LineWidthDisplayScale);
+	//0이면 머티리얼에서 사거리 원을 그리지 않음
+	IndicatorMID->SetScalarParameterValue(RingRadiusParam, RingRadius);
 }
 
 void AASSkillRangeIndicatorActor::Tick(float DeltaSeconds)
@@ -130,7 +130,7 @@ void AASSkillRangeIndicatorActor::UpdateIndicator()
 	SetActorLocation(Origin);
 
 	const FVector GroundOrigin = ResolveTargetLocation(CasterPawn, Origin, 0.0f);
-	
+
 	FVector CursorLocation;
 	if (GetCursorWorldLocation(CasterPawn, CursorLocation))
 	{
@@ -180,30 +180,21 @@ void AASSkillRangeIndicatorActor::UpdateIndicator()
 		break;
 	}
 
-	const float Yaw = AimDirection.Rotation().Yaw;
-
-	RangeDecal->SetWorldLocationAndRotation(GroundOrigin, ASSkillRangeIndicatorPrivate::MakeDecalRotation(0.0f));
-
 	FVector AreaLocation = TargetLocation;
 	if (Settings.TargetingType == EASSkillTargetingType::Direction && Settings.Shape == EASSkillIndicatorShape::Line)
 	{
-		//데칼 위치 수정
+		//직선은 중앙을 넘김 (시전자에서 조준 방향으로 뻗음)
 		AreaLocation = GroundOrigin + AimDirection * (Settings.Length * 0.5f * LineRadiusDisplayScale);
 	}
 
-	AreaDecal->SetWorldLocationAndRotation(AreaLocation, ASSkillRangeIndicatorPrivate::MakeDecalRotation(Yaw));
-}
-
-UMaterialInterface* AASSkillRangeIndicatorActor::GetAreaMaterial() const
-{
-	switch (Settings.Shape)
+	if (IndicatorMID)
 	{
-	case EASSkillIndicatorShape::Cone:
-		return ConeMaterial ? ConeMaterial.Get() : CircleMaterial.Get();
-	case EASSkillIndicatorShape::Line:
-		return LineMaterial ? LineMaterial.Get() : CircleMaterial.Get();
-	default:
-		return CircleMaterial;
+		using namespace ASSkillRangeIndicatorPrivate;
+
+		//Center = 실제 범위 중심, Origin = 사거리 원 중심, Forward = 조준 방향
+		IndicatorMID->SetVectorParameterValue(CenterParam, ToParam(AreaLocation));
+		IndicatorMID->SetVectorParameterValue(OriginParam, ToParam(GroundOrigin));
+		IndicatorMID->SetVectorParameterValue(ForwardParam, ToParam(AimDirection));
 	}
 }
 

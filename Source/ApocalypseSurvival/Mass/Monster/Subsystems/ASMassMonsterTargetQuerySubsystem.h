@@ -6,6 +6,7 @@
 #include "ASMassMonsterTargetQuerySubsystem.generated.h"
 
 class UMassEntitySubsystem;
+class UDataAsset;
 
 /**
  * 일반 공격과 공격 이동이 사용할 Mass 몬스터의 읽기 전용 타겟 조회 계층.
@@ -58,6 +59,9 @@ public:
 	/** 현재 World에서만 유효한 TargetId를 최신 위치와 생존 상태로 갱신한다. */
 	bool GetAliveMonsterTarget(uint64 TargetId, bool bRequireVisibleToLocalTeam,
 		FVector& OutLocation, float& OutHitRadius) const;
+
+	void ForEachVisibleMonsterTypeInRange(const FVector& Origin, float Radius,
+		TFunctionRef<void(const UDataAsset&)> Visitor) const;
 
 	/** 현재 World의 로컬 Entity ID에서 서버·클라이언트 공통 Mass replication ID를 얻는다. */
 	bool GetMassNetworkId(uint64 TargetId, uint32& OutMassNetworkId) const;

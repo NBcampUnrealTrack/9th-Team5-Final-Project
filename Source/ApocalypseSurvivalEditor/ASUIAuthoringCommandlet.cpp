@@ -23,6 +23,7 @@
 #include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/ComboBoxString.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/VerticalBox.h"
@@ -67,6 +68,11 @@
 #include "Items/UI/ASInventoryPanelWidget.h"
 #include "Items/UI/ASCraftingWidget.h"
 #include "Items/UI/ASMenuStyle.h"
+#include "Items/Loot/ASDroppedItem.h"
+#include "Core/Encyclopedia/ASEncyclopediaWidget.h"
+#include "Core/Encyclopedia/ASEncyclopediaMonsterCatalog.h"
+
+bool ASAuthorEncyclopediaPortraits();
 
 namespace
 {
@@ -125,11 +131,11 @@ struct FAuthor
   auto* Body=Node<UVerticalBox>();Frame->SetContent(Body);return Body;
  }
 };
-UWidgetBlueprint* Asset(const FString& Path,UClass* Parent)
+UWidgetBlueprint* Asset(const FString& Path,UClass* Parent,const TCHAR* AssetVersion=Version)
 {
  if(auto* Existing=LoadObject<UWidgetBlueprint>(nullptr,*Path))
  {
-  if(Existing->GetOutermost()->GetMetaData().GetValue(Existing,TEXT("ASDesignerMigration"))==FString(Version)) return nullptr;
+  if(Existing->GetOutermost()->GetMetaData().GetValue(Existing,TEXT("ASDesignerMigration"))==FString(AssetVersion)) return nullptr;
   return Existing;
  }
  auto* Package=CreatePackage(*Path);
@@ -152,13 +158,13 @@ void PrepareWidgetGuids(UWidgetBlueprint* BP)
  for(const auto& Animation:BP->Animations) if(Animation) CurrentGuids.Add(Animation->GetFName(),FGuid::NewDeterministicGuid(Animation->GetPathName()));
  BP->WidgetVariableNameToGuidMap=MoveTemp(CurrentGuids);
 }
-void Save(UWidgetBlueprint* BP)
+void Save(UWidgetBlueprint* BP,const TCHAR* AssetVersion=Version)
 {
  PrepareWidgetGuids(BP);
  FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
  FKismetEditorUtilities::CompileBlueprint(BP);
  if(BP->Status==BS_Error) { bFailed=true;UE_LOG(LogTemp,Error,TEXT("Designer migration compile failed: %s"),*BP->GetPathName());return; }
- BP->GetOutermost()->GetMetaData().SetValue(BP,TEXT("ASDesignerMigration"),Version);
+ BP->GetOutermost()->GetMetaData().SetValue(BP,TEXT("ASDesignerMigration"),AssetVersion);
  FSavePackageArgs Args;Args.TopLevelFlags=RF_Public|RF_Standalone;Args.SaveFlags=SAVE_NoError;
  const FString Filename=FPackageName::LongPackageNameToFilename(BP->GetOutermost()->GetName(),FPackageName::GetAssetPackageExtension());
  if(!UPackage::SavePackage(BP->GetOutermost(),BP,*Filename,Args)) bFailed=true;
@@ -195,6 +201,363 @@ struct FBindings
   Binding.DestinationPath.SetPropertyPath(BP,UE::MVVM::FMVVMConstFieldVariant(Property));
  }
 };
+void AuthorDroppedItemName()
+{
+	const TCHAR* AssetVersion = TEXT("DroppedItemName1");
+	auto* BP = Asset(Items + TEXT("WBP_DroppedItemName"), UASDroppedItemNameWidget::StaticClass(), AssetVersion);
+	if (!BP) return;
+
+	FAuthor Author(BP);
+	auto* Root = Author.Node<UOverlay>(TEXT("NameRoot"));
+	BP->WidgetTree->RootWidget = Root;
+	auto* Background = Author.Border(TEXT("NameBackground"), FLinearColor(0.015f, 0.018f, 0.022f, 0.3f),
+		FMargin(12.0f, 5.0f));
+	Background->SetVisibility(ESlateVisibility::HitTestInvisible);
+	auto* BackgroundSlot = Root->AddChildToOverlay(Background);
+	BackgroundSlot->SetPadding(FMargin(4.0f));
+	BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
+	BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
+
+	auto* Name = Author.Node<UTextBlock>(TEXT("ItemName"));
+	FSlateFontInfo Font = Name->GetFont();
+	Font.Size = 14;
+	Font.TypefaceFontName = TEXT("Bold");
+	Font.OutlineSettings.OutlineSize = 1;
+	Name->SetFont(Font);
+	Name->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+	Name->SetJustification(ETextJustify::Center);
+	Name->SetShadowColorAndOpacity(FLinearColor::Black);
+	Name->SetShadowOffset(FVector2D(1, 1));
+	Background->SetContent(Name);
+
+	auto* Defaults = BP->GeneratedClass->GetDefaultObject<UASDroppedItemNameWidget>();
+	Defaults->SetCursor(EMouseCursor::Hand);
+	auto* Colors = FindFProperty<FMapProperty>(UASDroppedItemNameWidget::StaticClass(), TEXT("RarityTextColors"))
+		->ContainerPtrToValuePtr<TMap<EASLootRarity, FLinearColor>>(Defaults);
+	*Colors = {
+		{EASLootRarity::Uncommon, FLinearColor::White},
+		{EASLootRarity::Rare, FLinearColor(FColor(142, 188, 255))},
+		{EASLootRarity::Epic, FLinearColor(FColor(202, 155, 255))},
+		{EASLootRarity::Legendary, FLinearColor(FColor(255, 155, 148))}
+	};
+	Save(BP, AssetVersion);
+}
+
+namespace EncyclopediaAuthoring
+{
+const FString Folder = TEXT("/Game/ApocalypseSurvival/Core/UI/Encyclopedia/");
+const TCHAR* EncyclopediaVersion = TEXT("Encyclopedia7");
+const FLinearColor Panel(.034f, .047f, .044f);
+const FLinearColor RowColor(.055f, .073f, .068f);
+const FLinearColor Selection(.125f, .20f, .175f);
+const FLinearColor Muted(.52f, .59f, .54f);
+const FLinearColor Highlight(.66f, .83f, .72f);
+const FLinearColor Amber(.92f, .72f, .36f);
+
+FSlateBrush Brush(const FLinearColor& Color)
+{
+	FSlateBrush Result = *FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
+	Result.TintColor = Color;
+	return Result;
+}
+
+template<typename T>
+void Fill(T& Slot, float Weight = 1.0f)
+{
+	FSlateChildSize Size(ESlateSizeRule::Fill);
+	Size.Value = Weight;
+	Slot.SetSize(Size);
+}
+
+USizeBox* Icon(FAuthor& Author, FName FrameName, FName ImageName, float Size)
+{
+	auto* Frame = Author.Node<USizeBox>(FrameName);
+	Frame->SetWidthOverride(Size);
+	Frame->SetHeightOverride(Size);
+	auto* Scale = Author.Node<UScaleBox>();
+	Scale->SetStretch(EStretch::ScaleToFit);
+	Scale->SetContent(Author.Node<UImage>(ImageName));
+	Frame->SetContent(Scale);
+	return Frame;
+}
+
+void AuthorEntry(const TCHAR* AssetName, float TileHeight, float IconSize)
+{
+	auto* BP = Asset(Folder + AssetName, UASEncyclopediaEntryWidget::StaticClass(), EncyclopediaVersion);
+	if (!BP) return;
+	FAuthor Author(BP);
+	auto* TileSize = Author.Node<USizeBox>(TEXT("TileSize"));
+	TileSize->SetWidthOverride(186);
+	TileSize->SetHeightOverride(TileHeight);
+	TileSize->SetClipping(EWidgetClipping::ClipToBounds);
+	BP->WidgetTree->RootWidget = TileSize;
+	auto* Surface = Author.Border(TEXT("EntrySurface"), RowColor, FMargin(0));
+	TileSize->SetContent(Surface);
+	auto* Button = Author.Button(TEXT("EntryButton"), nullptr);
+	Surface->SetContent(Button);
+	FButtonStyle Style = Button->GetStyle();
+	Style.SetNormal(Brush(FLinearColor::Transparent));
+	Style.SetHovered(Brush(FLinearColor(1, 1, 1, .07f)));
+	Style.SetPressed(Brush(FLinearColor(1, 1, 1, .12f)));
+	Style.SetNormalPadding(FMargin(8, 4));
+	Style.SetPressedPadding(FMargin(8, 4));
+	Button->SetStyle(Style);
+
+	auto* Tile = Author.Node<UHorizontalBox>();
+	Button->SetContent(Tile);
+	auto* TileSlot = CastChecked<UButtonSlot>(Tile->Slot);
+	TileSlot->SetHorizontalAlignment(HAlign_Fill);
+	TileSlot->SetPadding(FMargin(0));
+	auto* IconSlot = Tile->AddChildToHorizontalBox(Icon(Author, TEXT("EntryIconFrame"), TEXT("EntryIcon"), IconSize));
+	IconSlot->SetVerticalAlignment(VAlign_Center);
+	IconSlot->SetPadding(FMargin(0, 0, 8, 0));
+	auto* Labels = Author.Node<UVerticalBox>();
+	auto* LabelSlot = Tile->AddChildToHorizontalBox(Labels);
+	Fill(*LabelSlot);
+	LabelSlot->SetVerticalAlignment(VAlign_Center);
+	auto* Name = Author.Text(TEXT("EntryName"), TEXT("항목 이름"), 16);
+	Name->SetAutoWrapText(false);
+	Name->SetClipping(EWidgetClipping::ClipToBounds);
+	Name->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	Labels->AddChildToVerticalBox(Name);
+	auto* Metadata = Author.Node<UHorizontalBox>();
+	Labels->AddChildToVerticalBox(Metadata)->SetPadding(FMargin(0, 2, 0, 0));
+	auto* Category = Author.Text(TEXT("EntryCategory"), TEXT("분류"), 12, Muted);
+	Category->SetAutoWrapText(false);
+	Category->SetClipping(EWidgetClipping::ClipToBounds);
+	Category->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	Fill(*Metadata->AddChildToHorizontalBox(Category));
+	auto* Status = Author.Text(TEXT("EntryStatus"), TEXT("미해금"), 12, Amber);
+	Status->SetAutoWrapText(false);
+	Metadata->AddChildToHorizontalBox(Status)->SetPadding(FMargin(6, 0, 0, 0));
+
+	auto* Defaults = BP->GeneratedClass->GetDefaultObject<UASEncyclopediaEntryWidget>();
+	*FindFProperty<FStructProperty>(UASEncyclopediaEntryWidget::StaticClass(), TEXT("SelectedSurface"))
+		->ContainerPtrToValuePtr<FLinearColor>(Defaults) = Selection;
+	Save(BP, EncyclopediaVersion);
+}
+
+void AuthorScreen()
+{
+	auto* BP = Asset(Folder + TEXT("WBP_Encyclopedia"), UASEncyclopediaWidget::StaticClass(), EncyclopediaVersion);
+	if (!BP) return;
+	const FString EntryPath = Folder + TEXT("WBP_EncyclopediaEntry.WBP_EncyclopediaEntry_C");
+	const FString MonsterEntryPath = Folder + TEXT("WBP_EncyclopediaMonsterEntry.WBP_EncyclopediaMonsterEntry_C");
+	auto* EntryClass = LoadClass<UASEncyclopediaEntryWidget>(nullptr, *EntryPath);
+	auto* MonsterEntryClass = LoadClass<UASEncyclopediaEntryWidget>(nullptr, *MonsterEntryPath);
+	if (!EntryClass || !MonsterEntryClass) { bFailed = true; return; }
+
+	FAuthor Author(BP);
+	auto* Window = Author.Window(1360, 744);
+	auto* Header = Author.Node<UHorizontalBox>(TEXT("Header"));
+	Header->ClearChildren();
+	Window->AddChildToVerticalBox(Header)->SetPadding(FMargin(0, 0, 0, 14));
+	Fill(*Header->AddChildToHorizontalBox(Author.Text(TEXT("EncyclopediaTitle"), TEXT("도감"), 34)));
+	Header->AddChildToHorizontalBox(Author.Button(TEXT("CloseButton"), TEXT("닫기")))->SetVerticalAlignment(VAlign_Center);
+
+	auto* Tabs = Author.Node<UHorizontalBox>(TEXT("Tabs"));
+	Tabs->ClearChildren();
+	Window->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0, 0, 0, 16));
+	const TPair<FName, const TCHAR*> TabLabels[] = {
+		{TEXT("ItemsButton"), TEXT("아이템")}, {TEXT("ModulesButton"), TEXT("모듈")},
+		{TEXT("RelicsButton"), TEXT("유물")}, {TEXT("MonstersButton"), TEXT("몬스터")}
+	};
+	for (const auto& Tab : TabLabels)
+	{
+		auto* Button = Author.Button(Tab.Key, nullptr);
+		auto* Label = Author.Text(NAME_None, Tab.Value, 18);
+		Label->SetJustification(ETextJustify::Center);
+		Button->SetContent(Label);
+		FButtonStyle Style = Button->GetStyle();
+		Style.SetNormal(Brush(Selection));
+		Style.SetHovered(Brush(FLinearColor(.20f, .29f, .25f)));
+		Style.SetPressed(Brush(FLinearColor(.18f, .25f, .22f)));
+		Button->SetStyle(Style);
+		auto* Slot = Tabs->AddChildToHorizontalBox(Button);
+		Fill(*Slot);
+		if (Tab.Key != TabLabels[3].Key) Slot->SetPadding(FMargin(0, 0, 6, 0));
+	}
+
+	auto* Columns = Author.Node<UHorizontalBox>(TEXT("CatalogColumns"));
+	Columns->ClearChildren();
+	Fill(*Window->AddChildToVerticalBox(Columns));
+	auto* Left = Author.Border(TEXT("ListPanel"), Panel, FMargin(14));
+	auto* LeftSlot = Columns->AddChildToHorizontalBox(Left);
+	Fill(*LeftSlot, .64f);
+	LeftSlot->SetPadding(FMargin(0, 0, 14, 0));
+	auto* ListBody = Author.Node<UVerticalBox>();
+	Left->SetContent(ListBody);
+
+	auto* Toolbar = Author.Node<UHorizontalBox>(TEXT("ListToolbar"));
+	Toolbar->ClearChildren();
+	ListBody->AddChildToVerticalBox(Toolbar)->SetPadding(FMargin(0, 0, 0, 12));
+	auto* Filter = Author.Node<UComboBoxString>(TEXT("CategoryFilter"));
+	Filter->ClearOptions();
+	*FindFProperty<FArrayProperty>(UComboBoxString::StaticClass(), TEXT("DefaultOptions"))
+		->ContainerPtrToValuePtr<TArray<FString>>(Filter) = {TEXT("전체")};
+	*FindFProperty<FStructProperty>(UComboBoxString::StaticClass(), TEXT("ForegroundColor"))
+		->ContainerPtrToValuePtr<FSlateColor>(Filter) = FSlateColor(ASMenuStyle::Text);
+	Filter->SetContentPadding(FMargin(12, 8));
+	FComboBoxStyle FilterStyle = Filter->GetWidgetStyle();
+	FComboButtonStyle FilterButton = FilterStyle.ComboButtonStyle;
+	FButtonStyle FilterButtonStyle = FilterButton.ButtonStyle;
+	FilterButtonStyle.SetNormal(Brush(RowColor)).SetHovered(Brush(Selection)).SetPressed(Brush(Selection));
+	FilterButtonStyle.SetNormalForeground(ASMenuStyle::Text).SetHoveredForeground(ASMenuStyle::Text);
+	FSlateBrush Arrow = FilterButton.DownArrowImage;
+	Arrow.TintColor = Highlight;
+	FilterButton.SetButtonStyle(FilterButtonStyle).SetMenuBorderBrush(Brush(Panel)).SetDownArrowImage(Arrow);
+	Filter->SetWidgetStyle(FilterStyle.SetComboButtonStyle(FilterButton));
+	Filter->AddOption(TEXT("전체"));
+	Filter->SetSelectedIndex(0);
+	Fill(*Toolbar->AddChildToHorizontalBox(Filter));
+	auto* CountText = Author.Text(TEXT("EntryCountText"), TEXT("0개"), 15, Muted);
+	CountText->SetAutoWrapText(false);
+	auto* Count = Toolbar->AddChildToHorizontalBox(CountText);
+	Count->SetVerticalAlignment(VAlign_Center);
+	Count->SetPadding(FMargin(16, 0, 2, 0));
+
+	auto* ListOverlay = Author.Node<UOverlay>();
+	Fill(*ListBody->AddChildToVerticalBox(ListOverlay));
+	auto* EntryList = Author.Node<UScrollBox>(TEXT("EntryList"));
+	EntryList->ClearChildren();
+	auto* EntryGrid = Author.Node<UWrapBox>(TEXT("EntryGrid"));
+	EntryGrid->ClearChildren();
+	EntryGrid->SetExplicitWrapSize(true);
+	EntryGrid->SetWrapSize(780);
+	EntryGrid->SetInnerSlotPadding(FVector2D(8, 7));
+	EntryList->AddChild(EntryGrid);
+	auto* ListSlot = ListOverlay->AddChildToOverlay(EntryList);
+	ListSlot->SetHorizontalAlignment(HAlign_Fill);
+	ListSlot->SetVerticalAlignment(VAlign_Fill);
+	auto* Empty = Author.Text(TEXT("EmptyText"), TEXT("표시할 항목이 없습니다."), 16, Muted);
+	Empty->SetJustification(ETextJustify::Center);
+	auto* EmptySlot = ListOverlay->AddChildToOverlay(Empty);
+	EmptySlot->SetVerticalAlignment(VAlign_Center);
+	EmptySlot->SetHorizontalAlignment(HAlign_Center);
+
+	auto* Right = Author.Border(TEXT("DetailPanel"), Panel, FMargin(26));
+	Fill(*Columns->AddChildToHorizontalBox(Right), .36f);
+	auto* DetailOverlay = Author.Node<UOverlay>();
+	Right->SetContent(DetailOverlay);
+	auto* DetailScroll = Author.Node<UScrollBox>(TEXT("DetailScroll"));
+	DetailScroll->ClearChildren();
+	auto* DetailScrollSlot = DetailOverlay->AddChildToOverlay(DetailScroll);
+	DetailScrollSlot->SetHorizontalAlignment(HAlign_Fill);
+	DetailScrollSlot->SetVerticalAlignment(VAlign_Fill);
+	auto* DetailHint = Author.Text(TEXT("DetailHintText"), TEXT("항목을 선택하면 상세 정보가 표시됩니다."), 16, Muted);
+	DetailHint->SetJustification(ETextJustify::Center);
+	DetailHint->SetVisibility(ESlateVisibility::Collapsed);
+	auto* DetailHintSlot = DetailOverlay->AddChildToOverlay(DetailHint);
+	DetailHintSlot->SetHorizontalAlignment(HAlign_Center);
+	DetailHintSlot->SetVerticalAlignment(VAlign_Center);
+	auto* Detail = Author.Node<UVerticalBox>(TEXT("DetailContent"));
+	Detail->ClearChildren();
+	DetailScroll->AddChild(Detail);
+	auto* Portrait = Icon(Author, TEXT("MonsterPortraitFrame"), TEXT("MonsterPortrait"), 244);
+	Portrait->SetVisibility(ESlateVisibility::Collapsed);
+	auto* PortraitSlot = Detail->AddChildToVerticalBox(Portrait);
+	PortraitSlot->SetHorizontalAlignment(HAlign_Center);
+	PortraitSlot->SetPadding(FMargin(0, 0, 0, 12));
+	auto* DetailHeader = Author.Node<UHorizontalBox>();
+	Detail->AddChildToVerticalBox(DetailHeader)->SetPadding(FMargin(0, 0, 0, 20));
+	DetailHeader->AddChildToHorizontalBox(Icon(Author, TEXT("DetailIconFrame"), TEXT("DetailIcon"), 92))
+		->SetPadding(FMargin(0, 0, 18, 0));
+	auto* Identity = Author.Node<UVerticalBox>();
+	auto* IdentitySlot = DetailHeader->AddChildToHorizontalBox(Identity);
+	Fill(*IdentitySlot);
+	IdentitySlot->SetVerticalAlignment(VAlign_Center);
+	Identity->AddChildToVerticalBox(Author.Text(TEXT("DetailCategory"), TEXT("분류"), 15, Highlight));
+	Identity->AddChildToVerticalBox(Author.Text(TEXT("DetailName"), TEXT("항목 이름"), 28))
+		->SetPadding(FMargin(0, 3, 0, 5));
+	Identity->AddChildToVerticalBox(Author.Text(TEXT("DetailStatus"), TEXT("등급 또는 해금 상태"), 14, Amber));
+	auto* Divider = Author.Node<USizeBox>();
+	Divider->SetHeightOverride(1);
+	Divider->SetContent(Author.Border(NAME_None, Selection, FMargin(0)));
+	Detail->AddChildToVerticalBox(Divider)->SetPadding(FMargin(0, 0, 0, 18));
+	Detail->AddChildToVerticalBox(Author.Text(TEXT("DetailDescription"), TEXT("항목의 설명"), 17))
+		->SetPadding(FMargin(0, 0, 0, 16));
+	auto* Unlock = Author.Border(TEXT("UnlockPanel"), FLinearColor(.105f, .075f, .036f), FMargin(14));
+	Detail->AddChildToVerticalBox(Unlock);
+	auto* UnlockBody = Author.Node<UVerticalBox>();
+	Unlock->SetContent(UnlockBody);
+	UnlockBody->AddChildToVerticalBox(Author.Text(NAME_None, TEXT("해금 조건"), 16, Amber))
+		->SetPadding(FMargin(0, 0, 0, 5));
+	UnlockBody->AddChildToVerticalBox(Author.Text(TEXT("UnlockText"), TEXT("필요한 퀘스트 보상을 받으세요."), 16));
+	auto* Hint = Window->AddChildToVerticalBox(Author.Text(TEXT("CloseHintText"), TEXT("; / Esc  닫기"), 14, Muted));
+	Hint->SetHorizontalAlignment(HAlign_Right);
+	Hint->SetPadding(FMargin(0, 12, 0, 0));
+
+	auto* Defaults = BP->GeneratedClass->GetDefaultObject<UASEncyclopediaWidget>();
+	Defaults->SetIsFocusable(true);
+	Defaults->EntryWidgetClass = EntryClass;
+	Defaults->MonsterEntryWidgetClass = MonsterEntryClass;
+	*FindFProperty<FStructProperty>(UASEncyclopediaWidget::StaticClass(), TEXT("InactiveTabColor"))
+		->ContainerPtrToValuePtr<FLinearColor>(Defaults) = FLinearColor(.38f, .46f, .42f);
+	Save(BP, EncyclopediaVersion);
+}
+
+void AuthorMonsterEntries()
+{
+	const FSoftObjectPath CatalogPath = GetDefault<UASEncyclopediaSettings>()->MonsterCatalog.ToSoftObjectPath();
+	if (!CatalogPath.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("Configure the encyclopedia monster catalog before authoring it."));
+		bFailed = true;
+		return;
+	}
+	const FString PackageName = CatalogPath.GetLongPackageName();
+	if (FPackageName::DoesPackageExist(PackageName))
+	{
+		bFailed |= Cast<UASEncyclopediaMonsterCatalog>(CatalogPath.TryLoad()) == nullptr;
+		return;
+	}
+
+	struct FEntry
+	{
+		const TCHAR* Suffix;
+		FText Name;
+		FText Description;
+	};
+	const FEntry Entries[] = {
+		{TEXT("Melee"), NSLOCTEXT("ASEncyclopedia", "MassMelee", "근접형 변이체"),
+			NSLOCTEXT("ASEncyclopedia", "MassMeleeDescription", "대상에게 다가와 근거리에서 공격합니다.")},
+		{TEXT("Ranged"), NSLOCTEXT("ASEncyclopedia", "MassRanged", "원거리형 변이체"),
+			NSLOCTEXT("ASEncyclopedia", "MassRangedDescription", "거리를 두고 투사체로 공격합니다.")},
+		{TEXT("Charge"), NSLOCTEXT("ASEncyclopedia", "MassCharge", "돌진형 변이체"),
+			NSLOCTEXT("ASEncyclopedia", "MassChargeDescription", "대상을 향해 빠르게 돌진합니다.")},
+		{TEXT("Suicide"), NSLOCTEXT("ASEncyclopedia", "MassSuicide", "폭발형 변이체"),
+			NSLOCTEXT("ASEncyclopedia", "MassSuicideDescription", "대상에게 접근해 주변에 폭발 피해를 줍니다.")},
+		{TEXT("HasteSupport"), NSLOCTEXT("ASEncyclopedia", "MassHasteSupport", "가속형 변이체"),
+			NSLOCTEXT("ASEncyclopedia", "MassHasteSupportDescription", "주변의 다른 몬스터를 가속해 전투를 지원합니다.")},
+		{TEXT("Summoner"), NSLOCTEXT("ASEncyclopedia", "MassSummoner", "소환형 변이체"),
+			NSLOCTEXT("ASEncyclopedia", "MassSummonerDescription", "전투 중 다른 몬스터를 소환합니다.")}
+	};
+	auto* Catalog = NewObject<UASEncyclopediaMonsterCatalog>(CreatePackage(*PackageName), FName(*CatalogPath.GetAssetName()),
+		RF_Public | RF_Standalone);
+	for (const FEntry& Entry : Entries)
+	{
+		const FString Name = FString(TEXT("DA_MonsterStats_")) + Entry.Suffix;
+		const FString MonsterPackage = TEXT("/Game/ApocalypseSurvival/Data/Enemy/Stats/") + Name;
+		if (!FPackageName::DoesPackageExist(MonsterPackage))
+		{
+			UE_LOG(LogTemp, Error, TEXT("Unknown encyclopedia monster identity: %s"), *MonsterPackage);
+			bFailed = true;
+			return;
+		}
+		auto& Presentation = Catalog->Monsters.AddDefaulted_GetRef();
+		Presentation.MonsterStats = TSoftObjectPtr<UASMonsterStatDefinition>(FSoftObjectPath(MonsterPackage + TEXT(".") + Name));
+		Presentation.DisplayName = Entry.Name;
+		Presentation.Description = Entry.Description;
+	}
+
+	FAssetRegistryModule::AssetCreated(Catalog);
+	FSavePackageArgs Args;
+	Args.TopLevelFlags = RF_Public | RF_Standalone;
+	const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+	if (!UPackage::SavePackage(Catalog->GetOutermost(), Catalog, *Filename, Args)) bFailed = true;
+}
+}
+
 void ModuleEntry(const TCHAR* Name,int32 Mode)
 {
  auto* BP=Asset(Modules+Name,UASModuleEntryWidget::StaticClass());if(!BP)return;
@@ -962,6 +1325,16 @@ void FixModuleArtRedirectors()
 UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
+ if(FParse::Param(*Params,TEXT("EncyclopediaPortraits"))) return ASAuthorEncyclopediaPortraits() ? 0 : 1;
+ if(FParse::Param(*Params,TEXT("DroppedItemName"))){AuthorDroppedItemName();return bFailed?1:0;}
+ if(FParse::Param(*Params,TEXT("Encyclopedia")))
+ {
+  EncyclopediaAuthoring::AuthorEntry(TEXT("WBP_EncyclopediaEntry"), 56, 32);
+  EncyclopediaAuthoring::AuthorEntry(TEXT("WBP_EncyclopediaMonsterEntry"), 68, 56);
+  EncyclopediaAuthoring::AuthorScreen();
+  EncyclopediaAuthoring::AuthorMonsterEntries();
+  return bFailed?1:0;
+ }
  if(FParse::Param(*Params,TEXT("DeveloperMenu"))){AuthorDeveloperMenu();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("QuestJournalTabs"))){RepairQuestJournalTabs();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("SimplifyModuleFooter"))){SimplifyModuleFooter();return bFailed?1:0;}

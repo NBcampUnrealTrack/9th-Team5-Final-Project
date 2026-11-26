@@ -6,12 +6,14 @@
 #include "Fonts/SlateFontInfo.h"
 #include "ASZoneEffectHudWidget.generated.h"
 
+class UASZoneEffectDefinition;
 class UVerticalBox;
 
 /**
  * 미니맵 아래에 지금 받고 있는 구역 효과를 한 줄씩 보여 준다(예: "이동 속도 -10%").
  * 클라이언트가 복제된 구역 위험도와 구역 효과 정의로 서버와 같은 규칙으로 계산하며, 효과가 없으면 접힌다.
  * 관전 중에는 미니맵처럼 관전 대상의 구역을 따른다.
+ * 블루프린트 자식 클래스는 이름이 "List"인 UVerticalBox를 포함한 레이아웃을 제공할 수 있다.
  */
 UCLASS(meta = (DisplayName = "AS Zone Effect HUD"))
 class APOCALYPSESURVIVAL_API UASZoneEffectHudWidget : public UUserWidget
@@ -54,8 +56,12 @@ protected:
 private:
 	void Refresh();
 
-	UPROPERTY(Transient)
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UVerticalBox> List;
+
+	bool bWarnedAboutMissingList = false;
+	TWeakObjectPtr<const UASZoneEffectDefinition> ValidatedEffectDefinition;
+	bool bEffectDefinitionValid = false;
 
 	TArray<FString> DisplayedLines;
 	/** 줄 내용과 색이 바뀔 때만 다시 만든다. */

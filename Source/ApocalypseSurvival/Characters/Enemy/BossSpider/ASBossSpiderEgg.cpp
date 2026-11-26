@@ -347,6 +347,7 @@ bool AASBossSpiderEgg::SpawnEliteMinion()
         return false;
     }
 
+    EliteMinion->SetCountsTowardNightWave(false);
     EliteMinion->FinishSpawning(SpawnTransform);
     return true;
 }

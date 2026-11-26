@@ -47,6 +47,12 @@ void AASFogOfWarManager::ServerSetVisionDefinition(UASVisionDefinition* InVision
 	{
 		return;
 	}
+	if (!InVisionDefinition && bHasAppliedVisionDefinition)
+	{
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("Fog manager '%s' ignored a null VisionDefinition after applying a valid definition."),
+			*GetPathName());
+		return;
+	}
 	VisionDefinition = InVisionDefinition;
 	if (HasActorBegunPlay())
 	{
@@ -88,6 +94,12 @@ void AASFogOfWarManager::OnRep_DebugMapRevealed()
 
 void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 {
+	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
+	SetNight(bNight, bImmediate, BlendSeconds);
+}
+
+void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate, float BlendSeconds)
+{
 	const float Target = bNight ? 1.0f : 0.0f;
 	if (!HasAuthority() || (Target == NightBlend.ToAlpha && (!bImmediate || NightBlend.FromAlpha == Target)))
 	{
@@ -95,10 +107,10 @@ void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 	}
 
 	const double Now = UASVisionFunctionLibrary::GetServerTimeSeconds(this);
-	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
-	NightBlend.FromAlpha = bImmediate ? Target : NightBlend.Evaluate(Now, BlendSeconds);
+	NightBlend.FromAlpha = bImmediate ? Target : NightBlend.Evaluate(Now);
 	NightBlend.ToAlpha = Target;
 	NightBlend.StartServerTime = Now;
+	NightBlend.BlendSeconds = !bImmediate && FMath::IsFinite(BlendSeconds) ? FMath::Max(0.0f, BlendSeconds) : 0.0f;
 	ForceNetUpdate();
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Vision night target %.0f (from %.3f, immediate=%s)."),
 		Target, NightBlend.FromAlpha, bImmediate ? TEXT("true") : TEXT("false"));
@@ -106,8 +118,7 @@ void AASFogOfWarManager::SetNight(bool bNight, bool bImmediate)
 
 float AASFogOfWarManager::GetNightAlpha() const
 {
-	const float BlendSeconds = VisionDefinition ? VisionDefinition->Settings.DayNightBlendSeconds : 0.0f;
-	return NightBlend.Evaluate(UASVisionFunctionLibrary::GetServerTimeSeconds(this), BlendSeconds);
+	return NightBlend.Evaluate(UASVisionFunctionLibrary::GetServerTimeSeconds(this));
 }
 
 void AASFogOfWarManager::ResetExploredForAllPlayers()
@@ -132,6 +143,14 @@ void AASFogOfWarManager::BeginPlay()
 
 	if (UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
 	{
+		const AASFogOfWarManager* Existing = Subsystem->GetFogOfWarManager();
+		if (Existing && Existing != this)
+		{
+			bDuplicateManager = true;
+			UE_LOG(LogApocalypseSurvival, Error, TEXT("Fog manager '%s' is inactive because '%s' is already registered."),
+				*GetPathName(), *Existing->GetPathName());
+			return;
+		}
 		Subsystem->SetFogOfWarManager(this);
 	}
 
@@ -192,6 +211,11 @@ void AASFogOfWarManager::UpdateVision()
 bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ASFogOfWar_EnsureConfigured);
+	if (bDuplicateManager)
+	{
+		return false;
+	}
+
 	TArray<FString> Errors;
 	if (!VisionDefinition)
 	{
@@ -204,7 +228,18 @@ bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 	}
 	else
 	{
-		VisionDefinition->ValidateDefinition(Errors);
+		// 타이머에서 설정을 다시 검사하더라도 같은 정의의 경고를 반복하지 않는다.
+		const bool bDefinitionChanged = LastValidatedVisionDefinition.Get() != VisionDefinition.Get();
+		TArray<FString> Warnings;
+		VisionDefinition->ValidateDefinition(Errors, bDefinitionChanged ? &Warnings : nullptr);
+		if (bDefinitionChanged)
+		{
+			LastValidatedVisionDefinition = VisionDefinition.Get();
+			for (const FString& Warning : Warnings)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s"), *Warning);
+			}
+		}
 	}
 	if (Errors.Num() > 0)
 	{
@@ -220,6 +255,7 @@ bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 		FogDisplayComponent->RemoveWorldFog();
 		return false;
 	}
+	bHasAppliedVisionDefinition = true;
 
 	if (HasAuthority())
 	{
@@ -339,28 +375,39 @@ bool AASFogOfWarManager::IsLocationVisibleLocally(const FVector& Location) const
 		return false;
 	}
 
-	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
-	const float NightAlpha = GetNightAlpha();
-	const FVector TargetLocation = Location + FVector(0.0, 0.0, VisionDefinition->Settings.TraceHeightOffset);
-	for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+	if (LocalTeamVisionSourcesFrame != GFrameCounter)
 	{
-		if (!IsValid(Source) || Source->GetTeamId() != LocalTeam || !Source->IsProvidingVision())
+		LocalTeamVisionSources.Reset();
+		LocalTeamVisionSourcesFrame = GFrameCounter;
+		const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
+		const float NightAlpha = GetNightAlpha();
+		for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
 		{
-			continue;
+			if (!IsValid(Source) || Source->GetTeamId() != LocalTeam || !Source->IsProvidingVision())
+			{
+				continue;
+			}
+			const AActor* SourceOwner = Source->GetOwner();
+			if (IsValid(SourceOwner))
+			{
+				LocalTeamVisionSources.Add(FLocalTeamVisionSource{SourceOwner->GetActorLocation(),
+					Source->GetVisionRadius(VisionDefinition->Settings, NightAlpha), TWeakObjectPtr<const AActor>(SourceOwner)});
+			}
 		}
-		const AActor* SourceOwner = Source->GetOwner();
-		if (!IsValid(SourceOwner))
-		{
-			continue;
-		}
-		const float Radius = Source->GetVisionRadius(VisionDefinition->Settings, NightAlpha);
-		if (FVector::DistSquared2D(SourceOwner->GetActorLocation(), Location) > FMath::Square(Radius))
+	}
+
+	const FVector TraceOffset(0.0, 0.0, VisionDefinition->Settings.TraceHeightOffset);
+	const FVector TargetLocation = Location + TraceOffset;
+	for (const FLocalTeamVisionSource& Source : LocalTeamVisionSources)
+	{
+		const AActor* SourceOwner = Source.Owner.Get();
+		if (!SourceOwner || FVector::DistSquared2D(Source.Location, Location) > FMath::Square(Source.Radius))
 		{
 			continue;
 		}
 		// 부채꼴 광선 사이의 얇은 벽도 논리 시야를 가린다.
 		FHitResult Hit;
-		if (!TraceVisionWall(Hit, GetTraceLocation(SourceOwner), TargetLocation, SourceOwner))
+		if (!TraceVisionWall(Hit, Source.Location + TraceOffset, TargetLocation, SourceOwner))
 		{
 			return true;
 		}
@@ -431,6 +478,11 @@ bool AASFogOfWarManager::IsLocationConcealedByBushLocally(const FVector& Locatio
 bool AASFogOfWarManager::IsLocationInLocalVisionBuffer(const FVector& Location) const
 {
 	return FogDisplayComponent->IsLocationInLocalVisionBuffer(Location);
+}
+
+bool AASFogOfWarManager::IsLocationSeenForSpawning(const FVector& Location) const
+{
+	return FogDisplayComponent->IsLocationSeenForSpawning(Location);
 }
 
 bool AASFogOfWarManager::HasLocalVisionMask() const
