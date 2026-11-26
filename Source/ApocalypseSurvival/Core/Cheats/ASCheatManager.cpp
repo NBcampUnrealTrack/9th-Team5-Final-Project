@@ -1,5 +1,7 @@
 ﻿#include "Core/Cheats/ASCheatManager.h"
 
+#include "Core/Cheats/ASDeveloperAccess.h"
+
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
@@ -21,7 +23,6 @@
 #include "Relics/Data/ASRelicDefinition.h"
 #include "UObject/Package.h"
 
-#if !UE_BUILD_SHIPPING
 namespace ASCheatManagerPrivate
 {
 	TArray<FAssetData> GetItemAssets()
@@ -80,12 +81,10 @@ namespace ASCheatManagerPrivate
 		PlayerController->ClientMessage(Message);
 	}
 }
-#endif
 
 TArray<FASCheatItem> UASCheatManager::GetGrantableItems(bool bWeapons)
 {
 	TArray<FASCheatItem> Items;
-#if !UE_BUILD_SHIPPING
 	using namespace ASCheatManagerPrivate;
 	for (const FAssetData& Asset : GetItemAssets())
 	{
@@ -96,25 +95,22 @@ TArray<FASCheatItem> UASCheatManager::GetGrantableItems(bool bWeapons)
 		Items.Add({Name, Definition->DisplayName.IsEmpty() ? FText::FromName(Name) : Definition->DisplayName});
 	}
 	Items.Sort([](const FASCheatItem& A, const FASCheatItem& B) { return A.Name.LexicalLess(B.Name); });
-#endif
 	return Items;
 }
 
 void UASCheatManager::DebugGiveRandomModule(int32 Quantity)
 {
-#if !UE_BUILD_SHIPPING
 	APlayerController* Player = Cast<APlayerController>(GetOuter());
 	FString Message;
 	GiveRandomModulesToPlayer(Player, Quantity, Message);
 	UE_LOG(LogTemp, Log, TEXT("[DebugGiveRandomModule] %s"), *Message);
 	if (Player) Player->ClientMessage(TEXT("[DebugGiveRandomModule] ") + Message);
-#endif
 }
 
 bool UASCheatManager::GiveRandomModulesToPlayer(APlayerController* PlayerController, int32 Quantity, FString& OutMessage)
 {
 	OutMessage.Reset();
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(PlayerController)) return false;
 	if (!IsValid(PlayerController) || !PlayerController->IsLocalController())
 	{
 		OutMessage = TEXT("본인 로컬 플레이어의 모듈 목록에만 지급할 수 있습니다.");
@@ -170,27 +166,21 @@ bool UASCheatManager::GiveRandomModulesToPlayer(APlayerController* PlayerControl
 	OutMessage = FString::Printf(TEXT("랜덤 모듈 %d개 지급 및 저장 완료: %s. 로비에서 U를 눌러 장착하세요."),
 		Quantity, *FString::Join(Names, TEXT(", ")));
 	return true;
-#else
-	OutMessage = TEXT("Shipping 빌드에서는 사용할 수 없습니다.");
-	return false;
-#endif
 }
 
 void UASCheatManager::DebugGiveItem(FName ItemName, int32 Quantity)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugGiveItem(ItemName, Quantity);
 	}
-#endif
 }
 
 void UASCheatManager::GiveItemToPlayer(AASPlayerController* PlayerController, FName ItemName, int32 Quantity)
 {
-#if !UE_BUILD_SHIPPING
 	using namespace ASCheatManagerPrivate;
-	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()) return;
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()
+		|| !ASDeveloperAccess::CanUseGameplayCommands(PlayerController)) return;
 
 	UASItemDefinition* Definition = ResolveGrantableItem(ItemName, false);
 	if (!Definition)
@@ -214,84 +204,69 @@ void UASCheatManager::GiveItemToPlayer(AASPlayerController* PlayerController, FN
 	const int32 Added = Inventory->AddItem(Definition, Quantity);
 	Report(PlayerController, FString::Printf(TEXT("[DebugGiveItem] Granted %s x%d (requested %d)."),
 		*ItemName.ToString(), Added, Quantity));
-#endif
 }
 
 void UASCheatManager::DebugGod()
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugGod();
 	}
-#endif
 }
 
 void UASCheatManager::DebugAddExp(int32 Amount)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(GetPlayerController()->GetPawn()))
 	{
 		Character->DebugAddExp(Amount);
 	}
-#endif
 }
 
 void UASCheatManager::DebugKillSelf()
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(GetPlayerController()->GetPawn()))
 	{
 		Character->DebugKillSelf();
 	}
-#endif
 }
 
 void UASCheatManager::DebugSkipPhase()
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugSkipPhase();
 	}
-#endif
 }
 
 void UASCheatManager::DebugKillBoss()
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugKillBoss();
 	}
-#endif
 }
 
 void UASCheatManager::DebugNoDamage()
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugNoDamage();
 	}
-#endif
 }
 
 void UASCheatManager::DebugBossPattern(FName Pattern, FName BossActorName)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugBossPattern(Pattern, BossActorName);
 	}
-#endif
 }
 
 void UASCheatManager::HandleBossPatternCommand(AASPlayerController* PlayerController, FName Pattern, FName BossActorName)
 {
-#if !UE_BUILD_SHIPPING
 	using ASCheatManagerPrivate::Report;
-	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()) return;
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()
+		|| !ASDeveloperAccess::CanUseGameplayCommands(PlayerController)) return;
 
 	AASMonsterCharacter* Boss = nullptr;
 	double ClosestDistanceSq = TNumericLimits<double>::Max();
@@ -351,24 +326,21 @@ void UASCheatManager::HandleBossPatternCommand(AASPlayerController* PlayerContro
 	Combat->SetDebugLockedPatternId(PatternId);
 	Report(PlayerController, FString::Printf(TEXT("[DebugBossPattern] %s 패턴 고정: %s"),
 		*Boss->GetName(), *PatternId.ToString()));
-#endif
 }
 
 void UASCheatManager::DebugDayNightTimer(FName Mode)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugDayNightTimer(Mode);
 	}
-#endif
 }
 
 void UASCheatManager::HandleDayNightTimerCommand(AASPlayerController* PlayerController, FName Mode)
 {
-#if !UE_BUILD_SHIPPING
 	using ASCheatManagerPrivate::Report;
-	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()) return;
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()
+		|| !ASDeveloperAccess::CanUseGameplayCommands(PlayerController)) return;
 
 	const bool bPause = Mode == FName(TEXT("Pause"));
 	if (!bPause && Mode != FName(TEXT("Resume")))
@@ -385,24 +357,21 @@ void UASCheatManager::HandleDayNightTimerCommand(AASPlayerController* PlayerCont
 	}
 	Report(PlayerController, bPause ? TEXT("[DebugDayNightTimer] 낮·밤 자동 전환 타이머 정지")
 		: TEXT("[DebugDayNightTimer] 낮·밤 자동 전환 타이머 재개"));
-#endif
 }
 
 void UASCheatManager::DebugGiveWeapon(FName WeaponName)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugGiveWeapon(WeaponName);
 	}
-#endif
 }
 
 void UASCheatManager::GiveWeaponToPlayer(AASPlayerController* PlayerController, FName WeaponName)
 {
-#if !UE_BUILD_SHIPPING
 	using namespace ASCheatManagerPrivate;
-	if (!IsValid(PlayerController) || !PlayerController->HasAuthority())
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()
+		|| !ASDeveloperAccess::CanUseGameplayCommands(PlayerController))
 	{
 		return;
 	}
@@ -438,14 +407,12 @@ void UASCheatManager::GiveWeaponToPlayer(AASPlayerController* PlayerController, 
 
 	Report(PlayerController, FString::Printf(TEXT("[DebugGiveWeapon] Granted %s x1."),
 		*WeaponName.ToString()));
-#endif
 }
 
 // ─────────────────────────────────────────────────────────────
 // 유물 디버그 명령
 // ─────────────────────────────────────────────────────────────
 
-#if !UE_BUILD_SHIPPING
 namespace ASCheatManagerRelicPrivate
 {
 	const FName AllRelicIds[] =
@@ -501,64 +468,53 @@ namespace ASCheatManagerRelicPrivate
 		return Temp;
 	}
 }
-#endif
 
 void UASCheatManager::DebugRelicEquip(FName RelicId)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugRelic(TEXT("Equip"), RelicId, 0);
 	}
-#endif
 }
 
 void UASCheatManager::DebugRelicUnequip(FName RelicId)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugRelic(TEXT("Unequip"), RelicId, 0);
 	}
-#endif
 }
 
 void UASCheatManager::DebugRelicSlots(int32 SlotCount)
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugRelic(TEXT("Slots"), NAME_None, SlotCount);
 	}
-#endif
 }
 
 void UASCheatManager::DebugRelicList()
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugRelic(TEXT("List"), NAME_None, 0);
 	}
-#endif
 }
 
 void UASCheatManager::DebugRelicStatus()
 {
-#if !UE_BUILD_SHIPPING
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
 	{
 		PlayerController->ServerDebugRelic(TEXT("Status"), NAME_None, 0);
 	}
-#endif
 }
 
 void UASCheatManager::HandleRelicCommand(AASPlayerController* PlayerController, FName Action, FName RelicId, int32 Value)
 {
-#if !UE_BUILD_SHIPPING
 	using namespace ASCheatManagerPrivate;
 	using namespace ASCheatManagerRelicPrivate;
-	if (!IsValid(PlayerController) || !PlayerController->HasAuthority())
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()
+		|| !ASDeveloperAccess::CanUseGameplayCommands(PlayerController))
 	{
 		return;
 	}
@@ -641,5 +597,4 @@ void UASCheatManager::HandleRelicCommand(AASPlayerController* PlayerController, 
 	{
 		Report(PlayerController, TEXT("[Relic] ") + Relics->GetDebugStatusString());
 	}
-#endif
 }

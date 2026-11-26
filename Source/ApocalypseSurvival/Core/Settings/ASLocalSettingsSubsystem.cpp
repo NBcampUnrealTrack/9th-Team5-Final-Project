@@ -2,6 +2,7 @@
 
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
 #include "Core/Audio/ASSoundSubsystem.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -111,7 +112,13 @@ void UASLocalSettingsSubsystem::SaveSettings()
 
 bool UASLocalSettingsSubsystem::IsDeveloperModeEnabled() const
 {
-	return !UE_BUILD_SHIPPING && Settings && Settings->bDeveloperModeEnabled;
+#if UE_BUILD_SHIPPING
+	const ULocalPlayer* Local = GetLocalPlayer();
+	const UWorld* World = Local ? Local->GetWorld() : nullptr;
+	return World && ASDeveloperAccess::CanUseGameplayCommands(Local->GetPlayerController(World));
+#else
+	return Settings && Settings->bDeveloperModeEnabled;
+#endif
 }
 
 void UASLocalSettingsSubsystem::SetDeveloperModeEnabled(bool bEnabled)
