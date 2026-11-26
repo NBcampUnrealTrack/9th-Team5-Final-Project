@@ -9,6 +9,9 @@
 
 class UAbilitySystemComponent;
 class UMassEntityConfigAsset;
+class UASMassMonsterSubsystem;
+struct FASMassMonsterNavigationScenario;
+struct FASMassMonsterSpawnResult;
 
 /** Phase 8 기능 동등성 검증용 결정적 Mass 몬스터 Batch Spawn Driver. */
 UCLASS()
@@ -62,6 +65,21 @@ private:
 	void RemoveGrantedInvulnerability();
 	void CheckMeleeVerification();
 	void FinishMeleeVerification(bool bSuccess, const FString& Detail);
+
+	bool ConfigureNavigationBenchmark();
+	void WaitForNavigationBenchmark(const FString& Reason);
+	void PrepareNavigationBenchmark();
+	void TickNavigationBenchmark(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+	void StartNavigationBenchmarkRun();
+	bool StartNavigationBenchmarkTrace();
+	FASMassMonsterSpawnResult SpawnNavigationBenchmarkBatch(UASMassMonsterSubsystem& Subsystem,
+		const TArray<FTransform>& Batch);
+	void CompleteNavigationBenchmarkSpawning();
+	void CompleteNavigationBenchmarkRun();
+	void EndNavigationBenchmark();
+	void FailNavigationBenchmark(const FString& Reason);
+
+	TSharedPtr<FASMassMonsterNavigationScenario> NavigationBenchmark;
 
 	UPROPERTY(EditAnywhere, Category = "Mass Functional Test")
 	TObjectPtr<UMassEntityConfigAsset> EntityConfig;
