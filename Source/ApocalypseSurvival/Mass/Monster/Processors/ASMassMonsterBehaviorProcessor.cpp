@@ -101,15 +101,13 @@ namespace ASMassMonsterBehavior
 		const FASMassMonsterConfigFragment& Config)
 	{
 		const FASTargetHandle PreviousTarget = Target.PrimaryTarget;
-		Target.PrimaryTarget = Candidate.Snapshot.Handle;
 		Target.CachedPrimaryTargetLocation = Candidate.Snapshot.Location;
-		if (PreviousTarget == Target.PrimaryTarget)
+		if (!Target.SetPrimaryTarget(Candidate.Snapshot.Handle))
 		{
 			return;
 		}
 
 		Target.TargetLockTimeRemaining = Config.MinTargetLockSeconds;
-		Target.ClearBlockingTarget();
 #if !UE_BUILD_SHIPPING
 		UE_LOG(LogApocalypseSurvival, Log,
 			TEXT("[MassMonsterTarget] Entity=%d Old=%d:%d New=%d:%d Actor=%s Reason=%s NetMode=%d Score=%.2f Threat=%.2f"),
@@ -241,7 +239,7 @@ namespace ASMassMonsterBehavior
 		}
 	}
 
-	static void RefreshBlockingTarget(const UASMonsterTargetSubsystem& TargetSubsystem,
+	void RefreshBlockingTarget(const UASMonsterTargetSubsystem& TargetSubsystem,
 		FASMassMonsterTargetFragment& Target)
 	{
 		if (!Target.HasPrimaryTarget())
@@ -257,8 +255,9 @@ namespace ASMassMonsterBehavior
 
 		FASTargetSnapshot BlockingSnapshot;
 		if (!TargetSubsystem.ResolveTarget(Target.BlockingTarget, BlockingSnapshot)
-			|| !BlockingSnapshot.bAlive || !BlockingSnapshot.bAttackable || !BlockingSnapshot.Actor.IsValid()
-			|| !ASHasAllTargetCapabilities(BlockingSnapshot.Capabilities, EASMonsterTargetCapability::BlockingTarget))
+			|| !BlockingSnapshot.bAlive || !BlockingSnapshot.Actor.IsValid()
+			|| (!Target.HasFlowBlockingTarget() && (!BlockingSnapshot.bAttackable
+				|| !ASHasAllTargetCapabilities(BlockingSnapshot.Capabilities, EASMonsterTargetCapability::BlockingTarget))))
 		{
 			Target.ClearBlockingTarget();
 			return;

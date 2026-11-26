@@ -1,6 +1,13 @@
 #include "Mass/Monster/Processors/ASMassMonsterNavigationProcessor.h"
 
 #include "ApocalypseSurvival.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Mass/Monster/Crowd/ASMassCrowdFieldSubsystem.h"
+#include "Mass/Monster/Crowd/ASMassCrowdFragments.h"
+#include "Mass/Monster/Crowd/ASMassCrowdMove.h"
+#include "Mass/Monster/Crowd/ASMassCrowdSettings.h"
+#include "Mass/Monster/Crowd/ASMassCrowdTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
@@ -9,8 +16,10 @@
 #include "Mass/Monster/Processors/ASMassMonsterRangedAttackProcessor.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterEngagementSubsystem.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
+#include "Mass/Monster/Testing/ASMassMonsterNavigationBenchmark.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
+#include "MassEntityManager.h"
 #include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
@@ -20,12 +29,17 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "MassNavMeshNavigationProcessors.h"
 #include "NavCorridor.h"
+#include "NavigationData.h"
 #include "NavigationSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterNavigationProcessor)
 
 namespace ASMassMonsterNavigation
 {
+	static TAutoConsoleVariable<float> CVarChaseBoundaryInsetScale(
+		TEXT("as.MassMonster.Navigation.ChaseBoundaryInsetScale"), 2.0f,
+		TEXT("Agent-radius multiplier for the ordinary melee chase corridor inset. Set to 0 for the legacy inset."));
+
 	static void ResetCachedPath(FMassNavMeshCachedPathFragment& CachedPath, FMassNavMeshShortPathFragment& ShortPath)
 	{
 		CachedPath.NavPath.Reset();
@@ -99,6 +113,8 @@ namespace ASMassMonsterNavigation
 			return false;
 		}
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterBuildShortPath);
+		CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterBuildShortPath);
 		const bool bRequested = ShortPath.RequestShortPath(
 			CachedPath.Corridor,
 			CachedPath.NavPathNextStartIndex,
@@ -126,59 +142,94 @@ namespace ASMassMonsterNavigation
 		const float EndDistanceThreshold,
 		const float CorridorWidth,
 		const float OffsetFromBoundaries,
+		const float ChaseBoundaryInsetScale,
 		const bool bRequireFullPath,
 		FMassMoveTargetFragment& MoveTarget,
 		FMassNavMeshCachedPathFragment& CachedPath,
-		FMassNavMeshShortPathFragment& ShortPath)
+		FMassNavMeshShortPathFragment& ShortPath,
+		bool& bOutFindPathCalled,
+		double* OutFindPathMilliseconds)
 	{
-		UNavigationSystemV1* NavigationSystem = Cast<UNavigationSystemV1>(World.GetNavigationSystem());
-		if (!NavigationSystem)
-		{
-			return false;
-		}
-
 		const FNavAgentProperties NavAgentProperties(AgentRadius, AgentHeight);
-		const ANavigationData* NavData = NavigationSystem->GetNavDataForProps(NavAgentProperties, Start);
-		if (!NavData)
-		{
-			return false;
-		}
-
+		UNavigationSystemV1* NavigationSystem = nullptr;
+		const ANavigationData* NavData = nullptr;
 		FNavLocation ProjectedGoal;
-		const FVector ProjectionExtent(
-			FMath::Max(AgentRadius * 2.0f, 100.0f),
-			FMath::Max(AgentRadius * 2.0f, 100.0f),
-			FMath::Max(AgentHeight, 300.0f));
-		if (!NavigationSystem->ProjectPointToNavigation(Goal, ProjectedGoal, ProjectionExtent, NavData))
 		{
-			return false;
+			TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterNavDataAndProjection);
+			CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterNavDataAndProjection);
+			NavigationSystem = Cast<UNavigationSystemV1>(World.GetNavigationSystem());
+			if (!NavigationSystem)
+			{
+				return false;
+			}
+			NavData = NavigationSystem->GetNavDataForProps(NavAgentProperties, Start);
+			if (!NavData)
+			{
+				return false;
+			}
+
+			const FVector ProjectionExtent(
+				FMath::Max(AgentRadius * 2.0f, 100.0f),
+				FMath::Max(AgentRadius * 2.0f, 100.0f),
+				FMath::Max(AgentHeight, 300.0f));
+			if (!NavigationSystem->ProjectPointToNavigation(Goal, ProjectedGoal, ProjectionExtent, NavData))
+			{
+				return false;
+			}
 		}
 
 		FPathFindingQuery Query(NavigationSystem, *NavData, Start, ProjectedGoal.Location);
 		Query.SetAllowPartialPaths(!bRequireFullPath);
-		FPathFindingResult Result = NavData->FindPath(NavAgentProperties, Query);
+		FPathFindingResult Result;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterFindPath);
+			CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterFindPath);
+			bOutFindPathCalled = true;
+			const uint64 StartCycles = OutFindPathMilliseconds ? FPlatformTime::Cycles64() : 0;
+			Result = NavData->FindPath(NavAgentProperties, Query);
+			if (OutFindPathMilliseconds)
+			{
+				*OutFindPathMilliseconds = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartCycles);
+			}
+		}
 		if (!Result.IsSuccessful() || !Result.Path.IsValid() || (bRequireFullPath && Result.Path->IsPartial()))
 		{
 			return false;
 		}
 
-		Result.Path->RemoveOverlappingPoints(FNavCorridor::OverlappingPointTolerance);
-		if (Result.Path->GetPathPoints().Num() <= 1)
+		TSharedPtr<FNavCorridor> NewCorridor;
 		{
-			return false;
+			TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterBuildCorridor);
+			CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterBuildCorridor);
+			Result.Path->RemoveOverlappingPoints(FNavCorridor::OverlappingPointTolerance);
+			if (Result.Path->GetPathPoints().Num() <= 1)
+			{
+				return false;
+			}
+
+			NewCorridor = MakeShared<FNavCorridor>();
+			const FSharedConstNavQueryFilter QueryFilter = Query.QueryFilter ? Query.QueryFilter : NavData->GetDefaultQueryFilter();
+			FNavCorridorParams CorridorParams;
+			CorridorParams.SetFromWidth(CorridorWidth);
+			CorridorParams.PathOffsetFromBoundaries = OffsetFromBoundaries;
+			if (ChaseBoundaryInsetScale > 0.0f && !Result.Path->IsPartial())
+			{
+				// Give local avoidance room before the turn. The corridor funnel centers
+				// portals narrower than the requested inset and preserves the endpoints.
+				const float ChaseInset = FMath::Min(AgentRadius * ChaseBoundaryInsetScale, CorridorWidth * 0.25f);
+				CorridorParams.PathOffsetFromBoundaries = FMath::Max(OffsetFromBoundaries, ChaseInset);
+			}
+			NewCorridor->BuildFromPath(*Result.Path, QueryFilter, CorridorParams);
 		}
 
-		TSharedPtr<FNavCorridor> NewCorridor = MakeShared<FNavCorridor>();
-		const FSharedConstNavQueryFilter QueryFilter = Query.QueryFilter ? Query.QueryFilter : NavData->GetDefaultQueryFilter();
-		FNavCorridorParams CorridorParams;
-		CorridorParams.SetFromWidth(CorridorWidth);
-		CorridorParams.PathOffsetFromBoundaries = OffsetFromBoundaries;
-		NewCorridor->BuildFromPath(*Result.Path, QueryFilter, CorridorParams);
-
 		FMassNavMeshShortPathFragment NewShortPath;
-		if (!NewShortPath.RequestShortPath(NewCorridor, 0, 0, EndDistanceThreshold))
 		{
-			return false;
+			TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterBuildShortPath);
+			CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterBuildShortPath);
+			if (!NewShortPath.RequestShortPath(NewCorridor, 0, 0, EndDistanceThreshold))
+			{
+				return false;
+			}
 		}
 
 		CachedPath.NavPath = Result.Path;
@@ -308,6 +359,7 @@ void UASMassMonsterNavigationProcessor::ConfigureQueries(const TSharedRef<FMassE
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHomeFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterNavigationFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterCrowdFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterSummonRuntimeFragment>(
 		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
@@ -328,12 +380,24 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 		return;
 	}
 
-	int32 RemainingPathRequests = FMath::Max(1, MaxPathRequestsPerFrame);
+	int32 RemainingPathRequests = GetPathRequestBudget();
+	const float InsetScale = ASMassMonsterNavigation::CVarChaseBoundaryInsetScale.GetValueOnGameThread();
+	const float ChaseBoundaryInsetScale = FMath::IsFinite(InsetScale) ? FMath::Max(0.0f, InsetScale) : 0.0f;
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	const double CurrentTime = World->GetTimeSeconds();
+	const float BlockingAttackStallSeconds = GetDefault<UASMassCrowdSettings>()->BlockingAttackStallSeconds;
+	FASMassMonsterNavigationBenchmark* Benchmark = FASMassMonsterNavigationBenchmark::Find(World);
+	const UASMassCrowdFieldSubsystem* CrowdSubsystem = World->GetSubsystem<UASMassCrowdFieldSubsystem>();
+	if (Benchmark)
+	{
+		Benchmark->RecordNavigationSettings(RemainingPathRequests, GetCorridorWidth(), GetOffsetFromBoundaries(),
+			ChaseBoundaryInsetScale);
+	}
 
+	FASCrowdFrameStats CrowdFlowStats;
 	EntityQuery.ForEachEntityChunk(Context, [this, World, TargetSubsystem, Engagement, DeltaTime, CurrentTime,
-		&RemainingPathRequests](FMassExecutionContext& Context)
+		Benchmark, ChaseBoundaryInsetScale, CrowdSubsystem, BlockingAttackStallSeconds,
+		&RemainingPathRequests, &CrowdFlowStats](FMassExecutionContext& Context)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FAgentRadiusFragment> AgentRadii = Context.GetFragmentView<FAgentRadiusFragment>();
@@ -354,6 +418,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 		const TArrayView<FMassNavMeshCachedPathFragment> CachedPaths = Context.GetMutableFragmentView<FMassNavMeshCachedPathFragment>();
 		const TArrayView<FMassNavMeshShortPathFragment> ShortPaths = Context.GetMutableFragmentView<FMassNavMeshShortPathFragment>();
 		const TArrayView<FASMassMonsterNavigationFragment> NavigationStates = Context.GetMutableFragmentView<FASMassMonsterNavigationFragment>();
+		const TArrayView<FASMassMonsterCrowdFragment> Crowds = Context.GetMutableFragmentView<FASMassMonsterCrowdFragment>();
 		const TConstArrayView<FASMassMonsterSummonRuntimeFragment> SummonRuntimes =
 			Context.GetFragmentView<FASMassMonsterSummonRuntimeFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
@@ -368,13 +433,21 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			FMassNavMeshShortPathFragment& ShortPath = ShortPaths[EntityIt];
 			FMassDesiredMovementFragment& DesiredMovement = DesiredMovements[EntityIt];
 			FASMassMonsterNavigationFragment& NavigationState = NavigationStates[EntityIt];
+			FASMassMonsterCrowdFragment* Crowd = Crowds.IsEmpty() ? nullptr : &Crowds[EntityIt];
 			const FASMassMonsterBehaviorFragment& Behavior = Behaviors[EntityIt];
 			const FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
 			const FTransform& Transform = Transforms[EntityIt].GetTransform();
-			NavigationState.MovementStart = Transform.GetLocation();
+			const FVector EntityLocation = Transform.GetLocation();
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+			NavigationState.MovementStart = EntityLocation;
 			NavigationState.MovementStartFrame = GFrameCounter;
 			const auto StopMovement = [&](const bool bAllowSeparation = false)
 			{
+				if (Crowd && Crowd->bFlowActive)
+				{
+					ASMassCrowd::ResetFlow(*Crowd);
+					++CrowdFlowStats.Exits;
+				}
 				ASMassMonsterNavigation::Stop(*World, MoveTarget, CachedPath, ShortPath, Transform, bAllowSeparation);
 				DesiredMovement.DesiredVelocity = FVector::ZeroVector;
 				DesiredMovement.DesiredFacing = Transform.GetRotation();
@@ -384,10 +457,40 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				NavigationState.bHasRequestedGoal = false;
 				NavigationState.PathRefreshTimeRemaining = 0.0f;
 			};
+			if (Crowd && Crowd->bFlowActive && !CrowdSubsystem)
+			{
+				StopMovement();
+			}
 
 			const bool bUseFallbackMelee = !SummonRuntimes.IsEmpty()
 				&& SummonRuntimes[EntityIt].bUseFallbackMelee;
-			if (Healths[EntityIt].CurrentHealth <= 0.0f || HitReactions[EntityIt].IsControlActive(CurrentTime))
+			if (Healths[EntityIt].CurrentHealth <= 0.0f)
+			{
+				StopMovement();
+				continue;
+			}
+
+			FASMassMonsterTargetFragment& Target = Targets[EntityIt];
+			if (Target.HasFlowBlockingTarget())
+			{
+				const FASTargetHandle PreviousBlockingTarget = Target.BlockingTarget;
+				// Combat may destroy the blocker after the Behavior processor checked it.
+				ASMassMonsterBehavior::RefreshBlockingTarget(*TargetSubsystem, Target);
+				const bool bAttackStalled = ASMassCrowd::ReleaseStalledBlockingTarget(Target, CurrentTime,
+					BlockingAttackStallSeconds);
+				if (bAttackStalled && Benchmark)
+				{
+					Benchmark->RecordBarricadeTargetEvent(Entity, PreviousBlockingTarget,
+						EASMassBarricadeTargetEvent::FlowAttackStallReleased);
+				}
+				if (!Target.HasBlockingTarget())
+				{
+					StopMovement();
+					continue;
+				}
+			}
+
+			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				StopMovement();
 				continue;
@@ -413,8 +516,6 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			float EndDistanceThreshold = 20.0f;
 			bool bShouldMove = false;
 
-			FASMassMonsterTargetFragment& Target = Targets[EntityIt];
-			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			const FASTargetHandle ActiveTarget = Target.GetActiveTarget();
 			const auto* EngagementGoal = Engagement ? Engagement->FindGoal(Entity, ActiveTarget) : nullptr;
 			const bool bFollowingSlot = EngagementGoal && EngagementGoal->HasSlot();
@@ -446,7 +547,9 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				continue;
 			}
 
-			const FVector EntityLocation = Transform.GetLocation();
+			const bool bUseChaseInset = Behavior.State == EASMassMonsterState::Chase
+				&& Config.AttackPattern == EASMassMonsterAttackPattern::Melee && Target.HasPrimaryTarget()
+				&& !Target.HasBlockingTarget() && !EngagementGoal;
 			if (EngagementGoal && !bFollowingSlot
 				&& FVector::DistSquared2D(EntityLocation, Goal) <= FMath::Square(EndDistanceThreshold)
 				&& FMath::Abs(EntityLocation.Z - Goal.Z) <= 60.0)
@@ -458,16 +561,111 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			// 버프 지속 중에는 이미 잡힌 경로를 다시 요청하지 않아도 속도를 즉시 반영한다.
 			// 라운드 성장으로 확정한 기본 속도에 일시 버프 배율만 추가한다.
 			const float EffectiveMoveSpeed = RuntimeStats[EntityIt].MoveSpeed * FMath::Max(1.0f, Modifiers[EntityIt].MoveSpeedMultiplier);
-			MoveTarget.DesiredSpeed.Set(FMath::Min3(
-				EffectiveMoveSpeed,
-				DesiredMovement.DesiredMaxSpeedOverride,
-				MovementParameters.MaxSpeed));
+			const float ChaseSpeed = FMath::Min3(EffectiveMoveSpeed, DesiredMovement.DesiredMaxSpeedOverride, MovementParameters.MaxSpeed);
+			const bool bWasFlowActive = Crowd && Crowd->bFlowActive;
+			const auto RequiresBlockingContact = [&]()
+			{
+				// A NavMesh fallback inside a pending or published Field must not widen the blocking search.
+				return CrowdSubsystem && Crowd && bUseChaseInset
+					&& ASMassCrowd::IsInsideFlowWindow(*CrowdSubsystem, EntityLocation, Target.PrimaryTarget, bWasFlowActive);
+			};
+			const auto TrySelectStalledBlockingTarget = [&](const bool bProgressStalled, const bool bRefreshDue,
+				const bool bIsFlowing)
+			{
+				if (!bProgressStalled || !bRefreshDue)
+				{
+					return false;
+				}
+				if (CrowdSubsystem && (bIsFlowing || RequiresBlockingContact()))
+				{
+					const bool bSelected = ASMassCrowd::TrySelectFlowContactBlocker(*CrowdSubsystem, EntityLocation,
+						AgentRadii[EntityIt].Radius, Target, *World);
+					CrowdFlowStats.BlockingFromFlow += bSelected ? 1 : 0;
+					if (bSelected && Benchmark)
+					{
+						Benchmark->RecordBarricadeTargetEvent(Entity, Target.BlockingTarget,
+							EASMassBarricadeTargetEvent::FlowContactSelected);
+					}
+					return bSelected;
+				}
+
+				int32 BlockingCandidateCount = 0;
+				int32 EligibleBlockingCandidateCount = 0;
+				const bool bSelected = ASMassMonsterNavigation::SelectBlockingTarget(*TargetSubsystem,
+					EntityLocation, Target, Config, BlockingCandidateCount, EligibleBlockingCandidateCount);
+#if !UE_BUILD_SHIPPING
+				if (bSelected)
+				{
+					UE_LOG(LogApocalypseSurvival, Log,
+						TEXT("[MassMonsterBlocking] Entity=%d Primary=%d:%d Blocking=%d:%d Reason=Stuck Candidates=%d Eligible=%d"),
+						Entity.Index, Target.PrimaryTarget.Id, Target.PrimaryTarget.Generation,
+						Target.BlockingTarget.Id, Target.BlockingTarget.Generation, BlockingCandidateCount, EligibleBlockingCandidateCount);
+				}
+				else
+				{
+					UE_LOG(LogApocalypseSurvival, Verbose,
+						TEXT("[MassMonsterBlocking] Entity=%d Reason=Stuck Candidates=%d Eligible=%d Selected=None"),
+						Entity.Index, BlockingCandidateCount, EligibleBlockingCandidateCount);
+				}
+#endif
+				return bSelected;
+			};
+
+			if (CrowdSubsystem && Crowd)
+			{
+				const bool bHadBlockingTarget = Target.HasBlockingTarget();
+				const float PreviousSqueezeSeconds = Crowd->SqueezeRemainingSeconds;
+				const auto Result = ASMassCrowd::TryApplyFlowMove(*CrowdSubsystem, EntityLocation, DeltaTime,
+					ChaseSpeed, AgentRadii[EntityIt].Radius, bUseChaseInset, ActiveTarget, Target, *Crowd, MoveTarget, *World);
+				if (Result == ASMassCrowd::EFlowResult::Entered)
+				{
+					++CrowdFlowStats.Enters;
+					ASMassMonsterNavigation::ResetCachedPath(CachedPath, ShortPath);
+					NavigationState.bHasRequestedGoal = false;
+				}
+				if (Result == ASMassCrowd::EFlowResult::Exited)
+				{
+					CrowdFlowStats.Exits += bWasFlowActive ? 1 : 0;
+					StopMovement(EngagementGoal != nullptr);
+					if (!bHadBlockingTarget && Target.HasBlockingTarget())
+					{
+						++CrowdFlowStats.BlockingFromFlow;
+						if (Benchmark)
+						{
+							Benchmark->RecordBarricadeTargetEvent(Entity, Target.BlockingTarget,
+								EASMassBarricadeTargetEvent::FlowArrivalSelected);
+						}
+						continue;
+					}
+				}
+				if (Result == ASMassCrowd::EFlowResult::Entered || Result == ASMassCrowd::EFlowResult::Active)
+				{
+					NavigationState.PathRefreshTimeRemaining = FMath::Max(0.0f, NavigationState.PathRefreshTimeRemaining - DeltaTime);
+					const bool bProgressStalled = ASMassMonsterNavigation::IsMovementStalled(
+						NavigationState, EntityLocation, DeltaTime, Config);
+					if (bProgressStalled && NavigationState.PathRefreshTimeRemaining <= 0.0f)
+					{
+						if (TrySelectStalledBlockingTarget(true, true, true))
+						{
+							StopMovement();
+							continue;
+						}
+						NavigationState.PathRefreshTimeRemaining = ASMassMonsterNavigation::MakeRefreshInterval(Config.PathRefreshInterval, Entity);
+					}
+					++CrowdFlowStats.FlowAgents;
+					CrowdFlowStats.SqueezeActive += Crowd->SqueezeRemainingSeconds > 0.0f ? 1 : 0;
+					CrowdFlowStats.SqueezeActivations += Crowd->SqueezeRemainingSeconds > PreviousSqueezeSeconds ? 1 : 0;
+					continue;
+				}
+			}
+			MoveTarget.DesiredSpeed.Set(ChaseSpeed);
 
 			NavigationState.PathRefreshTimeRemaining = FMath::Max(0.0f, NavigationState.PathRefreshTimeRemaining - DeltaTime);
 			// Dynamic NavMesh tile rebuilds invalidate paths crossing a newly placed obstacle. A valid
 			// TSharedPtr does not mean the FNavigationPath itself is still valid, so stop following the
 			// stale short path and request a replacement before Mass can walk through the obstacle.
-			if (CachedPath.NavPath.IsValid() && !CachedPath.NavPath->IsValid())
+			const bool bPathInvalidated = CachedPath.NavPath.IsValid() && !CachedPath.NavPath->IsValid();
+			if (bPathInvalidated)
 			{
 				StopMovement(EngagementGoal != nullptr);
 				if (bFollowingSlot)
@@ -500,46 +698,56 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 
 			const bool bPathUnavailable = !CachedPath.NavPath.IsValid() || ShortPath.IsDone();
 			const bool bRefreshDue = NavigationState.PathRefreshTimeRemaining <= 0.0f;
-			int32 BlockingCandidateCount = 0;
-			int32 EligibleBlockingCandidateCount = 0;
-			const bool bSelectedBlockingTarget = bProgressStalled && bRefreshDue
-				&& ASMassMonsterNavigation::SelectBlockingTarget(*TargetSubsystem, EntityLocation, Target, Config,
-					BlockingCandidateCount, EligibleBlockingCandidateCount);
-#if !UE_BUILD_SHIPPING
-			if (bProgressStalled && bRefreshDue && !bSelectedBlockingTarget)
+			if (TrySelectStalledBlockingTarget(bProgressStalled, bRefreshDue, false))
 			{
-				UE_LOG(LogApocalypseSurvival, Verbose,
-					TEXT("[MassMonsterBlocking] Entity=%d Reason=Stuck Candidates=%d Eligible=%d Selected=None"),
-					Context.GetEntity(EntityIt).Index, BlockingCandidateCount, EligibleBlockingCandidateCount);
-			}
-#endif
-			if (bSelectedBlockingTarget)
-			{
-#if !UE_BUILD_SHIPPING
-				UE_LOG(LogApocalypseSurvival, Log,
-					TEXT("[MassMonsterBlocking] Entity=%d Primary=%d:%d Blocking=%d:%d Reason=Stuck Candidates=%d Eligible=%d"),
-					Context.GetEntity(EntityIt).Index, Target.PrimaryTarget.Id, Target.PrimaryTarget.Generation,
-					Target.BlockingTarget.Id, Target.BlockingTarget.Generation,
-					BlockingCandidateCount, EligibleBlockingCandidateCount);
-#endif
 				StopMovement();
 				continue;
 			}
 
-			if (RemainingPathRequests <= 0 || !bRefreshDue || (!bGoalMoved && !bPathUnavailable))
+			if (!bRefreshDue || (!bGoalMoved && !bPathUnavailable))
+			{
+				continue;
+			}
+
+			const bool bDeferred = RemainingPathRequests <= 0;
+			if (Benchmark)
+			{
+				EASMassNavigationPurpose Purpose = EASMassNavigationPurpose::Chase;
+				FASTargetHandle RequestTarget = ActiveTarget;
+				if (Behavior.State == EASMassMonsterState::ReturnHome)
+				{
+					Purpose = EASMassNavigationPurpose::ReturnHome;
+					RequestTarget = FASTargetHandle();
+				}
+				else if (bFollowingSlot)
+				{
+					Purpose = EASMassNavigationPurpose::EngagementSlot;
+				}
+				else if (EngagementGoal)
+				{
+					Purpose = EASMassNavigationPurpose::EngagementWait;
+				}
+				else if (Target.HasBlockingTarget())
+				{
+					Purpose = EASMassNavigationPurpose::BlockingTarget;
+				}
+				const bool bKnownGoalMoved = NavigationState.bHasRequestedGoal && bGoalMoved;
+				Benchmark->RecordPathCandidate(Entity, RequestTarget, Purpose, bPathInvalidated,
+					bKnownGoalMoved, !bPathUnavailable, bDeferred, bFollowingSlot ? EngagementGoal->SlotIndex : INDEX_NONE);
+			}
+			if (bDeferred)
 			{
 				continue;
 			}
 
 			--RemainingPathRequests;
-			float RequestedSpeed = FMath::Min3(
-				EffectiveMoveSpeed,
-				DesiredMovement.DesiredMaxSpeedOverride,
-				MovementParameters.MaxSpeed);
+			float RequestedSpeed = ChaseSpeed;
 			if (Behavior.State == EASMassMonsterState::ReturnHome)
 			{
 				RequestedSpeed *= FMath::Max(1.0f, Homes[EntityIt].ReturnMoveSpeedMultiplier);
 			}
+			bool bFindPathCalled = false;
+			double FindPathMilliseconds = 0.0;
 			const bool bPathRequested = ASMassMonsterNavigation::RequestPath(
 				*World,
 				EntityLocation,
@@ -550,10 +758,23 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 				EndDistanceThreshold,
 				CorridorWidth,
 				OffsetFromBoundaries,
+				bUseChaseInset ? ChaseBoundaryInsetScale : 0.0f,
 				bFollowingSlot,
 				MoveTarget,
 				CachedPath,
-				ShortPath);
+				ShortPath,
+				bFindPathCalled,
+				Benchmark ? &FindPathMilliseconds : nullptr);
+			if (Benchmark)
+			{
+				EASMassNavigationResult Result = EASMassNavigationResult::Failed;
+				if (bPathRequested)
+				{
+					Result = CachedPath.NavPath->IsPartial()
+						? EASMassNavigationResult::Partial : EASMassNavigationResult::Full;
+				}
+				Benchmark->RecordPathResult(Entity, bFindPathCalled, Result, FindPathMilliseconds);
+			}
 			if (!bPathRequested && bFollowingSlot)
 			{
 				Engagement->ReportPathFailure(Entity, ActiveTarget, CurrentTime);
@@ -564,7 +785,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			{
 				int32 PathFailureCandidateCount = 0;
 				int32 PathFailureEligibleCandidateCount = 0;
-				const bool bSelectedPathFailureBlockingTarget = !Target.HasBlockingTarget()
+				const bool bSelectedPathFailureBlockingTarget = !Target.HasBlockingTarget() && !RequiresBlockingContact()
 					&& ASMassMonsterNavigation::SelectBlockingTarget(*TargetSubsystem,
 						EntityLocation, Target, Config, PathFailureCandidateCount, PathFailureEligibleCandidateCount);
 #if !UE_BUILD_SHIPPING
@@ -587,7 +808,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 					StopMovement();
 					continue;
 				}
-				if (Target.HasBlockingTarget())
+				if (Target.HasBlockingTarget() && !Target.HasFlowBlockingTarget())
 				{
 					Target.ClearBlockingTarget();
 				}
@@ -599,4 +820,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			NavigationState.PathRefreshTimeRemaining = ASMassMonsterNavigation::MakeRefreshInterval(Config.PathRefreshInterval, Entity);
 		}
 	});
+	if (Benchmark && CrowdSubsystem)
+	{
+		Benchmark->RecordCrowdFlowFrame(CrowdFlowStats, DeltaTime);
+	}
 }
