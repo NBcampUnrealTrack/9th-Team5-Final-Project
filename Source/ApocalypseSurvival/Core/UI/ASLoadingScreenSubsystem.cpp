@@ -61,10 +61,15 @@ void UASLoadingScreenSubsystem::HideLoadingScreen()
 	LoadingViewport.Reset();
 }
 
-void UASLoadingScreenSubsystem::UpdateLoadingStatus(const FASLoadingStatus& Status)
+void UASLoadingScreenSubsystem::UpdateLoadingStatus(const FASLoadingStatus& Status, bool bBoardingPresentationPending)
 {
 	if (!ScreenModel) ScreenModel = MakeShared<FASLoadingScreenModel, ESPMode::ThreadSafe>();
 	ScreenModel->Update(Status);
+	if (bBoardingPresentationPending)
+	{
+		HideLoadingScreen();
+		return;
+	}
 	if (Status.Phase == EASLoadingPhase::Failed && !ErrorController.IsValid())
 	{
 		if (APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController())

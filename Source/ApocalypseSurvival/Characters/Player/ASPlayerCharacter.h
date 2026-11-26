@@ -57,6 +57,8 @@ public:
 	AASPlayerCharacter();
 	/** True after the local appearance and animation have been applied to the visible mesh. */
 	bool IsVisualReady() const;
+	const TSoftObjectPtr<USkeletalMesh>& GetVisualMeshAsset() const { return VisualMeshAsset; }
+	const TSoftClassPtr<UAnimInstance>& GetVisualAnimClass() const { return VisualAnimClass; }
 	
 	virtual void Tick(float DeltaSeconds) override;
 

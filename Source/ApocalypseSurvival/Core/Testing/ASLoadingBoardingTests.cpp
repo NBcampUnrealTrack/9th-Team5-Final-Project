@@ -1,0 +1,135 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Camera/CameraComponent.h"
+#include "Characters/Player/ASPlayerCharacter.h"
+#include "Characters/Player/Data/ASCharacterDefinition.h"
+#include "Characters/Player/Data/ASCharacterRoster.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/Loading/ASLoadingBoardingScene.h"
+#include "Engine/World.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLoadingBoardingPartyTest, "ApocalypseSurvival.Loading.BoardingParty",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASLoadingBoardingPartyTest::RunTest(const FString& Parameters)
+{
+	const auto* Roster = LoadObject<UASCharacterRoster>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Data/Player/Characters/DA_CharacterRoster.DA_CharacterRoster"));
+	if (!TestNotNull(TEXT("Character roster"), Roster)
+		|| !TestTrue(TEXT("Roster has three selectable characters"), Roster->Characters.Num() >= 3)) return false;
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Boarding test world"), World)) return false;
+
+	TArray<AASLoadingBoardingScene*> Scenes;
+	TArray<TObjectPtr<const UASCharacterDefinition>> Party;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Party.Add(Roster->Characters[Index]);
+		auto* Scene = World->SpawnActor<AASLoadingBoardingScene>();
+		if (!TestNotNull(TEXT("Boarding scene"), Scene) || !TestTrue(TEXT("Request the selected appearances"), Scene->PrepareParty(Party)))
+		{
+			World->DestroyWorld(false);
+			return false;
+		}
+		Scenes.Add(Scene);
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, World, Scenes, Party, Deadline = FPlatformTime::Seconds() + 20.0]
+	{
+		const bool bLoading = Scenes.ContainsByPredicate([](const AASLoadingBoardingScene* Scene) { return !Scene->ArePartyAssetsReady(); });
+		if (bLoading && FPlatformTime::Seconds() < Deadline) return false;
+		for (int32 Index = 0; Index < Scenes.Num(); ++Index)
+		{
+			AASLoadingBoardingScene& Scene = *Scenes[Index];
+			if (!TestTrue(TEXT("Build the requested boarding cast"), Scene.ArePartyAssetsReady() && Scene.BuildParty())) continue;
+			TInlineComponentArray<USkeletalMeshComponent*> Meshes(&Scene);
+			Meshes.Remove(FindObjectFast<USkeletalMeshComponent>(&Scene, TEXT("AnimatedHelicopter")));
+			TArray<USkeletalMesh*> VisibleAppearances;
+			for (const USkeletalMeshComponent* Mesh : Meshes)
+				if (Mesh->IsVisible()) VisibleAppearances.Add(Mesh->GetSkeletalMeshAsset());
+			TestEqual(TEXT("One visible character per party member"), VisibleAppearances.Num(), Index + 1);
+			for (int32 Member = 0; Member <= Index; ++Member)
+			{
+				const AASPlayerCharacter* Defaults = Party[Member]->CharacterClass.GetDefaultObject();
+				if (USkeletalMesh* SelectedAppearance = Defaults->GetVisualMeshAsset().Get())
+					TestTrue(TEXT("The cast includes the selected appearance"), VisibleAppearances.Contains(SelectedAppearance));
+			}
+			const auto* Camera = Scene.FindComponentByClass<UCameraComponent>();
+			const auto* Helicopter = FindObjectFast<UStaticMeshComponent>(&Scene, TEXT("Helicopter"));
+			if (!TestNotNull(TEXT("Boarding camera"), Camera) || !TestNotNull(TEXT("Helicopter component"), Helicopter)) continue;
+			const FVector ShoulderStart = Camera->GetRelativeLocation();
+			const double HalfWidthAtUnitDepth = FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * .5));
+			for (const USkeletalMeshComponent* Mesh : Meshes)
+			{
+				if (!Mesh->IsVisible()) continue;
+				const FVector CameraSpace = Camera->GetComponentTransform().InverseTransformPosition(
+					Mesh->GetComponentLocation() + FVector::UpVector * 100);
+				TestTrue(TEXT("Each member starts inside the shoulder shot horizontally"),
+					CameraSpace.X > 0 && FMath::Abs(CameraSpace.Y) < CameraSpace.X * HalfWidthAtUnitDepth);
+			}
+			const FVector GroundedAircraft = Helicopter->GetComponentLocation();
+			const double LastWalkStart = .50 + .86 * Index;
+			const double BoardingCompletedAt = LastWalkStart + 4.0;
+			const double TakeoffStart = BoardingCompletedAt + .52;
+			TestFalse(TEXT("The scene is active during the slower boarding"), Scene.UpdateBoarding(2.0));
+			TestTrue(TEXT("Camera follows the cast toward the ramp"), Camera->GetRelativeLocation().Y < ShoulderStart.Y);
+			if (Index > 0)
+			{
+				TArray<const USkeletalMeshComponent*> Cast;
+				for (const USkeletalMeshComponent* Mesh : Meshes)
+					if (Mesh->GetAttachParent() == Scene.GetRootComponent()) Cast.Add(Mesh);
+				TestEqual(TEXT("One approach path per party member"), Cast.Num(), Index + 1);
+
+				bool bPathsStayClear = true;
+				bool bMembersKeepTheirDistance = true;
+				TSet<const USkeletalMeshComponent*> HiddenMembers;
+				bool bHiddenBelowFrame = true;
+				for (double Time = 2.0; Time < BoardingCompletedAt; Time += .05)
+				{
+					Scene.UpdateBoarding(Time);
+					const double VerticalSlope = FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * .5)) / Camera->AspectRatio;
+					for (int32 Member = 0; Member < Cast.Num(); ++Member)
+					{
+						const USkeletalMeshComponent* Mesh = Cast[Member];
+						const FVector Position = Mesh->GetComponentLocation();
+						bPathsStayClear &= Mesh->GetRelativeLocation().Y > 250.0;
+						for (int32 Other = Member + 1; Other < Cast.Num(); ++Other)
+							bMembersKeepTheirDistance &= FVector::DistSquared2D(Position, Cast[Other]->GetComponentLocation()) >= FMath::Square(100.0);
+						if (Mesh->bHiddenInGame && !HiddenMembers.Contains(Mesh))
+						{
+							HiddenMembers.Add(Mesh);
+							const FVector Head = Camera->GetComponentTransform().InverseTransformPosition(Position + FVector::UpVector * 210.0);
+							bHiddenBelowFrame &= Head.X > 0.0 && Head.Z < -Head.X * VerticalSlope;
+						}
+					}
+				}
+				TestTrue(TEXT("Party members keep a meter of separation during the approach"), bMembersKeepTheirDistance);
+				TestTrue(TEXT("Party members stay outside the ramp and cabin"), bPathsStayClear);
+				TestEqual(TEXT("Every member completes the approach before takeoff"), HiddenMembers.Num(), Cast.Num());
+				TestTrue(TEXT("Party members are below the frame when they disappear"), bHiddenBelowFrame);
+			}
+			TestFalse(TEXT("The camera rises before the last member boards"), Scene.UpdateBoarding(BoardingCompletedAt - .10));
+			TestTrue(TEXT("Camera looks above the horizon during the rise"), Camera->GetRelativeRotation().Pitch > 0.0);
+			if (Index == 0)
+				TestTrue(TEXT("The solo member remains visible before boarding completes"), Meshes.ContainsByPredicate(
+					[](const USkeletalMeshComponent* Mesh) { return Mesh->IsVisible() && !Mesh->bHiddenInGame; }));
+			TestFalse(TEXT("The scene holds briefly after the last member boards"), Scene.UpdateBoarding(BoardingCompletedAt + .1));
+			TestTrue(TEXT("The helicopter stays grounded through boarding and the hold"), Helicopter->GetComponentLocation().Equals(GroundedAircraft));
+			for (const USkeletalMeshComponent* Mesh : Meshes)
+				TestTrue(TEXT("Characters are out of view before liftoff"), Mesh->bHiddenInGame);
+			TestFalse(TEXT("The scene remains active past the original departure duration"), Scene.UpdateBoarding(TakeoffStart + 2.85));
+			TestTrue(TEXT("The helicopter lifts off and moves forward"),
+				Helicopter->GetComponentLocation().Z > GroundedAircraft.Z && Helicopter->GetComponentLocation().X > GroundedAircraft.X);
+			TestFalse(TEXT("The helicopter remains on screen just before 5.7 seconds have elapsed"), Scene.UpdateBoarding(TakeoffStart + 5.69));
+			TestTrue(TEXT("The scene completes after the doubled departure duration"), Scene.UpdateBoarding(TakeoffStart + 5.71));
+		}
+		World->DestroyWorld(false);
+		return true;
+	}));
+	return true;
+}
+
+#endif
