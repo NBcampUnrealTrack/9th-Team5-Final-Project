@@ -322,7 +322,8 @@ namespace ASMassNavigationScenario
 	{
 		const auto* Box = Cast<UBoxComponent>(Barricade.GetRootComponent());
 		const auto* Navigation = UNavigationSystemV1::GetCurrent(&World);
-		const FNavAgentProperties Agent(Run.AgentRadius, Run.AgentHeight);
+		FNavAgentProperties Agent(Run.AgentRadius, Run.AgentHeight);
+		Agent.SetPreferredNavData(ARecastNavMesh::StaticClass());
 		const auto* NavData = Navigation ? Navigation->GetNavDataForProps(Agent, Barricade.GetActorLocation()) : nullptr;
 		if (!Box || !NavData)
 		{
@@ -956,7 +957,8 @@ void AASMassMonsterFunctionalTestActor::PrepareNavigationBenchmark()
 	}
 
 	const UNavigationSystemV1* Navigation = UNavigationSystemV1::GetCurrent(&World);
-	const FNavAgentProperties Agent(Run.AgentRadius, Run.AgentHeight);
+	FNavAgentProperties Agent(Run.AgentRadius, Run.AgentHeight);
+	Agent.SetPreferredNavData(ARecastNavMesh::StaticClass());
 	const FVector LocalFirstSlot = bWideDetour ? (bDetourPair ? DetourPairSpawnSlots[0] : DetourFirstSpawn)
 		: FVector(-340, 0, 0);
 	const FVector FirstSlot = Frame.ToWorldPoint(LocalFirstSlot);

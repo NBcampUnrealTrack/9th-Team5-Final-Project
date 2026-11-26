@@ -13,8 +13,8 @@
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASElementTags.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
-#include "Core/Framework/ASPlayerGroundMoveNavigation.h"
-#include "Core/Framework/ASPlayerGroundPathFollowingComponent.h"
+#include "Core/Framework/ASClickMoveGoal.h"
+#include "Core/Framework/ASClickMovePathFollowingComponent.h"
 #include "Core/Framework/ASBossEncounter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Input/ASInputConfig.h"
@@ -102,7 +102,7 @@ void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 
 AASPlayerController::AASPlayerController()
 {
-	PathFollowingComponent = CreateDefaultSubobject<UASPlayerGroundPathFollowingComponent>(TEXT("PathFollowingComponent"));
+	PathFollowingComponent = CreateDefaultSubobject<UASClickMovePathFollowingComponent>(TEXT("PathFollowingComponent"));
 	ItemInteractionComponent = CreateDefaultSubobject<UASItemInteractionComponent>(TEXT("ItemInteractionComponent"));
 	InventoryComponent = CreateDefaultSubobject<UASInventoryComponent>(TEXT("InventoryComponent"));
 	CraftingComponent = CreateDefaultSubobject<UASCraftingComponent>(TEXT("CraftingComponent"));
@@ -183,16 +183,10 @@ void AASPlayerController::PostInitializeComponents()
 	OnPossessedPawnChanged.AddDynamic(this, &AASPlayerController::HandlePossessedPawnChanged);
 }
 
-bool AASPlayerController::ShouldPostponePathUpdates() const
-{
-	return (PathFollowingComponent && PathFollowingComponent->IsTraversingGroundMoveLink())
-		|| Super::ShouldPostponePathUpdates();
-}
-
 void AASPlayerController::HandlePossessedPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
 {
 	OnMoveCompleted();
-	PathFollowingComponent->AbortGroundMove();
+	PathFollowingComponent->AbortClickMove();
 	ItemInteractionComponent->CloseInventory();
 	CraftingComponent->CloseCrafting();
 	AttackMoveComponent->CancelAttackMove();
@@ -816,7 +810,6 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	}
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
-	PathFollowingComponent->TickGroundMove();
 
 	// 공격 간격 중에 저장해 둔 공격을 가능해지는 순간 실행한다.
 	if (bHasBufferedPrimaryAttack && IsPrimaryAttackReady())
@@ -917,10 +910,10 @@ AASPlayerCameraManager* AASPlayerController::GetASPlayerCameraManager() const
 
 namespace ASPlayerControllerPrivate
 {
-	constexpr float HeldGroundMoveDistance = 30.0f;
-	constexpr float HeldGroundSurfaceChange = 35.0f;
-	constexpr float CursorSurfaceSearchRadius = 50.0f;
-	constexpr float CursorSurfaceSearchHeight = 45.0f;
+	// 이동 키를 누르고 있을 때, 커서가 마지막 명령 지점에서 이만큼(cm) 이상 움직여야 새 목적지로 바꾼다.
+	constexpr float HeldRetargetDistance = 30.0f;
+	// 목적지가 발에서 이만큼(cm) 안이면 걸어갈 필요 없이 그쪽을 보기만 한다.
+	constexpr float AlreadyThereDistance = 10.0f;
 
 	// 커서 광선 하나가 지나칠 수 있는 부품 수. 건물 하나가 벽, 창, 지붕 부품 여러 개라서 넉넉히 둔다.
 	constexpr int32 MaxCursorHits = 64;
@@ -993,25 +986,29 @@ bool AASPlayerController::GetCursorWorldLocation(FVector& OutLocation) const
 	return bHit;
 }
 
-void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClickId)
+/**
+ * 커서 위치로 클릭 이동한다. (롤·스타크래프트 방식)
+ *
+ *  - 목적지는 ASClickMove::ResolveGoal 이 정한다: 클릭 지점, 걸을 수 없으면 가장 가까운 걸을 수 있는 곳,
+ *    길이 없으면 갈 수 있는 곳 중 클릭에 가장 가까운 곳.
+ *  - 이동과 몬스터 회피는 UASClickMovePathFollowingComponent 가 한다.
+ *  - 캐릭터 가까이(MinMoveDistance)를 찍으면 걷지 않고 그쪽으로 몸만 돌린다.
+ *  - 누르고 있으면 HeldMoveInterval 마다 커서를 다시 보고, 커서가 충분히 움직였을 때만 목적지를 바꾼다.
+ *  - 갈 곳을 찾지 못한 클릭은 무시한다(진행 중인 이동은 그대로).
+ */
+void AASPlayerController::MoveTowardCursor(bool bInitialClick)
 {
 	using namespace ASPlayerControllerPrivate;
-	using namespace ASPlayerGroundMoveNavigation;
-	if (bInitialClick && DebugClickId == 0)
-	{
-		DebugClickId = BeginDebugClick();
-	}
-	const UWorld* World = GetWorld();
+	UWorld* World = GetWorld();
 	ACharacter* ControlledCharacter = GetCharacter();
 	if (!World || !IsLocalController() || !IsValid(ControlledCharacter) || bBossIntroInputBlocked || IsResultPhase()
 		|| IsPawnCombatControlBlocked())
 	{
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u intent_rejected pawn=%s world=%s local=%d intro=%d result=%d combatBlocked=%d"),
-				DebugClickId, *GetNameSafe(ControlledCharacter), *GetNameSafe(World), IsLocalController(),
-				bBossIntroInputBlocked, IsResultPhase(), IsPawnCombatControlBlocked());
-		}
+		return;
+	}
+	UCharacterMovementComponent* Movement = ControlledCharacter->GetCharacterMovement();
+	if (!Movement)
+	{
 		return;
 	}
 
@@ -1022,297 +1019,65 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick, uint32 DebugClick
 	}
 	NextGroundMoveUpdateTime = Now + HeldMoveInterval;
 
-	FContext Context(*ControlledCharacter, *this, DebugClickId);
-	const bool bHasNavigationContext = Context.IsValid();
-	const UCharacterMovementComponent* Movement = ControlledCharacter->GetCharacterMovement();
-	if (!Movement)
+	// 커서 아래 땅. 건물·지붕은 지나치고 바닥을 찾는다. 바닥이 없으면(맵 밖) 캐릭터 높이 평면을 쓴다.
+	FVector Cursor;
+	if (!GetCursorWorldLocation(Cursor) && !GetCursorPlaneLocation(Cursor))
 	{
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u intent_rejected reason=no_character_movement pawn=%s"),
-				DebugClickId, *GetNameSafe(ControlledCharacter));
-		}
 		return;
 	}
 
-	FGroundMoveCursorIntent Intent;
-	bool bHitAnything = false;
-	int32 CursorHits = 0;
-	FHitResult LastCursorHit;
-	TOptional<FHitResult> WalkableHit;
-	FNavLocation CursorProjection;
-	const bool bFoundPreferredSurface = ForEachCursorHit([&](const FHitResult& Hit)
+	// 누르고 있는 중이면, 커서가 거의 그대로일 때 진행 중인 명령을 유지한다.
+	if (!bInitialClick && LastClickMoveCursor.IsSet()
+		&& FVector::DistSquared2D(Cursor, LastClickMoveCursor.GetValue()) < FMath::Square(HeldRetargetDistance))
 	{
-		Intent.Location = Hit.ImpactPoint;
-		Intent.SurfaceReferenceHeight = Hit.ImpactPoint.Z;
-		bHitAnything = true;
-		LastCursorHit = Hit;
-		++CursorHits;
-		const bool bWalkableHit = Movement->IsWalkable(Hit);
-		if (bWalkableHit) WalkableHit = Hit;
-		const bool bProjected = bWalkableHit && bHasNavigationContext && ProjectGround(Context, Intent.Location,
-			CursorProjection, CursorSurfaceSearchRadius, CursorSurfaceSearchHeight);
-		if (DebugClickId && CursorHits <= 8)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log,
-				TEXT("click=%u cursor_hit index=%d actor=%s component=%s impact=%s normal=%s walkable=%d navProjected=%d"),
-				DebugClickId, CursorHits, *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()),
-				*Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), bWalkableHit, bProjected);
-		}
-		if (!bWalkableHit || (bHasNavigationContext && !bProjected))
-		{
-			return false;
-		}
-		Intent.WalkableNormal = Hit.ImpactNormal;
-		return true;
-	}, Movement->GetFeetLocation().Z + CursorSurfaceSearchHeight);
-	if (!bFoundPreferredSurface && WalkableHit.IsSet())
-	{
-		LastCursorHit = WalkableHit.GetValue();
-		Intent.Location = LastCursorHit.ImpactPoint;
-		Intent.SurfaceReferenceHeight = Intent.Location.Z;
-		Intent.WalkableNormal = LastCursorHit.ImpactNormal;
-	}
-	const bool bHasWalkableSurface = WalkableHit.IsSet();
-	const bool bHasIntent = bHitAnything || GetCursorPlaneLocation(Intent.Location);
-	if (!bHitAnything)
-	{
-		Intent.SurfaceReferenceHeight = Movement->GetFeetLocation().Z;
-	}
-
-	const auto IsWithinTurnDistance = [&](const FVector& Point)
-	{
-		return FVector::DistSquared2D(Point, Context.FeetLocation) < FMath::Square(MinMoveDistance);
-	};
-	if (!bInitialClick)
-	{
-		if (!bHasIntent) return;
-		if (LastGroundMoveIntent.IsSet())
-		{
-			const FVector Delta = Intent.Location - LastGroundMoveIntent->Location;
-			const double SurfaceOffset = LastGroundMoveIntent->WalkableNormal.IsZero()
-				? Intent.Location.Z - LastGroundMoveIntent->SurfaceReferenceHeight
-				: FVector::DotProduct(Delta, LastGroundMoveIntent->WalkableNormal);
-			const bool bChangedSurface = bHasWalkableSurface && FMath::Abs(SurfaceOffset) >= HeldGroundSurfaceChange;
-			const bool bCrossedTurnDistance = IsWithinTurnDistance(Intent.Location)
-				!= IsWithinTurnDistance(LastGroundMoveIntent->Location);
-			if (Delta.SizeSquared2D() < FMath::Square(HeldGroundMoveDistance) && !bChangedSurface && !bCrossedTurnDistance)
-			{
-				return;
-			}
-		}
-	}
-	if (DebugClickId == 0 && !bInitialClick)
-	{
-		DebugClickId = BeginDebugClick();
-		Context.DebugClickId = DebugClickId;
-	}
-	if (DebugClickId)
-	{
-		const FNavAgentProperties& Agent = ControlledCharacter->GetNavAgentPropertiesRef();
-		const UCapsuleComponent* Capsule = ControlledCharacter->GetCapsuleComponent();
-		const FAIRequestID OldID = PathFollowingComponent->GetCurrentRequestId();
-		UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u intent world=%s netMode=%d source=%s pawn=%s feet=%s cursor=%s hasIntent=%d traceHits=%d actor=%s component=%s walkableSurface=%d navData=%s agentRadius=%.1f agentHeight=%.1f capsuleRadius=%.1f capsuleHalfHeight=%.1f moveMode=%d previousRequest=%u previousStatus=%d"),
-			DebugClickId, *World->GetMapName(), static_cast<int32>(World->GetNetMode()),
-			bInitialClick ? TEXT("press") : TEXT("held_retarget"), *GetNameSafe(ControlledCharacter),
-			*Movement->GetFeetLocation().ToCompactString(), *Intent.Location.ToCompactString(), bHasIntent, CursorHits,
-			*GetNameSafe(LastCursorHit.GetActor()), *GetNameSafe(LastCursorHit.GetComponent()), bHasWalkableSurface,
-			*GetNameSafe(Context.NavData), Agent.AgentRadius, Agent.AgentHeight, Capsule ? Capsule->GetScaledCapsuleRadius() : 0.0f,
-			Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0f, static_cast<int32>(Movement->MovementMode.GetValue()),
-			OldID.GetID(), static_cast<int32>(PathFollowingComponent->GetStatus()));
-	}
-
-	const FAIRequestID PreviousRequest = PathFollowingComponent->GetCurrentRequestId();
-	// RequestMove replaces the current request while keeping its movement input.
-	// Abort explicitly only when this intent cannot submit a replacement.
-	const auto CancelPrevious = [&]()
-	{
-		if (PreviousRequest.IsValid() && PreviousRequest == PathFollowingComponent->GetCurrentRequestId())
-		{
-			PathFollowingComponent->AbortMove(*this, FPathFollowingResultFlags::NewRequest | FPathFollowingResultFlags::ForcedScript,
-				PreviousRequest, EPathFollowingVelocityMode::Keep);
-		}
-	};
-	if (!bHasIntent)
-	{
-		CancelPrevious();
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u intent_rejected reason=cursor_ray_and_plane_missed"), DebugClickId);
-		}
 		return;
 	}
-	LastGroundMoveIntent = Intent;
+	LastClickMoveCursor = Cursor;
 
-	// The fallback plane supplies the cursor's XY. Search the pawn's floor height for nearby ground first.
-	FVector SearchLocation = Intent.Location;
-	if (!bHitAnything) SearchLocation.Z = Intent.SurfaceReferenceHeight;
-
-	const auto RecordAcceptedGoal = [&](const FVector& Goal, const FNavLocation* NavGoal)
+	const FVector Feet = ControlledCharacter->GetNavAgentLocation();
+	const auto TurnToward = [&](const FVector& Point)
 	{
-		if (NavGoal && NavGoal->NodeRef != INVALID_NAVNODEREF)
-		{
-			LastGroundMoveDestination = *NavGoal;
-		}
-		else
-		{
-			LastGroundMoveDestination.Reset();
-		}
-		if (!bHasWalkableSurface && LastGroundMoveIntent.IsSet())
-		{
-			LastGroundMoveIntent->SurfaceReferenceHeight = Goal.Z;
-		}
-		if (bInitialClick && IsValid(MoveCursorFX))
-		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, Goal);
-		}
-	};
-	const auto TryTurnInPlace = [&](const FVector& Goal)
-	{
-		// 다른 층이나 먼 장애물 클릭의 우회 목표가 가까이 잡혀도 원래 이동 의도를 유지한다.
-		if (!Movement->IsMovingOnGround() || !IsWithinTurnDistance(SearchLocation) || !IsWithinTurnDistance(Goal)
-			|| FMath::Abs(SearchLocation.Z - Context.FeetLocation.Z) > CursorSurfaceSearchHeight
-			|| FMath::Abs(Goal.Z - Context.FeetLocation.Z) > CursorSurfaceSearchHeight)
-		{
-			return false;
-		}
 		AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(ControlledCharacter);
-		if (!PlayerCharacter)
+		const FVector Direction = (Point - Feet).GetSafeNormal2D();
+		if (!PlayerCharacter || Direction.IsNearlyZero() || !Movement->IsMovingOnGround())
 		{
-			return false;
+			return;
 		}
-
-		// 경로만 멈춰 우클릭을 누른 상태에서 먼 지점으로 다시 이동할 수 있게 한다.
+		// 경로만 멈춘다(우리 StopMovement 는 홀드까지 멈추므로 부모 것을 부른다).
 		Super::StopMovement();
-		const FVector TurnDirection = (SearchLocation - Context.FeetLocation).GetSafeNormal2D();
-		if (!TurnDirection.IsNearlyZero())
+		const float TargetYaw = Direction.Rotation().Yaw;
+		PlayerCharacter->TurnToYaw(TargetYaw);
+		if (!HasAuthority())
 		{
-			const float TargetYaw = TurnDirection.Rotation().Yaw;
-			PlayerCharacter->TurnToYaw(TargetYaw);
-			if (!HasAuthority())
-			{
-				PlayerCharacter->ServerTurnToYaw(TargetYaw);
-			}
+			PlayerCharacter->ServerTurnToYaw(TargetYaw);
 		}
-		RecordAcceptedGoal(Goal, nullptr);
-		return true;
 	};
-	const auto KeepHeldGoal = [&](const FVector& Target, bool bDirect)
+
+	// 캐릭터 바로 옆 클릭: 걷지 않고 몸만 돌린다.
+	if (FVector::DistSquared2D(Cursor, Feet) < FMath::Square(MinMoveDistance))
 	{
-		if (bInitialClick || !PathFollowingComponent->IsFollowingGroundGoal(Target, bDirect))
-		{
-			return false;
-		}
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u held_goal_unchanged request=%u target=%s direct=%d"),
-				DebugClickId, PathFollowingComponent->GetCurrentRequestId().GetID(), *Target.ToCompactString(), bDirect);
-		}
-		return true;
-	};
-	const auto SubmitDirect = [&](const TArray<FVector>& Points, const TCHAR* Reason)
-	{
-		const FVector& ApprovedGoal = Points.Last();
-		if (KeepHeldGoal(ApprovedGoal, true))
-		{
-			return true;
-		}
-		const FAIRequestID ID = PathFollowingComponent->RequestDirectGroundMove(Points, DebugClickId, !bInitialClick);
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u direct_dispatch reason=%s target=%s accepted=%d request=%u routePoints=%d"),
-				DebugClickId, Reason, *ApprovedGoal.ToCompactString(), ID.IsValid(), ID.GetID(), Points.Num());
-			if (ID.IsValid())
-			{
-				for (int32 Index = 0; Index < Points.Num(); ++Index)
-				{
-					UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u direct_route_point request=%u index=%d location=%s"),
-						DebugClickId, ID.GetID(), Index, *Points[Index].ToCompactString());
-				}
-			}
-		}
-		if (ID.IsValid())
-		{
-			RecordAcceptedGoal(ApprovedGoal, nullptr);
-		}
-		return ID.IsValid();
-	};
-	const auto FindAndSubmitDirect = [&](const FVector& Target, const TCHAR* Reason)
-	{
-		TArray<FVector> Points;
-		if (FindDirectRoute(Context, Target, Points))
-		{
-			return TryTurnInPlace(Points.Last()) || SubmitDirect(Points, Reason);
-		}
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u direct_rejected reason=no_safe_direct_route fallback=%s target=%s"),
-				DebugClickId, Reason, *Target.ToCompactString());
-		}
-		return false;
-	};
-	if (!PathFollowingComponent->IsPathFollowingAllowed())
-	{
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u direct_rejected reason=path_following_not_allowed target=%s"),
-				DebugClickId, *SearchLocation.ToCompactString());
-		}
-		CancelPrevious();
-		return;
-	}
-	FDestination Destination;
-	const FNavLocation* Previous = LastGroundMoveDestination.IsSet() ? &LastGroundMoveDestination.GetValue() : nullptr;
-	if (!FindDestination(Context, SearchLocation, bHasWalkableSurface, Destination, Previous))
-	{
-		if (!FindAndSubmitDirect(SearchLocation, bHasNavigationContext ? TEXT("no_valid_nav_destination") : TEXT("missing_nav_context")))
-		{
-			CancelPrevious();
-		}
-		return;
-	}
-	const FVector Goal = Destination.Location.Location;
-	if (TryTurnInPlace(Goal))
-	{
-		return;
-	}
-	if (!Destination.DirectPoints.IsEmpty())
-	{
-		if (!SubmitDirect(Destination.DirectPoints, TEXT("exact_ground_route"))) CancelPrevious();
+		TurnToward(Cursor);
 		return;
 	}
 
-	if (Destination.Path.IsValid())
+	ASClickMove::FGoal Goal;
+	if (!PathFollowingComponent->IsPathFollowingAllowed()
+		|| !ASClickMove::ResolveGoal(*ControlledCharacter, *this, Cursor, Goal))
 	{
-		if (KeepHeldGoal(Goal, false))
-		{
-			return;
-		}
-		FAIMoveRequest Request(Goal);
-		Request.SetAcceptanceRadius(AcceptanceRadius);
-		Request.SetReachTestIncludesAgentRadius(false);
-		Request.SetReachTestIncludesGoalRadius(false);
-		Request.SetAllowPartialPath(false);
-		Request.SetProjectGoalLocation(false);
-		if (PathFollowingComponent->RequestGroundMove(Request, Destination.Path, Destination.Location, DebugClickId, !bInitialClick).IsValid())
-		{
-			RecordAcceptedGoal(Goal, &Destination.Location);
-			return;
-		}
+		return;
 	}
-	else
+
+	// 벽 바로 앞에서 벽을 찍은 경우처럼 갈 곳이 이미 발밑이면, 그쪽을 보기만 한다.
+	if (FVector::DistSquared2D(Goal.Location, Feet) < FMath::Square(AlreadyThereDistance))
 	{
-		// A nearby click still drives input up to the standing point.
-		const FVector DirectTarget = FVector::DistSquared2D(Goal, Movement->GetFeetLocation()) <= UE_SMALL_NUMBER
-			? SearchLocation : Goal;
-		if (FindAndSubmitDirect(DirectTarget, TEXT("nearby_standing_point")))
-		{
-			return;
-		}
+		TurnToward(Cursor);
+		return;
 	}
-	if (!FindAndSubmitDirect(SearchLocation, TEXT("validated_path_request_rejected")))
+
+	if (PathFollowingComponent->RequestClickMove(Goal).IsValid() && bInitialClick && IsValid(MoveCursorFX))
 	{
-		CancelPrevious();
+		// 표시는 실제로 가는 곳에 띄운다(벽을 찍었으면 벽 앞).
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, Goal.Location);
 	}
 }
 
@@ -1351,10 +1116,10 @@ namespace ASPlayerControllerPrivate
 	constexpr float NavSearchCellHalfSize = 400.0f;
 	constexpr int32 NavSearchMaxRings = 8;
 
-	bool FindNearestNavLocation(const UNavigationSystemV1& NavSys, const FVector& Point, const FVector& NearExtent,
-		FNavLocation& OutLocation)
+	bool FindNearestNavLocation(const UNavigationSystemV1& NavSys, const ANavigationData& NavData,
+		const FVector& Point, const FVector& NearExtent, FNavLocation& OutLocation)
 	{
-		if (NavSys.ProjectPointToNavigation(Point, OutLocation, NearExtent))
+		if (NavSys.ProjectPointToNavigation(Point, OutLocation, NearExtent, &NavData))
 		{
 			return true;
 		}
@@ -1364,7 +1129,7 @@ namespace ASPlayerControllerPrivate
 		bool bFound = false;
 		for (const float Radius : WideNavSearchRadii)
 		{
-			if (NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(Radius, Radius, WideNavSearchHalfHeight)))
+			if (NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(Radius, Radius, WideNavSearchHalfHeight), &NavData))
 			{
 				BestDistSq = FVector::DistSquared2D(OutLocation.Location, Point);
 				bFound = true;
@@ -1401,7 +1166,7 @@ namespace ASPlayerControllerPrivate
 					}
 					FNavLocation Candidate;
 					const FVector CellCenter(Point.X + X * CellSize, Point.Y + Y * CellSize, Point.Z);
-					if (!NavSys.ProjectPointToNavigation(CellCenter, Candidate, CellExtent))
+					if (!NavSys.ProjectPointToNavigation(CellCenter, Candidate, CellExtent, &NavData))
 					{
 						continue;
 					}
@@ -1426,7 +1191,7 @@ namespace ASPlayerControllerPrivate
 				FMath::Clamp(Point.Y, CellCenter.Y - NavSearchCellHalfSize, CellCenter.Y + NavSearchCellHalfSize),
 				Point.Z);
 			FNavLocation Candidate;
-			if (NavSys.ProjectPointToNavigation(Toward, Candidate, CellExtent)
+			if (NavSys.ProjectPointToNavigation(Toward, Candidate, CellExtent, &NavData)
 				&& FVector::DistSquared2D(Candidate.Location, Point) < BestDistSq)
 			{
 				OutLocation = Candidate;
@@ -1450,10 +1215,11 @@ void AASPlayerController::RequestMoveTo(const FVector& Destination)
 		return;
 	}
 
-	// 벽이나 이동할 수 없는 곳을 클릭해도 무시하지 않고,
-	// 갈 수 있는 가장 가까운 지점까지 가게 한다.
+	// SimpleMoveToLocation이 경로를 찾는 것과 같은 내비 데이터에서 목적지를 투영한다.
+	const ANavigationData* NavData = NavSys->GetNavDataForProps(GetNavAgentPropertiesRef(), GetNavAgentLocation());
 	FNavLocation NavLocation;
-	if (!ASPlayerControllerPrivate::FindNearestNavLocation(*NavSys, Destination, NavProjectExtent, NavLocation))
+	if (!NavData
+		|| !ASPlayerControllerPrivate::FindNearestNavLocation(*NavSys, *NavData, Destination, NavProjectExtent, NavLocation))
 	{
 		return;
 	}
@@ -1519,22 +1285,11 @@ bool AASPlayerController::RequestNpcInteraction(AActor* Npc)
 
 void AASPlayerController::OnMoveStarted()
 {
-	const uint32 DebugClickId = ASPlayerGroundMoveNavigation::BeginDebugClick();
-	const auto LogInputOutcome = [DebugClickId](const TCHAR* Outcome)
+	// 우클릭이 무엇으로 처리됐는지(UI, 상호작용, 공격, 이동) 남긴다. -LogCmds="LogASClickMove Verbose" 로 본다.
+	const auto LogInputOutcome = [](const TCHAR* Outcome)
 	{
-		if (DebugClickId)
-		{
-			UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u input_outcome=%s"), DebugClickId, Outcome);
-		}
+		UE_LOG(LogASClickMove, Verbose, TEXT("Move input consumed by: %s"), Outcome);
 	};
-	if (DebugClickId)
-	{
-		float MouseX = 0.0f;
-		float MouseY = 0.0f;
-		const bool bHasMousePosition = GetMousePosition(MouseX, MouseY);
-		UE_LOG(LogASGroundMoveNavigation, Log, TEXT("click=%u input=move_started controller=%s mouseValid=%d mouse=(%.1f,%.1f)"),
-			DebugClickId, *GetNameSafe(this), bHasMousePosition, MouseX, MouseY);
-	}
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()
 		|| ItemInteractionComponent->IsCursorOverInventory())
 	{
@@ -1554,8 +1309,7 @@ void AASPlayerController::OnMoveStarted()
 	}
 	bMoveInputHeld = true;
 	bGroundMoveHoldStopped = false;
-	LastGroundMoveIntent.Reset();
-	LastGroundMoveDestination.Reset();
+	LastClickMoveCursor.Reset();
 	bInteractionClickHeld = false;
 	if (IsPawnCombatControlBlocked())
 	{
@@ -1602,7 +1356,7 @@ void AASPlayerController::OnMoveStarted()
 		return;
 	}
 
-	MoveTowardCursor(true, DebugClickId);
+	MoveTowardCursor(true);
 }
 
 void AASPlayerController::DebugSetRightClickAttack(const bool bEnabled)
@@ -1632,14 +1386,13 @@ void AASPlayerController::OnMoveCompleted()
 {
 	bMoveInputHeld = false;
 	bGroundMoveHoldStopped = false;
-	LastGroundMoveIntent.Reset();
-	LastGroundMoveDestination.Reset();
+	LastClickMoveCursor.Reset();
 	bInteractionClickHeld = false;
 }
 
 void AASPlayerController::StopMovement()
 {
-	if (bMoveInputHeld && LastGroundMoveIntent.IsSet()) bGroundMoveHoldStopped = true;
+	if (bMoveInputHeld && LastClickMoveCursor.IsSet()) bGroundMoveHoldStopped = true;
 	Super::StopMovement();
 }
 

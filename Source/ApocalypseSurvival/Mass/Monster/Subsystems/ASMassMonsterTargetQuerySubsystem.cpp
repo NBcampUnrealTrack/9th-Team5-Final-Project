@@ -195,18 +195,24 @@ bool UASMassMonsterTargetQuerySubsystem::HasVisibleBodyContactDuringTurn(const A
 	return false;
 }
 
-bool UASMassMonsterTargetQuerySubsystem::IsBodyOccupied(const ASMassMonsterBodyCollision::FBody& Mover) const
+bool UASMassMonsterTargetQuerySubsystem::HasContactWithGoalOccupant(const ASMassMonsterBodyCollision::FBody& Mover,
+	const FVector& Delta, const ASMassMonsterBodyCollision::FBody& Goal) const
 {
 	check(IsInGameThread());
-	TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterIsBodyOccupied);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASMassMonsterHasContactWithGoalOccupant);
 
 	for (const FBodySnapshotEntry& Entry : BodySnapshot)
 	{
 		const ASMassMonsterBodyCollision::FBody& Body = Entry.Body;
-		if (Mover.Base.Z < Body.Base.Z + Body.Height && Body.Base.Z < Mover.Base.Z + Mover.Height
-			&& FVector::DistSquared2D(Mover.Base, Body.Base) < FMath::Square(Mover.Radius + Body.Radius))
+		if (Goal.Base.Z < Body.Base.Z + Body.Height && Body.Base.Z < Goal.Base.Z + Goal.Height
+			&& FVector::DistSquared2D(Goal.Base, Body.Base) < FMath::Square(Goal.Radius + Body.Radius))
 		{
-			return true;
+			double ContactTime = 1.0;
+			FVector Normal;
+			if (ASMassMonsterBodyCollision::FindContact(Mover, Delta, Body, ContactTime, Normal))
+			{
+				return true;
+			}
 		}
 	}
 	return false;

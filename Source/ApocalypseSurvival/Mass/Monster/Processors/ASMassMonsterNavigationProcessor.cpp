@@ -29,6 +29,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "MassNavMeshNavigationProcessors.h"
 #include "NavCorridor.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "NavigationData.h"
 #include "NavigationSystem.h"
 
@@ -150,7 +151,8 @@ namespace ASMassMonsterNavigation
 		bool& bOutFindPathCalled,
 		double* OutFindPathMilliseconds)
 	{
-		const FNavAgentProperties NavAgentProperties(AgentRadius, AgentHeight);
+		FNavAgentProperties NavAgentProperties(AgentRadius, AgentHeight);
+		NavAgentProperties.SetPreferredNavData(ARecastNavMesh::StaticClass());
 		UNavigationSystemV1* NavigationSystem = nullptr;
 		const ANavigationData* NavData = nullptr;
 		FNavLocation ProjectedGoal;

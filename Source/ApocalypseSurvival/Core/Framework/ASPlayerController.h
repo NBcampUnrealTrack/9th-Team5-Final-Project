@@ -20,7 +20,7 @@ class UASCraftingComponent;
 class UInputAction;
 class UInputMappingContext;
 class UNiagaraSystem;
-class UASPlayerGroundPathFollowingComponent;
+class UASClickMovePathFollowingComponent;
 class UASItemInteractionComponent;
 class AActor;
 class UASInGameMenuWidget;
@@ -83,7 +83,6 @@ public:
 	/** UI에서 월드 지면으로 넘긴 클릭 한 번을 처리한다. */
 	void RequestCursorGroundMove();
 	bool IsMoveInputKeyMapped(FKey Key) const;
-	virtual bool ShouldPostponePathUpdates() const override;
 
 	/** 조종 중인 폰을 Destination 에서 가장 가까운 이동 가능 지점으로 걸어가게 한다. */
 	UFUNCTION(BlueprintCallable, Category = "Movement")
@@ -226,7 +225,7 @@ private:
 	void OnMoveHeld();
 	void OnMoveCompleted();
 	void OnStop();
-	void MoveTowardCursor(bool bInitialClick, uint32 DebugClickId = 0);
+	void MoveTowardCursor(bool bInitialClick);
 	bool ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit, TOptional<double> GroundMoveFloorMaxZ = {}) const;
 	void OnCameraLockToggled();
 	void OnCameraCenterStarted();
@@ -270,9 +269,9 @@ private:
 	/** 커서가 가장자리에 있으면 그 화면 방향(X 오른쪽, Y 위쪽), 아니면 0. */
 	FVector2D GetEdgeScrollDirection(const FViewport& Viewport) const;
 
-	/** 조종 중인 폰이 내비메시 경로를 따라가게 한다. */
+	/** 조종 중인 폰이 내비메시 경로를 따라가게 한다. 클릭 이동의 몬스터 회피도 여기서 한다. */
 	UPROPERTY(VisibleDefaultsOnly, Category = "AI")
-	TObjectPtr<UASPlayerGroundPathFollowingComponent> PathFollowingComponent;
+	TObjectPtr<UASClickMovePathFollowingComponent> PathFollowingComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASItemInteractionComponent> ItemInteractionComponent;
@@ -365,15 +364,8 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0.0", Units = "cm"))
 	float MinMoveDistance = 80.0f;
 
-	struct FGroundMoveCursorIntent
-	{
-		FVector Location = FVector::ZeroVector;
-		FVector WalkableNormal = FVector::ZeroVector;
-		double SurfaceReferenceHeight = 0.0;
-	};
-
-	TOptional<FGroundMoveCursorIntent> LastGroundMoveIntent;
-	TOptional<FNavLocation> LastGroundMoveDestination;
+	/** 마지막으로 이동 명령을 낸 커서 위치. 누르고 있을 때 커서가 충분히 움직였는지 비교한다. */
+	TOptional<FVector> LastClickMoveCursor;
 	double NextGroundMoveUpdateTime = 0.0;
 	bool bMoveInputHeld = false;
 	bool bGroundMoveHoldStopped = false;

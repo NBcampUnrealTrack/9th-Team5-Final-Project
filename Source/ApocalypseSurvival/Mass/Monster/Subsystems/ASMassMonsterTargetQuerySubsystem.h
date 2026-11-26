@@ -45,8 +45,9 @@ public:
 	bool HasVisibleBodyContactDuringTurn(const ASMassMonsterBodyCollision::FBody& Mover,
 		TConstArrayView<FVector> Steps, double StepSeconds) const;
 
-	/** Tests physical occupancy at rest using the same unfiltered body snapshot as movement. */
-	bool IsBodyOccupied(const ASMassMonsterBodyCollision::FBody& Mover) const;
+	/** Tests whether the movement probe contacts a living body that also overlaps the goal. */
+	bool HasContactWithGoalOccupant(const ASMassMonsterBodyCollision::FBody& Mover, const FVector& Delta,
+		const ASMassMonsterBodyCollision::FBody& Goal) const;
 
 	/**
 	 * SearchOrigin 반경 안의 살아 있는 몬스터 중 PreferredLocation에 가장 가까운 대상을 반환한다.
