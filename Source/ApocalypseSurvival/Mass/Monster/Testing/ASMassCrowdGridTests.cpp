@@ -7,6 +7,8 @@
 
 #include <limits>
 
+namespace ASMassCrowdGridTests
+{
 namespace
 {
 	constexpr auto GridTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
@@ -443,5 +445,6 @@ bool FASMassCrowdRotatedBarricadeCostTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The separated neighboring cell has no obstacle cost"), Input.ObstacleCostSeconds[At(Input, 3, 4)], 0.0f);
 	return true;
 }
+} // namespace ASMassCrowdGridTests
 
 #endif

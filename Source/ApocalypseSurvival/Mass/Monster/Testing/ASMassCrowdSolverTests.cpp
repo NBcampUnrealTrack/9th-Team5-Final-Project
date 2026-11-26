@@ -30,6 +30,8 @@ struct FASMassCrowdFlowArrivalTestProbe
 	}
 };
 
+namespace ASMassCrowdSolverTests
+{
 namespace
 {
 	constexpr EAutomationTestFlags SolverTestFlags =
@@ -825,5 +827,6 @@ bool FASMassCrowdBlockingTargetCommitTest::RunTest(const FString& Parameters)
 		Target.GetActiveTarget() == NewPrimary && !Target.HasFlowBlockingTarget() && !Target.bStartedFlowBlockingAttack);
 	return true;
 }
+} // namespace ASMassCrowdSolverTests
 
 #endif

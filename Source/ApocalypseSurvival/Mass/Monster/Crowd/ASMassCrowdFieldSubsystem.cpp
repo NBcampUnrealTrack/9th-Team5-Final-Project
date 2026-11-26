@@ -26,8 +26,6 @@ CSV_DEFINE_STAT_GLOBAL(ASMassCrowdTileBake);
 
 namespace
 {
-	constexpr int32 TileSize = ASMassCrowd::CacheTileSize;
-
 	int32 FloorDivide(int32 Value, int32 Divisor)
 	{
 		return Value / Divisor - (Value % Divisor < 0 ? 1 : 0);
@@ -35,7 +33,7 @@ namespace
 
 	FIntPoint CellToTile(FIntPoint Cell)
 	{
-		return FIntPoint(FloorDivide(Cell.X, TileSize), FloorDivide(Cell.Y, TileSize));
+		return FIntPoint(FloorDivide(Cell.X, ASMassCrowd::CacheTileSize), FloorDivide(Cell.Y, ASMassCrowd::CacheTileSize));
 	}
 
 	int32 CellIndex(const FASCrowdFieldWindow& Window, FIntPoint Cell)
@@ -467,7 +465,8 @@ struct FASCrowdFieldRuntime
 			FTile& Tile = Tiles.FindOrAdd(Key);
 			Tile.Data = MoveTemp(Result);
 			Tile.StaleAtSeconds = 0.0;
-			QueueFieldsForBounds(WindowBounds({ Key * TileSize, TileSize }, Settings.CellSize), Settings.CellSize);
+			QueueFieldsForBounds(WindowBounds({ Key * ASMassCrowd::CacheTileSize, ASMassCrowd::CacheTileSize }, Settings.CellSize),
+				Settings.CellSize);
 			return true;
 		};
 
@@ -486,7 +485,8 @@ struct FASCrowdFieldRuntime
 		};
 		const auto DistanceToTarget = [&](FIntPoint Tile, const FTargetField& Field)
 		{
-			return FVector2D::DistSquared(WindowBounds({ Tile * TileSize, TileSize }, Settings.CellSize).GetCenter(),
+			return FVector2D::DistSquared(
+				WindowBounds({ Tile * ASMassCrowd::CacheTileSize, ASMassCrowd::CacheTileSize }, Settings.CellSize).GetCenter(),
 				FVector2D(Field.TargetLocation));
 		};
 
@@ -600,12 +600,13 @@ struct FASCrowdFieldRuntime
 				const FIntPoint TileKey(X, Y);
 				const FASCrowdNavTile& Tile = Tiles.FindChecked(TileKey).Data;
 				Field.TileVersionsUsed.Add(TileKey, Tile.Version);
-				const FIntPoint TileOrigin = TileKey * TileSize;
+				const FIntPoint TileOrigin = TileKey * ASMassCrowd::CacheTileSize;
 				const FIntPoint Start = TileOrigin.ComponentMax(Window.OriginCell);
-				const FIntPoint End = (TileOrigin + FIntPoint(TileSize - 1, TileSize - 1)).ComponentMin(MaxCell);
+				const FIntPoint End = (TileOrigin + FIntPoint(ASMassCrowd::CacheTileSize - 1,
+					ASMassCrowd::CacheTileSize - 1)).ComponentMin(MaxCell);
 				for (int32 Row = Start.Y; Row <= End.Y; ++Row)
 				{
-					const int32 TileIndex = (Row - TileOrigin.Y) * TileSize + Start.X - TileOrigin.X;
+					const int32 TileIndex = (Row - TileOrigin.Y) * ASMassCrowd::CacheTileSize + Start.X - TileOrigin.X;
 					const int32 WindowIndex = CellIndex(Window, FIntPoint(Start.X, Row));
 					Input.Walkable.SetRangeFromRange(WindowIndex, End.X - Start.X + 1, Tile.Walkable, TileIndex);
 				}
@@ -769,7 +770,8 @@ struct FASCrowdFieldRuntime
 		{
 			for (const auto& Entry : Tiles)
 			{
-				const FBox2D Bounds = WindowBounds({ Entry.Key * TileSize, TileSize }, Settings.CellSize);
+				const FBox2D Bounds = WindowBounds({ Entry.Key * ASMassCrowd::CacheTileSize, ASMassCrowd::CacheTileSize },
+					Settings.CellSize);
 				if (Entry.Value.Data.bStale && IsWithinDebugRange(Bounds.GetCenter()))
 				{
 					DrawDebugBox(&World, FVector(Bounds.GetCenter(), Z), FVector(Bounds.GetExtent(), 5.0), StaleColor);
@@ -992,8 +994,8 @@ bool UASMassCrowdFieldSubsystem::IsSolverCellWalkable(FVector2D Position) const
 	{
 		return false;
 	}
-	const FIntPoint Local = Cell - Tile * TileSize;
-	const int32 Index = Local.Y * TileSize + Local.X;
+	const FIntPoint Local = Cell - Tile * ASMassCrowd::CacheTileSize;
+	const int32 Index = Local.Y * ASMassCrowd::CacheTileSize + Local.X;
 	return Cached->Walkable.IsValidIndex(Index) && Cached->Walkable[Index];
 }
 
