@@ -281,7 +281,10 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
     bIndicatorInitialized = true;
     ConfigureCommonIndicatorVisual();
     BP_OnIndicatorInitialized();
-    ApplyCommonIndicatorMaterialParameters();
+    if (IndicatorMID)
+    {
+        UASMonsterTelegraphMeshComponent::ApplyOutlineParameters(*IndicatorMID, GetMaterialReferenceExtent());
+    }
     const float Progress = GetProgress();
     UpdateCommonIndicatorProgress(Progress);
     BP_OnIndicatorProgress(Progress);
@@ -383,29 +386,6 @@ void AASMonsterAttackIndicatorActor::UpdateCommonIndicatorProgress(float Progres
     {
         IndicatorMID->SetScalarParameterValue(TEXT("Progress"), FMath::Clamp(Progress, 0.0f, 1.0f));
     }
-}
-
-void AASMonsterAttackIndicatorActor::ApplyCommonIndicatorMaterialParameters()
-{
-    const float ReferenceExtent = GetMaterialReferenceExtent();
-    if (ReferenceExtent <= KINDA_SMALL_NUMBER)
-    {
-        return;
-    }
-
-    const float NormalizedBorderWidth = WorldBorderWidth / ReferenceExtent;
-    const float NormalizedEdgeSoftness = WorldEdgeSoftness / ReferenceExtent;
-
-    if (!IndicatorMID)
-    {
-        return;
-    }
-
-    IndicatorMID->SetScalarParameterValue(TEXT("OutlineWidth"), NormalizedBorderWidth);
-    IndicatorMID->SetScalarParameterValue(TEXT("EdgeSoftness"), NormalizedEdgeSoftness);
-
-    // Legacy concentric materials also receive the common world-space thickness.
-    IndicatorMID->SetScalarParameterValue(TEXT("InnerOutlineWidth"), NormalizedBorderWidth);
 }
 
 float AASMonsterAttackIndicatorActor::GetMaterialReferenceExtent() const

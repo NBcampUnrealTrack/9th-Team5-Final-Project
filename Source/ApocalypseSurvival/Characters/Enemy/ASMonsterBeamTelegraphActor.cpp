@@ -244,7 +244,9 @@ void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
 			if (UMaterialInstanceDynamic* SourceMID = Cast<UMaterialInstanceDynamic>(Material))
 			{
 				TelegraphMID->CopyInterpParameters(SourceMID);
+				UASMonsterTelegraphMeshComponent::ApplyInteriorOpacityScale(*TelegraphMID, *SourceMID);
 			}
+			UASMonsterTelegraphMeshComponent::ApplyOutlineParameters(*TelegraphMID, Width);
 			TelegraphMID->SetScalarParameterValue(TEXT("AspectRatio"), Length / Width);
 		}
 		TelegraphMesh->SetVisibility(bShowOverlay);

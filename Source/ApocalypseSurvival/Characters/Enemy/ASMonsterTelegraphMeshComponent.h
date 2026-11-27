@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Components/DynamicMeshComponent.h"
+#include "Characters/Enemy/ASMonsterGroundFieldMeshComponent.h"
 #include "ASMonsterTelegraphMeshComponent.generated.h"
 
 class UDecalComponent;
@@ -8,7 +8,7 @@ class UMaterialInstanceDynamic;
 
 /** Draws a ground telegraph in the final translucency pass. */
 UCLASS()
-class UASMonsterTelegraphMeshComponent : public UDynamicMeshComponent
+class UASMonsterTelegraphMeshComponent : public UASMonsterGroundFieldMeshComponent
 {
 	GENERATED_BODY()
 
@@ -16,17 +16,11 @@ public:
 	UASMonsterTelegraphMeshComponent();
 
 	UMaterialInstanceDynamic* SetTelegraphMaterial(UMaterialInterface* SourceMaterial);
+	static void ApplyInteriorOpacityScale(UMaterialInstanceDynamic& Overlay, const UMaterialInterface& Source);
+	static void ApplyOutlineParameters(UMaterialInstanceDynamic& Overlay, float ReferenceExtent);
 	bool UpdateGroundProjection(const UDecalComponent& Decal, const FVector& Center,
 		float TraceStartHeight = 500.0f, float TraceDepth = 3000.0f);
 	bool UpdateGroundProjection(const FVector& Center, const FVector& HalfForward, const FVector& HalfRight,
 		float TraceStartHeight = 500.0f, float TraceDepth = 3000.0f);
 	bool IsTelegraphMaterialReady() const;
-
-private:
-	FVector ProjectedCenter = FVector::ZeroVector;
-	FVector ProjectedHalfForward = FVector::ZeroVector;
-	FVector ProjectedHalfRight = FVector::ZeroVector;
-	TMap<TWeakObjectPtr<UPrimitiveComponent>, FTransform> ProjectedSurfaces;
-	double NextGroundRefreshTime = 0.0;
-	bool bHasGroundTriangles = false;
 };

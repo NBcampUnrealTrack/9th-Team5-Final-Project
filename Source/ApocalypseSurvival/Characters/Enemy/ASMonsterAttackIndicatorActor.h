@@ -86,14 +86,6 @@ public:
     float GetInnerRadius() const { return InnerRadius; }
 
 protected:
-    /** All monster indicators use this border thickness in world centimetres. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "1.0"))
-    float WorldBorderWidth = 18.0f;
-
-    /** Anti-aliasing softness expressed in world centimetres, not UV scale. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "0.1"))
-    float WorldEdgeSoftness = 3.0f;
-
     /** Height above the actor used to begin the floor-only projection trace. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Ground Projection", meta = (ClampMin = "0.0", Units = "cm"))
     float GroundTraceStartHeight = 500.0f;
@@ -136,7 +128,6 @@ private:
     void TryShowIndicatorVisual();
     void HideIndicatorVisual();
     void UpdateCommonIndicatorProgress(float Progress);
-    void ApplyCommonIndicatorMaterialParameters();
     float GetMaterialReferenceExtent() const;
     float GetSynchronizedWorldTime() const;
 
