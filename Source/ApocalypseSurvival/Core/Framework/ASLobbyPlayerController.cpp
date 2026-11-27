@@ -19,6 +19,7 @@
 #include "Engine/World.h"
 #include "Characters/Player/UI/ASCharacterSelectWidget.h"
 #include "Core/Cheats/ASCheatManager.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Modules/Persistence/ASPlayerProfileComponent.h"
 #include "GameFramework/PlayerState.h"
 
@@ -36,6 +37,7 @@ void AASLobbyPlayerController::BeginPlay()
 void AASLobbyPlayerController::ReceivedPlayer()
 {
 	Super::ReceivedPlayer();
+	ASDeveloperAccess::InitializeShippingCheats(*this);
 	if (HasActorBegunPlay()) InitializeLobbyUI();
 }
 

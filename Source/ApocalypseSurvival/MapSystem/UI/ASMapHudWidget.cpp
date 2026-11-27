@@ -14,6 +14,7 @@
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/UI/ASZoneEffectHudWidget.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogASMapHudWidget, Log, All);
@@ -22,6 +23,9 @@ namespace
 {
 	// 뷰포트 레이어 맵 아래에 그려지는 플레이어 레이어 화면들.
 	const FName PlayerLayerScreenNames[] = { TEXT("InGameMenu"), TEXT("ModuleMenu"), TEXT("GameResult") };
+
+	// 맵 중심을 화면 너비의 58% 지점으로 옮기고, 패널과 같은 앵커를 사용한다.
+	const FAnchors ExpandedMapAnchors(0.22f, 0.08f, 0.94f, 0.82f);
 
 	bool HasOpenPlayerLayerScreen(const UUserWidget& Widget)
 	{
@@ -71,9 +75,9 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 {
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
-		UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>();
-		Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		WidgetTree->RootWidget = Root;
+		RootBox = WidgetTree->ConstructWidget<UVerticalBox>();
+		RootBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		WidgetTree->RootWidget = RootBox;
 
 		if (UClass* MinimapClass = MinimapWidgetClass.LoadSynchronous())
 		{
@@ -84,23 +88,7 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 				MinimapBox->SetWidthOverride(MinimapSize);
 				MinimapBox->SetHeightOverride(MinimapSize);
 				MinimapBox->SetContent(Minimap);
-				Root->AddChildToVerticalBox(MinimapBox)->SetHorizontalAlignment(HAlign_Right);
-			}
-		}
-
-		if (bShowZoneEffects)
-		{
-			UClass* ZoneHudClass = ZoneHudWidgetClass.LoadSynchronous();
-			if (!ZoneHudClass)
-			{
-				ZoneHudClass = UASZoneEffectHudWidget::StaticClass();
-			}
-			if (UASZoneEffectHudWidget* ZoneEffects = WidgetTree->ConstructWidget<UASZoneEffectHudWidget>(
-				ZoneHudClass, TEXT("ASZoneEffectHud")))
-			{
-				UVerticalBoxSlot* ZoneEffectsSlot = Root->AddChildToVerticalBox(ZoneEffects);
-				ZoneEffectsSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
-				ZoneEffectsSlot->SetHorizontalAlignment(HAlign_Fill);
+				RootBox->AddChildToVerticalBox(MinimapBox)->SetHorizontalAlignment(HAlign_Right);
 			}
 		}
 	}
@@ -120,8 +108,6 @@ void UASMapHudWidget::NativeConstruct()
 	APlayerController* OwningPlayer = GetOwningPlayer();
 	if (!bHideHud && !IsDesignTime() && OwningPlayer && OwningPlayer->IsLocalPlayerController() && !ExpandedMapWidget)
 	{
-		// 맵 중심을 화면 너비의 58% 지점으로 옮기고, 패널과 같은 앵커를 사용한다.
-		const FAnchors ExpandedMapAnchors(0.22f, 0.08f, 0.94f, 0.82f);
 		if (UClass* ExpandedMapClass = ExpandedMapWidgetClass.LoadSynchronous())
 		{
 			ExpandedMapWidget = CreateWidget<UUserWidget>(OwningPlayer, ExpandedMapClass);
@@ -136,31 +122,81 @@ void UASMapHudWidget::NativeConstruct()
 				ExpandedMapWidget->SetVisibility(ESlateVisibility::Collapsed);
 			}
 		}
+	}
+	CreateMapDefinitionWidgets();
+}
 
-		if (ExpandedMapWidget && !bMapSidePanelWidgetClassLoadFailed)
+void UASMapHudWidget::CreateMapDefinitionWidgets()
+{
+	const UWorld* World = GetWorld();
+	if (bMapDefinitionWidgetsCreated || IsDesignTime() || !World || !World->IsGameWorld()
+		|| GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		return;
+	}
+
+	// 클라이언트에서는 맵 정의가 HUD보다 늦게 복제될 수 있다.
+	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
+	if (!Definition)
+	{
+		return;
+	}
+
+	bMapDefinitionWidgetsCreated = true;
+	if (bShowZoneEffects && RootBox && !ZoneEffectHud)
+	{
+		UClass* ZoneHudClass = Definition->ZoneHudWidgetClass.LoadSynchronous(LOAD_NoWarn);
+		if (!ZoneHudClass)
 		{
-			if (UClass* MapSidePanelClass = MapSidePanelWidgetClass.LoadSynchronous())
+			if (!Definition->ZoneHudWidgetClass.IsNull())
 			{
-				MapSidePanelWidget = CreateWidget<UASMapSidePanelWidget>(OwningPlayer, MapSidePanelClass);
+				UE_LOG(LogASMapHudWidget, Warning, TEXT("Failed to load zone HUD widget class: %s"),
+					*Definition->ZoneHudWidgetClass.ToString());
 			}
-			else
-			{
-				bMapSidePanelWidgetClassLoadFailed = true;
-				UE_LOG(LogASMapHudWidget, Warning, TEXT("Failed to load map side panel widget class: %s"),
-					*MapSidePanelWidgetClass.ToString());
-			}
+			ZoneHudClass = UASZoneEffectHudWidget::StaticClass();
+		}
+		ZoneEffectHud = WidgetTree->ConstructWidget<UASZoneEffectHudWidget>(ZoneHudClass, TEXT("ASZoneEffectHud"));
+		if (ZoneEffectHud)
+		{
+			UVerticalBoxSlot* ZoneEffectsSlot = RootBox->AddChildToVerticalBox(ZoneEffectHud);
+			ZoneEffectsSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+			ZoneEffectsSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+	}
 
-			if (MapSidePanelWidget)
-			{
-				MapSidePanelWidget->SetVisibility(ESlateVisibility::Collapsed);
-				MapSidePanelWidget->AddToViewport(16);
-				MapSidePanelWidget->SetAnchorsInViewport(ExpandedMapAnchors);
-				const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
-				if (UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr)
-				{
-					MapSidePanelWidget->SetViewModel(ViewModel);
-				}
-			}
+	APlayerController* OwningPlayer = GetOwningPlayer();
+	if (!ExpandedMapWidget || !OwningPlayer || !OwningPlayer->IsLocalPlayerController() || bMapSidePanelWidgetClassLoadFailed)
+	{
+		return;
+	}
+
+	if (UClass* MapSidePanelClass = Definition->MapSidePanelWidgetClass.LoadSynchronous(LOAD_NoWarn))
+	{
+		MapSidePanelWidget = CreateWidget<UASMapSidePanelWidget>(OwningPlayer, MapSidePanelClass);
+	}
+	else
+	{
+		bMapSidePanelWidgetClassLoadFailed = true;
+		if (Definition->MapSidePanelWidgetClass.IsNull())
+		{
+			UE_LOG(LogASMapHudWidget, Warning, TEXT("Map definition has no MapSidePanelWidgetClass."));
+		}
+		else
+		{
+			UE_LOG(LogASMapHudWidget, Warning, TEXT("Failed to load map side panel widget class: %s"),
+				*Definition->MapSidePanelWidgetClass.ToString());
+		}
+	}
+
+	if (MapSidePanelWidget)
+	{
+		MapSidePanelWidget->SetVisibility(ESlateVisibility::Collapsed);
+		MapSidePanelWidget->AddToViewport(16);
+		MapSidePanelWidget->SetAnchorsInViewport(ExpandedMapAnchors);
+		const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+		if (UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr)
+		{
+			MapSidePanelWidget->SetViewModel(ViewModel);
 		}
 	}
 }
@@ -168,6 +204,11 @@ void UASMapHudWidget::NativeConstruct()
 void UASMapHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!bMapDefinitionWidgetsCreated)
+	{
+		CreateMapDefinitionWidgets();
+	}
 
 	if (ExpandedMapWidget)
 	{
@@ -203,5 +244,6 @@ void UASMapHudWidget::NativeDestruct()
 		ExpandedMapWidget = nullptr;
 	}
 
+	bMapDefinitionWidgetsCreated = false;
 	Super::NativeDestruct();
 }

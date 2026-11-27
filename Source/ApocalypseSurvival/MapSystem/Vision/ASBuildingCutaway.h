@@ -24,6 +24,8 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	const TArray<TObjectPtr<AActor>>& GetTargetActors() const { return TargetActors; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

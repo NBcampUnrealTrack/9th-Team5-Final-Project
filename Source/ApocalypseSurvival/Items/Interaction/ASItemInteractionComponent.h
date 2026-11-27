@@ -109,6 +109,7 @@ private:
 	AASPlayerController* GetASController() const;
 	bool CanReachTarget(AActor* Target) const;
 	void InitializeInventoryBar();
+	void HandleInventoryWorldRightClick();
 	void UpdateDroppedItemHover();
 	void RefreshDroppedItemNames();
 

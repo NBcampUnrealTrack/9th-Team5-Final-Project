@@ -6,6 +6,10 @@
 #include "GameFramework/PlayerController.h"
 #include "ASLoadingLevel.generated.h"
 
+class AASLoadingBoardingScene;
+class UASCharacterDefinition;
+class UASLoadingFlowSubsystem;
+
 UCLASS()
 class APOCALYPSESURVIVAL_API AASLoadingLevelGameState : public AGameStateBase
 {
@@ -15,6 +19,7 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FString DestinationMap;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FGuid TravelId;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") float PreparationTimeout = 120.f;
+	UPROPERTY(Replicated) TArray<TObjectPtr<const UASCharacterDefinition>> BoardingParty;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") bool bPreparationFailed = false;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FText FailureMessage;
 };
@@ -33,6 +38,12 @@ private:
 	FGuid LocalTravelId;
 	bool bReportedReady = false;
 	bool bReportedFailure = false;
+	UPROPERTY(Transient) TObjectPtr<AASLoadingBoardingScene> BoardingScene;
+	double BoardingWaitStartedAt = 0.0;
+	double BoardingPlaybackStartedAt = 0.0;
+	bool bBoardingFinished = false;
+	bool TickBoardingPresentation(const AASLoadingLevelGameState& State, UASLoadingFlowSubsystem& Flow);
+	void StopBoardingPresentation();
 	UFUNCTION(Server, Reliable) void ServerReportPreparation(FGuid TravelId, bool bReady, bool bFailed);
 	UFUNCTION() void HandlePreparationFailed(FText Error);
 };

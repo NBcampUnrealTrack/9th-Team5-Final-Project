@@ -962,6 +962,42 @@ int32 ConfigureHumanoidDistanceTuning(const FString& Base, UASHumanoidBossPatter
 }
 
 
+int32 ApplyHumanoidDeathMontage(const FString& Base)
+{
+	auto* Boss = LoadObject<UBlueprint>(nullptr, *(Base + TEXT("BP_HumanoidBoss")));
+	auto* DeathMontage = LoadObject<UAnimMontage>(nullptr, *(Base + TEXT("Specials/AM_Giant_Death")));
+	auto* Definition = LoadObject<UASMonsterDefinition>(nullptr, TEXT("/Game/ApocalypseSurvival/Data/Enemy/Definitions/DA_HumanoidBoss"));
+	auto* Node = Boss && Boss->SimpleConstructionScript ? Boss->SimpleConstructionScript->FindSCSNode(TEXT("HumanoidPhases")) : nullptr;
+	auto* Phase = Node ? Cast<UASHumanoidBossPhaseComponent>(Node->ComponentTemplate) : nullptr;
+	if (!DeathMontage || !Definition || !Phase) { UE_LOG(LogTemp, Error, TEXT("Death montage: missing boss, phase component, definition or AM_Giant_Death")); return 1; }
+	Phase->DeathMontage = DeathMontage;
+	// 시체가 사라지기 전에 몽타주가 끝까지 재생되게 한다(마지막 자세 유지 시간 1초 포함).
+	const float OldDelay = Definition->DeathDespawnDelay;
+	Definition->DeathDespawnDelay = FMath::Max(OldDelay, DeathMontage->GetPlayLength() + 1.0f);
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Boss);
+	FKismetEditorUtilities::CompileBlueprint(Boss);
+	if (Boss->Status == BS_Error || !SavePhaseAsset(Boss) || !SavePhaseAsset(Definition)) return 1;
+	UE_LOG(LogTemp, Display, TEXT("HUMANOID_DEATH_MONTAGE_APPLIED Montage=%s Length=%.2f DespawnDelay %.2f -> %.2f"),
+		*GetNameSafe(DeathMontage), DeathMontage->GetPlayLength(), OldDelay, Definition->DeathDespawnDelay);
+	return 0;
+}
+
+int32 AuthorHumanoidWallStunMontage(const FString& Base)
+{
+	const FString Path = Base + TEXT("Specials/AM_Giant_WallStun");
+	if (LoadObject<UObject>(nullptr, *Path, nullptr, LOAD_NoWarn))
+	{
+		UE_LOG(LogTemp, Display, TEXT("HUMANOID_WALL_STUN_MONTAGE_EXISTS: %s"), *Path);
+		return 0;
+	}
+	UAnimSequence* Hurt = Sequence(Base, TEXT("1H_Hurt_Light_F_Seq"));
+	if (!Hurt) { UE_LOG(LogTemp, Error, TEXT("Wall stun: 1H_Hurt_Light_F_Seq not found")); return 1; }
+	UAnimMontage* Created = Montage(Path, {Hurt}, false);
+	if (!Created) return 1;
+	UE_LOG(LogTemp, Display, TEXT("HUMANOID_WALL_STUN_MONTAGE_READY: %s (%.2fs)"), *Path, Created->GetPlayLength());
+	return 0;
+}
+
 int32 ConfigureHumanoidCombatTuning(UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns)
 {
 	FASHumanoidBossComboConfig* Approach = nullptr;

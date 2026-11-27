@@ -23,6 +23,7 @@
 #include "GameplayCueSet.h"
 #include "GameplayEffect.h"
 #include "GAS/ASAbilitySet.h"
+#include "Items/Data/ASItemAssetLoading.h"
 #include "LocalVertexFactory.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
@@ -116,15 +117,15 @@ void FASSkillPreloadRequest::BeginRun()
 		if (Root.IsValid()) CueRoots.Add(Root);
 	}
 
+	// The loading flow pins item dependencies. Walk the grenade definition here to also warm its rendering assets.
+	QueuePath(ASItemAssetLoading::GetGrenadeDefinitionPath());
+
 	//캐릭터 선택 화면과 같은 로스터를 사용 (참가자만이 아니라 전체 캐릭터)
 	const FSoftObjectPath RosterPath = GetDefault<UASFrontendSettings>()->CharacterRoster.ToSoftObjectPath();
 	if (RosterPath.IsNull())
 	{
 		UE_LOG(LogASSkillPreload, Warning, TEXT("[SkillPreload] Frontend 설정의 CharacterRoster가 비어 있어서 스킬 프리로드를 건너뜀"));
-		Finish();
-		return;
 	}
-
 	QueuePath(RosterPath);
 	EnsureTicker();
 	LoadPendingPaths();

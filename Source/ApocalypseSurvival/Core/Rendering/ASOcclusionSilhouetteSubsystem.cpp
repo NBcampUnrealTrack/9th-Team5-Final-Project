@@ -15,17 +15,22 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/HitResult.h"
+#include "Engine/Level.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericTeamAgentInterface.h"
 #include "HAL/IConsoleManager.h"
+#include "MapSystem/Vision/ASBuildingCutaway.h"
+#include "Mass/Monster/Presentation/ASMassMonsterSkeletalPresentationActor.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassVisualizationComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/Package.h"
 
 namespace
 {
@@ -44,6 +49,21 @@ namespace
 	const FName FarGapParameter(TEXT("FarGap"));
 	const FName SmallWidthParameter(TEXT("SmallWidth"));
 	const FName SmallThicknessParameter(TEXT("SmallThickness"));
+	const FName PixelRuleParameter(TEXT("PixelRule"));
+	const FName IndicatorStencilParameter(TEXT("OccludingStencilValues"));
+
+	// 몸 판정에 든 캐릭터의 자리를 머티리얼에 넘기는 칸 수 (파라미터 HiddenSphere0 ~ 7). 이보다 많으면 나머지는 높이 판정만 받는다.
+	constexpr int32 MaxHiddenSpheres = 8;
+	// 캡슐보다 이만큼(cm) 넉넉한 공으로 넘긴다. 캡슐 밖으로 나온 팔과 무기까지 들게 한다.
+	constexpr float HiddenSphereMargin = 40.0f;
+
+	FName GetHiddenSphereParameter(const int32 Index)
+	{
+		static const FName Names[MaxHiddenSpheres] = {
+			TEXT("HiddenSphere0"), TEXT("HiddenSphere1"), TEXT("HiddenSphere2"), TEXT("HiddenSphere3"),
+			TEXT("HiddenSphere4"), TEXT("HiddenSphere5"), TEXT("HiddenSphere6"), TEXT("HiddenSphere7") };
+		return Names[Index];
+	}
 
 	TAutoConsoleVariable<int32> CVarSmallOccluders(
 		TEXT("as.OcclusionSilhouette.SmallOccluders"),
@@ -77,6 +97,53 @@ namespace
 		}
 		return false;
 	}
+
+	bool MatchesBuildingPackage(const UObject& Asset, const TArray<FString>& Prefixes)
+	{
+		const FString PackageName = Asset.GetPackage()->GetName();
+		return Prefixes.ContainsByPredicate([&PackageName](const FString& Prefix)
+		{
+			return !Prefix.IsEmpty() && PackageName.StartsWith(Prefix);
+		});
+	}
+
+	void GatherBuildingMeshes(const AActor& Actor, const UASOcclusionSilhouetteSettings& Settings,
+		bool bCutawayTarget, TArray<TWeakObjectPtr<UPrimitiveComponent>>& OutComponents)
+	{
+		if (Actor.IsA<APawn>() || Actor.IsA<AASMassMonsterSkeletalPresentationActor>())
+		{
+			return;
+		}
+
+		const FName BuildingTag = Settings.BuildingOccluderTag;
+		const bool bWholeBuilding = bCutawayTarget || (!BuildingTag.IsNone() && Actor.ActorHasTag(BuildingTag))
+			|| MatchesBuildingPackage(*Actor.GetClass(), Settings.BuildingActorPackagePrefixes);
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(&Actor, bWholeBuilding);
+		for (UStaticMeshComponent* Mesh : Meshes)
+		{
+			if (!IsValid(Mesh) || !Mesh->GetStaticMesh())
+			{
+				continue;
+			}
+
+			if (bWholeBuilding || (!BuildingTag.IsNone() && Mesh->ComponentHasTag(BuildingTag))
+				|| MatchesBuildingPackage(*Mesh->GetStaticMesh(), Settings.BuildingMeshPackagePrefixes))
+			{
+				OutComponents.AddUnique(Mesh);
+			}
+		}
+	}
+}
+
+void UASOcclusionSilhouetteSubsystem::SetIndicatorOcclusionParameters(UMaterialInstanceDynamic& Material)
+{
+	Material.SetVectorParameterValue(IndicatorStencilParameter,
+		FLinearColor(static_cast<float>(AllyStencil), static_cast<float>(EnemyStencil), 0.0f, 0.0f));
+}
+
+void UASOcclusionSilhouetteSubsystem::ExcludeVisualEffect(UPrimitiveComponent& Component)
+{
+	Component.ComponentTags.AddUnique(NoSilhouetteTag);
 }
 
 bool UASOcclusionSilhouetteSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -90,13 +157,52 @@ bool UASOcclusionSilhouetteSubsystem::ShouldCreateSubsystem(UObject* Outer) cons
 	return World && World->IsGameWorld();
 }
 
+void UASOcclusionSilhouetteSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (InWorld.GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	BuildingSpawnHandle = InWorld.AddOnActorSpawnedHandler(
+		FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::QueueBuildingActor));
+	BuildingDestroyHandle = InWorld.AddOnActorDestroyedHandler(
+		FOnActorDestroyed::FDelegate::CreateUObject(this, &ThisClass::UnregisterBuildingActor));
+	FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleBuildingLevelAdded);
+	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ThisClass::HandleBuildingLevelRemoved);
+	for (ULevel* Level : InWorld.GetLevels())
+	{
+		HandleBuildingLevelAdded(Level, &InWorld);
+	}
+}
+
 void UASOcclusionSilhouetteSubsystem::Deinitialize()
 {
+	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
+	if (UWorld* World = GetWorld())
+	{
+		if (BuildingSpawnHandle.IsValid())
+		{
+			World->RemoveOnActorSpawnedHandler(BuildingSpawnHandle);
+			World->RemoveOnActorDestroyedHandler(BuildingDestroyHandle);
+		}
+		if (!World->bIsTearingDown)
+		{
+			ClearTargets();
+		}
+	}
+
 	// 월드가 정리되는 중이다. 볼륨과 메시는 월드와 함께 사라지므로 여기서 액터를 직접 지우지 않는다.
 	PostProcessVolume = nullptr;
 	SilhouetteMaterial = nullptr;
 	MarkedComponents.Reset();
 	HiddenCharacters.Reset();
+	SentHiddenSpheres.Reset();
+	BuildingSources.Reset();
+	PendingBuildingActors.Reset();
+	BuildingOccluders.Reset();
 	Super::Deinitialize();
 }
 
@@ -110,15 +216,15 @@ void UASOcclusionSilhouetteSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (!IsFeatureEnabled())
+	// 실루엣 표시를 꺼도 스텐실은 계속 건다 (예고선이 캐릭터에 가려지는 판정이 그 값을 쓴다).
+	const bool bShowSilhouettes = IsFeatureEnabled();
+	if (!bShowSilhouettes && PostProcessVolume)
 	{
-		if (PostProcessVolume || MarkedComponents.Num() > 0)
-		{
-			RemovePostProcess();
-			ClearTargets();
-		}
-		ScanTimer = 0.0f;
-		return;
+		RemovePostProcess();
+	}
+	if (bShowSilhouettes)
+	{
+		UpdateHiddenSpheres();
 	}
 
 	ScanTimer -= DeltaTime;
@@ -128,9 +234,10 @@ void UASOcclusionSilhouetteSubsystem::Tick(float DeltaTime)
 	}
 	ScanTimer = FMath::Max(0.05f, GetDefault<UASOcclusionSilhouetteSettings>()->ScanInterval);
 
-	if (EnsurePostProcess())
+	RefreshTargets();
+	if (bShowSilhouettes)
 	{
-		RefreshTargets();
+		EnsurePostProcess();
 	}
 }
 
@@ -188,8 +295,9 @@ bool UASOcclusionSilhouetteSubsystem::EnsurePostProcess()
 	SilhouetteMaterial->SetScalarParameterValue(OpacityParameter, Settings->Opacity);
 	SilhouetteMaterial->SetScalarParameterValue(DepthBiasParameter, Settings->DepthBias);
 
-	// 높이 판정(스텐실 3, 4, 5 에 쓰는 픽셀 단위 규칙)의 값이다. 몸 판정은 RefreshTargets 에서 캐릭터 단위로 한다.
-	// 예전 방식으로 돌리면 모든 대상이 스텐실 1, 2 를 받으므로 이 값들은 쓰이지 않는다.
+	// 높이 판정(픽셀 단위 규칙)의 값이다. 몸 판정은 RefreshTargets 에서 캐릭터 단위로 하고 UpdateHiddenSpheres 가 넘긴다.
+	// PixelRule 이 0 이면 머티리얼은 가려진 픽셀을 모두 칠한다 (예전 방식).
+	SilhouetteMaterial->SetScalarParameterValue(PixelRuleParameter, ShouldIgnoreSmallOccluders() ? 1.0f : 0.0f);
 	SilhouetteMaterial->SetScalarParameterValue(FarGapParameter, Settings->FarOccluderGap);
 	SilhouetteMaterial->SetScalarParameterValue(SmallWidthParameter, Settings->SmallOccluderWidth);
 	SilhouetteMaterial->SetScalarParameterValue(SmallThicknessParameter, Settings->SmallOccluderThickness);
@@ -233,8 +341,8 @@ void UASOcclusionSilhouetteSubsystem::RefreshTargets()
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> Seen;
 	Seen.Reserve(MarkedComponents.Num());
 
-	// 작은 물체를 무시하지 않는 설정(예전 방식)이면 모든 캐릭터를 가려진 것으로 다뤄서, 가려진 픽셀을 다 칠한다.
-	const bool bIgnoreSmall = ShouldIgnoreSmallOccluders();
+	// 몸 판정은 실루엣을 그리고 작은 물체를 무시하는 설정일 때만 한다 (예전 방식에서는 머티리얼이 가려진 픽셀을 다 칠한다).
+	const bool bIgnoreSmall = IsFeatureEnabled() && ShouldIgnoreSmallOccluders();
 	FVector CameraLocation = FVector::ZeroVector;
 	const bool bHasCamera = bIgnoreSmall && GetLocalCameraLocation(CameraLocation);
 
@@ -253,24 +361,21 @@ void UASOcclusionSilhouetteSubsystem::RefreshTargets()
 			continue;
 		}
 
-		bool bHidden = true;
-		if (bIgnoreSmall)
-		{
-			bHidden = bHasCamera && IsHiddenByLargeOccluder(Character, CameraLocation, HiddenCharacters.Contains(Character));
-		}
-		if (bHidden)
+		// 몸 판정에 든 캐릭터는 자리를 머티리얼에 넘겨서 (UpdateHiddenSpheres) 가려진 곳을 모두 칠하게 한다.
+		if (bHasCamera && IsHiddenByLargeOccluder(Character, CameraLocation, HiddenCharacters.Contains(Character)))
 		{
 			NowHidden.Add(Character);
 		}
-
-		// 몸 판정에 든 캐릭터는 가려진 곳을 모두 칠하는 값을, 들지 않은 캐릭터는 높이 판정에 든 곳만 칠하는 값을 준다.
-		const bool bAlly = Team.GetId() == LocalTeam;
-		const int32 Stencil = bHidden
-			? (bAlly ? AllyStencil : EnemyStencil)
-			: (bAlly ? AllyPixelRuleStencil : EnemyPixelRuleStencil);
-		MarkActor(Character, Stencil, Seen);
+		MarkActor(Character, Team.GetId() == LocalTeam ? AllyStencil : EnemyStencil, Seen);
 	}
 	HiddenCharacters = MoveTemp(NowHidden);
+
+	// Mass 몬스터는 캡슐이 없어 몸 판정을 하지 않는다: 가까이 있을 때의 스켈레탈 표시 액터도, 멀리 있을 때의 인스턴스 메시도
+	// 높이 판정만 받는다.
+	for (TActorIterator<AASMassMonsterSkeletalPresentationActor> It(World); It; ++It)
+	{
+		MarkActor(*It, EnemyStencil, Seen);
+	}
 
 	// Mass 몬스터는 액터가 아니라 Visualizer 액터의 인스턴스 메시로 그려진다.
 	if (const UMassRepresentationSubsystem* Representation = World->GetSubsystem<UMassRepresentationSubsystem>())
@@ -281,22 +386,20 @@ void UASOcclusionSilhouetteSubsystem::RefreshTargets()
 			TInlineComponentArray<UInstancedStaticMeshComponent*> Instanced(Visualizer);
 			for (UInstancedStaticMeshComponent* Component : Instanced)
 			{
-				MarkComponent(Component, bIgnoreSmall ? MassPixelRuleStencil : EnemyStencil, Seen);
+				MarkComponent(Component, EnemyStencil, Seen);
 			}
 		}
 	}
 
 	// 더는 대상이 아닌 메시(떼어 낸 무기 등)는 표시를 지운다.
-	for (const TWeakObjectPtr<UPrimitiveComponent>& Previous : MarkedComponents)
+	for (auto Marked = MarkedComponents.CreateIterator(); Marked; ++Marked)
 	{
-		UPrimitiveComponent* Component = Previous.Get();
-		if (Component && !Seen.Contains(Previous))
+		if (!Seen.Contains(Marked.Key()))
 		{
-			Component->SetRenderCustomDepth(false);
-			Component->SetCustomDepthStencilValue(0);
+			RestoreComponent(Marked.Key().Get(), Marked.Value());
+			Marked.RemoveCurrent();
 		}
 	}
-	MarkedComponents = MoveTemp(Seen);
 }
 
 void UASOcclusionSilhouetteSubsystem::MarkActor(AActor* Actor, const int32 StencilValue,
@@ -328,10 +431,18 @@ void UASOcclusionSilhouetteSubsystem::MarkActor(AActor* Actor, const int32 Stenc
 void UASOcclusionSilhouetteSubsystem::MarkComponent(UPrimitiveComponent* Component, const int32 StencilValue,
 	TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutSeen)
 {
-	if (!IsValid(Component) || Component->ComponentHasTag(NoSilhouetteTag))
+	if (!IsValid(Component) || !Component->IsRegistered() || Component->ComponentHasTag(NoSilhouetteTag))
 	{
 		return;
 	}
+
+	FCustomDepthState* State = MarkedComponents.Find(Component);
+	if (!State)
+	{
+		State = &MarkedComponents.Add(Component, FCustomDepthState{
+			Component->CustomDepthStencilValue, Component->bRenderCustomDepth != 0, StencilValue});
+	}
+	State->AssignedStencil = StencilValue;
 
 	// 두 함수 모두 값이 같으면 아무것도 하지 않으므로 매번 불러도 된다.
 	Component->SetCustomDepthStencilValue(StencilValue);
@@ -339,18 +450,59 @@ void UASOcclusionSilhouetteSubsystem::MarkComponent(UPrimitiveComponent* Compone
 	OutSeen.Add(Component);
 }
 
+void UASOcclusionSilhouetteSubsystem::RestoreComponent(UPrimitiveComponent* Component, const FCustomDepthState& State)
+{
+	if (IsValid(Component) && Component->bRenderCustomDepth && Component->CustomDepthStencilValue == State.AssignedStencil)
+	{
+		Component->SetCustomDepthStencilValue(State.OriginalStencil);
+		Component->SetRenderCustomDepth(State.bOriginallyEnabled);
+	}
+}
+
 void UASOcclusionSilhouetteSubsystem::ClearTargets()
 {
-	for (const TWeakObjectPtr<UPrimitiveComponent>& Marked : MarkedComponents)
+	for (const auto& Marked : MarkedComponents)
 	{
-		if (UPrimitiveComponent* Component = Marked.Get())
-		{
-			Component->SetRenderCustomDepth(false);
-			Component->SetCustomDepthStencilValue(0);
-		}
+		RestoreComponent(Marked.Key.Get(), Marked.Value);
 	}
 	MarkedComponents.Reset();
 	HiddenCharacters.Reset();
+}
+
+void UASOcclusionSilhouetteSubsystem::UpdateHiddenSpheres()
+{
+	if (!SilhouetteMaterial)
+	{
+		return;
+	}
+
+	TArray<FLinearColor, TInlineAllocator<MaxHiddenSpheres>> Spheres;
+	for (const TWeakObjectPtr<const AActor>& Hidden : HiddenCharacters)
+	{
+		if (Spheres.Num() >= MaxHiddenSpheres)
+		{
+			break;
+		}
+		const ACharacter* Character = Cast<ACharacter>(Hidden.Get());
+		if (const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr)
+		{
+			const FVector Center = Capsule->GetComponentLocation();
+			const float Radius = FMath::Max(Capsule->GetScaledCapsuleHalfHeight(), Capsule->GetScaledCapsuleRadius()) + HiddenSphereMargin;
+			Spheres.Emplace(static_cast<float>(Center.X), static_cast<float>(Center.Y), static_cast<float>(Center.Z), Radius);
+		}
+	}
+	// 남는 칸은 반지름 0 으로 비운다.
+	Spheres.SetNumZeroed(MaxHiddenSpheres);
+
+	SentHiddenSpheres.SetNumZeroed(MaxHiddenSpheres);
+	for (int32 Index = 0; Index < MaxHiddenSpheres; ++Index)
+	{
+		if (!SentHiddenSpheres[Index].Equals(Spheres[Index], 0.0f))
+		{
+			SentHiddenSpheres[Index] = Spheres[Index];
+			SilhouetteMaterial->SetVectorParameterValue(GetHiddenSphereParameter(Index), Spheres[Index]);
+		}
+	}
 }
 
 bool UASOcclusionSilhouetteSubsystem::ShouldIgnoreSmallOccluders() const
@@ -533,6 +685,122 @@ bool UASOcclusionSilhouetteSubsystem::IsVisibleOccluder(const FHitResult& Hit)
 		}
 	}
 	return true;
+}
+
+void UASOcclusionSilhouetteSubsystem::QueueBuildingActor(AActor* Actor)
+{
+	if (IsValid(Actor))
+	{
+		PendingBuildingActors.Add(Actor);
+	}
+}
+
+void UASOcclusionSilhouetteSubsystem::RegisterBuildingActor(AActor* Actor)
+{
+	if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || Actor->GetWorld() != GetWorld())
+	{
+		return;
+	}
+
+	const UASOcclusionSilhouetteSettings& Settings = *GetDefault<UASOcclusionSilhouetteSettings>();
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> Components;
+	GatherBuildingMeshes(*Actor, Settings, false, Components);
+	if (const AASBuildingCutaway* Cutaway = Cast<AASBuildingCutaway>(Actor))
+	{
+		for (const AActor* Target : Cutaway->GetTargetActors())
+		{
+			if (IsValid(Target) && Target->GetWorld() == GetWorld())
+			{
+				GatherBuildingMeshes(*Target, Settings, true, Components);
+			}
+		}
+	}
+
+	if (Components.IsEmpty())
+	{
+		bBuildingOccludersDirty |= BuildingSources.Remove(Actor) > 0;
+	}
+	else
+	{
+		BuildingSources.Add(Actor, MoveTemp(Components));
+		bBuildingOccludersDirty = true;
+	}
+}
+
+void UASOcclusionSilhouetteSubsystem::UnregisterBuildingActor(AActor* Actor)
+{
+	PendingBuildingActors.Remove(Actor);
+	bBuildingOccludersDirty |= BuildingSources.Remove(Actor) > 0;
+}
+
+void UASOcclusionSilhouetteSubsystem::HandleBuildingLevelAdded(ULevel* Level, UWorld* World)
+{
+	if (World == GetWorld() && Level)
+	{
+		for (AActor* Actor : Level->Actors)
+		{
+			RegisterBuildingActor(Actor);
+		}
+		bBuildingOccludersDirty = true;
+	}
+}
+
+void UASOcclusionSilhouetteSubsystem::HandleBuildingLevelRemoved(ULevel* Level, UWorld* World)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	if (Level)
+	{
+		for (AActor* Actor : Level->Actors)
+		{
+			UnregisterBuildingActor(Actor);
+		}
+	}
+	else
+	{
+		BuildingSources.Reset();
+		PendingBuildingActors.Reset();
+	}
+	bBuildingOccludersDirty = true;
+}
+
+const TArray<TWeakObjectPtr<UPrimitiveComponent>>& UASOcclusionSilhouetteSubsystem::GetIndicatorBuildingOccluders()
+{
+	// Deferred actor construction can add the meshes after the spawn callback.
+	for (auto Pending = PendingBuildingActors.CreateIterator(); Pending; ++Pending)
+	{
+		AActor* Actor = Pending->Get();
+		if (!Actor || Actor->IsActorInitialized())
+		{
+			RegisterBuildingActor(Actor);
+			Pending.RemoveCurrent();
+		}
+	}
+
+	if (bBuildingOccludersDirty)
+	{
+		TSet<TWeakObjectPtr<UPrimitiveComponent>> Components;
+		for (const auto& Source : BuildingSources)
+		{
+			if (!Source.Key.IsValid())
+			{
+				continue;
+			}
+			for (const TWeakObjectPtr<UPrimitiveComponent>& Entry : Source.Value)
+			{
+				if (const UPrimitiveComponent* Component = Entry.Get(); Component && Component->IsRegistered())
+				{
+					Components.Add(Entry);
+				}
+			}
+		}
+		BuildingOccluders = Components.Array();
+		bBuildingOccludersDirty = false;
+	}
+	return BuildingOccluders;
 }
 
 uint8 UASOcclusionSilhouetteSubsystem::GetLocalTeamId() const

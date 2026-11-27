@@ -1,9 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
 #include "MVVMViewModelBase.h"
 #include "Components/SlateWrapperTypes.h"
 #include "ASSettingsViewModel.generated.h"
+
+class UASLocalSettingsSubsystem;
 
 USTRUCT(BlueprintType)
 struct FASSettingsValues
@@ -31,6 +34,8 @@ struct FASSettingsValues
 	ECheckBoxState VSyncState = ECheckBoxState::Unchecked;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	ECheckBoxState RightClickAttackState = ECheckBoxState::Unchecked;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	EASDamageNumberMode DamageNumberMode = EASDamageNumberMode::OwnOnly;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float MasterVolume = 1.0f;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
@@ -61,6 +66,9 @@ class APOCALYPSESURVIVAL_API UASSettingsViewModel : public UMVVMViewModelBase
 
 public:
 	void RefreshValues(const FASSettingsValues& Values, bool bForceNotify = false);
+	static const TArray<FText>& GetDamageNumberModeOptions();
+	void SelectDamageNumberMode(int32 OptionIndex);
+	void ApplyDamageNumberMode(UASLocalSettingsSubsystem& LocalSettings) const;
 	void SetStatusText(const FText& Text);
 	/** 설정창의 현재 탭(0 화면, 1 사운드, 2 조작, 3 키 바인딩). 범위 밖이면 무시한다. */
 	void SetActiveTab(int32 TabIndex);

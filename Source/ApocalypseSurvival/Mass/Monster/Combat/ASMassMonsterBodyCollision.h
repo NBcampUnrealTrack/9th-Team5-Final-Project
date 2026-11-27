@@ -13,5 +13,5 @@ namespace ASMassMonsterBodyCollision
 
 	/** Clips horizontal movement at the first body contact. An existing overlap can be exited. */
 	bool FindContact(const FBody& Mover, const FVector& Delta, const FBody& Blocker,
-		double& InOutTime, FVector& OutNormal);
+		double& InOutTime, FVector& OutNormal, bool bUseTangentRoundoffTolerance = true);
 }

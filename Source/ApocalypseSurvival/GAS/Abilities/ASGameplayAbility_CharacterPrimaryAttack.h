@@ -33,6 +33,9 @@ public:
 		FGameplayAbilityActivationInfo ActivationInfo) override;
 	virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicatedEndAbility, bool bWasCancelled) override;
+	
+	/** 평캔. 이동 입력으로 공격 모션을 끊는다. 서버는 타격 전이면 타격을 먼저 처리하고 끝낸다. */
+	void CancelForMove();
 
 protected:
 	/** 자식 GA는 조준 방식과 조준 상태 태그만 바꾼다. 실제 공격 실행은 이 클래스를 공통으로 사용한다. */
@@ -71,6 +74,9 @@ private:
 
 	UFUNCTION()
 	void OnHitEvent(FGameplayEventData Payload);
+	
+	UFUNCTION()
+	void OnCancelWindowEvent(FGameplayEventData Payload);
 
 	UFUNCTION()
 	void OnMontageFinished();
@@ -101,6 +107,17 @@ private:
 	bool bBoundLocalCancel = false;
 	bool bAttackStarted = false;
 	bool bHitPerformed = false;
+	bool bAddedAttackingTag = false;
+	bool bAddedCancelableTag = false;
+	/** 이번 몽타주에 평캔 노티파이(Event.Attack.CancelWindow)가 있어서 타격 시점 대신 그걸 기다리는가. */
+	bool bUseCancelWindowNotify = false;
+	FTimerHandle CancelWindowTimer;
+
+	/** 타격(발사)이 끝났다. 이동 잠금을 풀고 평캔 가능 상태로 바꾼다. 본인 화면에서만 의미가 있다. */
+	void EnterCancelWindow();
+	
+	/** 타격 시점에 부른다. 점사는 마지막 발 뒤 한 간격까지 기다렸다가, 나머지는 바로 평캔 구간에 들어간다. */
+	void ScheduleCancelWindow();
 	double NextAttackTime = 0.0;
 	FVector CachedAimDirection = FVector::ForwardVector;
 	TWeakObjectPtr<AActor> CachedRequestedTarget;

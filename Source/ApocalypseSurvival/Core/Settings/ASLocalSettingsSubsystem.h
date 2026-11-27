@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "InputCoreTypes.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
@@ -12,6 +13,7 @@ class UASLocalSettingsSaveGame;
 class USoundMix;
 
 DECLARE_MULTICAST_DELEGATE(FASKeyMappingsChanged);
+DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberModeChanged, EASDamageNumberMode);
 
 UCLASS()
 class APOCALYPSESURVIVAL_API UASLocalSettingsSubsystem : public ULocalPlayerSubsystem
@@ -36,6 +38,12 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
 	void SetRightClickAttackEnabled(bool bEnabled);
+	UFUNCTION(BlueprintPure, Category = "Settings|Gameplay")
+	EASDamageNumberMode GetDamageNumberMode() const;
+	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
+	void SetDamageNumberMode(EASDamageNumberMode Mode);
+	FASDamageNumberModeChanged OnDamageNumberModeChanged;
+
 	bool IsDeveloperModeEnabled() const;
 	void SetDeveloperModeEnabled(bool bEnabled);
 	FSimpleMulticastDelegate OnDeveloperModeChanged;

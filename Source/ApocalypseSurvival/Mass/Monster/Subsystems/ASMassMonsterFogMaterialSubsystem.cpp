@@ -42,7 +42,7 @@ void UASMassMonsterFogMaterialSubsystem::Refresh(const AASFogOfWarManager* FogMa
 	}
 
 	FASFogMaterialState FogState;
-	const bool bNewFogEnabled = FogManager && FogManager->GetVisionDefinition();
+	const bool bNewFogEnabled = FogManager && FogManager->GetVisionDefinition() && !FogManager->IsDebugMapRevealed();
 	if (bNewFogEnabled)
 	{
 		FogState = FogManager->GetFogMaterialState();

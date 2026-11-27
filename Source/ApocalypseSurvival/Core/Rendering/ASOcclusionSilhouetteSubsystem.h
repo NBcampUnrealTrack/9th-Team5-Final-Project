@@ -7,6 +7,7 @@
 class AActor;
 class AASCharacterBase;
 class APostProcessVolume;
+class ULevel;
 class UMaterialInstanceDynamic;
 class UPrimitiveComponent;
 struct FHitResult;
@@ -18,14 +19,19 @@ struct FHitResult;
  * 화면의 깊이와 비교해서, 캐릭터가 다른 물체 뒤에 있는 픽셀만 팀 색으로 칠한다.
  *
  * 큰 물체만 (2026-11-27): 가로등, 전선, 울타리, 차 같은 작은 물체에도 실루엣이 떠서 지저분했다. 규칙 둘로 거른다.
- *  1. 몸 판정 (IsHiddenByLargeOccluder): 캐릭터마다 몸에서 카메라로 선을 그어, 몸 폭 전체가 가슴 높이까지 가려졌으면
- *     스텐실 1, 2 를 준다. 머티리얼은 그 캐릭터의 가려진 픽셀을 모두 칠한다 (벽에 바짝 붙어 있어도, 건물 안에 있어도).
- *  2. 높이 판정 (머티리얼): 몸 판정에 들지 않은 캐릭터는 3, 4 를 받는다. 머티리얼은 픽셀마다, 가리는 면이 몸의 그 부분보다
- *     훨씬 위에 있고 가늘지 않을 때만 칠한다. 건물 모서리, 처마, 나무 잎, 충돌이 없는 지붕에 일부만 가려졌을 때가 여기에 든다.
+ *  1. 몸 판정 (IsHiddenByLargeOccluder): 캐릭터마다 몸에서 카메라로 선을 그어, 몸 폭 전체가 가슴 높이까지 가려졌는지 본다.
+ *     가려진 캐릭터의 자리(캡슐 중심과 반지름)를 머티리얼에 넘기고 (HiddenSphere0~7, 매 프레임 갱신), 머티리얼은 그 안에 든
+ *     캐릭터 픽셀이 가려져 있으면 모두 칠한다 (벽에 바짝 붙어 있어도, 건물 안에 있어도).
+ *  2. 높이 판정 (머티리얼): 그 밖의 캐릭터 픽셀은, 가리는 면이 몸의 그 부분보다 훨씬 위에 있고 가늘지 않을 때만 칠한다.
+ *     건물 모서리, 처마, 나무 잎, 충돌이 없는 지붕에 일부만 가려졌을 때가 여기에 든다.
  *     차, 울타리, 풀처럼 낮은 것과 가로등, 전봇대, 표지판처럼 가는 것은 칠하지 않는다.
- * Mass 몬스터는 한 메시의 모든 개체가 같은 스텐실 값을 쓰므로 몸 판정을 할 수 없다. 5 를 주고 2 번 규칙만 쓴다.
+ * Mass 몬스터(인스턴스 메시와 가까이 있을 때의 스켈레탈 표시 액터)는 캡슐이 없어 몸 판정을 하지 않고 2 번 규칙만 쓴다.
  *
  * 두 규칙의 기준은 Map_Ruins3 전체를 칸별로 재서 정했다 (Saved/Scripts/sil_depth_eval.py, 결과는 그 스크립트의 출력 참고).
+ *
+ * 스텐실 값은 아군 1, 적 2 둘뿐이다. 몬스터 예고선(인디케이터) 재질이 캐릭터에 가려지는 판정에 이 두 값을 그대로 읽으므로
+ * (SetIndicatorOcclusionParameters, 재질은 값 세 개까지만 본다) 몸 판정 결과를 스텐실 값으로 나누지 않고 위치로 넘긴다.
+ * 같은 이유로 실루엣 표시를 꺼도 스텐실은 계속 건다.
  *
  * - 화면 표시만 바꾼다. 각 머신이 자기 화면에서만 처리하고 복제하지 않는다.
  * - 시야 밖의 적은 시야 시스템이 메시를 숨기므로 실루엣도 나오지 않는다.
@@ -41,22 +47,21 @@ public:
 	/** 포스트 프로세스 머티리얼이 읽는 스텐실 값. 머티리얼(M_OcclusionSilhouette)의 값과 같아야 한다. */
 	static constexpr int32 AllyStencil = 1;
 	static constexpr int32 EnemyStencil = 2;
-	/**
-	 * 몸 판정에 들지 않은 캐릭터: 머티리얼이 높이 판정에 든 픽셀만 칠한다. 툰 후처리(PPM_ToonWorld)가 스텐실이 0 보다 큰
-	 * 픽셀을 캐릭터로 알아보므로, 실루엣이 필요 없는 캐릭터도 Custom Depth 에는 계속 그린다.
-	 */
-	static constexpr int32 AllyPixelRuleStencil = 3;
-	static constexpr int32 EnemyPixelRuleStencil = 4;
-	/** Mass 몬스터: 한 메시의 모든 개체가 같은 값을 쓰므로 몸 판정을 할 수 없다. 높이 판정만 쓴다 (적 색). */
-	static constexpr int32 MassPixelRuleStencil = 5;
+
+	static void SetIndicatorOcclusionParameters(UMaterialInstanceDynamic& Material);
+	static void ExcludeVisualEffect(UPrimitiveComponent& Component);
 
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UASOcclusionSilhouetteSubsystem, STATGROUP_Tickables); }
 
 	/** 지금 실루엣 대상으로 표시해 둔 메시 수 (디버그용). */
 	int32 GetMarkedComponentCount() const { return MarkedComponents.Num(); }
+
+	/** 게임 스레드에서 별도 건물 깊이 패스에 넘길 메시 목록을 반환한다. */
+	const TArray<TWeakObjectPtr<UPrimitiveComponent>>& GetIndicatorBuildingOccluders();
 
 	/**
 	 * (검사용) 캡슐이 이 자리에, 카메라가 저 자리에 있다고 할 때 몸 폭 전체가 가려진 높이의 수 (0~4). 월드에 이 서브시스템이 없으면 -1.
@@ -67,6 +72,13 @@ public:
 		float CapsuleRadius, FVector CameraLocation);
 
 private:
+	struct FCustomDepthState
+	{
+		int32 OriginalStencil;
+		bool bOriginallyEnabled;
+		int32 AssignedStencil;
+	};
+
 	bool IsFeatureEnabled() const;
 
 	/** 포스트 프로세스 볼륨과 머티리얼을 만들고 설정 값을 넣는다. 준비되면 true. */
@@ -77,9 +89,19 @@ private:
 	void RefreshTargets();
 	void MarkActor(AActor* Actor, int32 StencilValue, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutSeen);
 	void MarkComponent(UPrimitiveComponent* Component, int32 StencilValue, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutSeen);
+	static void RestoreComponent(UPrimitiveComponent* Component, const FCustomDepthState& State);
+
+	void QueueBuildingActor(AActor* Actor);
+	void RegisterBuildingActor(AActor* Actor);
+	void UnregisterBuildingActor(AActor* Actor);
+	void HandleBuildingLevelAdded(ULevel* Level, UWorld* World);
+	void HandleBuildingLevelRemoved(ULevel* Level, UWorld* World);
 
 	/** 표시해 둔 메시를 원래대로 돌린다. */
 	void ClearTargets();
+
+	/** 몸 판정에 든 캐릭터의 지금 자리를 머티리얼에 넘긴다 (캐릭터가 움직이므로 매 프레임). */
+	void UpdateHiddenSpheres();
 
 	/** 작은 물체(가로등, 울타리 등)는 가린 것으로 보지 않는 설정인지. 콘솔 변수가 프로젝트 설정보다 먼저다. */
 	bool ShouldIgnoreSmallOccluders() const;
@@ -117,9 +139,17 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SilhouetteMaterial;
 
-	TSet<TWeakObjectPtr<UPrimitiveComponent>> MarkedComponents;
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FCustomDepthState> MarkedComponents;
 	/** 지난 검사에서 큰 물체에 가려진 것으로 본 캐릭터. */
 	TSet<TWeakObjectPtr<const AActor>> HiddenCharacters;
+	/** 머티리얼에 마지막으로 넘긴 자리 (xyz = 중심, w = 반지름). 값이 같으면 다시 넘기지 않는다. */
+	TArray<FLinearColor> SentHiddenSpheres;
+	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<UPrimitiveComponent>>> BuildingSources;
+	TSet<TWeakObjectPtr<AActor>> PendingBuildingActors;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> BuildingOccluders;
+	FDelegateHandle BuildingSpawnHandle;
+	FDelegateHandle BuildingDestroyHandle;
+	bool bBuildingOccludersDirty = false;
 	float ScanTimer = 0.0f;
 	bool bWarnedMissingMaterial = false;
 	bool bWarnedCustomDepth = false;

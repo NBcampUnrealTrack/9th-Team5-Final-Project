@@ -5,6 +5,9 @@
 #include "MassProcessor.h"
 #include "ASMassMonsterActorSeparationProcessor.generated.h"
 
+struct FASCrowdObstacle;
+struct FASTargetSnapshot;
+
 /** BlockingTarget 설치물의 충돌 형태에서 Mass 몬스터를 분리한다. */
 UCLASS(Config = Game, DefaultConfig)
 class APOCALYPSESURVIVAL_API UASMassMonsterActorSeparationProcessor : public UMassProcessor
@@ -13,6 +16,8 @@ class APOCALYPSESURVIVAL_API UASMassMonsterActorSeparationProcessor : public UMa
 
 public:
 	UASMassMonsterActorSeparationProcessor();
+	float GetSeparationPadding() const { return FMath::Max(0.0f, SeparationPadding); }
+	static bool TryMakeObstacle(const FASTargetSnapshot& Snapshot, FASCrowdObstacle& OutObstacle);
 
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;

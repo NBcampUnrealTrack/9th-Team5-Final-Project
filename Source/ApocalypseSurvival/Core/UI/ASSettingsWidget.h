@@ -67,6 +67,8 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UCheckBox> RightClickAttackCheckBox;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UComboBoxString> DamageNumberModeCombo;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<USlider> MasterVolumeSlider;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> MasterVolumePercentage;
@@ -131,6 +133,8 @@ private:
 	void SetStatusText(const FText& Text);
 	UFUNCTION()
 	void HandleSettingsSelectionChanged(FString Item, ESelectInfo::Type SelectionType);
+	UFUNCTION()
+	void HandleDamageNumberModeSelectionChanged(FString Item, ESelectInfo::Type SelectionType);
 	UFUNCTION()
 	void HandleCheckStateChanged(bool bChecked);
 	UFUNCTION()

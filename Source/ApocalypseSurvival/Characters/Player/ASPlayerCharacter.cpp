@@ -1,4 +1,5 @@
 #include "Characters/Player/ASPlayerCharacter.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -153,86 +154,6 @@ AASPlayerCharacter::AASPlayerCharacter()
 	// 그 속도가 들어가지 않는다. 그러면 서버는 캐릭터가 서 있다고 계산해서
 	// 본인 클라이언트의 위치를 매 프레임 되돌려 놓는다.
 	MoveComp->GetNavMovementProperties()->bUseAccelerationForPaths = true;
-}
-
-void AASPlayerCharacter::MulticastDrawWeaponAttackDebug_Implementation(
-	const FVector Start,
-	const FVector End,
-	const float Radius,
-	const bool bIsMelee,
-	const bool bHit)
-{
-	const UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	const FColor Color = bHit ? FColor::Red : FColor::Green;
-	if (bIsMelee)
-	{
-		DrawDebugSphere(World, End, Radius, 16, Color, false, 1.0f, 0, 2.0f);
-	}
-	else
-	{
-		const FVector Direction = (End - Start).GetSafeNormal();
-		const float Length = FVector::Distance(Start, End);
-		const FVector Center = Start + Direction * (Length * 0.5f);
-		const FQuat Rotation = Direction.IsNearlyZero()
-			? FQuat::Identity
-			: FRotationMatrix::MakeFromZ(Direction).ToQuat();
-
-		if (Radius > 0.0f)
-		{
-			DrawDebugCapsule(
-				World,
-				Center,
-				Length * 0.5f,
-				Radius,
-				Rotation,
-				Color,
-				false,
-				1.0f,
-				0,
-				2.0f);
-		}
-		else
-		{
-			DrawDebugLine(World, Start, End, Color, false, 1.0f, 0, 2.0f);
-		}
-	}
-}
-
-void AASPlayerCharacter::MulticastDrawMeleeConeDebug_Implementation(
-	const FVector Origin,
-	const FVector Direction,
-	const float Radius,
-	const float AngleDegrees,
-	const bool bHit)
-{
-	const UWorld* World = GetWorld();
-	if (!World || Direction.IsNearlyZero())
-	{
-		return;
-	}
-
-	const FColor Color = bHit ? FColor::Red : FColor::Green;
-	const float HalfAngle = AngleDegrees * 0.5f;
-
-	// 부채꼴 테두리: 양쪽 직선 + 호를 선분으로 이어 그린다.
-	constexpr int32 ArcSegments = 12;
-	FVector PreviousPoint = Origin + Direction.RotateAngleAxis(-HalfAngle, FVector::UpVector) * Radius;
-	DrawDebugLine(World, Origin, PreviousPoint, Color, false, 1.0f, 0, 2.0f);
-
-	for (int32 Index = 1; Index <= ArcSegments; ++Index)
-	{
-		const float Angle = -HalfAngle + AngleDegrees * (static_cast<float>(Index) / ArcSegments);
-		const FVector Point = Origin + Direction.RotateAngleAxis(Angle, FVector::UpVector) * Radius;
-		DrawDebugLine(World, PreviousPoint, Point, Color, false, 1.0f, 0, 2.0f);
-		PreviousPoint = Point;
-	}
-
-	DrawDebugLine(World, Origin, PreviousPoint, Color, false, 1.0f, 0, 2.0f);
 }
 
 void AASPlayerCharacter::MulticastPlayMeleeHitStop_Implementation(const float Duration)
@@ -792,12 +713,10 @@ bool AASPlayerCharacter::TryConsumeHitReactCooldown(float HitStrength)
 
 void AASPlayerCharacter::MulticastDebugNoDamageHitReact_Implementation(float AttemptedDamage)
 {
-#if !UE_BUILD_SHIPPING
 	if (TryConsumeHitReactCooldown(AttemptedDamage))
 	{
 		OnHitReact(0.0f);
 	}
-#endif
 }
 
 void AASPlayerCharacter::RequestDeath(const FGameplayEventData& Payload)
@@ -896,16 +815,6 @@ float AASPlayerCharacter::ResolveAttackRange(const AActor* Avatar, const UASItem
 	}
 
 	const float WeaponRange = FMath::Max(0.0f, Definition->AttackRange);
-
-	// 보이지 않는 곳은 공격하지 않는다. 시야 정보가 없는 맵(테스트 맵 등)은 무기 사거리 그대로.
-	if (const AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(Avatar))
-	{
-		const float VisionRadius = PlayerCharacter->GetCurrentVisionRadius();
-		if (VisionRadius > 0.0f)
-		{
-			return FMath::Min(WeaponRange, VisionRadius);
-		}
-	}
 	return WeaponRange;
 }
 
@@ -1539,9 +1448,10 @@ void AASPlayerCharacter::HandleInvulnerableTagChanged(const FGameplayTag Tag, in
 		return;
 	}
 
-	// 부모 태그 개수에는 치트 무적(하위 태그)도 포함된다. 그만큼 빼서 실제 무적 효과만 본다.
+	// 부모 태그 개수에는 치트 무적·회피 무적(하위 태그)도 포함된다. 그만큼 빼서 실제 무적 효과만 본다.
 	const int32 DebugCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Debug);
-	OnInvulnerableChanged(NewCount - DebugCount > 0);
+	const int32 DodgeCount = ASC->GetTagCount(ASGameplayTags::State_Invulnerable_Dodge);
+	OnInvulnerableChanged(NewCount - DebugCount - DodgeCount > 0);
 }
 
 bool AASPlayerCharacter::IsWebBound() const
@@ -2137,6 +2047,7 @@ void AASPlayerCharacter::RestoreFromDeath()
 
 void AASPlayerCharacter::DebugAddExp(int32 Amount)
 {
+	if (!ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController()))) return;
 	// 경험치는 서버만 바꿀 수 있다. 클라이언트에서 입력하면 서버에 요청한다.
 	if (!HasAuthority())
 	{
@@ -2162,6 +2073,7 @@ void AASPlayerCharacter::ServerDebugAddExp_Implementation(int32 Amount)
 
 void AASPlayerCharacter::DebugKillSelf()
 {
+	if (!ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController()))) return;
 	if (!HasAuthority())
 	{
 		ServerDebugKillSelf();
@@ -2182,8 +2094,7 @@ void AASPlayerCharacter::ServerDebugKillSelf_Implementation()
 
 void AASPlayerCharacter::ToggleDebugInvulnerability()
 {
-#if !UE_BUILD_SHIPPING
-	if (!HasAuthority())
+	if (!HasAuthority() || !ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController())))
 	{
 		return;
 	}
@@ -2215,19 +2126,16 @@ void AASPlayerCharacter::ToggleDebugInvulnerability()
 	{
 		PlayerController->ClientMessage(Message);
 	}
-#endif
 }
 
-#if !UE_BUILD_SHIPPING
 bool AASPlayerCharacter::ToggleDebugNoDamage()
 {
-	if (HasAuthority())
+	if (HasAuthority() && ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController())))
 	{
 		bDebugNoDamageEnabled = !bDebugNoDamageEnabled;
 	}
 	return bDebugNoDamageEnabled;
 }
-#endif
 
 void AASPlayerCharacter::DebugSelectCharacter(int32 Index)
 {

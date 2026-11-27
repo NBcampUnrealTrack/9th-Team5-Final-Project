@@ -2,6 +2,7 @@
 
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
 #include "Core/Audio/ASSoundSubsystem.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -101,6 +102,23 @@ FString UASLocalSettingsSubsystem::GetSaveSlot() const
 	return FString::Printf(TEXT("LocalSettings_%d"), FMath::Max(0, GetLocalPlayer()->GetControllerId()));
 }
 
+EASDamageNumberMode UASLocalSettingsSubsystem::GetDamageNumberMode() const
+{
+	if (Settings && IsValidDamageNumberMode(Settings->DamageNumberMode))
+	{
+		return Settings->DamageNumberMode;
+	}
+	return EASDamageNumberMode::OwnOnly;
+}
+
+void UASLocalSettingsSubsystem::SetDamageNumberMode(const EASDamageNumberMode Mode)
+{
+	if (!Settings || !IsValidDamageNumberMode(Mode) || Settings->DamageNumberMode == Mode) return;
+	Settings->DamageNumberMode = Mode;
+	SaveSettings();
+	OnDamageNumberModeChanged.Broadcast(Mode);
+}
+
 void UASLocalSettingsSubsystem::SaveSettings()
 {
 	if (!UGameplayStatics::SaveGameToSlot(Settings, GetSaveSlot(), 0))
@@ -111,7 +129,13 @@ void UASLocalSettingsSubsystem::SaveSettings()
 
 bool UASLocalSettingsSubsystem::IsDeveloperModeEnabled() const
 {
-	return !UE_BUILD_SHIPPING && Settings && Settings->bDeveloperModeEnabled;
+#if UE_BUILD_SHIPPING
+	const ULocalPlayer* Local = GetLocalPlayer();
+	const UWorld* World = Local ? Local->GetWorld() : nullptr;
+	return World && ASDeveloperAccess::CanUseGameplayCommands(Local->GetPlayerController(World));
+#else
+	return Settings && Settings->bDeveloperModeEnabled;
+#endif
 }
 
 void UASLocalSettingsSubsystem::SetDeveloperModeEnabled(bool bEnabled)

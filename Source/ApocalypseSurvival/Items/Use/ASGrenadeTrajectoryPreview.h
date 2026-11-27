@@ -22,12 +22,12 @@ public:
 	AASGrenadeTrajectoryPreview();
 	bool InitializePreview(APawn* InCaster, TSubclassOf<AASGrenadeActor> GrenadeClass,
 		float InFlightTime, const FVector& InSpawnOffset, AASSkillRangeIndicatorActor* InIndicator = nullptr);
-	bool PredictTrajectory(const FVector& GroundTarget, TArray<FVector>& OutPath, FVector& OutExplosionLocation);
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void UpdatePreview();
+	void PredictTrajectory(const FVector& GroundTarget, TArray<FVector>& OutPath);
 
 	UFUNCTION()
 	void HandlePredictionBounce(const FHitResult& ImpactResult, const FVector& ImpactVelocity);

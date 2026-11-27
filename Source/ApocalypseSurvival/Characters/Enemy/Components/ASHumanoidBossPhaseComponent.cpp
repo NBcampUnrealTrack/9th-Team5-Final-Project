@@ -241,7 +241,11 @@ bool UASHumanoidBossPhaseComponent::AllowsPattern(const FASMonsterPatternEntry& 
 void UASHumanoidBossPhaseComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()); Monster && Monster->HasAuthority()) Monster->SetManagedCombatFacingEnabled(true);
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()); Monster && Monster->HasAuthority())
+	{
+		Monster->SetManagedCombatFacingEnabled(true);
+		DeathDelegate = Monster->OnMonsterDied.AddUObject(this, &ThisClass::HandleMonsterDied);
+	}
 	if (GetOwner()->HasAuthority())
 		if (auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>())
 		{
@@ -250,6 +254,27 @@ void UASHumanoidBossPhaseComponent::BeginPlay()
 			ContactDelegate = Combat->OnPlayerDamageContact.AddUObject(this, &ThisClass::OnPlayerDamageContact);
 #endif
 		}
+}
+
+void UASHumanoidBossPhaseComponent::HandleMonsterDied()
+{
+	if (!DeathMontage || !GetWorld()) return;
+	// 사망 처리 직후 진행 중이던 공격 Ability가 취소되며 몽타주를 멈추므로, 다음 틱에 재생한다.
+	GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossDeath] Boss=%s Montage=%s"), *GetNameSafe(GetOwner()), *GetNameSafe(DeathMontage));
+		MulticastPlayDeath(DeathMontage);
+	}));
+}
+
+void UASHumanoidBossPhaseComponent::MulticastPlayDeath_Implementation(UAnimMontage* Montage)
+{
+	const auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
+	auto* Anim = Monster && Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || !Montage) return;
+	StopRecoveryTurn();
+	Anim->Montage_Stop(0.1f);
+	Anim->Montage_Play(Montage, 1.0f);
 }
 
 void UASHumanoidBossPhaseComponent::OnPlayerDamageContact(AActor* Instigator, AActor* Target, bool bInvulnerable)
@@ -303,6 +328,8 @@ void UASHumanoidBossPhaseComponent::EndPlay(const EEndPlayReason::Type Reason)
 		if (ContactDelegate.IsValid()) Combat->OnPlayerDamageContact.Remove(ContactDelegate);
 	}
 	ThreatDelegate.Reset(); ContactDelegate.Reset();
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()); Monster && DeathDelegate.IsValid()) Monster->OnMonsterDied.Remove(DeathDelegate);
+	DeathDelegate.Reset();
 	if (GetOwner() && GetOwner()->HasAuthority()) RemoveStageSpeed();
 	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()))
 		if (auto* Anim = Monster->GetMesh()->GetAnimInstance(); Anim && TransitionMontage && Anim->Montage_IsPlaying(TransitionMontage)) Anim->Montage_Stop(0.0f, TransitionMontage);
@@ -322,6 +349,7 @@ void UASHumanoidBossPhaseComponent::OnPatternStarted(FGameplayTag Id)
 	if (const auto* Monster = Cast<AASMonsterCharacter>(GetOwner()))
 		if (auto* Target = Monster->GetCombatComponent()->GetRequestedPatternTarget()) FacingTarget = Target;
 	ConsecutiveBasicAttacks = IsBasicMelee(Id) ? FMath::Min(2, ConsecutiveBasicAttacks + 1) : 0;
+	LeapFollowUpExpire = 0.0; ChargeFollowUpExpire = 0.0;
 #if !UE_BUILD_SHIPPING
 	const FString Message = FString::Printf(TEXT("[HumanoidBossUse] %s Boss=%s"), *Id.ToString(), *GetOwner()->GetName());
 	UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
@@ -331,12 +359,50 @@ void UASHumanoidBossPhaseComponent::OnPatternStarted(FGameplayTag Id)
 
 float UASHumanoidBossPhaseComponent::GetPostAttackRecovery(FGameplayTag PatternId, float DefaultRecovery) const
 {
-	return IsBasicMelee(PatternId) ? 0.0f : DefaultRecovery;
+	// 가드 뒤 돌진 연계 중에는 대기 없이 바로 이어 가서 가드 해제 동작과 돌진 준비 동작이 끊기지 않게 한다.
+	return IsBasicMelee(PatternId) || IsChargeFollowUpActive() ? 0.0f : DefaultRecovery;
 }
 
 float UASHumanoidBossPhaseComponent::GetSelectionWeight(const FASMonsterPatternEntry& Pattern) const
 {
-	return Pattern.SelectionWeight * (ConsecutiveBasicAttacks >= 2 && Pattern.PatternId == ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Approach1H")) ? 3.0f : 1.0f);
+	float Weight = Pattern.SelectionWeight * (ConsecutiveBasicAttacks >= 2 && Pattern.PatternId == ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Approach1H")) ? 3.0f : 1.0f);
+	if (IsChargeFollowUpActive())
+	{
+		// 돌진을 거의 확정으로 고른다. 나머지는 0이 아닌 아주 작은 값이라 돌진이 불가능할 때만 뽑힌다.
+		Weight *= Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>() ? 1000.0f : 0.001f;
+	}
+	else if (IsLeapFollowUpActive())
+	{
+		// 점프 공격을 거의 확정으로 고르고 돌진은 제외한다. 나머지는 0이 아닌 아주 작은 값이라 점프 공격이 불가능할 때만 뽑힌다.
+		if (Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>()) return 0.0f;
+		Weight *= Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>() ? 1000.0f : 0.001f;
+	}
+	return Weight;
+}
+
+void UASHumanoidBossPhaseComponent::QueueLeapFollowUp(float Duration)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld() || Duration <= 0.0f) return;
+	LeapFollowUpExpire = GetWorld()->GetTimeSeconds() + Duration;
+	UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 벽 기절 후 점프 공격 연계 예약: Boss=%s %.1f초"), *GetOwner()->GetName(), Duration);
+}
+
+void UASHumanoidBossPhaseComponent::QueueChargeFollowUp(float Duration, float WindupScale)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld() || Duration <= 0.0f) return;
+	ChargeFollowUpExpire = GetWorld()->GetTimeSeconds() + Duration;
+	ChargeFollowUpWindupScale = FMath::Clamp(WindupScale, 0.05f, 1.0f);
+	UE_LOG(LogTemp, Display, TEXT("[HumanoidBossGuard] 가드 후 돌진 연계 예약: Boss=%s %.1f초 선딜 x%.2f"), *GetOwner()->GetName(), Duration, ChargeFollowUpWindupScale);
+}
+
+bool UASHumanoidBossPhaseComponent::IsChargeFollowUpActive() const
+{
+	return ChargeFollowUpExpire > 0.0 && GetWorld() && GetWorld()->GetTimeSeconds() < ChargeFollowUpExpire;
+}
+
+bool UASHumanoidBossPhaseComponent::IsLeapFollowUpActive() const
+{
+	return LeapFollowUpExpire > 0.0 && GetWorld() && GetWorld()->GetTimeSeconds() < LeapFollowUpExpire;
 }
 
 void UASHumanoidBossPhaseComponent::ReportHit(AActor* Player, bool bInvulnerable)
@@ -353,7 +419,7 @@ void UASHumanoidBossPhaseComponent::ReportHit(AActor* Player, bool bInvulnerable
 void UASHumanoidBossPhaseComponent::MulticastDebugMessage_Implementation(const FString& Message, bool bHit)
 {
 #if !UE_BUILD_SHIPPING
-	if (GEngine && GetNetMode() != NM_DedicatedServer) GEngine->AddOnScreenDebugMessage(-1, 3, bHit ? FColor::Orange : FColor::Cyan, Message);
+	// 화면 출력은 없앴다. 같은 내용은 서버 Output Log의 [HumanoidBossUse]/[HumanoidBossHit]에 남는다.
 #endif
 }
 

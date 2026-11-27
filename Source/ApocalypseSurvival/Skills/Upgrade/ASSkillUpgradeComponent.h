@@ -2,14 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Engine/TimerHandle.h"
 #include "GameplayTagContainer.h"
 #include "Skills/Data/ASSkillUpgradeTypes.h"
 #include "ASSkillUpgradeComponent.generated.h"
 
 class UAbilitySystemComponent;
 class UASProgressionComponent;
-class UUserWidget;
 class UASSkillData;
 struct FASSkillStatsRow;
 
@@ -20,7 +18,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FASOnSkillUpgradeChosen, FGameplayT
  * 스킬 강화 (히오스식). PlayerState에 붙어서 리스폰해도 유지된다.
  *
  * 1. Progression 이 강화 단계를 열면 (서버) 슬롯 태그로 스킬을 찾고, 그 스킬 DA 의 UpgradeOptions 에서 선택지를 뽑아 PendingChoices 에 넣는다.
- * 2. UI 는 OnChoicesChanged 를 듣고 GetCurrentChoice 로 카드를 그린 뒤 ChooseUpgrade 를 부른다.
+ * 2. UI (UASSkillUpgradeViewModel) 는 OnChoicesChanged 를 듣고 GetCurrentChoice 로 카드를 그린 뒤 ChooseUpgrade 를 부른다.
+ *    화면 열기/닫기는 UASSkillUpgradeUISubsystem 이 UI 매니저로 처리한다. 이 컴포넌트는 UI 를 모른다.
  * 3. 서버가 검증하고 ChosenUpgrades (장부) 에 기록, UpgradeTag 를 ASC 에 붙인다.
  * 4. 스킬은 FindSkillStats 에서 DT 원본을 복사한 뒤 ApplyStatModifiers 로 장부 수치를 더한다. (DA/DT 원본은 절대 수정하지 않음)
  *
@@ -67,6 +66,13 @@ public:
 
 	//DT 행 복사본에 수치 강화를 적용 (FASSkillStatsRow 에 있는 칸만). 하나라도 바뀌면 true
 	bool ApplyStatModifiers(const UASSkillData* SkillData, FASSkillStatsRow& InOutStats) const;
+
+	//UI 미리보기. OutBefore = 지금 수치, OutAfter = ExtraUpgrade 까지 고른 뒤 수치 (DT 행이 없으면 false)
+	bool PreviewStatModifiers(const UASSkillData* SkillData, const FASSkillUpgradeRow& ExtraUpgrade,
+		FASSkillStatsRow& OutBefore, FASSkillStatsRow& OutAfter) const;
+
+	//UI 미리보기. 이 슬롯 스킬의 지금 공격력과 모듈 보너스 비율 (BaseDamage 에 곱해짐). 스킬이나 공격력 속성을 못 찾으면 false
+	bool GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower, float& OutBaseDamageBonus) const;
 
 	//DT 에 없는 스킬 전용 값에 강화 적용 (강화가 없으면 BaseValue 그대로)
 	UFUNCTION(BlueprintPure, Category = "SkillUpgrade")
@@ -119,18 +125,6 @@ protected:
 
 	UAbilitySystemComponent* GetAbilitySystemComponent() const;
 	UASProgressionComponent* GetProgressionComponent() const;
-
-	// ---------- [임시] 토글 UI 자동 열기 ----------
-	// TODO(SkillUpgrade): MVVM/정식 HUD(컨트롤러 또는 ASHUDViewModel)로 옮기면 이 블록과 .cpp의 TryOpenTempToggleUI를 삭제
-	// 로컬 플레이어 쪽에서만 UI 매니저로 토글 위젯을 연다. 클라이언트는 PlayerState 연결이 늦어서 잠시 재시도한다.
-	void TryOpenTempToggleUI();
-
-	UPROPERTY(EditDefaultsOnly, Category = "SkillUpgrade|TempUI")
-	TSoftClassPtr<UUserWidget> TempToggleWidgetClass;
-
-	FTimerHandle TempToggleUITimerHandle;
-	int32 TempToggleUIRetryCount = 0;
-	// ---------- [임시] 끝 ----------
 
 	UFUNCTION()
 	void OnRep_PendingChoices();

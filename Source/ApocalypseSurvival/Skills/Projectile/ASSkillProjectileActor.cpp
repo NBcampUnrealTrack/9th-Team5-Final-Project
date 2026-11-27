@@ -184,6 +184,8 @@ void AASSkillProjectileActor::ResolveHitsAlongSegment(const FVector& CurrentLoca
 		Query.SearchRadius = CollisionComponent ? CollisionComponent->GetScaledSphereRadius() : 20.0f;
 		Query.Instigator = InstigatorAvatar.Get();
 		Query.bCanHitPlayers = bCanHitPlayers;
+		// 판정은 평면 기준이다. 키 큰 시전자의 탄 높이에서는 낮은 몬스터 캡슐에 닿지 않으므로 발 높이로 내려서 검사한다.
+		Query.bBroadphaseFromInstigatorFeet = true;
 		Query.MaxTargets = PierceCount >= 0 ? RemainingHits : 0;
 		const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext, &HitTargets);
 		ASSkillDamageDebug::Report(this, DamageSpecs, Result, CurrentLocation);

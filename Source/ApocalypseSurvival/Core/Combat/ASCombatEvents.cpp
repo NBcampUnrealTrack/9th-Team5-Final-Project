@@ -2,8 +2,72 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
+#include "Core/Framework/ASPlayerController.h"
+#include "Core/Framework/ASPlayerState.h"
+#include "Engine/World.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
+#include "MapSystem/Vision/ASVisibilityComponent.h"
+#include "MapSystem/Vision/ASVisionSourceComponent.h"
+#include "Mass/EntityHandle.h"
+#include "Mass/Monster/Replication/ASMassMonsterReplicationSubsystem.h"
+
+namespace
+{
+	const AASPlayerState* ResolveDamageNumberAttacker(const AActor* Source)
+	{
+		for (int32 Depth = 0; IsValid(Source) && Depth < 4; ++Depth)
+		{
+			if (const AASPlayerState* PlayerState = Cast<AASPlayerState>(Source))
+			{
+				return PlayerState;
+			}
+			if (const APawn* Pawn = Cast<APawn>(Source))
+			{
+				return Pawn->GetPlayerState<AASPlayerState>();
+			}
+			if (const AController* Controller = Cast<AController>(Source))
+			{
+				return Controller->GetPlayerState<AASPlayerState>();
+			}
+			const APawn* InstigatorPawn = Source->GetInstigator();
+			Source = InstigatorPawn ? static_cast<const AActor*>(InstigatorPawn) : Source->GetOwner();
+		}
+		return nullptr;
+	}
+
+	void QueueDamageNumbers(UWorld* World, const AActor* Instigator, FASDamageNumberEntry Entry,
+		TFunctionRef<bool(const AASPlayerController&)> CanSeeTarget)
+	{
+		if (!World || World->GetNetMode() == NM_Client || !FMath::IsFinite(Entry.Damage) || Entry.Damage <= 0.0f)
+		{
+			return;
+		}
+		const AASPlayerState* Attacker = ResolveDamageNumberAttacker(Instigator);
+		if (!IsValid(Attacker) || Attacker->GetWorld() != World)
+		{
+			return;
+		}
+
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			AASPlayerController* Viewer = Cast<AASPlayerController>(It->Get());
+			if (!IsValid(Viewer))
+			{
+				continue;
+			}
+			Entry.bOwnDamage = Viewer->GetPlayerState<AASPlayerState>() == Attacker;
+			if (ShouldShowDamageNumber(Viewer->GetDamageNumberModeForDelivery(), Entry.bOwnDamage) && CanSeeTarget(*Viewer))
+			{
+				Viewer->QueueDamageNumber(Entry);
+			}
+		}
+	}
+}
 
 namespace ASCombatEvents
 {
@@ -21,6 +85,40 @@ void ReportDamageDealt(AActor* Instigator, AActor* Target, float Damage)
 	Payload.Target = Target;
 	Payload.EventMagnitude = Damage;
 	ASC->HandleGameplayEvent(DamageDealt, &Payload);
+}
+
+void ReportMonsterDamageNumber(const AActor* Instigator, const AASMonsterCharacter& Target, const float Damage)
+{
+	FASDamageNumberEntry Entry;
+	Entry.WorldPosition = Target.GetActorLocation();
+	Entry.Height = Target.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	Entry.Damage = Damage;
+	const UASVisibilityComponent* Visibility = Target.FindComponentByClass<UASVisibilityComponent>();
+	QueueDamageNumbers(Target.GetWorld(), Instigator, Entry, [Visibility](const AASPlayerController& Viewer)
+	{
+		const APawn* Pawn = Viewer.GetPawn();
+		const UASVisionSourceComponent* Source = Pawn ? Pawn->FindComponentByClass<UASVisionSourceComponent>() : nullptr;
+		return !Visibility || Visibility->IsVisibleToTeam(Source ? Source->GetTeamId() : 0);
+	});
+}
+
+void ReportMonsterDamageNumber(const AActor* Instigator, const FMassEntityHandle& Target,
+	const FVector& WorldPosition, const float Height, const float Damage, const bool bCombatRevealed)
+{
+	UWorld* World = IsValid(Instigator) ? Instigator->GetWorld() : nullptr;
+	const UASMassMonsterReplicationSubsystem* Replication = World
+		? World->GetSubsystem<UASMassMonsterReplicationSubsystem>()
+		: nullptr;
+	FASDamageNumberEntry Entry;
+	Entry.WorldPosition = WorldPosition;
+	Entry.Height = Height;
+	Entry.Damage = Damage;
+	Entry.bMassTarget = true;
+	Entry.bMassCombatRevealed = bCombatRevealed;
+	QueueDamageNumbers(World, Instigator, Entry, [Replication, &Target](const AASPlayerController& Viewer)
+	{
+		return Viewer.IsLocalController() || (Replication && Replication->IsMonsterRelevantToPlayer(Target, Viewer));
+	});
 }
 
 void ReportEnemyKilled(AController* Killer)

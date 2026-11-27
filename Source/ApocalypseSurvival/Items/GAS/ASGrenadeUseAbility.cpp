@@ -12,6 +12,7 @@
 #include "Items/Data/ASItemTags.h"
 #include "Items/Use/ASGrenadeActor.h"
 #include "Items/Use/ASGrenadeTrajectoryPreview.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Skills/ASSkillAbility.h"
 #include "Skills/ASSkillTags.h"
 #include "Skills/Indicator/ASSkillRangeIndicatorActor.h"
@@ -49,6 +50,7 @@ void UASGrenadeUseAbility::ActivateItemUse(const FGameplayAbilitySpecHandle Hand
 
 void UASGrenadeUseAbility::BeginTargeting()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASGrenade_BeginTargeting);
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
 	APawn* Avatar = Cast<APawn>(GetAvatarActorFromActorInfo());
 	TSubclassOf<AASSkillRangeIndicatorActor> IndicatorClass = RangeIndicatorClass.Get();

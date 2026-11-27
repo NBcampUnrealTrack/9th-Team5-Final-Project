@@ -667,15 +667,44 @@ UASMapWidget::FZoneAreaCache& UASMapWidget::GetCachedZoneArea(const AASMapZone* 
 		}
 		// 월드의 경계 리본과 같이 도형 합집합의 바깥 구간만 경계선으로 쓴다.
 		Cache.WorldBorderSegments.Reset();
+		Cache.WorldBorderChains.Reset();
+		constexpr double ChainTolerance = 1.0;
 		for (int32 OutlineIndex = 0; OutlineIndex < ValidOutlines.Num(); ++OutlineIndex)
 		{
 			const TArray<FVector2D>& Outline = ValidOutlines[OutlineIndex];
+			const int32 FirstChain = Cache.WorldBorderChains.Num();
 			for (const ASMapShapeUtils::FBoundarySegment& Segment : ASMapShapeUtils::CollectUnionBoundarySegments(ValidOutlines, OutlineIndex))
 			{
 				const FVector2D& EdgeStart = Outline[Segment.EdgeIndex];
 				const FVector2D& EdgeEnd = Outline[(Segment.EdgeIndex + 1) % Outline.Num()];
-				Cache.WorldBorderSegments.Add(FMath::Lerp(EdgeStart, EdgeEnd, Segment.StartAlpha));
-				Cache.WorldBorderSegments.Add(FMath::Lerp(EdgeStart, EdgeEnd, Segment.EndAlpha));
+				const FVector2D Start = FMath::Lerp(EdgeStart, EdgeEnd, Segment.StartAlpha);
+				const FVector2D End = FMath::Lerp(EdgeStart, EdgeEnd, Segment.EndAlpha);
+				Cache.WorldBorderSegments.Add(Start);
+				Cache.WorldBorderSegments.Add(End);
+				// 이어지는 구간은 한 선으로 묶어 Slate가 꺾이는 곳을 끊기지 않게 잇도록 한다.
+				if (Cache.WorldBorderChains.Num() == FirstChain || !Cache.WorldBorderChains.Last().Last().Equals(Start, ChainTolerance))
+				{
+					Cache.WorldBorderChains.Add({ Start });
+				}
+				Cache.WorldBorderChains.Last().Add(End);
+			}
+
+			// 도형의 첫 구간이 마지막 구간에 이어지면 한 선으로 합친다. 닫힌 선은 둘째 점을 덧붙여 시작점도 잇는다.
+			const int32 ChainCount = Cache.WorldBorderChains.Num() - FirstChain;
+			if (ChainCount > 1 && Cache.WorldBorderChains.Last().Last().Equals(Cache.WorldBorderChains[FirstChain][0], ChainTolerance))
+			{
+				TArray<FVector2D>& LastChain = Cache.WorldBorderChains.Last();
+				LastChain.Append(&Cache.WorldBorderChains[FirstChain][1], Cache.WorldBorderChains[FirstChain].Num() - 1);
+				Cache.WorldBorderChains.RemoveAt(FirstChain);
+			}
+			else if (ChainCount == 1)
+			{
+				TArray<FVector2D>& Chain = Cache.WorldBorderChains.Last();
+				if (Chain.Num() > 2 && Chain.Last().Equals(Chain[0], ChainTolerance))
+				{
+					const FVector2D Second = Chain[1];
+					Chain.Add(Second);
+				}
 			}
 		}
 	}
@@ -1256,11 +1285,14 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 			Border.A = ZoneBorderOpacity;
 			const float BorderThickness = bRisePending ? ZoneBorderThickness * FMath::Lerp(1.5f, 2.5f, Pulse) : ZoneBorderThickness;
 			const int32 SegmentLayer = bRisePending ? BorderLayer + 1 : BorderLayer;
-			for (int32 Index = 0; Index + 1 < Area.WorldBorderSegments.Num(); Index += 2)
+			for (const TArray<FVector2D>& Chain : Area.WorldBorderChains)
 			{
-				const TArray<FVector2f> Points = {
-					FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index], 0.0))),
-					FVector2f(Context.WorldToLocal(FVector(Area.WorldBorderSegments[Index + 1], 0.0))) };
+				TArray<FVector2f> Points;
+				Points.Reserve(Chain.Num());
+				for (const FVector2D& Point : Chain)
+				{
+					Points.Add(FVector2f(Context.WorldToLocal(FVector(Point, 0.0))));
+				}
 				FSlateDrawElement::MakeLines(Context.Out, SegmentLayer, Context.Geometry.ToPaintGeometry(), Points,
 					ESlateDrawEffect::None, Border * Context.ColorAndOpacityTint, true, BorderThickness);
 			}

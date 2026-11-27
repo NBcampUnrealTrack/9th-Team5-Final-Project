@@ -23,7 +23,7 @@ public:
 	/**
 	 * 실루엣을 그리는 포스트 프로세스 머티리얼.
 	 * 파라미터 AllyColor, EnemyColor, Opacity, DepthBias, FarGap, SmallWidth, SmallThickness 를 받아야 한다.
-	 * 스텐실 값은 UASOcclusionSilhouetteSubsystem 의 상수와 같아야 한다 (1, 2 = 가려진 곳을 모두 칠한다. 3, 4, 5 = 높이 판정에 든 곳만 칠한다).
+	 * 스텐실 값은 UASOcclusionSilhouetteSubsystem 의 상수와 같아야 한다 (1 = 아군, 2 = 적). 그 밖에 PixelRule, HiddenSphere0~7 을 받는다.
 	 * 머티리얼은 Saved/Scripts/make_silhouette_mat.py 로 만든다 (에디터를 끄고 헤드리스로 실행).
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Silhouette", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
@@ -98,4 +98,16 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Silhouette", meta = (ClampMin = "0.05", Units = "s"))
 	float ScanInterval = 0.1f;
+
+	/** 레벨에서 건물 액터 또는 건물 메시 컴포넌트에 붙이는 태그. */
+	UPROPERTY(Config, EditAnywhere, Category = "Indicator Occlusion")
+	FName BuildingOccluderTag;
+
+	/** 가림에 포함할 건물 Blueprint 패키지의 접두사. */
+	UPROPERTY(Config, EditAnywhere, Category = "Indicator Occlusion")
+	TArray<FString> BuildingActorPackagePrefixes;
+
+	/** 레벨에 직접 배치한 건물 메시 패키지의 접두사. */
+	UPROPERTY(Config, EditAnywhere, Category = "Indicator Occlusion")
+	TArray<FString> BuildingMeshPackagePrefixes;
 };
