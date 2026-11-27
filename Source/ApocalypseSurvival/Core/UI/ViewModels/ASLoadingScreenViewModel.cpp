@@ -16,7 +16,7 @@ namespace
 		case EASLoadingMemberStage::Finishing: return LOCTEXT("Finishing", "이동 준비 마무리 중");
 		case EASLoadingMemberStage::Boarding: return LOCTEXT("Boarding", "탑승 연출 진행 중");
 		case EASLoadingMemberStage::Ready: return LOCTEXT("Ready", "이동 준비 완료");
-		case EASLoadingMemberStage::Traveling: return LOCTEXT("Traveling", "목적지 맵 입장 중");
+		case EASLoadingMemberStage::Traveling: return LOCTEXT("Traveling", "맵으로 이동 중");
 		case EASLoadingMemberStage::Arrived: return LOCTEXT("Arrived", "목적지 도착");
 		default: return LOCTEXT("Entering", "로딩 맵 입장 중");
 		}

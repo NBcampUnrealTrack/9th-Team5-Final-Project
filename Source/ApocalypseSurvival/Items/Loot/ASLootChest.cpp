@@ -421,7 +421,7 @@ AASDroppedItem* AASLootChest::DropLoot(APawn* Interactor, const FGuid InstanceId
 	Query.AddIgnoredActor(this);
 	Query.AddIgnoredActor(Interactor);
 	if (GetWorld()->LineTraceSingleByChannel(Ground, Location + FVector(0,0,100), Location - FVector(0,0,300), ECC_Visibility, Query))
-		Location = Ground.ImpactPoint + FVector(0,0,30);
+		Location = Ground.ImpactPoint + FVector(0, 0, AASDroppedItem::GroundAnchorHeight);
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AASDroppedItem* Dropped = GetWorld()->SpawnActor<AASDroppedItem>(Location, FRotator::ZeroRotator, Spawn);

@@ -39,7 +39,7 @@ AASDroppedItem* UASInventoryComponent::DropSlotInternal(const int32 SlotIndex, c
 	Query.AddIgnoredActor(Avatar);
 	if (GetWorld()->LineTraceSingleByChannel(Ground, Location + FVector(0, 0, 100),
 		Location - FVector(0, 0, 300), ECC_Visibility, Query))
-		Location = Ground.ImpactPoint + FVector(0, 0, 30);
+		Location = Ground.ImpactPoint + FVector(0, 0, AASDroppedItem::GroundAnchorHeight);
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AASDroppedItem* Dropped = GetWorld()->SpawnActor<AASDroppedItem>(Location, FRotator::ZeroRotator, Spawn);
