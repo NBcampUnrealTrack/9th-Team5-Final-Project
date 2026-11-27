@@ -236,7 +236,6 @@ void UASMeleeAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext& 
 
 	if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(Context.Avatar))
 	{
-		Character->MulticastDrawMeleeConeDebug(Origin, Direction, AttackRange, Profile->HitAngle, ApplyResult.HasAnyHit());
 		if (ApplyResult.HasAnyHit())
 		{
 			const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
@@ -297,7 +296,6 @@ void UASRangedAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext&
 		FASCombatTargetQuery Query;
 		Query.Instigator = Context.Avatar;
 		Query.MaxTargets = 1;
-		FVector DebugEnd = Context.TargetLocation;
 
 		AActor* RequestedTarget = Context.RequestedTarget.Get();
 		const bool bRequestedActorInRange = IsValid(RequestedTarget)
@@ -312,7 +310,6 @@ void UASRangedAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext&
 			Query.SearchRadius = 1.0f;
 			Query.Domain = EASCombatTargetDomain::ActorOnly;
 			Query.ExplicitActor = RequestedTarget;
-			DebugEnd = RequestedTarget->GetActorLocation();
 		}
 		else
 		{
@@ -377,20 +374,11 @@ void UASRangedAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext&
 			{
 				ASWeaponAttackExecutionPrivate::SpawnHomingProjectile(Context, *Profile, TargetRef);
 			}
-			if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(Context.Avatar))
-			{
-				Character->MulticastDrawWeaponAttackDebug(Start, bFoundTarget ? TargetRef.GetLocation() : DebugEnd,
-					0.0f, false, bFoundTarget);
-			}
 			return;
 		}
 
 		// 기존 즉시 판정 (투사체 클래스가 없는 무기)
 		const FASCombatApplyResult ApplyResult = CombatTargets->ResolveAndApplyBestTarget(Query, DamageSpecs, ImpactContext);
-		if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(Context.Avatar))
-		{
-			Character->MulticastDrawWeaponAttackDebug(Start, DebugEnd, TraceRadius, false, ApplyResult.HasAnyHit());
-		}
 		return;
 	}
 
@@ -460,12 +448,6 @@ void UASRangedAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext&
 		Query.Domain = EASCombatTargetDomain::MassOnly;
 		Query.MaxTargets = 1;
 		ApplyResult = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext, &HitTargets);
-	}
-	if (AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(Context.Avatar))
-	{
-		const FVector DebugEnd = FirstTarget ? Start + (End - Start) * FirstHitTime : End;
-		Character->MulticastDrawWeaponAttackDebug(Start, DebugEnd, TraceRadius, false,
-			ApplyResult.HasAnyHit());
 	}
 }
 

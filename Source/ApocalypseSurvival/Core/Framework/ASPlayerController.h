@@ -24,6 +24,8 @@ class UASItemInteractionComponent;
 class AActor;
 class UASInGameMenuWidget;
 class UASSettingsWidget;
+class UMaterialInterface;
+class UDecalComponent;
 struct FInputActionValue;
 struct FASPrimaryAttackRequest;
 
@@ -396,4 +398,19 @@ private:
 
 	/** 공격 간격 중에 들어와 저장된 공격 요청이 있다. PlayerTick에서 가능해지면 실행한다. */
 	bool bHasBufferedPrimaryAttack = false;
+	
+	/** 선입력(공격 간격 중 A) 동안 보여 줄 평타 사거리 표시 머티리얼. GA_CharacterPrimaryAttack과 같은 MI_SkillIndicator_Range를 지정한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Indicator")
+	TObjectPtr<UMaterialInterface> BufferedAttackIndicatorMaterial;
+
+	/** 사거리 표시 데칼의 투영 깊이(반 크기). 바닥까지 닿을 만큼이면 된다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Indicator", meta = (ClampMin = "1.0", Units = "cm"))
+	float BufferedAttackIndicatorDepth = 200.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> BufferedAttackIndicator;
+
+	/** 선입력 무장 때 평타 사거리 원을 띄운다. 어빌리티가 아직 공격 중이라 조준(GA 인디케이터)에 못 들어갈 때 대신 보여 준다. */
+	void ShowBufferedAttackIndicator();
+	void HideBufferedAttackIndicator();
 };

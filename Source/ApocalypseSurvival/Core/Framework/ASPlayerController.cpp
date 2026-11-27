@@ -52,6 +52,8 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Components/DecalComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/UI/ViewModels/ASPlayerMenuTypes.h"
@@ -419,6 +421,7 @@ void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 				if (CanBufferPrimaryAttack() && HasAttackMovePrimaryAttack())
 				{
 					AttackMoveComponent->ArmAttackMove();
+					ShowBufferedAttackIndicator();
 				}
 				return;
 			}
@@ -671,6 +674,44 @@ bool AASPlayerController::HasAttackMovePrimaryAttack() const
 	return false;
 }
 
+void AASPlayerController::ShowBufferedAttackIndicator()
+{
+	HideBufferedAttackIndicator();
+
+	APawn* ControlledPawn = GetPawn();
+	const UASItemInstance* Weapon = InventoryComponent ? InventoryComponent->GetEquippedItem() : nullptr;
+	const UASItemDefinition* Definition = Weapon ? Weapon->GetItemDefinition() : nullptr;
+	if (!IsLocalController() || !IsValid(ControlledPawn) || !BufferedAttackIndicatorMaterial || !Definition)
+	{
+		return;
+	}
+
+	const float Range = AASPlayerCharacter::ResolveAttackRange(ControlledPawn, Definition);
+	if (Range <= 0.0f)
+	{
+		return;
+	}
+
+	// 데칼은 X축 방향으로 투영한다. 아래를 보게 돌리고 Y·Z 반 크기를 사거리로 둬서 사거리 원이 되게 한다.
+	BufferedAttackIndicator = UGameplayStatics::SpawnDecalAttached(
+		BufferedAttackIndicatorMaterial,
+		FVector(BufferedAttackIndicatorDepth, Range, Range),
+		ControlledPawn->GetRootComponent(),
+		NAME_None,
+		FVector::ZeroVector,
+		FRotator(-90.0f, 0.0f, 0.0f),
+		EAttachLocation::KeepRelativeOffset);
+}
+
+void AASPlayerController::HideBufferedAttackIndicator()
+{
+	if (IsValid(BufferedAttackIndicator))
+	{
+		BufferedAttackIndicator->DestroyComponent();
+	}
+	BufferedAttackIndicator = nullptr;
+}
+
 void AASPlayerController::CancelMovementForCommittedAbility()
 {
 	// 이 컨트롤러가 실제로 움직임을 지시한 로컬 폰에서만 기존 명령을 정리한다.
@@ -879,6 +920,11 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	{
 		bHasBufferedPrimaryAttack = false;
 		TryActivatePrimaryAttack();
+	}
+	// 선입력 사거리 표시는 무장이 끝나면(좌클릭 확정·취소·공격 시작) 지운다.
+	if (BufferedAttackIndicator && !AttackMoveComponent->IsArmed())
+	{
+		HideBufferedAttackIndicator();
 	}
 #if !UE_BUILD_SHIPPING
 	if (IsLocalController())
