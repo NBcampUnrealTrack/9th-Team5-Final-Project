@@ -744,7 +744,7 @@ void AASPlayerController::HideBufferedAttackIndicator()
 	BufferedAttackIndicator = nullptr;
 }
 
-void AASPlayerController::CancelMovementForCommittedAbility()
+void AASPlayerController::CancelMovementForCommittedAbility(const bool bKeepHeldMove)
 {
 	// 이 컨트롤러가 실제로 움직임을 지시한 로컬 폰에서만 기존 명령을 정리한다.
 	// 원격 플레이어의 서버 컨트롤러까지 멈추게 하면 클라이언트 예측 이동과 경쟁할 수 있다.
@@ -754,6 +754,13 @@ void AASPlayerController::CancelMovementForCommittedAbility()
 	}
 
 	AttackMoveComponent->CancelAttackMove();
+	if (bKeepHeldMove)
+	{
+		// 경로만 멈추고 우클릭 홀드는 살려 둔다. 커서 기록을 지워야 끝난 뒤 같은 자리라도 다시 길을 찾는다.
+		Super::StopMovement();
+		LastClickMoveCursor.Reset();
+		return;
+	}
 	StopMovement();
 }
 
@@ -1612,7 +1619,7 @@ void AASPlayerController::OnMoveStarted()
 	ItemInteractionComponent->CancelPendingInteraction();
 
 	// 설정에서 켜져 있을 때만, 몬스터를 우클릭하면 그 몬스터를 1회 공격한다 (사거리 밖이면 다가감). 상호작용이 우선이다.
-	bool bRightClickAttackEnabled = true;
+	bool bRightClickAttackEnabled = false;
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (const UASLocalSettingsSubsystem* LocalSettings = LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>())
@@ -1653,6 +1660,9 @@ void AASPlayerController::OnMoveHeld()
 	if (IsPawnCombatControlBlocked() || bInteractionClickHeld
 		|| ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
 	if (IsMoveLockedByAttack()) return;
+	// 회피 중에는 루트 모션이 이동을 맡는다. 홀드는 유지하고 회피가 끝나면 이어서 이동한다.
+	if (const UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent();
+		Abilities && Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Dodging)) return;
 	// 우클릭을 누르고 있으면 타격이 끝나는 순간 공격을 끊고 이어서 이동한다.
 	if (IsAttackCancelableByMove())
 	{
