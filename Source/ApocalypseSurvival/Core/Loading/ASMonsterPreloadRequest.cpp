@@ -142,7 +142,7 @@ void FASMonsterPreloadRequest::Start(const UWorld& Destination, TConstArrayView<
 	for (const FSoftObjectPath& Path : SpawnPaths) QueuePath(Path);
 	if (!PendingPaths.IsEmpty())
 	{
-		QueuePath(GetDefault<UASMonsterAttackIndicatorSettings>()->DefaultIndicatorClass.ToSoftObjectPath());
+		VisitObject(GetDefault<UASMonsterAttackIndicatorSettings>());
 	}
 	LoadPendingPaths();
 }

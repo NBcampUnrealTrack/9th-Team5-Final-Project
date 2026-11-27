@@ -6,6 +6,7 @@
 
 class AActor;
 class APostProcessVolume;
+class ULevel;
 class UMaterialInstanceDynamic;
 class UPrimitiveComponent;
 
@@ -30,7 +31,11 @@ public:
 	static constexpr int32 AllyStencil = 1;
 	static constexpr int32 EnemyStencil = 2;
 
+	static void SetIndicatorOcclusionParameters(UMaterialInstanceDynamic& Material);
+	static void ExcludeVisualEffect(UPrimitiveComponent& Component);
+
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UASOcclusionSilhouetteSubsystem, STATGROUP_Tickables); }
@@ -38,7 +43,17 @@ public:
 	/** 지금 실루엣 대상으로 표시해 둔 메시 수 (디버그용). */
 	int32 GetMarkedComponentCount() const { return MarkedComponents.Num(); }
 
+	/** 게임 스레드에서 별도 건물 깊이 패스에 넘길 메시 목록을 반환한다. */
+	const TArray<TWeakObjectPtr<UPrimitiveComponent>>& GetIndicatorBuildingOccluders();
+
 private:
+	struct FCustomDepthState
+	{
+		int32 OriginalStencil;
+		bool bOriginallyEnabled;
+		int32 AssignedStencil;
+	};
+
 	bool IsFeatureEnabled() const;
 
 	/** 포스트 프로세스 볼륨과 머티리얼을 만들고 설정 값을 넣는다. 준비되면 true. */
@@ -49,6 +64,13 @@ private:
 	void RefreshTargets();
 	void MarkActor(AActor* Actor, int32 StencilValue, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutSeen);
 	void MarkComponent(UPrimitiveComponent* Component, int32 StencilValue, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutSeen);
+	static void RestoreComponent(UPrimitiveComponent* Component, const FCustomDepthState& State);
+
+	void QueueBuildingActor(AActor* Actor);
+	void RegisterBuildingActor(AActor* Actor);
+	void UnregisterBuildingActor(AActor* Actor);
+	void HandleBuildingLevelAdded(ULevel* Level, UWorld* World);
+	void HandleBuildingLevelRemoved(ULevel* Level, UWorld* World);
 
 	/** 표시해 둔 메시를 원래대로 돌린다. */
 	void ClearTargets();
@@ -62,7 +84,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SilhouetteMaterial;
 
-	TSet<TWeakObjectPtr<UPrimitiveComponent>> MarkedComponents;
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FCustomDepthState> MarkedComponents;
+	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<UPrimitiveComponent>>> BuildingSources;
+	TSet<TWeakObjectPtr<AActor>> PendingBuildingActors;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> BuildingOccluders;
+	FDelegateHandle BuildingSpawnHandle;
+	FDelegateHandle BuildingDestroyHandle;
+	bool bBuildingOccludersDirty = false;
 	float ScanTimer = 0.0f;
 	bool bWarnedMissingMaterial = false;
 	bool bWarnedCustomDepth = false;

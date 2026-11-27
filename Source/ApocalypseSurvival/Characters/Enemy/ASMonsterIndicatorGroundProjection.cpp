@@ -49,14 +49,13 @@ bool FASMonsterIndicatorGroundProjection::FindGround(const AActor& Source, const
 }
 
 bool FASMonsterIndicatorGroundProjection::PositionDecal(AActor& Indicator, UDecalComponent& Decal,
-	const FVector& SampleLocation, const float ProjectionDepth, const float TraceStartHeight,
-	const float TraceDepth, const float SurfaceAllowance)
+	const FVector& SampleLocation, FHitResult& OutGround, const float ProjectionDepth,
+	const float TraceStartHeight, const float TraceDepth, const float SurfaceAllowance)
 {
-	FHitResult Ground;
-	if (!FindGround(Indicator, SampleLocation, Ground, TraceStartHeight, TraceDepth)) return false;
+	if (!FindGround(Indicator, SampleLocation, OutGround, TraceStartHeight, TraceDepth)) return false;
 	// X는 투영 상자의 반 깊이다. 바닥 위의 얕은 상자만 캐릭터 아래에 둔다.
 	Decal.DecalSize.X = FMath::Max(0.1f, ProjectionDepth);
 	const float Allowance = FMath::Clamp(SurfaceAllowance, 0.0f, Decal.DecalSize.X);
-	Decal.SetWorldLocation(Ground.ImpactPoint + FVector::UpVector * Allowance);
+	Decal.SetWorldLocation(OutGround.ImpactPoint + FVector::UpVector * Allowance);
 	return true;
 }

@@ -46,4 +46,16 @@ public:
 	/** 실루엣 대상 메시를 다시 찾는 간격. 외형 메시와 무기는 나중에 붙으므로 주기적으로 다시 찾는다. */
 	UPROPERTY(Config, EditAnywhere, Category = "Silhouette", meta = (ClampMin = "0.05", Units = "s"))
 	float ScanInterval = 0.25f;
+
+	/** 레벨에서 건물 액터 또는 건물 메시 컴포넌트에 붙이는 태그. */
+	UPROPERTY(Config, EditAnywhere, Category = "Indicator Occlusion")
+	FName BuildingOccluderTag;
+
+	/** 가림에 포함할 건물 Blueprint 패키지의 접두사. */
+	UPROPERTY(Config, EditAnywhere, Category = "Indicator Occlusion")
+	TArray<FString> BuildingActorPackagePrefixes;
+
+	/** 레벨에 직접 배치한 건물 메시 패키지의 접두사. */
+	UPROPERTY(Config, EditAnywhere, Category = "Indicator Occlusion")
+	TArray<FString> BuildingMeshPackagePrefixes;
 };
