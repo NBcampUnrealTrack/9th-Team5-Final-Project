@@ -34,6 +34,7 @@ namespace
 	const FName RequiresPasswordKey(TEXT("RequiresPassword"));
 	const FName GameIdKey(TEXT("ASGame"));
 	const FName LobbyOpenKey(TEXT("LobbyOpen"));
+	const FName LobbyPlayerCountKey(TEXT("LobbyPlayerCount"));
 	// Also isolates our lobbies from other projects using the shared test App ID 480.
 	constexpr int32 GameProtocolId = 0x41535001;
 }
@@ -141,7 +142,21 @@ FOnlineSessionSettings UASSessionSubsystem::MakeSessionSettings(const bool bStea
 	Settings.Set(RequiresPasswordKey, bRequiresPassword, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	Settings.Set(GameIdKey, GameProtocolId, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	Settings.Set(LobbyOpenKey, true, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	Settings.Set(LobbyPlayerCountKey, 1, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	return Settings;
+}
+
+int32 UASSessionSubsystem::ReadLobbyPlayerCount(const FOnlineSession& Session)
+{
+	const int32 Capacity = Session.SessionSettings.NumPublicConnections;
+	if (Capacity <= 0) return 0;
+	int32 Count = 0;
+	if (!Session.SessionSettings.Get(LobbyPlayerCountKey, Count))
+	{
+		Count = Capacity - Session.NumOpenPublicConnections;
+	}
+	// A listed listen-server room always includes its host.
+	return FMath::Clamp(Count, 1, Capacity);
 }
 
 void UASSessionSubsystem::ConfigureSearch(FOnlineSessionSearch& Search, const bool bSteam, const int32 MaxResults)
@@ -296,6 +311,8 @@ void UASSessionSubsystem::CreateSession(const int32 PublicConnections, const FSt
 
 	// Independent entropy per host, including when processes start with the same random seed.
 	HostedRoomCode = FString::Printf(TEXT("%06u"), FGuid::NewGuid().A % 1000000u);
+	HostedLobbyPlayerCount = 1;
+	bHostedLobbyOpen = true;
 	const FOnlineSessionSettings SessionSettings = MakeSessionSettings(IsSteamSession(), PublicConnections, RoomName, HostedRoomCode, bUsePassword);
 	HostPassword = bUsePassword ? Password : FString();
 	ReturnToMenuMessage = FText::GetEmpty();
@@ -637,19 +654,36 @@ bool UASSessionSubsystem::HostCurrentLobby()
 
 void UASSessionSubsystem::SetLobbyOpen(const bool bOpen)
 {
-	if (!SessionInterface.IsValid()) return;
+	bHostedLobbyOpen = bOpen;
+	UpdateLobbyAdvertisement();
+}
+
+void UASSessionSubsystem::SetLobbyPlayerCount(int32 PlayerCount)
+{
+	if (HostedRoomCode.IsEmpty() || bCreatingSession || bDestroyingSession || bLeavingRoom) return;
+	PlayerCount = FMath::Clamp(PlayerCount, 1, MaxRoomPlayers);
+	if (HostedLobbyPlayerCount == PlayerCount) return;
+	const int32 PriorCount = HostedLobbyPlayerCount;
+	HostedLobbyPlayerCount = PlayerCount;
+	if (!UpdateLobbyAdvertisement()) HostedLobbyPlayerCount = PriorCount;
+}
+
+bool UASSessionSubsystem::UpdateLobbyAdvertisement()
+{
+	if (!SessionInterface.IsValid() || HostedRoomCode.IsEmpty()) return false;
 	const FOnlineSessionSettings* CurrentSettings = SessionInterface->GetSessionSettings(NAME_GameSession);
-	if (!CurrentSettings) return;
+	if (!CurrentSettings) return false;
 	FOnlineSessionSettings Settings = *CurrentSettings;
-	Settings.bShouldAdvertise = bOpen;
-	Settings.bAllowJoinInProgress = bOpen;
-	Settings.bAllowInvites = bOpen && IsSteamSession();
-	Settings.bAllowJoinViaPresence = bOpen && IsSteamSession();
-	Settings.Set(LobbyOpenKey, bOpen, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
-	if (!SessionInterface->UpdateSession(NAME_GameSession, Settings))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[Session] Failed to update lobby advertisement."));
-	}
+	Settings.bShouldAdvertise = bHostedLobbyOpen;
+	Settings.bAllowJoinInProgress = bHostedLobbyOpen;
+	Settings.bAllowInvites = bHostedLobbyOpen && IsSteamSession();
+	Settings.bAllowJoinViaPresence = Settings.bAllowInvites;
+	Settings.Set(LobbyOpenKey, bHostedLobbyOpen, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	Settings.Set(LobbyPlayerCountKey, FMath::Min(HostedLobbyPlayerCount, Settings.NumPublicConnections),
+		EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	if (SessionInterface->UpdateSession(NAME_GameSession, Settings)) return true;
+	UE_LOG(LogTemp, Warning, TEXT("[Session] Failed to update lobby advertisement."));
+	return false;
 }
 
 void UASSessionSubsystem::SaveMatchCharacter(const FUniqueNetIdRepl& PlayerId, const UASCharacterDefinition* Definition)
@@ -714,7 +748,7 @@ void UASSessionSubsystem::HandleFindSessionsComplete(const bool bWasSuccessful)
 			SearchResult.Session.SessionSettings.Get(RoomCodeKey, Result.RoomCode);
 			Result.MaxPlayers = SearchResult.Session.SessionSettings.NumPublicConnections;
 			SearchResult.Session.SessionSettings.Get(RequiresPasswordKey, Result.bRequiresPassword);
-			Result.CurrentPlayers = Result.MaxPlayers - SearchResult.Session.NumOpenPublicConnections;
+			Result.CurrentPlayers = ReadLobbyPlayerCount(SearchResult.Session);
 			Results.Add(Result);
 		}
 	}

@@ -1,6 +1,7 @@
 #include "Core/UI/ASLoadingScreenSubsystem.h"
 
-#include "Core/UI/SASLoadingScreen.h"
+#include "Core/UI/ASLoadingScreenWidget.h"
+#include "Core/UI/ViewModels/ASLoadingScreenViewModel.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Engine/Engine.h"
@@ -36,14 +37,31 @@ void UASLoadingScreenSubsystem::ShowLoadingScreen(const FSimpleDelegate& OnCance
 {
 	const auto* Flow = GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>();
 	if (!GetWorld() || !Flow || !Flow->IsLoadingLevelMap(GetWorld()->GetOutermost()->GetName())) return;
+	ShowOverlay(Flow->GetStatus(), Flow->GetLocalStage(), {}, OnCancel);
+}
+
+void UASLoadingScreenSubsystem::ShowOverlay(const FASLoadingStatus& Status, EASLoadingMemberStage LocalStage,
+	TConstArrayView<FASLoadingMember> Party, const FSimpleDelegate& OnCancel)
+{
 	if (ViewportScreen.IsValid() || IsRunningDedicatedServer() || IsRunningCommandlet() || !FSlateApplication::IsInitialized()) return;
 	UGameViewportClient* Viewport = GetGameInstance()->GetGameViewportClient();
 	if (!Viewport) return;
-	LoadingViewport = Viewport;
-	if (!ScreenModel) ScreenModel = MakeShared<FASLoadingScreenModel, ESPMode::ThreadSafe>();
-	ViewportScreen = SNew(SASLoadingScreen).Model(ScreenModel).OnCancel(OnCancel)
-		.OnReturnToMenu(FSimpleDelegate::CreateWeakLambda(this, [this]()
+	if (!ScreenClass)
+	{
+		ScreenClass = LoadClass<UASLoadingScreenWidget>(nullptr,
+			TEXT("/Game/ApocalypseSurvival/Core/UI/Loading/WBP_LoadingScreen.WBP_LoadingScreen_C"));
+		if (!ensureMsgf(ScreenClass, TEXT("WBP_LoadingScreen is required for the loading overlay."))) return;
+	}
+	// Own the widget through the game instance and keep its viewport slot across world changes.
+	Widget = CreateWidget<UASLoadingScreenWidget>(GetGameInstance(), ScreenClass);
+	if (!Widget) return;
+	ViewModel = NewObject<UASLoadingScreenViewModel>(Widget);
+	ViewModel->SetActions(OnCancel, FSimpleDelegate::CreateWeakLambda(this, [this]()
 		{ GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()->ReturnToMainMenu(); }));
+	ViewModel->Update(Status, LocalStage, Party);
+	Widget->SetViewModel(ViewModel);
+	LoadingViewport = Viewport;
+	ViewportScreen = Widget->TakeWidget();
 	Viewport->AddViewportWidgetContent(ViewportScreen.ToSharedRef(), 10000);
 	UE_LOG(LogTemp, Log, TEXT("[Loading] Show"));
 }
@@ -59,12 +77,13 @@ void UASLoadingScreenSubsystem::HideLoadingScreen()
 	}
 	ViewportScreen.Reset();
 	LoadingViewport.Reset();
+	Widget = nullptr;
+	ViewModel = nullptr;
 }
 
-void UASLoadingScreenSubsystem::UpdateLoadingStatus(const FASLoadingStatus& Status, bool bBoardingPresentationPending)
+void UASLoadingScreenSubsystem::UpdateLoadingStatus(const FASLoadingStatus& Status, EASLoadingMemberStage LocalStage,
+	bool bBoardingPresentationPending, TConstArrayView<FASLoadingMember> Party)
 {
-	if (!ScreenModel) ScreenModel = MakeShared<FASLoadingScreenModel, ESPMode::ThreadSafe>();
-	ScreenModel->Update(Status);
 	if (bBoardingPresentationPending)
 	{
 		HideLoadingScreen();
@@ -81,7 +100,10 @@ void UASLoadingScreenSubsystem::UpdateLoadingStatus(const FASLoadingStatus& Stat
 	}
 	if (Status.Phase != EASLoadingPhase::Completed && Status.Phase != EASLoadingPhase::Cancelled
 		&& Status.Phase != EASLoadingPhase::Idle)
-		ShowLoadingScreen();
+	{
+		if (ViewModel) ViewModel->Update(Status, LocalStage, Party);
+		else ShowOverlay(Status, LocalStage, Party);
+	}
 	else HideLoadingScreen();
 }
 

@@ -127,6 +127,7 @@ bool IsMultiplayerRules() const;
 protected:
 	// 맵 이동으로 넘어오는 플레이어가 모두 도착할 때까지 매치 시작을 미룬다.
 	virtual bool ReadyToStartMatch_Implementation() override;
+	virtual void HandleSeamlessTravelPlayer(AController*& C) override;
 	virtual void HandleMatchHasStarted() override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;

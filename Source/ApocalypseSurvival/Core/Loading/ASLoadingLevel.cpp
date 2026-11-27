@@ -18,6 +18,7 @@ void AASLoadingLevelGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME(AASLoadingLevelGameState, TravelId);
 	DOREPLIFETIME(AASLoadingLevelGameState, PreparationTimeout);
 	DOREPLIFETIME(AASLoadingLevelGameState, BoardingParty);
+	DOREPLIFETIME(AASLoadingLevelGameState, LoadingParty);
 	DOREPLIFETIME(AASLoadingLevelGameState, bPreparationFailed);
 	DOREPLIFETIME(AASLoadingLevelGameState, FailureMessage);
 }
@@ -48,7 +49,9 @@ void AASLoadingLevelPlayerController::PlayerTick(float DeltaTime)
 	if (LocalTravelId != State->TravelId)
 	{
 		LocalTravelId = State->TravelId;
-		bReportedReady = false;
+		ReportedStage = EASLoadingMemberStage::Entering;
+		ReportedProgress = 0;
+		NextProgressReportAt = 0.0;
 		bReportedFailure = false;
 		StopBoardingPresentation();
 		bBoardingFinished = State->BoardingParty.IsEmpty();
@@ -66,16 +69,24 @@ void AASLoadingLevelPlayerController::PlayerTick(float DeltaTime)
 		StopBoardingPresentation();
 		return;
 	}
-	if (!bBoardingFinished && !TickBoardingPresentation(*State, *Flow)) return;
-	const bool bReady = Flow->IsLoadingLevelPrepared();
-	if (bReady != bReportedReady && !bReportedFailure)
+	const bool bWasBoarding = !bBoardingFinished;
+	if (bWasBoarding) TickBoardingPresentation(*State, *Flow);
+	const EASLoadingMemberStage Stage = Flow->IsLoadingLevelPrepared()
+		? (bWasBoarding ? EASLoadingMemberStage::Boarding : EASLoadingMemberStage::Ready)
+		: Flow->GetLocalStage();
+	const uint8 Progress = Stage == EASLoadingMemberStage::Ready ? FASLoadingMember::ReadyProgress : Flow->GetLocalProgress();
+	const double Now = FPlatformTime::Seconds();
+	const bool bProgressChanged = !State->LoadingParty.IsEmpty() && Progress != ReportedProgress && Now >= NextProgressReportAt;
+	if ((Stage != ReportedStage || bProgressChanged) && !bReportedFailure && PlayerState)
 	{
-		bReportedReady = bReady;
-		ServerReportPreparation(LocalTravelId, bReady, false);
+		ReportedStage = Stage;
+		ReportedProgress = Progress;
+		NextProgressReportAt = Now + 0.25;
+		ServerReportPreparation(LocalTravelId, Stage, Progress, false);
 	}
 }
 
-bool AASLoadingLevelPlayerController::TickBoardingPresentation(const AASLoadingLevelGameState& State, UASLoadingFlowSubsystem& Flow)
+void AASLoadingLevelPlayerController::TickBoardingPresentation(const AASLoadingLevelGameState& State, UASLoadingFlowSubsystem& Flow)
 {
 	const double Now = FPlatformTime::Seconds();
 	constexpr double VisualLoadBudget = 5.0;
@@ -109,15 +120,14 @@ bool AASLoadingLevelPlayerController::TickBoardingPresentation(const AASLoadingL
 		}
 		if (BoardingPlaybackStartedAt != 0.0 && BoardingScene)
 		{
-			if (!BoardingScene->UpdateBoarding(Now - BoardingPlaybackStartedAt)) return false;
+			if (!BoardingScene->UpdateBoarding(Now - BoardingPlaybackStartedAt)) return;
 		}
-		else if (Now - BoardingWaitStartedAt < VisualLoadBudget) return false;
+		else if (Now - BoardingWaitStartedAt < VisualLoadBudget) return;
 	}
 	// Publish the viewport overlay before announcing readiness to a server that can travel immediately.
 	Flow.FinishBoardingPresentation();
 	StopBoardingPresentation();
 	bBoardingFinished = true;
-	return false;
 }
 
 void AASLoadingLevelPlayerController::StopBoardingPresentation()
@@ -141,12 +151,12 @@ void AASLoadingLevelPlayerController::HandlePreparationFailed(FText Error)
 	StopBoardingPresentation();
 	if (bReportedFailure || !LocalTravelId.IsValid()) return;
 	bReportedFailure = true;
-	ServerReportPreparation(LocalTravelId, false, true);
+	ServerReportPreparation(LocalTravelId, EASLoadingMemberStage::Entering, 0, true);
 }
 
-void AASLoadingLevelPlayerController::ServerReportPreparation_Implementation(FGuid TravelId, bool bReady, bool bFailed)
+void AASLoadingLevelPlayerController::ServerReportPreparation_Implementation(FGuid TravelId, EASLoadingMemberStage Stage, uint8 Progress, bool bFailed)
 {
-	if (auto* Mode = GetWorld()->GetAuthGameMode<AASLoadingLevelGameMode>()) Mode->RecordPreparation(this, TravelId, bReady, bFailed);
+	if (auto* Mode = GetWorld()->GetAuthGameMode<AASLoadingLevelGameMode>()) Mode->RecordPreparation(this, TravelId, Stage, Progress, bFailed);
 }
 
 void AASLoadingLevelPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -181,6 +191,7 @@ void AASLoadingLevelGameMode::BeginPlay()
 	State->TravelId = Flow->GetPendingTravelId().IsValid() ? Flow->GetPendingTravelId() : FGuid::NewGuid();
 	State->PreparationTimeout = FMath::Max(1.f, Definition->TimeoutSeconds);
 	State->BoardingParty = Flow->GetPendingBoardingParty();
+	State->LoadingParty = Flow->GetExpectedParty();
 	ExpectedPlayerCount = FMath::Max(1, Flow->GetExpectedPlayers());
 	PreparationStartedAt = FPlatformTime::Seconds();
 	State->ForceNetUpdate();
@@ -208,18 +219,27 @@ void AASLoadingLevelGameMode::PreLogin(const FString& Options, const FString& Ad
 	if (ErrorMessage.IsEmpty()) ErrorMessage = TEXT("Game preparation is already in progress.");
 }
 
-void AASLoadingLevelGameMode::RecordPreparation(AASLoadingLevelPlayerController* Player, FGuid TravelId, bool bReady, bool bFailed)
+void AASLoadingLevelGameMode::RecordPreparation(AASLoadingLevelPlayerController* Player, FGuid TravelId,
+	EASLoadingMemberStage Stage, uint8 Progress, bool bFailed)
 {
-	const auto* State = GetGameState<AASLoadingLevelGameState>();
+	auto* State = GetGameState<AASLoadingLevelGameState>();
 	if (bFinished || !Player || Player->GetWorld() != GetWorld() || !State || State->TravelId != TravelId) return;
 	if (bFailed)
 	{
 		AbortPreparation(NSLOCTEXT("ASLoadingLevel", "ClientFailed", "A player could not prepare the game. Return to the menu and try again."));
 		return;
 	}
-	if (bReady) PreparedPlayers.Add(Player);
+	if (Stage > EASLoadingMemberStage::Ready || !Player->PlayerState) return;
+	if (Stage == EASLoadingMemberStage::Ready) PreparedPlayers.Add(Player);
 	else PreparedPlayers.Remove(Player);
-	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Prepared players: %d / %d"), PreparedPlayers.Num(), ExpectedPlayerCount);
+
+	if (FASLoadingMember* Member = State->LoadingParty.FindByPredicate([Player](const FASLoadingMember& Entry)
+		{ return Entry.PlayerId == Player->PlayerState->GetPlayerId(); }))
+	{
+		Member->SetTravelStage(Stage, Stage == EASLoadingMemberStage::Ready ? FASLoadingMember::ReadyProgress
+			: FMath::Min<uint8>(Progress, FASLoadingMember::ReadyProgress - 1));
+		State->ForceNetUpdate();
+	}
 }
 
 void AASLoadingLevelGameMode::PollPreparation()
