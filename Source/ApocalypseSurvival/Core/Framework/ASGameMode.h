@@ -31,7 +31,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	bool ReturnToLobby();
 	UPROPERTY(EditDefaultsOnly, Category = "Lobby")
-	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto");
+	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/LobbyCamp/PrivateLobby_Camp");
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 		const FString& Options, const FString& Portal = TEXT("")) override;

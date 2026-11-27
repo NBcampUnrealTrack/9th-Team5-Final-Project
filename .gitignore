@@ -146,6 +146,10 @@ Build/*/**
 # Don't ignore icon files in Build
 !Build/**/*.ico
 
+# PSO cache lists that the cook builds into the package (see Tools/PSO/README.md)
+!Build/*/PipelineCaches/
+!Build/*/PipelineCaches/*.spc
+
 # Built data for maps
 *_BuiltData.uasset
 

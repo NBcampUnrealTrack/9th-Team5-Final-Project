@@ -33,9 +33,17 @@ void UASToonLightingSubsystem::Tick(float DeltaTime)
 
 	if (!Collection.IsValid())
 	{
-		Collection = LoadObject<UMaterialParameterCollection>(nullptr, CollectionPath);
+		if (bCollectionLoadFailed)
+		{
+			return;
+		}
+		Collection = LoadObject<UMaterialParameterCollection>(nullptr, CollectionPath, nullptr, LOAD_NoWarn);
 		if (!Collection.IsValid())
 		{
+			// LoadObject 는 동기 로딩이다. 없는 에셋을 매 프레임 다시 읽으면 진행 중인 비동기 로딩을 프레임마다 끊으므로
+			// (MPC 가 쿠킹에 빠진 패키징 빌드에서 확인) 한 번 실패하면 이 월드에서는 더 시도하지 않는다.
+			bCollectionLoadFailed = true;
+			UE_LOG(LogTemp, Warning, TEXT("[ToonLighting] %s not found. Toon lighting update is off for this world."), CollectionPath);
 			return;
 		}
 	}
