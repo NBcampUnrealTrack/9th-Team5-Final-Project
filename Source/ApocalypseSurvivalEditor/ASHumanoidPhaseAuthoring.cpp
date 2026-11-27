@@ -962,6 +962,22 @@ int32 ConfigureHumanoidDistanceTuning(const FString& Base, UASHumanoidBossPatter
 }
 
 
+int32 AuthorHumanoidWallStunMontage(const FString& Base)
+{
+	const FString Path = Base + TEXT("Specials/AM_Giant_WallStun");
+	if (LoadObject<UObject>(nullptr, *Path, nullptr, LOAD_NoWarn))
+	{
+		UE_LOG(LogTemp, Display, TEXT("HUMANOID_WALL_STUN_MONTAGE_EXISTS: %s"), *Path);
+		return 0;
+	}
+	UAnimSequence* Hurt = Sequence(Base, TEXT("1H_Hurt_Light_F_Seq"));
+	if (!Hurt) { UE_LOG(LogTemp, Error, TEXT("Wall stun: 1H_Hurt_Light_F_Seq not found")); return 1; }
+	UAnimMontage* Created = Montage(Path, {Hurt}, false);
+	if (!Created) return 1;
+	UE_LOG(LogTemp, Display, TEXT("HUMANOID_WALL_STUN_MONTAGE_READY: %s (%.2fs)"), *Path, Created->GetPlayLength());
+	return 0;
+}
+
 int32 ConfigureHumanoidCombatTuning(UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns)
 {
 	FASHumanoidBossComboConfig* Approach = nullptr;

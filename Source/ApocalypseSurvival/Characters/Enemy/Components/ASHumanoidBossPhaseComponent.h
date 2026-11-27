@@ -62,6 +62,12 @@ public:
 	/** Basic melee chains without the shared post-attack recovery. */
 	virtual float GetPostAttackRecovery(FGameplayTag PatternId, float DefaultRecovery) const override;
 	void ReportHit(AActor* Player, bool bInvulnerable);
+	/**
+	 * 지정한 시간 동안 다음 패턴을 점프 공격으로 몰아 준다(서버). 돌진 패턴은 제외하고, 점프 공격이 범위나 쿨타임 때문에
+	 * 고를 수 없으면 다른 패턴으로 넘어가 보스가 멈춰 서지 않는다. 다음 패턴이 시작되면 해제된다.
+	 */
+	void QueueLeapFollowUp(float Duration);
+	bool IsLeapFollowUpActive() const;
 	UFUNCTION(BlueprintPure) bool IsTwoHanded() const { return State.Stage == EASHumanoidBossStage::TwoHand; }
 	UFUNCTION(BlueprintPure) EASHumanoidBossStage GetStage() const { return State.Stage; }
 	static EASHumanoidBossStage DesiredStage(float HealthPercent);
@@ -103,6 +109,8 @@ private:
 	float TurnStartYaw = 0, TurnEndYaw = 0, TurnElapsed = 0, TurnDuration = 0;
 	uint8 TurnSavedMode = 0, TurnSavedCustomMode = 0;
 	int32 ConsecutiveBasicAttacks = 0;
+	/** 점프 공격 연계가 유효한 마지막 월드 시간(초). 0이면 꺼짐. */
+	double LeapFollowUpExpire = 0.0;
 	void SetStage(EASHumanoidBossStage Stage, float StartOffset = 0.0f);
 	/** Set when 50 percent was crossed during an attack past its windup; the grip change waits for the next hit or DeferredGripWindow. */
 	bool bDeferredGrip = false, bDeferredGripWaiting = false;

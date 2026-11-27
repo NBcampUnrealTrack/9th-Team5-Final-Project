@@ -39,6 +39,9 @@ int32 ConfigureHumanoidBasicTempo(UASHumanoidBossPatternSet* Patterns);
 
 int32 ConfigureHumanoidLowLeap(const FString& Base, UASHumanoidBossPatternSet* Patterns);
 
+/** 돌진이 벽에 막혔을 때 쓰는 기절 몽타주(AM_Giant_WallStun)를 Hurt 시퀀스로 만든다. 이미 있으면 그대로 둔다. */
+int32 AuthorHumanoidWallStunMontage(const FString& Base);
+
 int32 ConfigureHumanoidDistanceTuning(const FString& Base, UASHumanoidBossPatternSet* Patterns);
 
 int32 PrepareHumanoidMechatitanSkeleton();

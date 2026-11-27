@@ -7,8 +7,10 @@
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
+#include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Data/ASHumanoidBossPatternSet.h"
+#include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
@@ -28,6 +30,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "EngineUtils.h"
 #include "GameFramework/WorldSettings.h"
@@ -200,7 +203,17 @@ bool FASHumanoidBossCombatTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Indicator angle matches damage angle"), Indicator->GetAngleDegrees(), 100.0f);
 		TestEqual(TEXT("Indicator duration matches hit timing"), Indicator->GetDuration(), 0.65f);
 		const UDecalComponent* Decal = Indicator->FindComponentByClass<UDecalComponent>();
-		TestTrue(TEXT("Spider-style decal is visible on the floor"), Decal && Decal->IsVisible());
+		TestTrue(TEXT("The source decal is hidden"), Decal && !Decal->IsVisible());
+		const auto* TelegraphMesh = Indicator->FindComponentByClass<UASMonsterTelegraphMeshComponent>();
+		const UMaterialInterface* Material = TelegraphMesh ? TelegraphMesh->GetMaterial(0) : nullptr;
+		const UMaterial* BaseMaterial = Material ? Material->GetMaterial() : nullptr;
+		TestTrue(TEXT("The danger area uses the final translucency pass"),
+			BaseMaterial && BaseMaterial->TranslucencyPass == MTP_AfterMotionBlur);
+		TestTrue(TEXT("The danger area bypasses the shared VFX depth buffer"),
+			BaseMaterial && BaseMaterial->bDisableDepthTest);
+		const int32 SortPriority = GetDefault<UASMonsterAttackIndicatorSettings>()->OverlaySortPriority;
+		TestTrue(TEXT("The danger area uses the configured translucency sort priority"),
+			TelegraphMesh && TelegraphMesh->TranslucencySortPriority == SortPriority);
 	}
 	const FRotator BasicFacing = Boss->GetActorRotation();
 	const FTransform BasicArea = Indicator->GetActorTransform();

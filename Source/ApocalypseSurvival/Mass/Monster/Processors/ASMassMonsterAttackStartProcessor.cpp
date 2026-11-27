@@ -13,6 +13,10 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Mass/Monster/Testing/ASMassMonsterNavigationBenchmark.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterAttackStartProcessor)
 
 CSV_DEFINE_CATEGORY(MassMonsterAttackTiming, true);
@@ -39,7 +43,7 @@ void UASMassMonsterAttackStartProcessor::ConfigureQueries(const TSharedRef<FMass
 {
 	EntityQuery.AddRequirement<FASMassMonsterAttackTimingFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
@@ -90,6 +94,9 @@ void UASMassMonsterAttackStartProcessor::Execute(FMassEntityManager& EntityManag
 
 	const int32 StartCount = ASMassMonsterAttackTiming::GetStartCount(Eligible, Now, Context.GetDeltaTimeSeconds(),
 		BaselineStartsPerFrame, MaxDeferralSeconds);
+#if !UE_BUILD_SHIPPING
+	FASMassMonsterNavigationBenchmark* Benchmark = StartCount > 0 ? FASMassMonsterNavigationBenchmark::Find(World) : nullptr;
+#endif
 	int32 Started = 0;
 	for (int32 Index = 0; Index < StartCount; ++Index)
 	{
@@ -100,6 +107,14 @@ void UASMassMonsterAttackStartProcessor::Execute(FMassEntityManager& EntityManag
 		if (Targets->ResolveTarget(Timing.Target, Target) && Target.bAlive && Target.bAttackable)
 		{
 			Combat.BeginAttack(Request.StartState, Now, Now + Timing.WindupSeconds);
+			EntityManager.GetFragmentDataChecked<FASMassMonsterTargetFragment>(Request.Entity)
+				.MarkBlockingAttackStarted(Timing.Target);
+#if !UE_BUILD_SHIPPING
+			if (Benchmark)
+			{
+				Benchmark->RecordBarricadeAttackStart(EntityManager, Request.Entity, Target, Combat.AttackStartTimeSeconds);
+			}
+#endif
 			++Started;
 		}
 		Timing.ClearRequest();

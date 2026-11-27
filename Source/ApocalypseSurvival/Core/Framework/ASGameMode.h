@@ -113,6 +113,7 @@ bool IsMultiplayerRules() const;
 	void DebugSkipPhase();
 
 	bool SetDebugDayNightTimerPaused(bool bPaused);
+	bool IsDebugDayNightTimerPaused() const { return bDebugDayNightTimerPaused; }
 	
 	UFUNCTION(Exec)
 	void DebugAddKillCount();

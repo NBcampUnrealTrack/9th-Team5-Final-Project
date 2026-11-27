@@ -40,6 +40,7 @@
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "Net/UnrealNetwork.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
@@ -64,6 +65,7 @@ AASMonsterCharacter::AASMonsterCharacter()
 
     bUseControllerRotationYaw = false;
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+    MovementComponent->GetNavAgentPropertiesRef().SetPreferredNavData(ARecastNavMesh::StaticClass());
     MovementComponent->bOrientRotationToMovement = true;
     MovementComponent->bUseRVOAvoidance = true;
     MovementComponent->AvoidanceConsiderationRadius = 200.0f;

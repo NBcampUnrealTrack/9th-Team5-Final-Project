@@ -8,6 +8,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASSessionSubsystem.h"
@@ -68,10 +69,11 @@ void UASInGameMenuWidget::NativeOnInitialized()
 	};
 	ResumeButton = AddButton(TEXT("ResumeButton"), TEXT("계속하기 (ESC)"));
 	SettingsButton = AddButton(TEXT("SettingsButton"), TEXT("환경설정"));
-#if !UE_BUILD_SHIPPING
-	DeveloperModeButton = AddButton(TEXT("DeveloperModeButton"), TEXT("개발자 모드"));
-	DeveloperModeButton->GetParent()->SetVisibility(ESlateVisibility::Collapsed);
-#endif
+	if (ASDeveloperAccess::IsEnabled())
+	{
+		DeveloperModeButton = AddButton(TEXT("DeveloperModeButton"), TEXT("개발자 모드"));
+		DeveloperModeButton->GetParent()->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	LeaveRoomButton = AddButton(TEXT("LeaveRoomButton"), TEXT("방 나가기"));
 }
 
