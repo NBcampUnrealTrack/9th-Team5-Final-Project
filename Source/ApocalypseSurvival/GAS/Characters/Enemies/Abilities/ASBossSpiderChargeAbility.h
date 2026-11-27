@@ -41,6 +41,8 @@ protected:
 	virtual float GetChargeRecoveryDuration() const;
 	virtual void ApplyLockedFacing();
 	float GetResolvedChargeDistance() const { return ResolvedTravelDistance; }
+	/** 이번 돌진이 출발 검사나 이동 중 벽 검사로 막혔는지. */
+	bool IsChargeBlockedByWall() const { return bBlockedByWall; }
 	void BeginRecovery();
 	virtual void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
 	virtual bool MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End);
