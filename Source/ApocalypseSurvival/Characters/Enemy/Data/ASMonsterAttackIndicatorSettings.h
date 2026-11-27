@@ -7,7 +7,6 @@
 class AASMonsterAttackIndicatorActor;
 class UMaterial;
 class UMaterialInterface;
-class UStaticMesh;
 
 USTRUCT()
 struct FASMonsterTelegraphMaterialPair
@@ -31,10 +30,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Defaults", meta = (AllowAbstract = "false"))
 	TSoftClassPtr<AASMonsterAttackIndicatorActor> DefaultIndicatorClass;
 
-	/** Ground mesh with UV axes aligned to local X and Y. */
-	UPROPERTY(Config, EditAnywhere, Category = "Overlay")
-	TSoftObjectPtr<UStaticMesh> OverlayMesh;
-
 	UPROPERTY(Config, EditAnywhere, Category = "Overlay", meta = (TitleProperty = "SourceMaterial"))
 	TArray<FASMonsterTelegraphMaterialPair> OverlayMaterials;
 
@@ -43,4 +38,8 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Overlay", meta = (ClampMin = "0.0", Units = "cm"))
 	float OverlayGroundOffset;
+
+	/** 기존 맵에서 TelegraphGround 채널과 동일하게 취급할 바닥 Static Mesh 패키지 경로 접두사. */
+	UPROPERTY(Config, EditAnywhere, Category = "Ground Projection")
+	TArray<FString> GroundMeshPackagePrefixes;
 };

@@ -62,6 +62,8 @@ protected:
 	virtual void OnChargeContact(AActor* Target) override;
 	virtual void ApplyChargeDamage(const FASBossSpiderChargeConfig& ChargeConfig, AASMonsterCharacter& Monster) override {}
 	virtual bool MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End) override;
+	virtual bool FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
+		const FVector& End, FHitResult& OutHit) const override;
 	virtual float GetChargeRecoveryDuration() const override;
 	virtual void ApplyLockedFacing() override;
 	virtual FGameplayTag GetChargeMoveCueTag() const override { return Config.MoveCueTag; }

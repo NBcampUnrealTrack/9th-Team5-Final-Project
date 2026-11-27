@@ -43,9 +43,14 @@ protected:
 	float GetResolvedChargeDistance() const { return ResolvedTravelDistance; }
 	/** 이번 돌진이 출발 검사나 이동 중 벽 검사로 막혔는지. */
 	bool IsChargeBlockedByWall() const { return bBlockedByWall; }
+	bool IsBeyondBlockedCharge(const FVector& Point) const;
 	void BeginRecovery();
 	virtual void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
 	virtual bool MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End);
+	bool FindChargeBlocker(const AASMonsterCharacter& Monster, const FVector& Start,
+		const FVector& End, FHitResult& OutHit) const;
+	virtual bool FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
+		const FVector& End, FHitResult& OutHit) const;
     /** CaptureCharge는 CombatComponent가 이번 Pattern 요청에 실어 준 WebBound 타깃을 반환하도록 재정의한다. */
     virtual AActor* ResolveChargeTarget() const;
 
@@ -84,8 +89,6 @@ private:
     bool ResolveTravelDistance(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster,
         AActor& Target);
     bool ApplyInitialBlockerSweep(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
-    bool FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
-        const FVector& End, FHitResult& OutHit) const;
     FVector ProjectChargeLocationToGround(const FVector& CandidateLocation,
         const FASBossSpiderChargeConfig& Config, const AASMonsterCharacter& Monster) const;
     void EmitChargeFootstepDust(const FASBossSpiderChargeConfig& Config,

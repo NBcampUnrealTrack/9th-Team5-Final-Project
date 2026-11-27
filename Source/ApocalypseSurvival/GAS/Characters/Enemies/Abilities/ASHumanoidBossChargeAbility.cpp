@@ -92,35 +92,65 @@ void UASHumanoidBossChargeAbility::OnChargeContact(AActor* Target)
 	BeginRecovery();
 }
 
+bool UASHumanoidBossChargeAbility::FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
+	const FVector& End, FHitResult& OutHit) const
+{
+	const UWorld* World = Monster.GetWorld();
+	const UCapsuleComponent* Capsule = Monster.GetCapsuleComponent();
+	const UCharacterMovementComponent* Movement = Monster.GetCharacterMovement();
+	if (!World || !Capsule || !Movement)
+	{
+		return false;
+	}
+
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GiantChargeWall), false, &Monster);
+	FCollisionObjectQueryParams Geometry;
+	Geometry.AddObjectTypesToQuery(ECC_WorldStatic);
+	Geometry.AddObjectTypesToQuery(ECC_WorldDynamic);
+	const float WallRadius = FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius() * Config.WallContactRadiusScale);
+	const float CapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float StepClearance = Movement->MaxStepHeight + 2.0f;
+	const float HalfHeight = FMath::Max(WallRadius, CapsuleHalfHeight - StepClearance * 0.5f);
+	const FVector Lift = FVector::UpVector * (StepClearance - CapsuleHalfHeight + HalfHeight);
+	TArray<FHitResult> Walls;
+	World->SweepMultiByObjectType(Walls, Start + Lift, End + Lift, FQuat::Identity,
+		Geometry, FCollisionShape::MakeCapsule(WallRadius, HalfHeight), Params);
+	if (const FHitResult* Wall = Walls.FindByPredicate([Movement](const FHitResult& Hit)
+		{
+			const UPrimitiveComponent* Component = Hit.GetComponent();
+			const bool bWalkable = Hit.bStartPenetrating
+				? Hit.ImpactNormal.Z >= Movement->GetWalkableFloorZ() : Movement->IsWalkable(Hit);
+			return Component && !Cast<AASPlayerCharacter>(Hit.GetActor()) && !bWalkable
+				&& Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
+		}))
+	{
+		OutHit = *Wall;
+		return true;
+	}
+	return false;
+}
+
 bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End)
 {
 	if (ContactTarget.IsValid()) return false;
 	const auto& ChargeConfig = Config;
 	const auto* Capsule = Monster.GetCapsuleComponent();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GiantChargeContact), false, &Monster);
+	FHitResult Wall;
+	const bool bStopsAtWall = FindChargeBlocker(Monster, Start, End, Wall);
+	const FVector WallStop = FMath::Lerp(Start, End, Wall.Time);
+	const FVector Direction = (End - Start).GetSafeNormal2D();
 	TArray<FHitResult> Hits;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GiantChargeContact), false, &Monster);
-	TArray<FHitResult> Walls;
-	FCollisionObjectQueryParams Geometry;
-	Geometry.AddObjectTypesToQuery(ECC_WorldStatic);
-	Geometry.AddObjectTypesToQuery(ECC_WorldDynamic);
-	const auto Body = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
-	const float WallRadius = FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius() * Config.WallContactRadiusScale);
-	const auto WallBody = FCollisionShape::MakeCapsule(WallRadius, FMath::Max(WallRadius, Capsule->GetScaledCapsuleHalfHeight()));
-	GetWorld()->SweepMultiByObjectType(Walls, Start, End, FQuat::Identity, Geometry, WallBody, Params);
-	Walls.Sort([](const FHitResult& A, const FHitResult& B) { return A.Time < B.Time; });
-	const FHitResult* Wall = Walls.FindByPredicate([](const FHitResult& Hit)
-	{
-		const auto* Component = Hit.GetComponent();
-		return Component && !Cast<AASPlayerCharacter>(Hit.GetActor()) && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
-	});
 	GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity,
 		FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects), FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), Params);
 	Hits.Sort([](const FHitResult& A, const FHitResult& B) { return A.Time < B.Time; });
 	for (const auto& Hit : Hits)
 	{
-		if (Wall && Hit.Time >= Wall->Time) break;
+		if (bStopsAtWall && Hit.Time >= Wall.Time) break;
 		auto* Player = Cast<AASPlayerCharacter>(Hit.GetActor());
 		if (!Player || Hit.GetComponent() != Player->GetCapsuleComponent()
+			|| IsBeyondBlockedCharge(Player->GetActorLocation())
+			|| (bStopsAtWall && FVector::DotProduct(Player->GetActorLocation() - WallStop, Direction) > 0.0)
 			|| !UASCombatTargetSubsystem::IsValidActorTarget(Player, &Monster, true)) continue;
 		auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 		if (!ASC || ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead) || ASC->HasMatchingGameplayTag(ASGameplayTags::State_Downed)) continue;
@@ -147,14 +177,12 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 		OnChargeContact(Player);
 		return false;
 	}
-	if (Wall)
+	if (bStopsAtWall)
 	{
-		Monster.SetActorLocation(Wall->Location, false, nullptr, ETeleportType::TeleportPhysics);
+		Monster.SetActorLocation(WallStop, false, nullptr, ETeleportType::TeleportPhysics);
 		bHitWall = true;
 		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 이동 중 벽 충돌: Boss=%s Wall=%s Location=%s"), *Monster.GetName(),
-			*GetNameSafe(Wall->GetComponent()), *Wall->Location.ToString());
-		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 벽 충돌 거리: 충돌점까지 %.1fcm, 캡슐 반경 %.1f, 적용 반경 %.1f"),
-			FVector::Dist2D(Wall->Location, Wall->ImpactPoint), Capsule->GetScaledCapsuleRadius(), WallRadius);
+			*GetNameSafe(Wall.GetComponent()), *WallStop.ToString());
 		BeginRecovery();
 		return false;
 	}

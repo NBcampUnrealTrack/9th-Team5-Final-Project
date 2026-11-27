@@ -90,9 +90,14 @@ private:
 	void TickCharge();
 	void SpawnChargeIndicator();
 	void DestroyChargeIndicator();
+	void SetWallDamageLimit(const FHitResult& WallHit, float DistanceBeforeWall);
 
+	FVector ChargeStartLocation = FVector::ZeroVector;
 	float ChargeElapsedTime = 0.0f;
+	float ChargeSpeed = 0.0f;
 	float ResolvedChargeDistance = 0.0f;
+	TOptional<float> WallDamageLimit;
+	TSet<uint64> HitMassTargets;
 	TWeakObjectPtr<AASMonsterAttackIndicatorActor> ActiveIndicator;
 	FTimerHandle WindupTimerHandle;
 	FTimerHandle ChargeTimerHandle;
