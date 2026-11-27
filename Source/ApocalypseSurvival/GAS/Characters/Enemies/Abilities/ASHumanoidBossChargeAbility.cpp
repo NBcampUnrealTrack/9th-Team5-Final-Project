@@ -25,7 +25,8 @@ bool FASHumanoidBossChargeConfig::IsValid() const
 		&& FMath::IsFinite(UppercutPlayRate) && UppercutPlayRate > 0 && FMath::IsFinite(UppercutHitFraction) && UppercutHitFraction > 0 && UppercutHitFraction < 1
 		&& FMath::IsFinite(UppercutRadius) && UppercutRadius > 0 && FMath::IsFinite(UppercutAngle) && UppercutAngle > 0 && UppercutAngle <= 360
 		&& FMath::IsFinite(UppercutDamage) && UppercutDamage >= 0 && FMath::IsFinite(GroggyDuration) && GroggyDuration >= 0 && FMath::IsFinite(UppercutLaunchSpeed) && UppercutLaunchSpeed >= 0
-		&& FMath::IsFinite(MissRecoveryTime) && MissRecoveryTime >= 0;
+		&& FMath::IsFinite(MissRecoveryTime) && MissRecoveryTime >= 0 && FMath::IsFinite(WallStunDuration) && WallStunDuration >= 0
+		&& FMath::IsFinite(WallContactRadiusScale) && WallContactRadiusScale >= 0.1f && WallContactRadiusScale <= 1.0f;
 }
 
 bool UASHumanoidBossChargeAbility::LoadConfig()
@@ -58,7 +59,7 @@ void UASHumanoidBossChargeAbility::ActivateAbility(FGameplayAbilitySpecHandle Ha
 	FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* Event)
 {
 	SetCurrentActorInfo(Handle, ActorInfo);
-	bUppercutStarted = false; ContactTarget.Reset(); RequestedTarget.Reset();
+	bUppercutStarted = false; bHitWall = false; ContactTarget.Reset(); RequestedTarget.Reset();
 	if (!HasSkillAuthority() || !LoadConfig()) { EndAbility(Handle, ActorInfo, ActivationInfo, true, true); return; }
 	auto* Monster = CastChecked<AASMonsterCharacter>(GetOwnerCharacter());
 	RequestedTarget = Monster->GetCombatComponent()->GetRequestedPatternTarget();
@@ -101,7 +102,9 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 	Geometry.AddObjectTypesToQuery(ECC_WorldStatic);
 	Geometry.AddObjectTypesToQuery(ECC_WorldDynamic);
 	const auto Body = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
-	GetWorld()->SweepMultiByObjectType(Walls, Start, End, FQuat::Identity, Geometry, Body, Params);
+	const float WallRadius = FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius() * Config.WallContactRadiusScale);
+	const auto WallBody = FCollisionShape::MakeCapsule(WallRadius, FMath::Max(WallRadius, Capsule->GetScaledCapsuleHalfHeight()));
+	GetWorld()->SweepMultiByObjectType(Walls, Start, End, FQuat::Identity, Geometry, WallBody, Params);
 	Walls.Sort([](const FHitResult& A, const FHitResult& B) { return A.Time < B.Time; });
 	const FHitResult* Wall = Walls.FindByPredicate([](const FHitResult& Hit)
 	{
@@ -145,6 +148,11 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 	if (Wall)
 	{
 		Monster.SetActorLocation(Wall->Location, false, nullptr, ETeleportType::TeleportPhysics);
+		bHitWall = true;
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 이동 중 벽 충돌: Boss=%s Wall=%s Location=%s"), *Monster.GetName(),
+			*GetNameSafe(Wall->GetComponent()), *Wall->Location.ToString());
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 벽 충돌 거리: 충돌점까지 %.1fcm, 캡슐 반경 %.1f, 적용 반경 %.1f"),
+			FVector::Dist2D(Wall->Location, Wall->ImpactPoint), Capsule->GetScaledCapsuleRadius(), WallRadius);
 		BeginRecovery();
 		return false;
 	}
@@ -162,6 +170,7 @@ void UASHumanoidBossChargeAbility::ApplyLockedFacing()
 float UASHumanoidBossChargeAbility::GetChargeRecoveryDuration() const
 {
 	if (bUppercutStarted) return Config.UppercutMontage->GetPlayLength() / Config.UppercutPlayRate * (1 - Config.UppercutHitFraction * (1 - WindupScale)) + 0.05f;
+	if ((bHitWall || IsChargeBlockedByWall()) && Config.WallStunDuration > 0) return Config.WallStunDuration;
 	return Config.MissRecoveryMontage ? Config.MissRecoveryMontage->GetPlayLength() + 0.05f : Config.MissRecoveryTime;
 }
 
@@ -170,7 +179,8 @@ void UASHumanoidBossChargeAbility::StartRecoveryPresentation()
 	StopPresentationMontage();
 	if (!ContactTarget.IsValid())
 	{
-		if (Config.MissRecoveryMontage) PlayPresentationMontage(Config.MissRecoveryMontage);
+		UAnimMontage* Montage = (bHitWall || IsChargeBlockedByWall()) && Config.WallStunDuration > 0 && Config.WallStunMontage ? Config.WallStunMontage.Get() : Config.MissRecoveryMontage.Get();
+		if (Montage) PlayPresentationMontage(Montage);
 		return;
 	}
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
