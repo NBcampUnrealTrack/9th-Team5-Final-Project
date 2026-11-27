@@ -15,8 +15,8 @@ class APOCALYPSESURVIVAL_API UASSkillUpgradeCardViewModel : public UMVVMViewMode
 	GENERATED_BODY()
 
 public:
-	//DT 행 내용으로 카드를 채우고 보이게 함
-	void SetFromRow(const FASSkillUpgradeRow& Row);
+	//DT 행 내용으로 카드를 채우고 보이게 함. InStatText = 강화 전후 수치 ("50 + 추가 공격력의 15%\n→ ...")
+	void SetFromRow(const FASSkillUpgradeRow& Row, const FText& InStatText = FText::GetEmpty());
 
 	//카드를 비우고 숨김
 	void Clear();
@@ -38,10 +38,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
 	UTexture2D* GetIcon() const { return Icon; }
 
+	//강화 전후 수치 (수치 강화가 없으면 비어 있음)
+	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
+	FText GetStatText() const { return StatText; }
+
 private:
 	void SetCardVisibility(ESlateVisibility NewValue);
 	void SetTexts(const FText& NewName, const FText& NewDesc);
 	void SetIcon(UTexture2D* NewIcon);
+	void SetStatText(const FText& NewStatText);
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
 	ESlateVisibility CardVisibility = ESlateVisibility::Collapsed;
@@ -57,4 +62,7 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UTexture2D> Icon = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
+	FText StatText;
 };

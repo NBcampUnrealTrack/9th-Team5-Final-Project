@@ -7,6 +7,7 @@
 #include "ASSkillUpgradeViewModel.generated.h"
 
 class APlayerController;
+class UTexture2D;
 class UASSkillUpgradeCardViewModel;
 class UASSkillUpgradeComponent;
 
@@ -31,6 +32,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HUD|Skill Upgrade")
 	void Deinitialize();
 
+	//표시 값을 지금 상태로 다시 계산 (패널을 열 때 공격력 변화 반영)
+	UFUNCTION(BlueprintCallable, Category = "HUD|Skill Upgrade")
+	void RefreshPreview() { Refresh(); }
+
 	//카드 선택 (0, 1, 2). 서버 검증은 컴포넌트가 함
 	UFUNCTION(BlueprintCallable, Category = "HUD|Skill Upgrade")
 	void ChooseCard(int32 CardIndex);
@@ -48,13 +53,25 @@ public:
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
 	ESlateVisibility GetPanelVisibility() const { return PanelVisibility; }
 
-	//"강화 가능 (2)"
+	//"Q 강화 가능 (2)"
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
 	FText GetPendingCountText() const { return PendingCountText; }
 
 	//"Q · 스프레드 오브 강화"
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
 	FText GetTitleText() const { return TitleText; }
+
+	//강화할 스킬의 슬롯 키 "Q"
+	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
+	FText GetSlotKeyText() const { return SlotKeyText; }
+
+	//강화할 스킬 이름 "스프레드 오브"
+	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
+	FText GetSkillNameText() const { return SkillNameText; }
+
+	//강화할 스킬 아이콘 (SkillData의 Icon)
+	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
+	UTexture2D* GetSkillIcon() const { return SkillIcon; }
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
 	UASSkillUpgradeCardViewModel* GetCard0() const { return Card0; }
@@ -95,6 +112,15 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
 	FText TitleText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
+	FText SlotKeyText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
+	FText SkillNameText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UTexture2D> SkillIcon = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASSkillUpgradeCardViewModel> Card0 = nullptr;

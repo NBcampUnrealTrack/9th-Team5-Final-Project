@@ -67,6 +67,13 @@ public:
 	//DT 행 복사본에 수치 강화를 적용 (FASSkillStatsRow 에 있는 칸만). 하나라도 바뀌면 true
 	bool ApplyStatModifiers(const UASSkillData* SkillData, FASSkillStatsRow& InOutStats) const;
 
+	//UI 미리보기. OutBefore = 지금 수치, OutAfter = ExtraUpgrade 까지 고른 뒤 수치 (DT 행이 없으면 false)
+	bool PreviewStatModifiers(const UASSkillData* SkillData, const FASSkillUpgradeRow& ExtraUpgrade,
+		FASSkillStatsRow& OutBefore, FASSkillStatsRow& OutAfter) const;
+
+	//UI 미리보기. 이 슬롯 스킬의 지금 공격력과 모듈 보너스 비율 (BaseDamage 에 곱해짐). 스킬이나 공격력 속성을 못 찾으면 false
+	bool GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower, float& OutBaseDamageBonus) const;
+
 	//DT 에 없는 스킬 전용 값에 강화 적용 (강화가 없으면 BaseValue 그대로)
 	UFUNCTION(BlueprintPure, Category = "SkillUpgrade")
 	float GetModifiedValue(const UASSkillData* SkillData, FName StatName, float BaseValue) const;

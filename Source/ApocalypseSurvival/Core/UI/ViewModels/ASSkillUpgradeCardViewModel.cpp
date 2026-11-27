@@ -3,10 +3,11 @@
 #include "Engine/Texture2D.h"
 #include "Skills/Data/ASSkillUpgradeTypes.h"
 
-void UASSkillUpgradeCardViewModel::SetFromRow(const FASSkillUpgradeRow& Row)
+void UASSkillUpgradeCardViewModel::SetFromRow(const FASSkillUpgradeRow& Row, const FText& InStatText)
 {
 	SetTexts(Row.DisplayName, Row.Description);
 	SetIcon(Row.Icon);
+	SetStatText(InStatText);
 	SetCardVisibility(ESlateVisibility::SelfHitTestInvisible);
 }
 
@@ -15,6 +16,7 @@ void UASSkillUpgradeCardViewModel::Clear()
 	SetCardVisibility(ESlateVisibility::Collapsed);
 	SetTexts(FText::GetEmpty(), FText::GetEmpty());
 	SetIcon(nullptr);
+	SetStatText(FText::GetEmpty());
 }
 
 void UASSkillUpgradeCardViewModel::SetCardVisibility(ESlateVisibility NewValue)
@@ -52,5 +54,13 @@ void UASSkillUpgradeCardViewModel::SetIcon(UTexture2D* NewIcon)
 	if (Icon != NewIcon)
 	{
 		UE_MVVM_SET_PROPERTY_VALUE(Icon, NewIcon);
+	}
+}
+
+void UASSkillUpgradeCardViewModel::SetStatText(const FText& NewStatText)
+{
+	if (!StatText.EqualTo(NewStatText))
+	{
+		UE_MVVM_SET_PROPERTY_VALUE(StatText, NewStatText);
 	}
 }

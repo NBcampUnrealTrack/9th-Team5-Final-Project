@@ -71,11 +71,12 @@ private:
 	UPROPERTY(Config)
 	TSoftClassPtr<class UASSkillUpgradePanelWidget> PanelWidgetClass;
 
+	//토글이 패널(배경 딤 포함)보다 위에 있어야 패널이 열린 상태에서도 밝게 보이고 클릭된다
 	UPROPERTY(Config)
 	int32 ToggleZOrder = 10;
 
 	UPROPERTY(Config)
-	int32 PanelZOrder = 11;
+	int32 PanelZOrder = 9;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASSkillUpgradeViewModel> ViewModel = nullptr;

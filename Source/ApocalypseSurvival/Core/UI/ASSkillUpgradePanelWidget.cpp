@@ -78,6 +78,9 @@ void UASSkillUpgradePanelWidget::SubscribeViewModel()
 
 	using FFields = UASSkillUpgradeViewModel::FFieldNotificationClassDescriptor;
 	ViewModel->AddFieldValueChangedDelegate(FFields::TitleText, Changed);
+	ViewModel->AddFieldValueChangedDelegate(FFields::SlotKeyText, Changed);
+	ViewModel->AddFieldValueChangedDelegate(FFields::SkillNameText, Changed);
+	ViewModel->AddFieldValueChangedDelegate(FFields::SkillIcon, Changed);
 
 	UASSkillUpgradeCardViewModel* Cards[CardCount];
 	ASSkillUpgradePanelWidgetPrivate::GetCards(ViewModel, Cards);
@@ -88,6 +91,9 @@ void UASSkillUpgradePanelWidget::SubscribeViewModel()
 		{
 			Card->AddFieldValueChangedDelegate(FCardFields::CardVisibility, Changed);
 			Card->AddFieldValueChangedDelegate(FCardFields::CardText, Changed);
+			Card->AddFieldValueChangedDelegate(FCardFields::NameText, Changed);
+			Card->AddFieldValueChangedDelegate(FCardFields::DescText, Changed);
+			Card->AddFieldValueChangedDelegate(FCardFields::StatText, Changed);
 			Card->AddFieldValueChangedDelegate(FCardFields::Icon, Changed);
 		}
 	}
@@ -122,6 +128,9 @@ void UASSkillUpgradePanelWidget::RefreshView()
 	UTextBlock* const Texts[CardCount] = { SkillUpgrade_Text1, SkillUpgrade_Text2, SkillUpgrade_Text3 };
 	UWidget* const Boxes[CardCount] = { CardBox1, CardBox2, CardBox3 };
 	UImage* const Icons[CardCount] = { CardIcon1, CardIcon2, CardIcon3 };
+	UTextBlock* const Names[CardCount] = { CardName1, CardName2, CardName3 };
+	UTextBlock* const Descs[CardCount] = { CardDesc1, CardDesc2, CardDesc3 };
+	UTextBlock* const Stats[CardCount] = { CardStat1, CardStat2, CardStat3 };
 
 	for (int32 Index = 0; Index < CardCount; ++Index)
 	{
@@ -149,6 +158,23 @@ void UASSkillUpgradePanelWidget::RefreshView()
 			Texts[Index]->SetText(Card ? Card->GetCardText() : FText::GetEmpty());
 		}
 
+		if (Names[Index])
+		{
+			Names[Index]->SetText(Card ? Card->GetNameText() : FText::GetEmpty());
+		}
+
+		if (Descs[Index])
+		{
+			Descs[Index]->SetText(Card ? Card->GetDescText() : FText::GetEmpty());
+		}
+
+		if (UTextBlock* StatText = Stats[Index])
+		{
+			const FText Text = Card ? Card->GetStatText() : FText::GetEmpty();
+			StatText->SetText(Text);
+			StatText->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		}
+
 		if (UImage* Icon = Icons[Index])
 		{
 			UTexture2D* Texture = Card ? Card->GetIcon() : nullptr;
@@ -163,6 +189,26 @@ void UASSkillUpgradePanelWidget::RefreshView()
 	if (TitleText)
 	{
 		TitleText->SetText(ViewModel ? ViewModel->GetTitleText() : FText::GetEmpty());
+	}
+
+	if (SlotKeyText)
+	{
+		SlotKeyText->SetText(ViewModel ? ViewModel->GetSlotKeyText() : FText::GetEmpty());
+	}
+
+	if (SkillNameText)
+	{
+		SkillNameText->SetText(ViewModel ? ViewModel->GetSkillNameText() : FText::GetEmpty());
+	}
+
+	if (SkillIcon)
+	{
+		UTexture2D* Texture = ViewModel ? ViewModel->GetSkillIcon() : nullptr;
+		if (Texture)
+		{
+			SkillIcon->SetBrushFromTexture(Texture);
+		}
+		SkillIcon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 

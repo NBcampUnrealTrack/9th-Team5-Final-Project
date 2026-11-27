@@ -165,6 +165,9 @@ void UASSkillUpgradeUISubsystem::OpenPanel()
 		return;
 	}
 
+	//열 때마다 지금 공격력으로 미리보기 수치를 다시 계산
+	ViewModel->RefreshPreview();
+
 	if (UClass* Class = PanelWidgetClass.LoadSynchronous())
 	{
 		//같은 이름이면 UI 매니저가 기존 것을 돌려주므로 중복 생성 없음

@@ -73,6 +73,9 @@ public:
 
 	UASSkillData* GetSkillData() const { return SkillData; }
 
+	//데미지 계산에 쓰는 공격력 속성 (강화 UI 미리보기에서 사용)
+	const FGameplayAttribute& GetAttackPowerAttribute() const { return AttackPowerAttribute; }
+
 	/** Allows other cursor-targeted abilities to share this character's configured indicator visuals. */
 	TSubclassOf<AASSkillRangeIndicatorActor> GetRangeIndicatorClass() const { return RangeIndicatorClass; }
 

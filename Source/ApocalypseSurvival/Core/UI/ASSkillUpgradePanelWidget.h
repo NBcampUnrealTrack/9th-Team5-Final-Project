@@ -45,7 +45,37 @@ protected:
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
 	TObjectPtr<UButton> SkillUpgrade_Button3;
 
-	//카드 이름 + 설명 (Card.CardText)
+	//카드 이름 (Card.NameText) - 이름과 설명을 따로 꾸밀 때
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardName1;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardName2;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardName3;
+
+	//카드 설명 (Card.DescText)
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardDesc1;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardDesc2;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardDesc3;
+
+	//강화 전후 수치 (Card.StatText). 수치 강화가 없는 카드는 자동으로 숨김
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardStat1;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardStat2;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CardStat3;
+
+	//카드 이름 + 설명을 한 줄로 (Card.CardText) - 텍스트 하나로 보여 줄 때
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SkillUpgrade_Text1;
 
@@ -78,6 +108,16 @@ protected:
 	//"Q · 스프레드 오브 강화" (ViewModel.TitleText)
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TitleText;
+
+	//헤더를 따로 꾸밀 때: 스킬 아이콘 / "Q" / "스프레드 오브"
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UImage> SkillIcon;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SlotKeyText;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SkillNameText;
 
 private:
 	UFUNCTION()
