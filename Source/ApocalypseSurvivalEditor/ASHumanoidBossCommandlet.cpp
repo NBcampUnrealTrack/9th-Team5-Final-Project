@@ -54,6 +54,7 @@ int32 UASHumanoidBossCommandlet::Main(const FString& Params)
 {
 	const FString Base(TEXT("/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/"));
 	if (FParse::Param(*Params, TEXT("WallStunMontage"))) return AuthorHumanoidWallStunMontage(Base);
+	if (FParse::Param(*Params, TEXT("DeathMontage"))) return ApplyHumanoidDeathMontage(Base);
 	if (FParse::Param(*Params, TEXT("MechatitanFingerAnimation"))) return RestoreHumanoidMechatitanFingerAnimation();
 	if (FParse::Param(*Params, TEXT("MechatitanSkeleton"))) return PrepareHumanoidMechatitanSkeleton();
 	if (FParse::Param(*Params, TEXT("MechatitanRetarget"))) return ApplyHumanoidMechatitanRetarget(Base);

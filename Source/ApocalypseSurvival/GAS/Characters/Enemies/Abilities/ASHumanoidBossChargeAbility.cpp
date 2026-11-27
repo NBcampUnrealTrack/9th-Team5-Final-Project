@@ -44,6 +44,8 @@ bool UASHumanoidBossChargeAbility::LoadConfig()
 			const auto* Phase = Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>();
 			if (!Phase || !Phase->AllowsPattern(Entry)) return false;
 			Config = *Value; Config.HitPadding = 0; WindupScale = Phase->GetAttackWindupScale(); Config.WindupTime *= WindupScale;
+				// 가드 뒤 연계 돌진은 선딜만 줄인다(어퍼컷 타이밍 등 나머지는 그대로).
+				Config.WindupTime *= Phase->GetChargeFollowUpWindupScale();
 			if (const TArray<float> HitTimes = UASHumanoidBossPatternAbility::GetMontageHitTimes(Config.UppercutMontage); HitTimes.Num() > 0)
 			{
 				const float Fraction = HitTimes[0] / Config.UppercutMontage->GetPlayLength();

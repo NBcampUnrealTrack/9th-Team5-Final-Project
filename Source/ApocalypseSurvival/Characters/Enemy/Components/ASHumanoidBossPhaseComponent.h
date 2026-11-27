@@ -68,6 +68,14 @@ public:
 	 */
 	void QueueLeapFollowUp(float Duration);
 	bool IsLeapFollowUpActive() const;
+	/**
+	 * 지정한 시간 동안 다음 패턴을 돌진으로 몰아 주고, 그 돌진의 선딜을 WindupScale배로 줄인다(서버). 돌진을 고를 수 없으면
+	 * 다른 패턴으로 넘어가며, 다음 패턴이 시작되면 해제된다.
+	 */
+	void QueueChargeFollowUp(float Duration, float WindupScale);
+	bool IsChargeFollowUpActive() const;
+	/** 돌진 연계가 유효하면 그 선딜 배율, 아니면 1. */
+	float GetChargeFollowUpWindupScale() const { return IsChargeFollowUpActive() ? ChargeFollowUpWindupScale : 1.0f; }
 	UFUNCTION(BlueprintPure) bool IsTwoHanded() const { return State.Stage == EASHumanoidBossStage::TwoHand; }
 	UFUNCTION(BlueprintPure) EASHumanoidBossStage GetStage() const { return State.Stage; }
 	static EASHumanoidBossStage DesiredStage(float HealthPercent);
@@ -87,6 +95,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.01")) float RunSpeedMultiplier = 3.6f;
 	float GetStageSpeedMultiplier(EASHumanoidBossStage Stage) const;
 	UPROPERTY(EditAnywhere, Category="Phase") TObjectPtr<UAnimMontage> TransitionMontage;
+	/** 보스가 쓰러질 때 재생하는 사망 몽타주. 비어 있으면 아무것도 하지 않는다. 마지막 자세를 유지하려면 몽타주의 Enable Auto Blend Out을 끄고, 몬스터 정의의 Death Despawn Delay를 몽타주 길이보다 길게 둔다. */
+	UPROPERTY(EditAnywhere, Category="Phase|Death") TObjectPtr<UAnimMontage> DeathMontage;
 	/** After an attack that crossed 50 percent, the boss only chases this long waiting for another hit before changing grips without the hurt reaction. */
 	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0")) float DeferredGripWindow = 2.0f;
 	/** Transition montage position where the hurt clip ends and the grip change begins. */
@@ -101,6 +111,9 @@ private:
 	friend class FASHumanoidBossLeapTest;
 	friend class FASHumanoidBossBasicTempoTest;
 	UFUNCTION(NetMulticast, Unreliable) void MulticastDebugMessage(const FString& Message, bool bHit);
+	UFUNCTION(NetMulticast, Reliable) void MulticastPlayDeath(UAnimMontage* Montage);
+	void HandleMonsterDied();
+	FDelegateHandle DeathDelegate;
 	UFUNCTION(NetMulticast, Reliable) void MulticastRecoveryTurn(UAnimMontage* Montage, float PlayRate);
 	void BeginRecoveryTurn(AActor* Target);
 	void StopRecoveryTurn();
@@ -111,6 +124,9 @@ private:
 	int32 ConsecutiveBasicAttacks = 0;
 	/** 점프 공격 연계가 유효한 마지막 월드 시간(초). 0이면 꺼짐. */
 	double LeapFollowUpExpire = 0.0;
+	/** 돌진 연계가 유효한 마지막 월드 시간(초)과 그 돌진의 선딜 배율. */
+	double ChargeFollowUpExpire = 0.0;
+	float ChargeFollowUpWindupScale = 1.0f;
 	void SetStage(EASHumanoidBossStage Stage, float StartOffset = 0.0f);
 	/** Set when 50 percent was crossed during an attack past its windup; the grip change waits for the next hit or DeferredGripWindow. */
 	bool bDeferredGrip = false, bDeferredGripWaiting = false;
