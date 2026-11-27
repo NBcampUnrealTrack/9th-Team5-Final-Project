@@ -544,7 +544,8 @@ void UASSessionSubsystem::CancelJoin()
 
 void UASSessionSubsystem::HandleJoinTimeout()
 {
-	if (bJoiningSession || !PendingRoomCode.IsEmpty()) ReturnToMenuWithError(FText::FromString(TEXT("30초 안에 서버에 연결하지 못했습니다. 다시 검색하여 참가해 주세요.")));
+	if (bJoiningSession || !PendingRoomCode.IsEmpty())
+		BeginLeavingRoom(FText::FromString(TEXT("30초 안에 서버에 연결하지 못했습니다. 다시 검색하여 참가해 주세요.")), true);
 }
 
 void UASSessionSubsystem::HandleDestroyTimeout()
@@ -567,11 +568,18 @@ void UASSessionSubsystem::BeginLeavingRoom(const FText& Message, bool bToPrivate
 	if (auto* Flow = GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()) Flow->CancelLoading();
 	const bool bWasJoining = bJoiningSession;
 	StopJoinAttempt();
+	if ((bWasJoining || bToPrivateLobby) && GEngine)
+	{
+		// Drop any queued join or default-map travel before waiting for session cleanup.
+		GEngine->SetClientTravel(GetWorld(), TEXT(""), TRAVEL_Absolute);
+	}
 	if (bWasJoining && GEngine)
 	{
-		GEngine->CancelPending(GetWorld());
-		// ClientTravel may still be queued and have no PendingNetGame to cancel yet.
-		GEngine->SetClientTravel(GetWorld(), TEXT(""), TRAVEL_Absolute);
+		// The engine looks up the pending driver while dispatching a network failure.
+		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (UWorld* World = GetWorld(); bLeavingRoom && World && GEngine) GEngine->CancelPending(World);
+		}));
 	}
 	if (SessionInterface.IsValid())
 	{
@@ -851,6 +859,12 @@ bool UASSessionSubsystem::ShouldEndHostSessionForNetworkFailure(const ENetworkFa
 
 void UASSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& Error)
 {
+	if (!World && NetDriver && GEngine)
+	{
+		// A connection can fail before the net driver has a destination world.
+		const FWorldContext* Context = GEngine->GetWorldContextFromPendingNetGameNetDriver(NetDriver);
+		if (Context && Context->OwningGameInstance == GetGameInstance()) World = Context->World();
+	}
 	if (!World || World->GetGameInstance() != GetGameInstance()) return;
 	if (NetDriver && NetDriver != World->GetNetDriver() && NetDriver->NetDriverName != FName(TEXT("PendingNetDriver"))
 		&& NetDriver->NetDriverName != FName(TEXT("GameNetDriver"))) return;
@@ -862,6 +876,11 @@ void UASSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDri
 void UASSessionSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& Error)
 {
 	if (!World || World->GetGameInstance() != GetGameInstance()) return;
+	if (ShouldRecoverToPrivateLobby(*World))
+	{
+		HandleConnectionFailure(World, Error);
+		return;
+	}
 	UE_LOG(LogTemp, Warning, TEXT("[Session] Travel failed: %s"), *Error);
 	ReturnToMenuWithError(FText::FromString(TEXT("맵 이동에 실패하여 메인메뉴로 돌아왔습니다. 다시 방을 생성하거나 참가해 주세요.")));
 }
@@ -904,6 +923,14 @@ void UASSessionSubsystem::HandleConnectionFailure(UWorld* World, const FString& 
 			? TEXT("이미 시작한 방에는 참가할 수 없습니다. 다른 방을 선택해 주세요.")
 			: World->GetNetMode() == NM_ListenServer ? TEXT("서버 오류로 방을 종료했습니다. 다시 방을 생성해 주세요.")
 			: TEXT("서버와 연결이 종료되었습니다. 방장이 나갔거나 연결이 끊겼습니다."));
-	BeginLeavingRoom(Message, !bWasJoining && World->GetNetMode() == NM_Client);
+	BeginLeavingRoom(Message, ShouldRecoverToPrivateLobby(*World));
 	if (bWasJoining) OnSessionJoined.Broadcast(false, Error);
+}
+
+bool UASSessionSubsystem::ShouldRecoverToPrivateLobby(const UWorld& World) const
+{
+	const ENetMode NetMode = World.GetNetMode();
+	// A failed client travel can already have fallen back to a standalone world.
+	return bJoiningSession || NetMode == NM_Client
+		|| (NetMode == NM_Standalone && HostedRoomCode.IsEmpty() && HasActiveRoom());
 }

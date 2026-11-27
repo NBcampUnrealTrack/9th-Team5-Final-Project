@@ -160,6 +160,7 @@ private:
 	void HandleDestroyTimeout();
 	void StopJoinAttempt();
 	void HandleConnectionFailure(UWorld* World, const FString& Error);
+	bool ShouldRecoverToPrivateLobby(const UWorld& World) const;
 	void BeginLeavingRoom(const FText& Message, bool bToPrivateLobby);
 	bool bJoinTravelPending = false;
 	FString HostPassword;
