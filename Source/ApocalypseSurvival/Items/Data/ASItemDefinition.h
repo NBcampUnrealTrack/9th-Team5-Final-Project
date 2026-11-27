@@ -13,6 +13,7 @@ class UGameplayEffect;
 class UASWeaponAttackProfile;
 class UStaticMesh;
 class UTexture2D;
+class UASRelicDefinition;
 class FDataValidationContext;
 
 /**
@@ -118,6 +119,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Consumable|GAS",
 		meta = (EditCondition = "ItemType == EASItemType::Consumable", EditConditionHides))
 	TArray<EASItemRecoveryResource> RecoveryResources;
+
+	/** Relic equipped while this item is toggled on in the inventory. Required when ItemType is Relic. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Relic",
+		meta = (EditCondition = "ItemType == EASItemType::Relic", EditConditionHides))
+	TObjectPtr<UASRelicDefinition> RelicDefinition;
 
 	/** Base damage supplied to the equipped weapon ability. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Weapon",

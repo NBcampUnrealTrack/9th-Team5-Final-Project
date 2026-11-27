@@ -9,6 +9,8 @@
 
 class UASAbilitySystemComponent;
 class UASRelicPassiveAbility;
+class UASInventoryComponent;
+class UASItemInstance;
 struct FGameplayEffectSpec;
 
 USTRUCT()
@@ -24,6 +26,9 @@ struct FASAppliedRelic
     FASAbilitySet_GrantedHandles GrantedHandles;
 
     FGameplayAbilitySpecHandle RelicAbilityHandle;
+
+    /** 인벤토리 유물 아이템으로 장착했으면 그 아이템 GUID. 상자 직접 획득·치트는 비어 있다. */
+    FGuid SourceItemId;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FASRelicLoadoutChanged);
@@ -80,6 +85,15 @@ public:
     UFUNCTION(BlueprintPure, Category = "Relics")
     bool HasRelic(FName RelicId) const;
 
+    // --- 인벤토리 유물 아이템 (ItemType = Relic) ---
+
+    /** 서버 전용. 유물 아이템 클릭: 장착 중이면 해제, 아니면 장착. 실패 시 OutError 에 사용자용 문구. */
+    static bool ToggleRelicItem(UASInventoryComponent* Inventory, UASItemInstance* Item, FText& OutError);
+
+    /** 이 아이템 인스턴스로 장착된 유물이 있는지 (클라이언트에서도 사용 가능, 인벤토리 E 표시용). */
+    UFUNCTION(BlueprintPure, Category = "Relics")
+    bool IsRelicItemEquipped(FGuid ItemInstanceId) const { return ItemInstanceId.IsValid() && EquippedRelicItemIds.Contains(ItemInstanceId); }
+
     UPROPERTY(BlueprintAssignable, Category = "Relics")
     FASRelicLoadoutChanged OnRelicLoadoutChanged;
 
@@ -123,6 +137,12 @@ private:
     bool HasServerAuthority() const;
     void EnsureRelicAttributeSet() const;
     void RemoveAppliedRelic(FName RelicId);
+    bool EquipRelicInternal(UASRelicDefinition* Definition, const FGuid& SourceItemId, FString& OutError);
+    void BindSourceInventory(UASInventoryComponent* Inventory);
+
+    /** 장착에 쓴 아이템이 인벤토리에서 빠지면(버림·상자로 옮김) 그 유물을 해제한다. */
+    UFUNCTION()
+    void HandleSourceInventoryChanged();
     void SendRelicEvent(const FGameplayTag& EventTag, float Magnitude) const;
 
     UFUNCTION()
@@ -134,8 +154,14 @@ private:
     UPROPERTY(ReplicatedUsing = OnRep_EquippedRelics)
     int32 SlotCount = DefaultSlotCount;
 
+    /** 아이템으로 장착된 유물의 아이템 GUID. 인벤토리 UI 의 장착 표시용으로 소유자에게 복제한다. */
+    UPROPERTY(ReplicatedUsing = OnRep_EquippedRelics)
+    TArray<FGuid> EquippedRelicItemIds;
+
     UPROPERTY(Transient)
     TArray<FASAppliedRelic> AppliedRelics;
+
+    TWeakObjectPtr<UASInventoryComponent> SourceInventory;
 
     bool bDebugIgnoreSlotLimit = false;
 };

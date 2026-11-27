@@ -12,6 +12,7 @@
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Items/Combat/ASWeaponAttackProfile.h"
+#include "Relics/ASRelicComponent.h"
 
 bool FASInventoryPresentation::operator==(const FASInventoryPresentation& O) const
 {
@@ -29,6 +30,9 @@ void UASInventoryViewModel::Initialize(UASInventoryComponent* Source, APlayerCon
 	Player = Controller;
 	Quests = Controller && Controller->PlayerState ? Controller->PlayerState->FindComponentByClass<UASQuestComponent>() : nullptr;
 	if (Quests.IsValid()) Quests->OnQuestsChanged.AddUniqueDynamic(this, &ThisClass::Refresh);
+	// 유물 장착/해제 시 슬롯의 장착 표시(E)를 갱신한다.
+	Relics = Controller && Controller->PlayerState ? Controller->PlayerState->FindComponentByClass<UASRelicComponent>() : nullptr;
+	if (Relics.IsValid()) Relics->OnRelicLoadoutChanged.AddUniqueDynamic(this, &ThisClass::Refresh);
 	if (ULocalPlayer* Local = Controller ? Controller->GetLocalPlayer() : nullptr)
 		if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
 			Settings->OnKeyMappingsChanged.AddUObject(this, &ThisClass::Refresh);
@@ -42,6 +46,8 @@ void UASInventoryViewModel::Shutdown()
 {
 	if (Quests.IsValid()) Quests->OnQuestsChanged.RemoveDynamic(this, &ThisClass::Refresh);
 	Quests.Reset();
+	if (Relics.IsValid()) Relics->OnRelicLoadoutChanged.RemoveDynamic(this, &ThisClass::Refresh);
+	Relics.Reset();
 	if (ULocalPlayer* Local = Player.IsValid() ? Player->GetLocalPlayer() : nullptr)
 		if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
 			Settings->OnKeyMappingsChanged.RemoveAll(this);

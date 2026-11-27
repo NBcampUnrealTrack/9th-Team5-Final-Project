@@ -23,6 +23,7 @@
 #include "AbilitySystemComponent.h"
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Skills/ASSkillTags.h"
+#include "Relics/ASRelicComponent.h"
 #include "Framework/Application/SlateApplication.h"
 
 namespace
@@ -287,6 +288,11 @@ void UASItemInteractionComponent::ServerClaimRelic_Implementation(AASLootChest* 
 	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[Relic Reward] Claim failed: %s"), *Error);
+		// 실패 이유를 본인에게 알린다 (슬롯 가득 참 / 이미 보유 등). 유물은 상자에 남아 다른 플레이어가 가져갈 수 있다.
+		FString Message = TEXT("유물을 획득하지 못했습니다.");
+		if (Error.Contains(TEXT("no free relic slots"))) Message = TEXT("유물 슬롯이 가득 찼습니다.");
+		else if (Error.Contains(TEXT("already equipped"))) Message = TEXT("이미 보유한 유물입니다.");
+		PC->ClientMessage(Message);
 	}
 }
 
@@ -377,6 +383,16 @@ void UASItemInteractionComponent::ServerActivateSlot_Implementation(const int32 
 		&& SlotIndex != UASInventoryComponent::BagSlotIndex)) return;
 	UASItemInstance* Item = Inventory->GetItemAtSlot(SlotIndex);
 	if (!Item || Item->GetInstanceId() != ExpectedItem) return;
+	if (Item->GetItemDefinition()->ItemType == EASItemType::Relic)
+	{
+		// 유물 아이템: 클릭할 때마다 장착/해제. 실패 이유를 인벤토리 피드백으로 보낸다.
+		FText Error;
+		if (!IsValid(GetASController()->GetPawn()) || !UASRelicComponent::ToggleRelicItem(Inventory, Item, Error))
+		{
+			ClientInventoryActionFailed(Error.IsEmpty() ? NSLOCTEXT("ASInventory", "RelicFailed", "유물을 장착할 수 없습니다.") : Error);
+		}
+		return;
+	}
 	if (!Inventory->UseItem(ExpectedItem, GetASController()->GetPawn()) && Item->GetItemDefinition()->ItemType == EASItemType::Bag)
 		ClientInventoryActionFailed(NSLOCTEXT("ASInventory", "BagChangeFailed", "가방을 변경할 수 없습니다. 남은 보관 공간과 현재 상태를 확인하세요."));
 }

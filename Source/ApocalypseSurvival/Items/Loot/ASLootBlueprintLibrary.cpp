@@ -8,6 +8,9 @@
 #include "Items/Loot/ASLootValidation.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Items/Data/ASItemDefinition.h"
+#include "Relics/Data/ASRelicDefinition.h"
 
 bool FASLootChestSpawnResult::IsSuccess() const
 {
@@ -39,6 +42,47 @@ namespace
 			return nullptr;
 		}
 		return World;
+	}
+
+	bool IsRelicItem(const UASItemDefinition* Item)
+	{
+		return IsValid(Item) && Item->ItemType == EASItemType::Relic && IsValid(Item->RelicDefinition);
+	}
+
+	/** Picks one relic item from the preset pool (or every relic item asset when the pool is empty). */
+	UASItemDefinition* PickRelicItem(const FASLootChestPresetRow& Row, FRandomStream& Random)
+	{
+		TArray<UASItemDefinition*> Candidates;
+		for (const TSoftObjectPtr<UASItemDefinition>& Entry : Row.RelicItemPool)
+		{
+			UASItemDefinition* Item = Entry.LoadSynchronous();
+			if (IsRelicItem(Item)) Candidates.AddUnique(Item);
+		}
+		if (Row.RelicItemPool.IsEmpty())
+		{
+			// Cached after the first search: relic item assets do not change during play.
+			static TArray<TWeakObjectPtr<UASItemDefinition>> CachedRelicItems;
+			static bool bSearched = false;
+			if (!bSearched || CachedRelicItems.ContainsByPredicate([](const TWeakObjectPtr<UASItemDefinition>& Weak) { return !Weak.IsValid(); }))
+			{
+				bSearched = true;
+				CachedRelicItems.Reset();
+				TArray<FAssetData> Assets;
+				IAssetRegistry::GetChecked().GetAssetsByClass(UASItemDefinition::StaticClass()->GetClassPathName(), Assets, true);
+				// Asset registry order is not stable; sort so a given seed always picks the same relic.
+				Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.GetObjectPathString() < B.GetObjectPathString(); });
+				for (const FAssetData& Asset : Assets)
+				{
+					UASItemDefinition* Item = Cast<UASItemDefinition>(Asset.GetAsset());
+					if (IsRelicItem(Item)) CachedRelicItems.Add(Item);
+				}
+			}
+			for (const TWeakObjectPtr<UASItemDefinition>& Weak : CachedRelicItems)
+			{
+				if (UASItemDefinition* Item = Weak.Get()) Candidates.Add(Item);
+			}
+		}
+		return Candidates.IsEmpty() ? nullptr : Candidates[Random.RandRange(0, Candidates.Num() - 1)];
 	}
 
 	const FASLootChestPresetRow* ResolvePreset(const FDataTableRowHandle& Preset, FString& OutError)
@@ -159,5 +203,21 @@ FASLootChestSpawnResult UASLootBlueprintLibrary::SpawnLootChestFromPresetWithRes
 	FRandomStream Random(Seed);
 	if (!FASLootGenerator::Generate(*Row, Random, Items, Error))
 		return Failure(EASLootChestSpawnStatus::LootGenerationFailed, Error);
+	// Optional relic item. Rolled from the same seeded stream after the item roll so item results are unchanged.
+	// The relic is added as a normal chest item; players take it into the inventory and click it to equip.
+	if (Row->RelicChance > 0.0f && Random.FRand() < Row->RelicChance)
+	{
+		if (UASItemDefinition* RelicItem = PickRelicItem(*Row, Random))
+		{
+			FASItemGrant& Grant = Items.AddDefaulted_GetRef();
+			Grant.ItemDefinition = RelicItem;
+			Grant.Quantity = 1;
+			UE_LOG(LogTemp, Log, TEXT("[Relic Reward] Preset '%s' chest contains relic item %s."), *Preset.RowName.ToString(), *RelicItem->ItemId.ToString());
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[Relic Reward] Preset '%s' rolled a relic but no relic items (ItemType=Relic) were found."), *Preset.RowName.ToString());
+		}
+	}
 	return SpawnLootChestWithAppearance(WorldContextObject, Row->ChestClass, SpawnTransform, Items, Row);
 }
