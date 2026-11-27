@@ -405,8 +405,14 @@ bool UASPingInputSubsystem::BeginGestureAtScreen(const FVector2D& ScreenPosition
 			const UASMapWidget* Map = Cast<UASMapWidget>(ObjectWidget.GetWidgetObject());
 			if (Map && (!Map->GetOwningLocalPlayer() || Map->GetOwningLocalPlayer() == &Player))
 			{
+				const FVector2D Local = Arranged.Geometry.AbsoluteToLocal(ScreenPosition);
+				if (Map->Mode == EASMapWidgetMode::Expanded && !Map->IsInsideExpandedMapContent(Local))
+				{
+					continue;
+				}
+
 				FVector WorldPoint;
-				if (Map->MapLocalToWorld(Arranged.Geometry.AbsoluteToLocal(ScreenPosition), WorldPoint)
+				if (Map->MapLocalToWorld(Local, WorldPoint)
 					&& ResolveMapPingPoint(*Controller, WorldPoint))
 				{
 					TargetPoint = WorldPoint;

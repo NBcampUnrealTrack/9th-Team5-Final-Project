@@ -21,6 +21,7 @@
 #include "Core/Input/ASInputConfig.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/Encyclopedia/ASEncyclopediaDiscoverySubsystem.h"
@@ -31,6 +32,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerState.h"
 #include "Components/CapsuleComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
@@ -274,6 +276,11 @@ void AASPlayerController::SetupInputComponent()
 	{
 		if (QuickSlotActions[Index])
 			EnhancedInputComponent->BindAction(QuickSlotActions[Index], ETriggerEvent::Started, this, &ThisClass::OnQuickSlotPressed, Index);
+	}
+	for (int32 Index = 0; Index < TeamViewActions.Num(); ++Index)
+	{
+		if (TeamViewActions[Index])
+			EnhancedInputComponent->BindAction(TeamViewActions[Index], ETriggerEvent::Started, this, &ThisClass::OnTeamViewPressed, Index);
 	}
 
 	// 어빌리티 입력은 목록을 돌며 건다. 키마다 함수를 만들지 않고, 태그를 인자로 같이 넘긴다.
@@ -1147,6 +1154,22 @@ AASPlayerCameraManager* AASPlayerController::GetASPlayerCameraManager() const
 	return Cast<AASPlayerCameraManager>(PlayerCameraManager);
 }
 
+bool AASPlayerController::CanFocusCameraOnPlayer(const APlayerState* Target) const
+{
+	const AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager();
+	return IsValid(Target) && IsValid(Target->GetPawn()) && !IsCameraInputBlockedByUI()
+		&& IsValid(CameraManager) && CameraManager->CanSetFreeFocus();
+}
+
+bool AASPlayerController::FocusCameraOnPlayer(const APlayerState* Target)
+{
+	if (!CanFocusCameraOnPlayer(Target))
+	{
+		return false;
+	}
+	return GetASPlayerCameraManager()->SetFreeFocusLocation(Target->GetPawn()->GetActorLocation());
+}
+
 namespace ASPlayerControllerPrivate
 {
 	// 이동 키를 누르고 있을 때, 커서가 마지막 명령 지점에서 이만큼(cm) 이상 움직여야 새 목적지로 바꾼다.
@@ -1709,13 +1732,45 @@ void AASPlayerController::DebugUnlockZoom(bool bEnabled)
 void AASPlayerController::OnCameraZoom(const FInputActionValue& Value)
 {
 	// GameAndUI can forward unhandled wheel input from the UI to gameplay.
-	if (ItemInteractionComponent->IsInventoryOpen() || ItemInteractionComponent->IsLootOpen()
-		|| CraftingComponent->IsCraftingOpen() || IsInGameMenuOpen()) return;
+	if (IsCameraInputBlockedByUI()) return;
 
 	if (AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager())
 	{
 		CameraManager->AddZoomInput(Value.Get<float>());
 	}
+}
+
+void AASPlayerController::OnTeamViewPressed(int32 Index)
+{
+	if (Index < 0) return;
+
+	const APlayerState* LocalPlayerState = GetPlayerState<APlayerState>();
+	if (!IsValid(LocalPlayerState)) return;
+	if (Index == 0)
+	{
+		if (const AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager();
+			IsValid(CameraManager) && !CameraManager->IsLockedToPawn())
+		{
+			FocusCameraOnPlayer(LocalPlayerState);
+		}
+		return;
+	}
+
+	const AASGameState* State = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+	if (!State) return;
+
+	TArray<AASPlayerState*> Teammates;
+	State->GetTeammatesInHudOrder(LocalPlayerState, Teammates);
+	if (Teammates.IsValidIndex(Index - 1))
+	{
+		FocusCameraOnPlayer(Teammates[Index - 1]);
+	}
+}
+
+bool AASPlayerController::IsCameraInputBlockedByUI() const
+{
+	return ItemInteractionComponent->IsInventoryOpen() || ItemInteractionComponent->IsLootOpen()
+		|| CraftingComponent->IsCraftingOpen() || IsInGameMenuOpen();
 }
 
 void AASPlayerController::OnToggleMap()

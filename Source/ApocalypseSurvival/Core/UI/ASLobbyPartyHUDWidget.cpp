@@ -34,7 +34,6 @@ void UASLobbyPartyMemberWidget::SetMember(const FASLobbyPartyMember& Member)
 	{
 		const FString Suffix = (Member.bHost ? TEXT("  · 방장") : TEXT("")) + FString(Member.bLocal ? TEXT("  (나)") : TEXT(""));
 		PlayerNameText->SetText(FText::FromString(Member.Name.ToString() + Suffix));
-		PlayerNameText->SetToolTipText(Member.Name);
 		PlayerNameText->SetColorAndOpacity(Member.bLocal ? LocalNameColor : OtherNameColor);
 	}
 	if (ReadyStateText)

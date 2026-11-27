@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Core/Loading/ASLoadingMember.h"
 #include "Items/Data/ASItemAssetLoading.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
@@ -73,12 +74,17 @@ public:
 	void AbortForTravelFailure();
 	static FString NormalizeMapName(const FString& MapName);
 	bool IsLoadingLevelMap(const FString& MapName) const;
+	bool IsAwaitingDestination(const UWorld& World) const;
+	FGuid GetPreparationId() const { return PreparationId; }
 	void BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float TimeoutSeconds, bool bHasBoardingScene);
 	void FinishBoardingPresentation();
 	void ReportLoadingLevelFailure(const FText& Error);
 	const FString& GetPendingDestination() const { return PendingDestination; }
 	FGuid GetPendingTravelId() const { return PendingTravelId; }
 	int32 GetExpectedPlayers() const { return ExpectedPlayers; }
+	EASLoadingMemberStage GetLocalStage() const { return LocalStage; }
+	uint8 GetLocalProgress() const { return LocalProgress; }
+	const TArray<FASLoadingMember>& GetExpectedParty() const { return ExpectedParty; }
 	const TArray<TObjectPtr<const UASCharacterDefinition>>& GetPendingBoardingParty() const { return PendingBoardingParty; }
 	const TArray<const UMassEntityConfigAsset*>* GetPreparedMassConfigs(const UWorld& World) const;
 private:
@@ -86,7 +92,14 @@ private:
 	void BeginLoading(FText Title, float TimeoutSeconds, bool bWaitForPSO);
 	struct FTask { FText Label; TWeakObjectPtr<UObject> Owner; };
 	TMap<FGuid, FTask> Tasks;
+	TArray<FGuid> TaskOrder;
 	FASLoadingStatus Status;
+	EASLoadingMemberStage LocalStage = EASLoadingMemberStage::Entering;
+	uint8 LocalProgress = 0;
+	int32 CompletedTasks = 0;
+	int32 PeakPendingPSOs = 0;
+	TArray<FASLoadingMember> ExpectedParty;
+	TArray<FASLoadingMember> LoadingParty;
 	FTSTicker::FDelegateHandle TickHandle;
 	double StartedAt = 0;
 	double ReadySince = 0;
@@ -106,6 +119,8 @@ private:
 	bool Tick(float DeltaSeconds);
 	void Fail(const FText& Error);
 	void Publish();
+	void UpdatePreparationStatus();
+	void UpdateLocalProgress(double Now);
 
 	// Destination read-ahead: the map and its always-loaded sublevels are loaded asynchronously as one
 	// preparation task, so the disk read happens before the "all players ready" barrier.
@@ -117,6 +132,9 @@ private:
 	FGuid PreloadTask;
 	int32 PreloadGeneration = 0;
 	int32 PendingPreloads = 0;
+	int32 ReadAheadSublevels = INDEX_NONE;
+	float PersistentMapProgress = 0.0f;
+	double NextMapProgressPollAt = 0.0;
 	int32 PreloadWorldChangesLeft = 0;
 	double PreloadStartedAt = 0;
 	FString PreloadedDestination;

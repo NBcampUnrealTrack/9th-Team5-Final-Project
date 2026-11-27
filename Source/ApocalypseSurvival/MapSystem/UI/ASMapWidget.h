@@ -75,6 +75,9 @@ public:
 	UASMapWidget(const FObjectInitializer& ObjectInitializer);
 	virtual void SetVisibility(ESlateVisibility InVisibility) override;
 
+	/** 마지막으로 그린 확장 맵에서 구역 위인지 확인한다. 구역 밖의 투명한 부분은 false다. */
+	bool IsInsideExpandedMapContent(const FVector2D& Local) const;
+
 	/** 확장 맵의 위젯 로컬 좌표를 월드 XY(Z=0)로 변환한다. 그리기 범위 안에서만 성공한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
 	bool ExpandedLocalToWorld(FVector2D Local, FVector& OutWorld) const;

@@ -101,7 +101,8 @@ void AASLobbyGameMode::RefreshLobby(AController* ExcludedPlayer)
 {
 	AASLobbyGameState* State = GetGameState<AASLobbyGameState>();
 	if (!State) return;
-	if (const UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>())
+	auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+	if (Sessions)
 	{
 		State->SetRoomCode(Sessions->GetHostedRoomCode());
 	}
@@ -123,6 +124,7 @@ void AASLobbyGameMode::RefreshLobby(AController* ExcludedPlayer)
 		bAllReady &= Profile && Profile->HasConfirmedLobbyLoadout();
 		Players.Add(Info);
 	}
+	if (Sessions) Sessions->SetLobbyPlayerCount(Players.Num());
 	State->UpdateLobby(Players, !bStartingGame && Players.Num() >= MinimumPlayers && bAllReady, bStartingGame);
 }
 

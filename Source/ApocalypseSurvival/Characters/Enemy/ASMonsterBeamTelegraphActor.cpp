@@ -216,7 +216,7 @@ void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
 				}
 				if (MID)
 				{
-					ASFogMaterialBinding::Register(*this, *MID);
+					ASFogMaterialBinding::Register(*this, *MID, true);
 				}
 			}
 			Material = Decal->GetDecalMaterial();
@@ -229,7 +229,7 @@ void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
 			}
 			if (ASFogMaterialBinding::SupportsFog(TelegraphMID))
 			{
-				ASFogMaterialBinding::Register(*this, *TelegraphMID);
+				ASFogMaterialBinding::Register(*this, *TelegraphMID, true);
 			}
 		}
 
