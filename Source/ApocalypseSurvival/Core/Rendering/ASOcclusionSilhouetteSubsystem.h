@@ -60,8 +60,8 @@ public:
 	/** 지금 실루엣 대상으로 표시해 둔 메시 수 (디버그용). */
 	int32 GetMarkedComponentCount() const { return MarkedComponents.Num(); }
 
-	/** 게임 스레드에서 별도 건물 깊이 패스에 넘길 메시 목록을 반환한다. */
-	const TArray<TWeakObjectPtr<UPrimitiveComponent>>& GetIndicatorBuildingOccluders();
+	/** 게임 스레드에서 인디케이터 깊이 패스에 넘길 환경 메시 목록을 반환한다. */
+	const TArray<TWeakObjectPtr<UPrimitiveComponent>>& GetIndicatorOccluders();
 
 	/**
 	 * (검사용) 캡슐이 이 자리에, 카메라가 저 자리에 있다고 할 때 몸 폭 전체가 가려진 높이의 수 (0~4). 월드에 이 서브시스템이 없으면 -1.
@@ -91,11 +91,11 @@ private:
 	void MarkComponent(UPrimitiveComponent* Component, int32 StencilValue, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutSeen);
 	static void RestoreComponent(UPrimitiveComponent* Component, const FCustomDepthState& State);
 
-	void QueueBuildingActor(AActor* Actor);
-	void RegisterBuildingActor(AActor* Actor);
-	void UnregisterBuildingActor(AActor* Actor);
-	void HandleBuildingLevelAdded(ULevel* Level, UWorld* World);
-	void HandleBuildingLevelRemoved(ULevel* Level, UWorld* World);
+	void QueueOccluderActor(AActor* Actor);
+	void RegisterOccluderActor(AActor* Actor, bool bLevelPlaced);
+	void UnregisterOccluderActor(AActor* Actor);
+	void HandleOccluderLevelAdded(ULevel* Level, UWorld* World);
+	void HandleOccluderLevelRemoved(ULevel* Level, UWorld* World);
 
 	/** 표시해 둔 메시를 원래대로 돌린다. */
 	void ClearTargets();
@@ -144,12 +144,12 @@ private:
 	TSet<TWeakObjectPtr<const AActor>> HiddenCharacters;
 	/** 머티리얼에 마지막으로 넘긴 자리 (xyz = 중심, w = 반지름). 값이 같으면 다시 넘기지 않는다. */
 	TArray<FLinearColor> SentHiddenSpheres;
-	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<UPrimitiveComponent>>> BuildingSources;
-	TSet<TWeakObjectPtr<AActor>> PendingBuildingActors;
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> BuildingOccluders;
-	FDelegateHandle BuildingSpawnHandle;
-	FDelegateHandle BuildingDestroyHandle;
-	bool bBuildingOccludersDirty = false;
+	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<UPrimitiveComponent>>> OccluderSources;
+	TSet<TWeakObjectPtr<AActor>> PendingOccluderActors;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> IndicatorOccluders;
+	FDelegateHandle OccluderSpawnHandle;
+	FDelegateHandle OccluderDestroyHandle;
+	bool bIndicatorOccludersDirty = false;
 	float ScanTimer = 0.0f;
 	bool bWarnedMissingMaterial = false;
 	bool bWarnedCustomDepth = false;

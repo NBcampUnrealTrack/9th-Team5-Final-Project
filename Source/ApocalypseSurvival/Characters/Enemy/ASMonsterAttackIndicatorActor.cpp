@@ -2,21 +2,15 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
-#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Engine/World.h"
 #include "MapSystem/Vision/ASFogMaterialBinding.h"
-#include "MaterialShared.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
-#include "SceneInterface.h"
-#include "ShaderCore.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "AbilitySystemInterface.h"
@@ -287,7 +281,10 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
     bIndicatorInitialized = true;
     ConfigureCommonIndicatorVisual();
     BP_OnIndicatorInitialized();
-    ApplyCommonIndicatorMaterialParameters();
+    if (IndicatorMID)
+    {
+        UASMonsterTelegraphMeshComponent::ApplyOutlineParameters(*IndicatorMID, GetMaterialReferenceExtent());
+    }
     const float Progress = GetProgress();
     UpdateCommonIndicatorProgress(Progress);
     BP_OnIndicatorProgress(Progress);
@@ -307,34 +304,11 @@ void AASMonsterAttackIndicatorActor::TryShowIndicatorVisual()
         return;
     }
 
-    if (TelegraphMesh->GetMaterial(0) == IndicatorMID)
-    {
-        if (!TelegraphMesh->GetVisibleFlag() && TelegraphMesh->IsTelegraphMaterialReady())
-        {
-            TelegraphMesh->SetVisibility(true);
-        }
-        return;
-    }
-    if (IndicatorDecal->GetVisibleFlag())
-    {
-        return;
-    }
-
-    const UWorld* World = GetWorld();
-    const FSceneInterface* Scene = World ? World->Scene : nullptr;
-    FMaterialResource* Resource = Scene ? IndicatorMID->GetMaterialResource(Scene->GetShaderPlatform()) : nullptr;
-    // The renderer substitutes a rectangular fallback decal while the actual shader is unavailable.
-    if (Resource && Resource->IsGameThreadShaderMapComplete())
-    {
-        IndicatorDecal->SetVisibility(true);
-    }
-#if WITH_EDITOR
-    else if (Resource)
-    {
-        // Direct PIE sessions can spawn a telegraph without going through the loading flow.
-        Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::Normal);
-    }
-#endif
+    const bool bGrounded = TelegraphMesh->UpdateGroundProjection(
+        *IndicatorDecal, GetActorLocation(), GroundTraceStartHeight, GroundTraceDepth);
+    TelegraphMesh->SetVisibility(bGrounded
+        && (TelegraphMesh->GetVisibleFlag() || TelegraphMesh->IsTelegraphMaterialReady()));
+    IndicatorDecal->SetVisibility(false);
 }
 
 UMaterialInterface* AASMonsterAttackIndicatorActor::GetShapeMaterial(EASMonsterAttackIndicatorShape InShape) const
@@ -349,6 +323,13 @@ UMaterialInterface* AASMonsterAttackIndicatorActor::GetShapeMaterial(EASMonsterA
     }
 }
 
+UMaterialInterface* AASMonsterAttackIndicatorActor::GetDefaultShapeMaterial(EASMonsterAttackIndicatorShape InShape)
+{
+    const UASMonsterAttackIndicatorSettings* Settings = GetDefault<UASMonsterAttackIndicatorSettings>();
+    const UClass* DefaultClass = Settings->DefaultIndicatorClass.LoadSynchronous();
+    return DefaultClass ? DefaultClass->GetDefaultObject<AASMonsterAttackIndicatorActor>()->GetShapeMaterial(InShape) : nullptr;
+}
+
 void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
 {
     if (GetNetMode() == NM_DedicatedServer || !IsValid(IndicatorDecal))
@@ -357,20 +338,14 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     }
 
     HideIndicatorVisual();
-    IndicatorMID = nullptr;
-
-    UMaterialInterface* SelectedMaterial = GetShapeMaterial(Shape);
-    if (!SelectedMaterial)
+    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(GetShapeMaterial(Shape));
+    if (!IndicatorMID)
     {
-        const UASMonsterAttackIndicatorSettings* Settings = GetDefault<UASMonsterAttackIndicatorSettings>();
-        if (const UClass* DefaultClass = Settings->DefaultIndicatorClass.LoadSynchronous())
-        {
-            const AASMonsterAttackIndicatorActor* Defaults = DefaultClass->GetDefaultObject<AASMonsterAttackIndicatorActor>();
-            SelectedMaterial = Defaults->GetShapeMaterial(Shape);
-        }
+        // A projected decal would also paint props. Use the configured ground overlay for this shape.
+        IndicatorMID = TelegraphMesh->SetTelegraphMaterial(GetDefaultShapeMaterial(Shape));
     }
-    FVector DecalSize(ProjectionDepth, 1.0f, 1.0f);
 
+    FVector DecalSize = FVector::OneVector;
     switch (Shape)
     {
     case EASMonsterAttackIndicatorShape::Circle:
@@ -390,27 +365,9 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     }
 
     IndicatorDecal->DecalSize = DecalSize;
-    FHitResult Ground;
-    if (!SelectedMaterial || SelectedMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal
-        || !FASMonsterIndicatorGroundProjection::PositionDecal(*this, *IndicatorDecal, GetActorLocation(), Ground,
-            ProjectionDepth, GroundTraceStartHeight, GroundTraceDepth, GroundSurfaceAllowance))
+    if (!IndicatorMID)
     {
         return;
-    }
-
-    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(SelectedMaterial);
-    if (IndicatorMID)
-    {
-        TelegraphMesh->AlignToGround(*IndicatorDecal, Ground);
-    }
-    else
-    {
-        IndicatorMID = UMaterialInstanceDynamic::Create(SelectedMaterial, IndicatorDecal);
-        if (!IndicatorMID)
-        {
-            return;
-        }
-        IndicatorDecal->SetDecalMaterial(IndicatorMID);
     }
 
     IndicatorMID->SetScalarParameterValue(TEXT("AngleDegrees"), AngleDegrees);
@@ -430,29 +387,6 @@ void AASMonsterAttackIndicatorActor::UpdateCommonIndicatorProgress(float Progres
     {
         IndicatorMID->SetScalarParameterValue(TEXT("Progress"), FMath::Clamp(Progress, 0.0f, 1.0f));
     }
-}
-
-void AASMonsterAttackIndicatorActor::ApplyCommonIndicatorMaterialParameters()
-{
-    const float ReferenceExtent = GetMaterialReferenceExtent();
-    if (ReferenceExtent <= KINDA_SMALL_NUMBER)
-    {
-        return;
-    }
-
-    const float NormalizedBorderWidth = WorldBorderWidth / ReferenceExtent;
-    const float NormalizedEdgeSoftness = WorldEdgeSoftness / ReferenceExtent;
-
-    if (!IndicatorMID)
-    {
-        return;
-    }
-
-    IndicatorMID->SetScalarParameterValue(TEXT("OutlineWidth"), NormalizedBorderWidth);
-    IndicatorMID->SetScalarParameterValue(TEXT("EdgeSoftness"), NormalizedEdgeSoftness);
-
-    // Legacy concentric materials also receive the common world-space thickness.
-    IndicatorMID->SetScalarParameterValue(TEXT("InnerOutlineWidth"), NormalizedBorderWidth);
 }
 
 float AASMonsterAttackIndicatorActor::GetMaterialReferenceExtent() const

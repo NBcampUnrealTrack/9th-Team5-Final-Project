@@ -37,9 +37,8 @@ public:
 
 	void InitializeBeam(const FVector& InStartLocation, const FVector& InDirection, float InLength,
 		float InWidth, float InTotalDuration, float InTrackingDuration);
-	void UpdateTrackingTransform(const FVector& InStartLocation, const FVector& InDirection, float InLength);
+	void UpdateBeamTransform(const FVector& InStartLocation, const FVector& InDirection, float InLength);
 	void SetPhase(EASMonsterBeamTelegraphPhase InPhase);
-	void UpdateFiringTransform(const FVector& InStartLocation, const FVector& InDirection, float InLength);
 	void NotifyBeamFired(UNiagaraSystem* BeamVFX = nullptr, float Duration = 0.0f);
 	void ReleaseAfterFeedback();
 

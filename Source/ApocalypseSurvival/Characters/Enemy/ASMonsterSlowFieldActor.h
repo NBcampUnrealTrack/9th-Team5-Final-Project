@@ -7,6 +7,8 @@
 #include "ASMonsterSlowFieldActor.generated.h"
 
 class UAbilitySystemComponent;
+class UASMonsterGroundFieldMeshComponent;
+class UMaterialInstanceDynamic;
 class UPrimitiveComponent;
 class USceneComponent;
 class USphereComponent;
@@ -23,6 +25,7 @@ class APOCALYPSESURVIVAL_API AASMonsterSlowFieldActor : public AActor
 public:
 	AASMonsterSlowFieldActor();
 
+	virtual void PostInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -61,6 +64,8 @@ private:
 		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex);
 
 	void ConfigureCollision();
+	void SetupGroundFieldPresentation();
+	void UpdateGroundFieldPresentation();
 	void ApplySlowToActor(AActor* Actor);
 	void RemoveSlowFromActor(AActor* Actor);
 	void ReleaseAllAffectedTargets();
@@ -72,6 +77,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<USphereComponent> TriggerSphere;
+
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<UASMonsterGroundFieldMeshComponent> GroundField;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> GroundFieldMaterial;
 
 	UPROPERTY(ReplicatedUsing = OnRep_FieldConfig)
 	float Radius = 280.0f;
@@ -85,6 +96,10 @@ private:
 	FGameplayEffectSpecHandle SlowEffectSpec;
 	TWeakObjectPtr<AActor> InstigatorAvatar;
 	TSet<TWeakObjectPtr<UAbilitySystemComponent>> AffectedAbilitySystems;
+	FTimerHandle GroundFieldTimerHandle;
+	float VisualSpreadDuration = 0.0f;
+	float VisualShrinkDuration = 0.0f;
+	float LastVisualScale = -1.0f;
 
 	static TMap<TWeakObjectPtr<UAbilitySystemComponent>, FSharedSlowState> SharedSlowEffects;
 

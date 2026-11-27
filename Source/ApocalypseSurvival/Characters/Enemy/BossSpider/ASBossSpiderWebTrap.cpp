@@ -5,17 +5,22 @@
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/AI/StateTree/ASBossSpiderStateTreeTypes.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/ASMonsterGroundFieldMeshComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
-#include "Components/StateTreeAIComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/StateTreeAIComponent.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilityTags.h"
 #include "GameplayEffect.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "StateTreeEvents.h"
 #include "StructUtils/StructView.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 AASBossSpiderWebTrap::AASBossSpiderWebTrap()
 {
@@ -25,6 +30,13 @@ AASBossSpiderWebTrap::AASBossSpiderWebTrap()
 
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
     RootComponent = SceneRoot;
+
+    GroundFieldMesh = CreateDefaultSubobject<UASMonsterGroundFieldMeshComponent>(TEXT("GroundFieldMesh"));
+    GroundFieldMesh->SetupAttachment(SceneRoot);
+
+    static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> WebGroundSurface(
+        TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Spider/VFX/Web/M_BossSpider_WebGround_Surface.M_BossSpider_WebGround_Surface"));
+    GroundFieldMaterial = WebGroundSurface.Get();
 }
 
 void AASBossSpiderWebTrap::InitializeTrap(AASMonsterCharacter* InBossMonster,
@@ -49,6 +61,7 @@ void AASBossSpiderWebTrap::BeginPlay()
 
     if (!HasAuthority() || !bInitialized)
     {
+        RefreshGroundFieldVisual();
         return;
     }
 
@@ -70,6 +83,17 @@ void AASBossSpiderWebTrap::EndPlay(const EEndPlayReason::Type EndPlayReason)
         ReleaseCapture(true);
     }
     Super::EndPlay(EndPlayReason);
+}
+
+void AASBossSpiderWebTrap::PostRepNotifies()
+{
+    Super::PostRepNotifies();
+
+    if (HasActorBegunPlay())
+    {
+        // The Blueprint updates the decal parameters in its own variant RepNotify.
+        RefreshGroundFieldVisual();
+    }
 }
 
 void AASBossSpiderWebTrap::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -125,6 +149,64 @@ void AASBossSpiderWebTrap::ReleaseCapturedPlayer(AASPlayerCharacter* Player)
 void AASBossSpiderWebTrap::OnRep_TrapState()
 {
     OnTrapStateChanged(TrapState);
+    if (HasAuthority())
+    {
+        RefreshGroundFieldVisual();
+    }
+}
+
+void AASBossSpiderWebTrap::RefreshGroundFieldVisual()
+{
+    if (GetNetMode() == NM_DedicatedServer || !GroundFieldMaterial)
+    {
+        return;
+    }
+
+    UDecalComponent* Decal = WebGroundDecal.Get();
+    if (!Decal)
+    {
+        static const FName WebGroundMaterialName(TEXT("M_BossSpider_WebGround"));
+        TInlineComponentArray<UDecalComponent*> Decals(this);
+        for (UDecalComponent* Candidate : Decals)
+        {
+            const UMaterialInterface* Material = Candidate->GetDecalMaterial();
+            const UMaterial* BaseMaterial = Material ? Material->GetMaterial() : nullptr;
+            if (BaseMaterial && BaseMaterial->GetFName() == WebGroundMaterialName)
+            {
+                Decal = Candidate;
+                WebGroundDecal = Candidate;
+                break;
+            }
+        }
+    }
+
+    UMaterialInterface* DecalMaterial = Decal ? Decal->GetDecalMaterial() : nullptr;
+    if (!DecalMaterial || !Decal->GetVisibleFlag() || TrapRadius <= 0.0f
+        || TrapState == EASBossSpiderWebTrapState::Released || TrapState == EASBossSpiderWebTrapState::Expired)
+    {
+        GroundFieldMesh->ClearGroundField();
+        return;
+    }
+
+    if (!GroundFieldMID)
+    {
+        UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(GroundFieldMaterial, this);
+        if (!MID || !GroundFieldMesh->SetGroundFieldMaterial(MID))
+        {
+            return;
+        }
+        GroundFieldMID = MID;
+    }
+
+    if (AppliedDecalMaterial.Get() != DecalMaterial)
+    {
+        GroundFieldMID->CopyMaterialUniformParameters(DecalMaterial);
+        AppliedDecalMaterial = DecalMaterial;
+    }
+
+    // Keep the decal as the Blueprint's parameter source without submitting it for rendering.
+    Decal->SetHiddenInGame(true);
+    GroundFieldMesh->UpdateGroundField(*Decal, GetActorLocation());
 }
 
 void AASBossSpiderWebTrap::OnRep_EscapeProgress()
