@@ -15,6 +15,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Rewards", meta=(TitleProperty="MinimumScore")) TArray<FASRunRewardThreshold> Thresholds;
 	/** False lets all active modules within the player's story tier drop. */
 	UPROPERTY(Config, EditAnywhere, Category="Rewards") bool bUnlockedModulesOnly = false;
+	static FName GetModuleTierUnlockQuest(int32 Tier);
 	int32 GetKillScore(EASMonsterRewardTier Tier) const;
 	int32 GetRewardCount(int64 Score) const;
 	bool ValidateRules(FString& Error) const;

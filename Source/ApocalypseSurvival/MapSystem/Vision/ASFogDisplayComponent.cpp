@@ -48,8 +48,9 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 		OthersVisibleCells.Init(0, CellCount);
 		ExploredCells.Init(0, CellCount);
 		RawAlpha.Init(0, CellCount);
-		TargetAlpha.SetNumUninitialized(CellCount);
-		ShownAlpha.SetNumUninitialized(CellCount);
+		const uint8 Unexplored = VisionDefinition->UnexploredAlpha;
+		TargetAlpha.Init(Unexplored, CellCount);
+		ShownAlpha.Init(Unexplored, CellCount);
 		FadeFromAlpha.Init(0, CellCount);
 		DisplayRawAlpha.Init(0, CellCount);
 		DisplayTargetAlpha.SetNumUninitialized(CellCount);
@@ -65,6 +66,7 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 		PendingFadeTiles.Init(0, TilesX * TilesY);
 		LocalRegion = FIntRect(0, 0, 0, 0);
 		TeamLocalRegion = FIntRect(0, 0, 0, 0);
+		LastFullLocalSource.Reset();
 		RawChangedRegions.Reset();
 		RawChangedRegions.Reserve(TilesX * TilesY);
 		LogicalChangedRegions.Reset();
@@ -89,7 +91,6 @@ void UASFogDisplayComponent::Configure(UASVisionDefinition* Definition, const FV
 				FogTexture->Filter = TF_Bilinear;
 				FogTexture->AddressX = TA_Clamp;
 				FogTexture->AddressY = TA_Clamp;
-				const uint8 Unexplored = VisionDefinition->UnexploredAlpha;
 				FTexture2DMipMap& Mip = FogTexture->GetPlatformData()->Mips[0];
 				uint8* Pixels = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
 				for (int32 Index = 0; Index < CellCount; ++Index)
@@ -117,18 +118,26 @@ void UASFogDisplayComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		return;
 	}
 
+	UpdateStormFog(DeltaTime);
+
 	const FASVisionSettings& Settings = VisionDefinition->Settings;
 	const float LocalDisplayUpdateHz = Settings.GetLocalDisplayUpdateHz();
 	const bool bDisplayOnly = LocalDisplayUpdateHz > Settings.UpdateHz;
 	const bool bCanRefresh = !bDisplayOnly || (bHasLocalVisionMask && !bMaskDirty);
-	const bool bLocalRefreshDue = bDisplayOnly && bCanRefresh
-		&& GetWorld()->GetTimeSeconds() - LastLocalRebuildTime >= 1.0 / LocalDisplayUpdateHz;
-	if (bCanRefresh && (NeedsImmediateLocalMaskRefresh() || bLocalRefreshDue))
+	if (bCanRefresh && bHasLocalVisionMask)
 	{
-		// 대시나 시야 반경 급변은 주기와 무관하게 즉시 반영한다.
-		// 추가 갱신도 FogTexture와 Material Snapshot을 한 번에 갱신한다.
-		UpdateLocalMask(bDisplayOnly);
-		return;
+		const UASVisionSourceComponent* LocalSource = GetLocalVisionSource();
+		// 관전 전환 등으로 로컬 소스가 바뀌면 팀원 마스크도 다시 계산한다.
+		const bool bLocalSourceChanged = !LastFullLocalSource.HasSameIndexAndSerialNumber(
+			TWeakObjectPtr<const UASVisionSourceComponent>(LocalSource));
+		const bool bLocalRefreshDue = bDisplayOnly
+			&& GetWorld()->GetTimeSeconds() - LastLocalRebuildTime >= 1.0 / LocalDisplayUpdateHz;
+		if (bLocalSourceChanged || NeedsImmediateLocalMaskRefresh(LocalSource) || bLocalRefreshDue)
+		{
+			// 대시나 시야 반경 급변도 주기와 무관하게 즉시 반영한다.
+			UpdateLocalMask(bDisplayOnly && !bLocalSourceChanged);
+			return;
+		}
 	}
 
 	AdvancePendingFade();
@@ -179,6 +188,7 @@ void UASFogDisplayComponent::UpdateLocalMask(bool bDisplayOnly)
 	{
 		// VisibleCells는 여기부터 현재 로컬 팀 시야를 나타낸다. 초기 빈 배열을 표현 컬링에 쓰지 않는다.
 		bHasLocalVisionMask = true;
+		LastFullLocalSource = Context.LocalSource;
 		RebuildMassVisibilityBuffer();
 	}
 	const bool bLocalRegionChanged = LocalRegion != PreviousLocalRegion;
@@ -231,15 +241,14 @@ void UASFogDisplayComponent::UpdateLocalMask(bool bDisplayOnly)
 	UpdateLocalVisionParameters();
 }
 
-bool UASFogDisplayComponent::NeedsImmediateLocalMaskRefresh() const
+bool UASFogDisplayComponent::NeedsImmediateLocalMaskRefresh(const UASVisionSourceComponent* Source) const
 {
-	if (!bHasLocalVisionMask || !VisionDefinition || ResolutionX <= 0 || ResolutionY <= 0)
+	if (!VisionDefinition || ResolutionX <= 0 || ResolutionY <= 0)
 	{
 		return false;
 	}
 
 	const AASFogOfWarManager* Manager = Cast<AASFogOfWarManager>(GetOwner());
-	const UASVisionSourceComponent* Source = GetLocalVisionSource();
 	if (!Manager || !Source)
 	{
 		return LocalVisionRadius > 0.0f;
@@ -263,20 +272,26 @@ bool UASFogDisplayComponent::HasLocalPlayer() const
 
 const UASVisionSourceComponent* UASFogDisplayComponent::GetLocalVisionSource() const
 {
-	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
 	const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
-	if (!Pawn || !Subsystem || !VisionDefinition)
+	if (!Subsystem || !VisionDefinition)
 	{
 		return nullptr;
 	}
-	// 등록된 소스 중 로컬 팀이면서 사망·비활성이 아닌 것만 쓴다.
+	// 관전 중이면 카메라가 따라가는 팀원을, 아니면 내 폰을 쓴다. 등록된 소스 중 로컬 팀이면서 사망·비활성이 아닌 것만 쓴다.
 	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
-	for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+	for (const APawn* Pawn : { UASMapFunctionLibrary::GetLocalViewPawn(this), UASMapFunctionLibrary::GetLocalPlayerPawn(this) })
 	{
-		if (Source->GetOwner() == Pawn && Source->GetTeamId() == LocalTeam
-			&& Source->IsProvidingVision())
+		if (!Pawn)
 		{
-			return Source;
+			continue;
+		}
+		for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+		{
+			if (Source->GetOwner() == Pawn && Source->GetTeamId() == LocalTeam
+				&& Source->IsProvidingVision())
+			{
+				return Source;
+			}
 		}
 	}
 	return nullptr;
@@ -311,7 +326,17 @@ bool UASFogDisplayComponent::IsLocationVisibleLocally(const FVector& Location) c
 
 bool UASFogDisplayComponent::IsLocationInLocalVisionBuffer(const FVector& Location) const
 {
-	if (bDebugMapRevealed) return true;
+	return bDebugMapRevealed || IsLocationInLocalVisionBufferCell(Location);
+}
+
+bool UASFogDisplayComponent::IsLocationSeenForSpawning(const FVector& Location) const
+{
+	// 실제 마스크가 준비되기 전에는 생성을 기다린다.
+	return !bHasLocalVisionMask || IsLocationInLocalVisionBufferCell(Location);
+}
+
+bool UASFogDisplayComponent::IsLocationInLocalVisionBufferCell(const FVector& Location) const
+{
 	const int32 Index = GridIndexAt(Location);
 	return MassVisibilityBufferCells.IsValidIndex(Index) && MassVisibilityBufferCells[Index] != 0;
 }

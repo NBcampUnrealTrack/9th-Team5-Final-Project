@@ -8,6 +8,10 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Downed, "State.Downed");
 	UE_DEFINE_GAMEPLAY_TAG(State_Invulnerable, "State.Invulnerable");
 	UE_DEFINE_GAMEPLAY_TAG(State_Invulnerable_Debug, "State.Invulnerable.Debug");
+	UE_DEFINE_GAMEPLAY_TAG(State_Invulnerable_Dodge, "State.Invulnerable.Dodge");
+	UE_DEFINE_GAMEPLAY_TAG(State_Attacking, "State.Attacking");
+	UE_DEFINE_GAMEPLAY_TAG(State_AttackCancelable, "State.AttackCancelable");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Attack_CancelWindow, "Event.Attack.CancelWindow");
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(State_WebBound, "State.WebBound");
 	UE_DEFINE_GAMEPLAY_TAG(State_BossSpider_Capture_Active, "State.BossSpider.Capture.Active");
@@ -15,6 +19,10 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(StateTreeEvent_BossSpider_CaptureReady, "StateTreeEvent.BossSpider.CaptureReady");
 	UE_DEFINE_GAMEPLAY_TAG(StateTreeEvent_BossSpider_CaptureCancelled, "StateTreeEvent.BossSpider.CaptureCancelled");
 	UE_DEFINE_GAMEPLAY_TAG(State_KnockedDown, "State.KnockedDown");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_Falling, "State.KnockdownPhase.Falling");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_Lying, "State.KnockdownPhase.Lying");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_GettingUp, "State.KnockdownPhase.GettingUp");
+	UE_DEFINE_GAMEPLAY_TAG(State_KnockdownPhase_Groggy, "State.KnockdownPhase.Groggy");
 	UE_DEFINE_GAMEPLAY_TAG(State_SuperArmor, "State.SuperArmor");
 	UE_DEFINE_GAMEPLAY_TAG(State_StaggerProtected, "State.StaggerProtected");
 	UE_DEFINE_GAMEPLAY_TAG(State_UsingItem, "State.UsingItem");

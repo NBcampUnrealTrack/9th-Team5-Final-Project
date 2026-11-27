@@ -1,16 +1,23 @@
 #include "Core/UI/ASSettingsWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Core/Settings/ASFrontendSettings.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/UI/ASKeyBindingsWidget.h"
 #include "Core/UI/ASVideoModeConfirmationWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
+#include "Engine/Engine.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Widgets/SWindow.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Skills/Settings/ASSkillSettingsSubsystem.h"
 #include "Core/UI/ViewModels/ASSettingsViewModel.h"
@@ -28,6 +35,44 @@ namespace
 	int32 ReadQuality(const int32 Index, const int32 Current)
 	{
 		return Index >= 0 && Index <= 4 ? Index : Current;
+	}
+}
+
+void UASSettingsWidget::AddDeveloperModeOption()
+{
+#if !UE_BUILD_SHIPPING
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UASLocalSettingsSubsystem* LocalSettings = LocalPlayer ? LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+	if (!LocalSettings || !WidgetTree) return;
+
+	// Insert before the settings page builds its Slate tree.
+	UWidget* Row = RightClickAttackCheckBox ? static_cast<UWidget*>(RightClickAttackCheckBox.Get()) : VSyncCheckBox.Get();
+	for (; Row; Row = Row->GetParent())
+	{
+		UVerticalBox* Layout = Cast<UVerticalBox>(Row->GetParent());
+		if (!Layout) continue;
+
+		UCheckBox* CheckBox = WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("DeveloperModeCheckBox"));
+		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
+		Label->SetText(NSLOCTEXT("ASDeveloperMode", "Title", "개발자 모드"));
+		CheckBox->SetContent(Label);
+		CheckBox->SetIsChecked(LocalSettings->IsDeveloperModeEnabled());
+		CheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleDeveloperModeChanged);
+		const int32 Index = Layout->GetChildIndex(Row) + 1;
+		CastChecked<UVerticalBoxSlot>(Layout->InsertChildAt(Index, CheckBox))->SetPadding(FMargin(0.0f, 4.0f));
+		break;
+	}
+#endif
+}
+
+void UASSettingsWidget::HandleDeveloperModeChanged(bool bChecked)
+{
+	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	{
+		if (UASLocalSettingsSubsystem* LocalSettings = LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>())
+		{
+			LocalSettings->SetDeveloperModeEnabled(bChecked);
+		}
 	}
 }
 
@@ -54,12 +99,13 @@ void UASSettingsWidget::NativeConstruct()
 	if (KeyBindingsTabButton) KeyBindingsTabButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyBindingsTab);
 	if (MuteWhenUnfocusedCheckBox) MuteWhenUnfocusedCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
 	if (WalkToCastCheckBox) WalkToCastCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
-	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
+	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get(), MonitorComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
 	}
 	if (VSyncCheckBox) VSyncCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
 	if (RightClickAttackCheckBox) RightClickAttackCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (DamageNumberModeCombo) DamageNumberModeCombo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleDamageNumberModeSelectionChanged);
 	if (KeyBindingsPanel) KeyBindingsPanel->SetMappingContext(KeyMappingContext);
 	RefreshSettings();
 	ShowTab(0);
@@ -87,12 +133,13 @@ void UASSettingsWidget::NativeDestruct()
 	if (KeyBindingsTabButton) KeyBindingsTabButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyBindingsTab);
 	if (MuteWhenUnfocusedCheckBox) MuteWhenUnfocusedCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
 	if (WalkToCastCheckBox) WalkToCastCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
-	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get() })
+	for (UComboBoxString* Combo : { WindowModeComboBox.Get(), ResolutionComboBox.Get(), MaxFPSComboBox.Get(), SmartCastComboBox.Get(), MonitorComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleSettingsSelectionChanged);
 	}
 	if (VSyncCheckBox) VSyncCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
 	if (RightClickAttackCheckBox) RightClickAttackCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (DamageNumberModeCombo) DamageNumberModeCombo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleDamageNumberModeSelectionChanged);
 	CloseKeyBindings();
 	Super::NativeDestruct();
 }
@@ -109,6 +156,20 @@ void UASSettingsWidget::CloseKeyBindings()
 	if (KeyBindingsWidget) KeyBindingsWidget->RemoveFromParent();
 }
 
+int32 UASSettingsWidget::FindCurrentMonitorIndex(UGameUserSettings* Settings) const
+{
+	FIntPoint Point = Settings ? Settings->GetWindowPosition() : FIntPoint::ZeroValue;
+	if (GEngine && GEngine->GameViewport)
+	{
+		if (const TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow())
+		{
+			const FVector2D Center = Window->GetPositionInScreen() + Window->GetSizeInScreen() * 0.5;
+			Point = FIntPoint(FMath::RoundToInt(Center.X), FMath::RoundToInt(Center.Y));
+		}
+	}
+	return UASLocalSettingsSubsystem::FindMonitorIndexForPoint(Monitors, Point);
+}
+
 void UASSettingsWidget::PopulateOptions()
 {
 	UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
@@ -117,6 +178,15 @@ void UASSettingsWidget::PopulateOptions()
 	{
 		WindowModeComboBox->ClearOptions();
 		for (const TCHAR* Label : { TEXT("전체 화면"), TEXT("테두리 없는 창"), TEXT("창 모드") }) WindowModeComboBox->AddOption(Label);
+	}
+	FDisplayMetrics Metrics;
+	if (FSlateApplication::IsInitialized()) FSlateApplication::Get().GetDisplayMetrics(Metrics);
+	Monitors = Metrics.MonitorInfo;
+	if (MonitorComboBox)
+	{
+		MonitorComboBox->ClearOptions();
+		for (int32 Index = 0; Index < Monitors.Num(); ++Index) MonitorComboBox->AddOption(UASLocalSettingsSubsystem::MakeMonitorLabel(Monitors[Index], Index));
+		MonitorComboBox->SetIsEnabled(Monitors.Num() > 1);
 	}
 	Resolutions = { FIntPoint(1280, 720), FIntPoint(1600, 900), FIntPoint(1920, 1080), FIntPoint(2560, 1440) };
 	if (ResolutionComboBox)
@@ -140,6 +210,14 @@ void UASSettingsWidget::PopulateOptions()
 		SmartCastComboBox->ClearOptions();
 		for (const TCHAR* Label : { TEXT("즉시 시전"), TEXT("범위 표시 후 키를 놓으면 시전"), TEXT("일반 시전") }) SmartCastComboBox->AddOption(Label);
 	}
+	if (DamageNumberModeCombo)
+	{
+		DamageNumberModeCombo->ClearOptions();
+		for (const FText& Label : UASSettingsViewModel::GetDamageNumberModeOptions())
+		{
+			DamageNumberModeCombo->AddOption(Label.ToString());
+		}
+	}
 }
 
 void UASSettingsWidget::RefreshSettings()
@@ -153,6 +231,7 @@ void UASSettingsWidget::RefreshSettings()
 	Values.WindowModeIndex = static_cast<int32>(Settings->GetFullscreenMode());
 	Values.ResolutionIndex = Resolutions.IndexOfByKey(Settings->GetScreenResolution());
 	Values.MaxFPSIndex = FrameRates.IndexOfByKey(Settings->GetFrameRateLimit());
+	Values.MonitorIndex = FindCurrentMonitorIndex(Settings);
 	const int32 Overall = Settings->GetOverallScalabilityLevel();
 	Values.OverallQualityIndex = Overall >= 0 && Overall <= 4 ? Overall : 5;
 	Values.ShadowQualityIndex = Settings->GetShadowQuality();
@@ -172,6 +251,7 @@ void UASSettingsWidget::RefreshSettings()
 			Values.BGMVolume = Local->GetBGMVolume();
 			Values.SFXVolume = Local->GetSFXVolume();
 			Values.RightClickAttackState = Local->IsRightClickAttackEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			Values.DamageNumberMode = Local->GetDamageNumberMode();
 			Values.CameraScrollSpeed = Local->GetCameraScrollSpeed();
 			Values.Brightness = Local->GetBrightness();
 			Values.MuteWhenUnfocusedState = Local->IsMuteWhenUnfocused() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -214,6 +294,7 @@ void UASSettingsWidget::CaptureSettingsValues()
 	if (EffectsQualityComboBox) Values.EffectsQualityIndex = EffectsQualityComboBox->GetSelectedIndex();
 	if (AntiAliasingQualityComboBox) Values.AntiAliasingQualityIndex = AntiAliasingQualityComboBox->GetSelectedIndex();
 	if (SmartCastComboBox) Values.SmartCastIndex = SmartCastComboBox->GetSelectedIndex();
+	if (MonitorComboBox) Values.MonitorIndex = MonitorComboBox->GetSelectedIndex();
 	if (VSyncCheckBox) Values.VSyncState = VSyncCheckBox->GetCheckedState();
 	if (RightClickAttackCheckBox) Values.RightClickAttackState = RightClickAttackCheckBox->GetCheckedState();
 	if (MasterVolumeSlider) Values.MasterVolume = MasterVolumeSlider->GetValue();
@@ -240,6 +321,9 @@ void UASSettingsWidget::RefreshLegacyDisplay()
 	if (BrightnessPercentage) BrightnessPercentage->SetText(SettingsViewModel->GetBrightnessText());
 	if (MuteWhenUnfocusedCheckBox) MuteWhenUnfocusedCheckBox->SetCheckedState(Values.MuteWhenUnfocusedState);
 	if (WalkToCastCheckBox) WalkToCastCheckBox->SetCheckedState(Values.WalkToCastState);
+	// 모니터 줄도 WBP 뷰모델 바인딩에 들어 있지 않으므로 밝기처럼 여기서 채운다.
+	if (MonitorComboBox) MonitorComboBox->SetSelectedIndex(Values.MonitorIndex);
+	if (DamageNumberModeCombo) DamageNumberModeCombo->SetSelectedIndex(static_cast<int32>(Values.DamageNumberMode));
 	if (bUseViewModelBindings) return;
 	if (WindowModeComboBox) WindowModeComboBox->SetSelectedIndex(Values.WindowModeIndex);
 	if (ResolutionComboBox) ResolutionComboBox->SetSelectedIndex(Values.ResolutionIndex);
@@ -264,6 +348,12 @@ void UASSettingsWidget::RefreshLegacyDisplay()
 void UASSettingsWidget::HandleSettingsSelectionChanged(FString Item, ESelectInfo::Type SelectionType)
 {
 	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::HandleDamageNumberModeSelectionChanged(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (bUpdatingUI || !SettingsViewModel || !DamageNumberModeCombo) return;
+	SettingsViewModel->SelectDamageNumberMode(DamageNumberModeCombo->FindOptionIndex(Item));
 }
 
 void UASSettingsWidget::HandleCheckStateChanged(bool bChecked)
@@ -358,6 +448,9 @@ void UASSettingsWidget::ApplyGameSettings()
 	const FASSettingsValues Values = SettingsViewModel->GetSettingsValues();
 	const FIntPoint PreviousResolution = Settings->GetScreenResolution();
 	const EWindowMode::Type PreviousMode = Settings->GetFullscreenMode();
+	// 모니터가 둘 이상일 때만 옮긴다. 선택이 현재 모니터와 같으면 창 위치를 건드리지 않는다.
+	const bool bMonitorChanged = MonitorComboBox && Monitors.Num() > 1 && Monitors.IsValidIndex(Values.MonitorIndex)
+		&& Values.MonitorIndex != FindCurrentMonitorIndex(Settings);
 	Settings->ConfirmVideoMode();
 	if (WindowModeComboBox && Values.WindowModeIndex >= 0)
 	{
@@ -371,8 +464,14 @@ void UASSettingsWidget::ApplyGameSettings()
 	Settings->SetVisualEffectQuality(ReadQuality(Values.EffectsQualityIndex, Settings->GetVisualEffectQuality()));
 	Settings->SetAntiAliasingQuality(ReadQuality(Values.AntiAliasingQualityIndex, Settings->GetAntiAliasingQuality()));
 	if (VSyncCheckBox) Settings->SetVSyncEnabled((Values.VSyncState == ECheckBoxState::Checked));
+	if (bMonitorChanged)
+	{
+		const FPlatformRect& Rect = Monitors[Values.MonitorIndex].DisplayRect;
+		const int32 Inset = Settings->GetFullscreenMode() == EWindowMode::Windowed ? WindowedMonitorInset : 0;
+		Settings->SetWindowPosition(Rect.Left + Inset, Rect.Top + Inset);
+	}
 	Settings->ApplySettings(false);
-	if (PreviousResolution != Settings->GetScreenResolution() || PreviousMode != Settings->GetFullscreenMode())
+	if (bMonitorChanged || PreviousResolution != Settings->GetScreenResolution() || PreviousMode != Settings->GetFullscreenMode())
 	{
 		ULocalPlayer* Local = GetOwningLocalPlayer();
 		UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
@@ -403,6 +502,7 @@ void UASSettingsWidget::ApplyGameSettings()
 			if (BGMVolumeSlider) Local->SetBGMVolume(Values.BGMVolume);
 			if (SFXVolumeSlider) Local->SetSFXVolume(Values.SFXVolume);
 			if (RightClickAttackCheckBox) Local->SetRightClickAttackEnabled((Values.RightClickAttackState == ECheckBoxState::Checked));
+			if (DamageNumberModeCombo) SettingsViewModel->ApplyDamageNumberMode(*Local);
 			if (CameraScrollSpeedSlider) Local->SetCameraScrollSpeed(Values.CameraScrollSpeed);
 			if (BrightnessSlider) Local->SetBrightness(Values.Brightness);
 			if (MuteWhenUnfocusedCheckBox) Local->SetMuteWhenUnfocused(Values.MuteWhenUnfocusedState == ECheckBoxState::Checked);

@@ -7,6 +7,7 @@
 #include "ASFrontendSettings.generated.h"
 
 class UUserWidget;
+class UDataTable;
 class UASModuleMenuWidget;
 class UASMatchmakingWindowWidget;
 class UASCharacterRoster;
@@ -18,16 +19,21 @@ class UASLootEntryWidget;
 class UASQuestEntryWidget;
 class UASQuestDialogueWidget;
 class UASLobbyPartyMemberWidget;
+class UASLeaveRoomConfirmationWidget;
 class UASLobbyCharacterEntryWidget;
 class UASSettingsWidget;
+class UASDeveloperMenuWidget;
+class UASDeveloperItemEntryWidget;
 class UASKeyBindingsWidget;
 class UASKeyBindingRowWidget;
+class UASBossHealthBarWidget;
 class UASResultWidget;
 class UASRunModuleRewardWidget;
 class UASModuleTooltipWidget;
+class UASEncyclopediaWidget;
 
 UENUM(BlueprintType)
-enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting, ToggleQuestJournal, CraftSelectedRecipe };
+enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting, ToggleQuestJournal, CraftSelectedRecipe, ToggleEncyclopedia };
 
 struct FASMenuShortcutDefinition
 {
@@ -54,9 +60,11 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Navigation", meta=(TitleProperty="Tab")) TArray<FASPlayerMenuTabDefinition> PlayerMenuTabs;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UUserWidget> RoomBrowserWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UUserWidget> RoomLobbyWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASLeaveRoomConfirmationWidget> LeaveRoomConfirmationWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASLobbyPartyHUDWidget> PartyHUDWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASMatchmakingWindowWidget> MatchmakingWindowClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleMenuWidget> ModuleMenuWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASEncyclopediaWidget> EncyclopediaWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingWidget> CraftingWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingEntryWidget> CraftingRecipeEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingEntryWidget> CraftingMaterialEntryClass;
@@ -67,8 +75,12 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyPartyMemberWidget> PartyMemberWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyCharacterEntryWidget> CharacterEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASSettingsWidget> SettingsWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|Developer Mode") TSoftClassPtr<UASDeveloperMenuWidget> DeveloperMenuWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|Developer Mode") TSoftClassPtr<UASDeveloperItemEntryWidget> DeveloperItemEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Settings") TSoftClassPtr<UASKeyBindingsWidget> KeyBindingsWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Settings") TSoftClassPtr<UASKeyBindingRowWidget> KeyBindingRowWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|HUD") TSoftClassPtr<UASBossHealthBarWidget> BossHealthBarWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Widgets|HUD", meta=(RequiredAssetDataTags="RowStructure=/Script/ApocalypseSurvival.ASStatusEffectIconRow")) TSoftObjectPtr<UDataTable> StatusEffectIconTable;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASResultWidget> ResultWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASRunModuleRewardWidget> ResultModuleEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleTooltipWidget> ModuleTooltipWidgetClass;
@@ -80,6 +92,7 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey ModuleActionKey = EKeys::F;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey CraftingMenuKey = EKeys::C;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey QuestJournalKey = EKeys::L;
+ UPROPERTY(Config, EditAnywhere, Category="Input") FKey EncyclopediaKey = EKeys::Semicolon;
  UPROPERTY(Config, EditAnywhere, Category="Input") FKey CraftActionKey = EKeys::F;
  UPROPERTY(Config, EditAnywhere, Category="Input", meta=(TitleProperty="Action")) TArray<FASKeyBindingLabel> KeyBindingLabels;
  /** 설정된 표시 이름. 없으면 빈 텍스트. */
@@ -97,6 +110,7 @@ public:
    case EASMenuShortcut::ToggleCrafting: return CraftingMenuKey;
    case EASMenuShortcut::ToggleQuestJournal: return QuestJournalKey;
    case EASMenuShortcut::CraftSelectedRecipe: return CraftActionKey;
+   case EASMenuShortcut::ToggleEncyclopedia: return EncyclopediaKey;
    default: return FKey();
   }
  }

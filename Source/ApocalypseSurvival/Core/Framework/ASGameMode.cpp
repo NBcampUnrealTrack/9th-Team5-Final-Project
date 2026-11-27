@@ -6,6 +6,9 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
+#include "Core/Spawn/ASDaySpawnData.h"
+#include "Core/Spawn/ASMonsterSpawnGroupData.h"
+#include "Core/Spawn/ASWaveData.h"
 #include "MapSystem/Spawn/ASZoneLootSpawnSubsystem.h"
 #include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "Core/Framework/ASPlayerRecordComponent.h"
@@ -55,7 +58,7 @@ bool AASGameMode::ReturnToLobby()
 	const bool bPreviousSeamlessTravel = bUseSeamlessTravel;
 	bUseSeamlessTravel = true;
 	const FString Destination = LobbyMapPath == TEXT("/Game/ApocalypseSurvival/Maps/Lobby_Proto")
-		? TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto") : LobbyMapPath;
+		? TEXT("/Game/ApocalypseSurvival/Maps/LobbyCamp/PrivateLobby_Camp") : LobbyMapPath;
 	if (!GetWorld()->ServerTravel(Destination + TEXT("?listen"), true))
 	{
 		bUseSeamlessTravel = bPreviousSeamlessTravel;
@@ -89,6 +92,62 @@ TSoftClassPtr<AASMonsterCharacter> AASGameMode::GetBossClassForDay(int32 Day) co
 		return *Override;
 	}
 	return BossClass;
+}
+
+const UASMapDefinition* AASGameMode::GetConfiguredMapDefinition() const
+{
+	return MapFlow ? MapFlow->GetMapDefinition() : nullptr;
+}
+
+void AASGameMode::GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn,
+	bool bHasLegacySpawnPoints) const
+{
+	for (const int32 Day : BossDays)
+	{
+		OutPaths.Add(GetBossClassForDay(Day).ToSoftObjectPath());
+	}
+	if (!bIncludeLegacySpawn) return;
+
+	const auto AddUnits = [&OutPaths](const auto& Units)
+	{
+		for (const auto& Unit : Units)
+		{
+			if (Unit.Count > 0) OutPaths.Add(Unit.GetSpawnAssetPath());
+		}
+	};
+	TSet<int32> UsedGroups;
+	if (bHasLegacySpawnPoints && DaySpawnDataTable)
+	{
+		DaySpawnDataTable->ForeachRow<FASDaySpawnDataRow>(TEXT("MonsterPreload"),
+			[&UsedGroups](const FName&, const FASDaySpawnDataRow& Row)
+			{
+				if (Row.SpawnCount <= 0) return;
+				for (const FASDayMonsterGroupSelectionEntry& Group : Row.MonsterGroupSelections)
+				{
+					if (Group.GroupWeight > 0.f) UsedGroups.Add(Group.MonsterGroupIndex);
+				}
+			});
+	}
+	if (WaveDataTable)
+	{
+		WaveDataTable->ForeachRow<FASWaveDataRow>(TEXT("MonsterPreload"),
+			[&UsedGroups, &AddUnits](const FName&, const FASWaveDataRow& Row)
+			{
+				if (Row.MonsterGroups.IsEmpty()) AddUnits(Row.Units);
+				for (const FASWaveSpawnGroupEntry& Group : Row.MonsterGroups)
+				{
+					if (Group.RepeatCount > 0) UsedGroups.Add(Group.MonsterGroupIndex);
+				}
+			});
+	}
+	if (MonsterSpawnGroupDataTable && !UsedGroups.IsEmpty())
+	{
+		MonsterSpawnGroupDataTable->ForeachRow<FASMonsterSpawnGroupDataRow>(TEXT("MonsterPreload"),
+			[&UsedGroups, &AddUnits](const FName&, const FASMonsterSpawnGroupDataRow& Row)
+			{
+				if (UsedGroups.Contains(Row.GroupIndex)) AddUnits(Row.Units);
+			});
+	}
 }
 
 bool AASGameMode::IsFinalBossDay(int32 Day) const
@@ -294,6 +353,7 @@ void AASGameMode::TrySpawnNightBoss()
 	ReportWaveSpawned(1);
 	BossEncounter = GetWorld()->SpawnActor<AASBossEncounter>();
 	if (BossEncounter) BossEncounter->InitializeBoss(ActiveBoss);
+	else if (IsValid(ActiveBoss)) ActiveBoss->SetBossIntroPending(false);
 }
 
 void AASGameMode::OnNightTimeUp()

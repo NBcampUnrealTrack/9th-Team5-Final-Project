@@ -1,6 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/Navigation/NavigationTypes.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
+#include "Engine/TimerHandle.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayTagContainer.h"
 #include "ASPlayerController.generated.h"
@@ -16,18 +19,22 @@ class UASPlayerAttackMoveComponent;
 class UASInputConfig;
 class UASInventoryComponent;
 class UASCraftingComponent;
+class UASLocalSettingsSubsystem;
 class UInputAction;
 class UInputMappingContext;
 class UNiagaraSystem;
-class UPathFollowingComponent;
+class UASClickMovePathFollowingComponent;
 class UASItemInteractionComponent;
 class AActor;
 class UASInGameMenuWidget;
 class UASSettingsWidget;
+class UMaterialInterface;
+class UDecalComponent;
 struct FInputActionValue;
 struct FASPrimaryAttackRequest;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLocalPawnChangedSignature, APawn*, NewPawn);
+DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberBatchSignature, const TArray<FASDamageNumberEntry>&);
 
 /**
  * 클릭 이동 방식의 플레이어 컨트롤러.
@@ -56,10 +63,19 @@ public:
 	void SetBossIntroInputBlocked(bool bBlocked);
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
+	virtual void PostSeamlessTravel() override;
+	virtual void StopMovement() override;
+
+	EASDamageNumberMode GetDamageNumberModeForDelivery() const { return DamageNumberModeForDelivery; }
+	void QueueDamageNumber(const FASDamageNumberEntry& Entry);
+	FASDamageNumberBatchSignature OnDamageNumberBatch;
+
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void ToggleInGameMenu();
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void CloseInGameMenu();
+	/** 인게임 메뉴가 건 일시정지를 풀어 준다. 방 나가기처럼 월드 틱이 필요한 흐름 전에 호출한다. */
+	void ReleaseInGameMenuPause();
 	UFUNCTION(BlueprintPure, Category = "Menu")
 	bool IsInGameMenuOpen() const;
 	/** Releases held gameplay input before the module modal takes keyboard focus. */
@@ -76,12 +92,9 @@ public:
 	/** 커서가 바닥을 맞히지 못했을 때(맵 밖 등) 캐릭터 높이의 수평면에 커서를 투영한 위치 */
 	bool GetCursorPlaneLocation(FVector& OutLocation) const;
 
-	/**
-	 * 이동 클릭의 목적지. 커서 광선이 처음 닿는 "걸어서 갈 수 있는 곳"을 돌려준다.
-	 * 높은 건물이나 지붕처럼 걸을 수 없는 것에 맞으면 그것을 지나쳐, 그 뒤에 가려진 땅을 찾는다.
-	 * 광선이 걸을 수 있는 곳에 끝내 닿지 않으면 마지막으로 닿은 곳을 돌려준다(RequestMoveTo 가 가장 가까운 길로 보낸다).
-	 */
-	bool GetCursorMoveLocation(FVector& OutLocation) const;
+	/** UI에서 월드 지면으로 넘긴 클릭 한 번을 처리한다. */
+	void RequestCursorGroundMove();
+	bool IsMoveInputKeyMapped(FKey Key) const;
 
 	/** 조종 중인 폰을 Destination 에서 가장 가까운 이동 가능 지점으로 걸어가게 한다. */
 	UFUNCTION(BlueprintCallable, Category = "Movement")
@@ -153,6 +166,12 @@ public:
 	void ServerDebugGod();
 
 	UFUNCTION(Server, Reliable)
+	void ServerDebugSkipPhase();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugKillBoss();
+
+	UFUNCTION(Server, Reliable)
 	void ServerDebugNoDamage();
 
 	UFUNCTION(Server, Reliable)
@@ -188,11 +207,24 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	UFUNCTION(Server, Reliable)
+	void ServerSetDamageNumberMode(EASDamageNumberMode Mode);
+
+	UFUNCTION(Client, Unreliable)
+	void ClientReceiveDamageNumbers(const TArray<FASDamageNumberEntry>& Entries);
+
+	void HandleLocalDamageNumberModeChanged(EASDamageNumberMode Mode);
+	void FlushDamageNumberBatch();
+	void ResetDamageNumberBatch();
+
+	EASDamageNumberMode DamageNumberModeForDelivery = EASDamageNumberMode::OwnOnly;
+	TWeakObjectPtr<UASLocalSettingsSubsystem> DamageNumberSettings;
+	TWeakObjectPtr<UWorld> DamageNumberBatchWorld;
+	FTimerHandle DamageNumberBatchTimer;
+	TArray<FASDamageNumberEntry> PendingDamageNumbers;
+
 	void ResetGameplayInputForMenu();
 	void UpdateHumanoidDistance(bool bRecord);
-	float HumanoidDistanceRefresh = 0;
-	TSharedPtr<SWidget> HumanoidDistanceOverlay;
-	TSharedPtr<STextBlock> HumanoidDistanceText;
 	bool bBossIntroInputBlocked = false;
 
 	/** 솔로 플레이에서 인게임 메뉴를 열며 월드를 일시정지했는지. 메뉴를 닫거나 컨트롤러가 사라질 때 해제한다. */
@@ -200,7 +232,6 @@ private:
 
 	/** 접속자가 이 로컬 플레이어(호스트) 한 명뿐이라 월드를 멈춰도 되는지. */
 	bool CanPauseForInGameMenu() const;
-	void ReleaseInGameMenuPause();
 	bool bFullTickBeforeBossIntro = false;
 	bool bTickWhenPausedBeforeBossIntro = false;
 	bool IsResultPhase() const;
@@ -219,6 +250,8 @@ private:
 	void OnMoveHeld();
 	void OnMoveCompleted();
 	void OnStop();
+	void MoveTowardCursor(bool bInitialClick);
+	bool ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit, TOptional<double> GroundMoveFloorMaxZ = {}) const;
 	void OnCameraLockToggled();
 	void OnCameraCenterStarted();
 	void OnCameraCenterCompleted();
@@ -236,12 +269,37 @@ private:
 	UASAbilitySystemComponent* GetPawnAbilitySystemComponent() const;
 	void HandleAttackMoveRequest(const FASPrimaryAttackRequest& Request);
 	void TryActivatePrimaryAttack();
+	
+	/** 남은 공격 간격이 선입력 시간 안인가. 이 안이면 입력을 버리지 않고 저장한다. */
+	bool CanBufferPrimaryAttack() const;
+
+	/** 저장된 선입력과 대기 중인 공격 요청을 모두 지운다. 이동 명령이 들어오면 부른다. */
+	void ClearBufferedPrimaryAttack();
+
+	/** 지금 장착된 일반 공격이 공격 이동(A+클릭) 방식인가. 방향 공격이면 선입력 무장을 하지 않는다. */
+	bool HasAttackMovePrimaryAttack() const;
 
 	/** 조종 중인 폰이 죽어 있는가. 죽은 동안은 클릭 이동과 상호작용을 받지 않는다. 어빌리티 입력은 ASC 가 막는다. */
 	bool IsPawnDead() const;
 
 	/** 경직·넉다운·속박처럼 전투 상태가 플레이어 조작을 막고 있는가. */
 	bool IsPawnCombatControlBlocked() const;
+	
+	/** 평타 몽타주가 재생 중이라 이동 입력을 받지 않는가. bLockMoveDuringAttack 이 꺼져 있으면 항상 false. */
+	bool IsMoveLockedByAttack() const;
+
+	/** true면 평타 몽타주가 도는 동안 우클릭 이동을 무시한다. (테스트용, 팀 논의 후 확정) */
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Attack")
+	bool bLockMoveDuringAttack = true;
+	
+	/** 평타 타격(발사)이 끝나 이동 입력으로 공격을 끊을 수 있는가. bLockMoveDuringAttack 이 꺼져 있으면 항상 false. */
+	bool IsAttackCancelableByMove() const;
+
+	/** 평캔. 본인 쪽 평타를 끝내고 서버에도 취소를 요청한다. */
+	void CancelPrimaryAttackForMove();
+
+	UFUNCTION(Server, Reliable)
+	void ServerCancelPrimaryAttackForMove();
 
 	/**
 	 * 커서가 뷰포트 가장자리에 있거나 방향키를 누르는 동안 카메라를 그 방향으로 민다.
@@ -252,9 +310,9 @@ private:
 	/** 커서가 가장자리에 있으면 그 화면 방향(X 오른쪽, Y 위쪽), 아니면 0. */
 	FVector2D GetEdgeScrollDirection(const FViewport& Viewport) const;
 
-	/** 조종 중인 폰이 내비메시 경로를 따라가게 한다. */
+	/** 조종 중인 폰이 내비메시 경로를 따라가게 한다. 클릭 이동의 몬스터 회피도 여기서 한다. */
 	UPROPERTY(VisibleDefaultsOnly, Category = "AI")
-	TObjectPtr<UPathFollowingComponent> PathFollowingComponent;
+	TObjectPtr<UASClickMovePathFollowingComponent> PathFollowingComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASItemInteractionComponent> ItemInteractionComponent;
@@ -342,11 +400,45 @@ private:
 	/** 클릭한 지점이 내비메시에서 이만큼 떨어져 있어도 근처 지점을 찾아 걸어간다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	FVector NavProjectExtent = FVector(400.0f, 400.0f, 500.0f);
+	
+	/** 캐릭터에서 이 거리 안의 지면을 우클릭하면 이동 대신 클릭한 방향으로 몸을 돌린다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0.0", Units = "cm"))
+	float MinMoveDistance = 80.0f;
 
-	double LastMoveRequestTime = 0.0;
+	/** 마지막으로 이동 명령을 낸 커서 위치. 누르고 있을 때 커서가 충분히 움직였는지 비교한다. */
+	TOptional<FVector> LastClickMoveCursor;
+	double NextGroundMoveUpdateTime = 0.0;
+	bool bMoveInputHeld = false;
+	bool bGroundMoveHoldStopped = false;
 	bool bInteractionClickHeld = false;
 	TWeakObjectPtr<AActor> PendingAttackMoveTarget;
 	FVector PendingAttackMoveTargetLocation = FVector::ZeroVector;
 	uint32 PendingAttackMoveMassTargetNetworkId = 0;
 	bool bHasPendingAttackMoveRequest = false;
+	
+	/** 공격이 가능해지기 이 시간 안에 들어온 평타 입력은 버리지 않고 저장했다가, 가능해지는 순간 실행한다 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "s"))
+	float PrimaryAttackInputBufferTime = 0.3f;
+
+	/** 서버는 네트워크 지연만큼 늦게 공격 간격을 시작한다. 원격 클라이언트의 선입력 공격이 거부되지 않게 주는 여유 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "s"))
+	float ServerAttackIntervalTolerance = 0.1f;
+
+	/** 공격 간격 중에 들어와 저장된 공격 요청이 있다. PlayerTick에서 가능해지면 실행한다. */
+	bool bHasBufferedPrimaryAttack = false;
+	
+	/** 선입력(공격 간격 중 A) 동안 보여 줄 평타 사거리 표시 머티리얼. GA_CharacterPrimaryAttack과 같은 MI_SkillIndicator_Range를 지정한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Indicator")
+	TObjectPtr<UMaterialInterface> BufferedAttackIndicatorMaterial;
+
+	/** 사거리 표시 데칼의 투영 깊이(반 크기). 바닥까지 닿을 만큼이면 된다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Indicator", meta = (ClampMin = "1.0", Units = "cm"))
+	float BufferedAttackIndicatorDepth = 200.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> BufferedAttackIndicator;
+
+	/** 선입력 무장 때 평타 사거리 원을 띄운다. 어빌리티가 아직 공격 중이라 조준(GA 인디케이터)에 못 들어갈 때 대신 보여 준다. */
+	void ShowBufferedAttackIndicator();
+	void HideBufferedAttackIndicator();
 };

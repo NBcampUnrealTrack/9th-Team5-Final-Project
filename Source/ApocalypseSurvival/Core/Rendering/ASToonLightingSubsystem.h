@@ -34,4 +34,6 @@ private:
 	TWeakObjectPtr<UDirectionalLightComponent> CachedSun;
 	TWeakObjectPtr<UMaterialParameterCollection> Collection;
 	float RetryTimer = 0.0f;
+	/** MPC 를 읽지 못한 빌드에서 매 프레임 다시 읽지 않도록, 실패하면 이 월드에서는 더 시도하지 않는다. */
+	bool bCollectionLoadFailed = false;
 };

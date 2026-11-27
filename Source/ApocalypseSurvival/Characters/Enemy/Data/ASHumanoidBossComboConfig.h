@@ -69,6 +69,12 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossComboConfig : public FASMonsterPatt
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardKeepMaxDistance = 900.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardFlinchHealthFraction = 0.025f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float GuardFlinchCooldown = 1.0f;
+	/** 가드가 끝난 뒤 낙하 공격(점프) 대신 돌진 패턴으로 이어 간다. 기본 꺼짐이라 기존 동작과 같다. 가드 모드에서만 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Guard|Follow Up") bool bChargeAfterGuard = false;
+	/** 가드 뒤 돌진의 선딜(Windup Time) 배율. 0.5면 기존 선딜의 절반이다. 나머지 돌진 수치는 그대로다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Guard|Follow Up", meta = (ClampMin = "0.05", ClampMax = "1.0", EditCondition = "bChargeAfterGuard")) float ChargeWindupScale = 0.5f;
+	/** 가드가 끝난 뒤 돌진을 우선 선택하는 시간(초). 이 안에 돌진을 못 쓰면(쿨타임·거리) 연계는 사라지고 다른 패턴으로 넘어간다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Guard|Follow Up", meta = (ClampMin = "0.0", Units = "s", EditCondition = "bChargeAfterGuard")) float ChargeFollowUpWindow = 3.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float JumpDuration = 1.6f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float JumpTrackFraction = 0.6f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float JumpMaxDistance = 1200.0f;

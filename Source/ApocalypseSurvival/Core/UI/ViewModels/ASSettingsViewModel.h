@@ -1,9 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
 #include "MVVMViewModelBase.h"
 #include "Components/SlateWrapperTypes.h"
 #include "ASSettingsViewModel.generated.h"
+
+class UASLocalSettingsSubsystem;
 
 USTRUCT(BlueprintType)
 struct FASSettingsValues
@@ -32,6 +35,8 @@ struct FASSettingsValues
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	ECheckBoxState RightClickAttackState = ECheckBoxState::Unchecked;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	EASDamageNumberMode DamageNumberMode = EASDamageNumberMode::OwnOnly;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float MasterVolume = 1.0f;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float BGMVolume = 1.0f;
@@ -43,6 +48,9 @@ struct FASSettingsValues
 	/** 화면 밝기 배율. 1 이 기본 밝기다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float Brightness = 1.0f;
+	/** 게임 창이 놓인 모니터 번호(0부터). 알 수 없으면 INDEX_NONE. */
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	int32 MonitorIndex = INDEX_NONE;
 	/** 게임 창이 포커스를 잃으면 소리를 끈다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	ECheckBoxState MuteWhenUnfocusedState = ECheckBoxState::Checked;
@@ -58,6 +66,9 @@ class APOCALYPSESURVIVAL_API UASSettingsViewModel : public UMVVMViewModelBase
 
 public:
 	void RefreshValues(const FASSettingsValues& Values, bool bForceNotify = false);
+	static const TArray<FText>& GetDamageNumberModeOptions();
+	void SelectDamageNumberMode(int32 OptionIndex);
+	void ApplyDamageNumberMode(UASLocalSettingsSubsystem& LocalSettings) const;
 	void SetStatusText(const FText& Text);
 	/** 설정창의 현재 탭(0 화면, 1 사운드, 2 조작, 3 키 바인딩). 범위 밖이면 무시한다. */
 	void SetActiveTab(int32 TabIndex);

@@ -13,7 +13,6 @@
 #include "Components/ActorComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
-#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -170,7 +169,7 @@ bool UASBossSpiderChargeAbility::ResolveChargeConfig(FASBossSpiderChargeConfig& 
         return false;
     }
 
-    for (const FGameplayTag& PatternId : CurrentSpec->DynamicAbilityTags)
+    for (const FGameplayTag& PatternId : CurrentSpec->GetDynamicSpecSourceTags())
     {
         FASMonsterPatternEntry PatternEntry;
         if (Definition->PatternSet->ResolvePatternConfig(PatternId, PatternEntry))
@@ -538,8 +537,11 @@ bool UASBossSpiderChargeAbility::ApplyInitialBlockerSweep(const FASBossSpiderCha
     if (World->SweepSingleByChannel(Hit, ChargeStartLocation, EndLocation, FQuat::Identity,
         Config.BlockerTraceChannel, Shape, QueryParams))
     {
+        UE_LOG(LogTemp, Display, TEXT("[Charge] 출발 검사에서 거리 단축: Boss=%s Blocker=%s 거리 %.0f -> %.0f"), *Monster.GetName(),
+            *GetNameSafe(Hit.GetComponent()), ResolvedTravelDistance, ResolvedTravelDistance * FMath::Clamp(Hit.Time, 0.0f, 1.0f));
         ResolvedTravelDistance *= FMath::Clamp(Hit.Time, 0.0f, 1.0f);
-        bBlockedByWall = Config.WallImpactRecoveryTime > 0.0f;
+        // 벽 후딜 연장(WallImpactRecoveryTime)은 0이면 효과가 없으므로 항상 표시해 두어도 거미 보스 동작은 같다.
+        bBlockedByWall = true;
     }
 
     const FVector ClippedEnd = ChargeStartLocation + LockedChargeDirection * ResolvedTravelDistance;
@@ -788,17 +790,17 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
 void UASBossSpiderChargeAbility::ExecuteChargeImpactPresentation(
     const FGameplayCueParameters& CueParameters)
 {
-    ExecutePresentationCue(ASBossSpiderPresentationTags::Charge_Impact, CueParameters);
+    ExecutePresentationCue(GetClass()->GetDefaultObject<UASBossSpiderChargeAbility>()->ChargeImpactCueTag, CueParameters);
 }
 
 FGameplayTag UASBossSpiderChargeAbility::GetChargeMoveCueTag() const
 {
-    return ASBossSpiderPresentationTags::Charge_Move;
+    return GetClass()->GetDefaultObject<UASBossSpiderChargeAbility>()->ChargeMoveCueTag;
 }
 
 FGameplayTag UASBossSpiderChargeAbility::GetChargeStopCueTag() const
 {
-    return ASBossSpiderPresentationTags::Charge_Stop;
+    return GetClass()->GetDefaultObject<UASBossSpiderChargeAbility>()->ChargeStopCueTag;
 }
 
 FGameplayEffectSpecHandle UASBossSpiderChargeAbility::MakeConfiguredDamageSpec(const FASBossSpiderChargeConfig& Config) const

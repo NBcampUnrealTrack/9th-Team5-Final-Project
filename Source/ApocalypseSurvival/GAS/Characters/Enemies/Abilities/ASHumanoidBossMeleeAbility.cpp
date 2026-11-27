@@ -146,6 +146,7 @@ bool UASHumanoidBossMeleeAbility::ExecuteTelegraphedPattern()
 	Query.bCanHitPlayers = true;
 	FASCombatImpactContext Impact;
 	Impact.Preset = ActiveConfig.ImpactPreset;
+	Impact.PlayerReactionDurationOverride = ActiveConfig.PlayerReactionDuration;
 	Impact.HitLocation = Query.SearchOrigin;
 	Impact.HitDirection = LockedFacing;
 	const TArray<FGameplayEffectSpecHandle> Effects{ Damage };

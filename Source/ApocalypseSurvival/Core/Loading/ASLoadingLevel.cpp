@@ -1,9 +1,12 @@
 #include "Core/Loading/ASLoadingLevel.h"
+#include "Core/Loading/ASLoadingBoardingScene.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Loading/ASLoadingDefinition.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -14,6 +17,7 @@ void AASLoadingLevelGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME(AASLoadingLevelGameState, DestinationMap);
 	DOREPLIFETIME(AASLoadingLevelGameState, TravelId);
 	DOREPLIFETIME(AASLoadingLevelGameState, PreparationTimeout);
+	DOREPLIFETIME(AASLoadingLevelGameState, BoardingParty);
 	DOREPLIFETIME(AASLoadingLevelGameState, bPreparationFailed);
 	DOREPLIFETIME(AASLoadingLevelGameState, FailureMessage);
 }
@@ -46,13 +50,23 @@ void AASLoadingLevelPlayerController::PlayerTick(float DeltaTime)
 		LocalTravelId = State->TravelId;
 		bReportedReady = false;
 		bReportedFailure = false;
-		Flow->BeginLoadingLevelPreparation(State->DestinationMap, LocalTravelId, State->PreparationTimeout);
+		StopBoardingPresentation();
+		bBoardingFinished = State->BoardingParty.IsEmpty();
+		BoardingWaitStartedAt = FPlatformTime::Seconds();
+		BoardingPlaybackStartedAt = 0.0;
+		Flow->BeginLoadingLevelPreparation(State->DestinationMap, LocalTravelId, State->PreparationTimeout, !bBoardingFinished);
 	}
 	if (Flow->GetStatus().Phase == EASLoadingPhase::Failed)
 	{
 		HandlePreparationFailed(Flow->GetStatus().Message);
 		return;
 	}
+	if (!Flow->IsLoading())
+	{
+		StopBoardingPresentation();
+		return;
+	}
+	if (!bBoardingFinished && !TickBoardingPresentation(*State, *Flow)) return;
 	const bool bReady = Flow->IsLoadingLevelPrepared();
 	if (bReady != bReportedReady && !bReportedFailure)
 	{
@@ -61,8 +75,70 @@ void AASLoadingLevelPlayerController::PlayerTick(float DeltaTime)
 	}
 }
 
+bool AASLoadingLevelPlayerController::TickBoardingPresentation(const AASLoadingLevelGameState& State, UASLoadingFlowSubsystem& Flow)
+{
+	const double Now = FPlatformTime::Seconds();
+	constexpr double VisualLoadBudget = 5.0;
+	if (FApp::CanEverRender())
+	{
+		if (!BoardingScene && !State.BoardingParty.ContainsByPredicate(
+			[](const TObjectPtr<const UASCharacterDefinition>& Definition) { return !Definition; }))
+		{
+			// A placed scene supplies artist overrides. The native scene works with the stock loading map.
+			for (TActorIterator<AASLoadingBoardingScene> It(GetWorld()); It; ++It)
+			{
+				BoardingScene = *It;
+				break;
+			}
+			if (!BoardingScene) BoardingScene = GetWorld()->SpawnActor<AASLoadingBoardingScene>();
+			if (BoardingScene && BoardingScene->PrepareParty(State.BoardingParty))
+			{
+				bShowMouseCursor = false;
+				SetViewTarget(BoardingScene);
+			}
+			else BoardingWaitStartedAt = Now - VisualLoadBudget;
+		}
+		if (BoardingScene && BoardingPlaybackStartedAt == 0.0 && BoardingScene->ArePartyAssetsReady())
+		{
+			if (BoardingScene->BuildParty())
+			{
+				BoardingPlaybackStartedAt = Now;
+				UE_LOG(LogTemp, Log, TEXT("[LoadingBoarding] Playing boarding for %d players"), State.BoardingParty.Num());
+			}
+			else BoardingWaitStartedAt = Now - VisualLoadBudget;
+		}
+		if (BoardingPlaybackStartedAt != 0.0 && BoardingScene)
+		{
+			if (!BoardingScene->UpdateBoarding(Now - BoardingPlaybackStartedAt)) return false;
+		}
+		else if (Now - BoardingWaitStartedAt < VisualLoadBudget) return false;
+	}
+	// Publish the viewport overlay before announcing readiness to a server that can travel immediately.
+	Flow.FinishBoardingPresentation();
+	StopBoardingPresentation();
+	bBoardingFinished = true;
+	return false;
+}
+
+void AASLoadingLevelPlayerController::StopBoardingPresentation()
+{
+	if (!IsValid(BoardingScene))
+	{
+		BoardingScene = nullptr;
+		return;
+	}
+	if (GetViewTarget() == BoardingScene)
+	{
+		SetViewTarget(this);
+		bShowMouseCursor = true;
+	}
+	BoardingScene->Destroy();
+	BoardingScene = nullptr;
+}
+
 void AASLoadingLevelPlayerController::HandlePreparationFailed(FText Error)
 {
+	StopBoardingPresentation();
 	if (bReportedFailure || !LocalTravelId.IsValid()) return;
 	bReportedFailure = true;
 	ServerReportPreparation(LocalTravelId, false, true);
@@ -75,6 +151,7 @@ void AASLoadingLevelPlayerController::ServerReportPreparation_Implementation(FGu
 
 void AASLoadingLevelPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopBoardingPresentation();
 	if (IsLocalController()) GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()->OnLoadingFailed.RemoveDynamic(this, &ThisClass::HandlePreparationFailed);
 	Super::EndPlay(EndPlayReason);
 }
@@ -103,6 +180,7 @@ void AASLoadingLevelGameMode::BeginPlay()
 		? Definition->DefaultGameMap.ToSoftObjectPath().GetLongPackageName() : Flow->GetPendingDestination();
 	State->TravelId = Flow->GetPendingTravelId().IsValid() ? Flow->GetPendingTravelId() : FGuid::NewGuid();
 	State->PreparationTimeout = FMath::Max(1.f, Definition->TimeoutSeconds);
+	State->BoardingParty = Flow->GetPendingBoardingParty();
 	ExpectedPlayerCount = FMath::Max(1, Flow->GetExpectedPlayers());
 	PreparationStartedAt = FPlatformTime::Seconds();
 	State->ForceNetUpdate();
@@ -118,7 +196,7 @@ void AASLoadingLevelGameMode::BeginPlay()
 	{
 		const auto* LoadingState = GetGameState<AASLoadingLevelGameState>();
 		GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()->BeginLoadingLevelPreparation(
-			LoadingState->DestinationMap, LoadingState->TravelId, LoadingState->PreparationTimeout);
+			LoadingState->DestinationMap, LoadingState->TravelId, LoadingState->PreparationTimeout, !LoadingState->BoardingParty.IsEmpty());
 	}));
 	GetWorldTimerManager().SetTimer(PreparationTimer, this, &ThisClass::PollPreparation, 0.1f, true);
 	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Entered actual loading world; waiting for %d players"), ExpectedPlayerCount);

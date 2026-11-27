@@ -51,9 +51,7 @@ void UASMonsterCombatComponent::ConfigurePatterns(const TArray<FASMonsterPattern
     const EASMonsterPatternSelectionPolicy InSelectionPolicy)
 {
     AttackPatterns = InPatterns;
-#if !UE_BUILD_SHIPPING
 	DebugLockedPatternId = FGameplayTag();
-#endif
     PatternSelectionPolicy = InSelectionPolicy;
     bPatternPolicyResolved = false;
     PatternRuntime.Reset();
@@ -294,7 +292,9 @@ bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutR
 
 bool UASMonsterCombatComponent::CanRequestAttack(const AActor* Target) const
 {
-    if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target))
+    const AActor* Owner = GetOwner();
+    const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Owner);
+    if (!Owner || !Owner->HasAuthority() || !IsValid(Target) || (Monster && Monster->IsBossIntroPending()))
     {
        return false;
     }
@@ -345,7 +345,7 @@ bool UASMonsterCombatComponent::CanRequestAttack(const AActor* Target) const
 
 bool UASMonsterCombatComponent::TryRequestAttack(AActor* Target)
 {
-    if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target))
+    if (!CanRequestAttack(Target))
     {
        return false;
     }
@@ -355,7 +355,7 @@ bool UASMonsterCombatComponent::TryRequestAttack(AActor* Target)
        return TryRequestPatternAttack(Target);
     }
 
-    if (!AttackAbilityTag.IsValid() || !IsTargetInAttackRange(Target))
+    if (!AttackAbilityTag.IsValid())
     {
        return false;
     }
@@ -664,7 +664,6 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
     return SurfaceDistance >= MinRange && SurfaceDistance <= MaxRange;
 }
 
-#if !UE_BUILD_SHIPPING
 TArray<FGameplayTag> UASMonsterCombatComponent::GetDebugAvailablePatternIds() const
 {
 	TArray<FGameplayTag> PatternIds;
@@ -687,15 +686,10 @@ void UASMonsterCombatComponent::SetDebugLockedPatternId(FGameplayTag PatternId)
 		DebugLockedPatternId = PatternId;
 	}
 }
-#endif
 
 FGameplayTag UASMonsterCombatComponent::GetDebugLockedPatternId() const
 {
-#if !UE_BUILD_SHIPPING
 	return DebugLockedPatternId;
-#else
-	return FGameplayTag();
-#endif
 }
 
 bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double CurrentTime, const bool bRequireSelectionWeight) const
@@ -706,12 +700,10 @@ bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double Curren
     }
 
     const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
-#if !UE_BUILD_SHIPPING
 	if (DebugLockedPatternId.IsValid() && Pattern.PatternId != DebugLockedPatternId)
 	{
 		return false;
 	}
-#endif
     const FPatternRuntime& Runtime = PatternRuntime[PatternIndex];
     const float OwnerHealthPercent = GetHealthPercent();
     const IASMonsterPatternPolicy* Policy = GetPatternPolicy();
@@ -734,7 +726,9 @@ int32 UASMonsterCombatComponent::FindPatternIndexById(const FGameplayTag Pattern
 bool UASMonsterCombatComponent::CanPreparePatternAtIndex(const int32 PatternIndex, const AActor* Target,
     const bool bRequireSelectionWeight) const
 {
-    if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Target)
+    const AActor* Owner = GetOwner();
+    const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Owner);
+    if (!Owner || !Owner->HasAuthority() || !IsValid(Target) || (Monster && Monster->IsBossIntroPending())
        || !AttackPatterns.IsValidIndex(PatternIndex) || bWaitingForPatternAttackEnd)
     {
        return false;
@@ -867,11 +861,6 @@ void UASMonsterCombatComponent::FinishPatternAttackLifecycle()
 
 bool UASMonsterCombatComponent::TryRequestPatternAttack(AActor* Target)
 {
-    if (!CanRequestAttack(Target))
-    {
-       return false;
-    }
-
     if (CloseCounterPatternIndex != INDEX_NONE
         && TryRequestPatternAttackAtIndex(CloseCounterPatternIndex, Target, true))
     {

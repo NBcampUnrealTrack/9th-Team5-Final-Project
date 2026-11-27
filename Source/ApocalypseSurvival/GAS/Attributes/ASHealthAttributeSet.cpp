@@ -68,7 +68,6 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 			return false;
 		}
 
-#if !UE_BUILD_SHIPPING
 		if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Data.Target.GetAvatarActor());
 			Player && Player->IsDebugNoDamageEnabled())
 		{
@@ -81,7 +80,6 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 			Player->MulticastDebugNoDamageHitReact(AttemptedDamage);
 			return true;
 		}
-#endif
 
 		// 공격자 유물 보정 (Actor 대상 피해의 단일 진입점). 자해성 피해는 제외한다.
 		if (const UAbilitySystemComponent* SourceASC = Data.EffectSpec.GetEffectContext().GetOriginalInstigatorAbilitySystemComponent())

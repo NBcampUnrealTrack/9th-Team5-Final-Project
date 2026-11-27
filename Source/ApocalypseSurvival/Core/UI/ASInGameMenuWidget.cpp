@@ -1,6 +1,5 @@
 #include "Core/UI/ASInGameMenuWidget.h"
 
-#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -9,8 +8,13 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASSessionSubsystem.h"
+#include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
+#include "Core/UI/ASDeveloperMenuWidget.h"
 #include "Core/UI/ASSettingsWidget.h"
 #include "Core/UI/ASSettingsPageHost.h"
 #include "Core/UI/ASLeaveRoomConfirmationWidget.h"
@@ -65,6 +69,11 @@ void UASInGameMenuWidget::NativeOnInitialized()
 	};
 	ResumeButton = AddButton(TEXT("ResumeButton"), TEXT("계속하기 (ESC)"));
 	SettingsButton = AddButton(TEXT("SettingsButton"), TEXT("환경설정"));
+	if (ASDeveloperAccess::IsEnabled())
+	{
+		DeveloperModeButton = AddButton(TEXT("DeveloperModeButton"), TEXT("개발자 모드"));
+		DeveloperModeButton->GetParent()->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	LeaveRoomButton = AddButton(TEXT("LeaveRoomButton"), TEXT("방 나가기"));
 }
 
@@ -75,7 +84,25 @@ void UASInGameMenuWidget::NativeConstruct()
 	SettingsHost->Initialize(this, MenuScreenSwitcher, SettingsButton);
 	if (ResumeButton) ResumeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ResumeGame);
 	if (SettingsButton) SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
-	if (LeaveRoomButton) LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
+	if (DeveloperModeButton)
+	{
+		DeveloperModeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenDeveloperMenu);
+		if (const ULocalPlayer* Local = GetOwningLocalPlayer())
+		{
+			if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
+			{
+				Settings->OnDeveloperModeChanged.AddUObject(this, &ThisClass::RefreshDeveloperModeButton);
+			}
+		}
+		RefreshDeveloperModeButton();
+	}
+	if (LeaveRoomButton)
+	{
+		LeaveRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::LeaveRoom);
+		if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+			if (UTextBlock* Label = Cast<UTextBlock>(LeaveRoomButton->GetContent()))
+				Label->SetText(NSLOCTEXT("ASInGameMenu", "LeaveForMainMenu", "메인 메뉴로 나가기"));
+	}
 }
 
 void UASInGameMenuWidget::NativeDestruct()
@@ -84,6 +111,17 @@ void UASInGameMenuWidget::NativeDestruct()
 	if (ResumeButton) ResumeButton->OnClicked.RemoveDynamic(this, &ThisClass::ResumeGame);
 	if (SettingsButton) SettingsButton->OnClicked.RemoveDynamic(this, &ThisClass::OpenSettings);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.RemoveDynamic(this, &ThisClass::LeaveRoom);
+	if (DeveloperModeButton)
+	{
+		DeveloperModeButton->OnClicked.RemoveDynamic(this, &ThisClass::OpenDeveloperMenu);
+		if (const ULocalPlayer* Local = GetOwningLocalPlayer())
+		{
+			if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
+			{
+				Settings->OnDeveloperModeChanged.RemoveAll(this);
+			}
+		}
+	}
 	if (SettingsHost) SettingsHost->Shutdown();
 	Super::NativeDestruct();
 }
@@ -99,7 +137,9 @@ FReply UASInGameMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 	{
 		if (!InKeyEvent.IsRepeat() && !bLeavingRoom)
 		{
-			if (SettingsHost && SettingsHost->IsOpen()) ShowMainMenu();
+			if (DeveloperMenu && MenuScreenSwitcher && MenuScreenSwitcher->GetActiveWidget() == DeveloperMenu)
+				DeveloperMenu->GoBack();
+			else if (SettingsHost && SettingsHost->IsOpen()) ShowMainMenu();
 			else ResumeGame();
 		}
 		return FReply::Handled();
@@ -116,7 +156,39 @@ void UASInGameMenuWidget::ResumeGame()
 void UASInGameMenuWidget::OpenSettings()
 {
 	AASPlayerController* Player = GetOwningPlayer<AASPlayerController>();
-	if (!bLeavingRoom && Player && SettingsHost) SettingsHost->Open(Player->GetInGameSettingsWidgetClass());
+	if (!bLeavingRoom && Player && SettingsHost) SettingsHost->Open(Player->GetInGameSettingsWidgetClass(), true);
+}
+
+void UASInGameMenuWidget::RefreshDeveloperModeButton()
+{
+	const ULocalPlayer* Local = GetOwningLocalPlayer();
+	const UASLocalSettingsSubsystem* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+	DeveloperModeButton->GetParent()->SetVisibility(Settings && Settings->IsDeveloperModeEnabled()
+		? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+}
+
+void UASInGameMenuWidget::OpenDeveloperMenu()
+{
+	if (bLeavingRoom || !MenuScreenSwitcher || !DeveloperModeButton
+		|| DeveloperModeButton->GetParent()->GetVisibility() != ESlateVisibility::Visible) return;
+
+	if (!DeveloperMenu)
+	{
+		const TSubclassOf<UASDeveloperMenuWidget> MenuClass = GetDefault<UASFrontendSettings>()->DeveloperMenuWidgetClass.LoadSynchronous();
+		if (!MenuClass) return;
+		DeveloperMenu = CreateWidget<UASDeveloperMenuWidget>(GetOwningPlayer(), MenuClass);
+		if (!DeveloperMenu) return;
+		DeveloperMenu->OnBackRequested.BindUObject(this, &ThisClass::CloseDeveloperMenu);
+		MenuScreenSwitcher->AddChild(DeveloperMenu);
+	}
+	MenuScreenSwitcher->SetActiveWidget(DeveloperMenu);
+	DeveloperMenu->SetFocus();
+}
+
+void UASInGameMenuWidget::CloseDeveloperMenu()
+{
+	MenuScreenSwitcher->SetActiveWidgetIndex(0);
+	DeveloperModeButton->SetFocus();
 }
 
 void UASInGameMenuWidget::ShowMainMenu()
@@ -131,8 +203,10 @@ void UASInGameMenuWidget::LeaveRoom()
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
 	LeaveConfirmation = Cast<UASLeaveRoomConfirmationWidget>(UI->OpenScreen(TEXT("LeaveRoomConfirmation"),
-		UASLeaveRoomConfirmationWidget::StaticClass(), 200));
+		UASLeaveRoomConfirmationWidget::GetConfiguredClass(), 200));
 	if (!LeaveConfirmation) return;
+	if (!AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+		LeaveConfirmation->SetMessage(NSLOCTEXT("ASInGameMenu", "LeaveForPrivateLobby", "개인 로비로 돌아가시겠습니까?"));
 	LeaveConfirmation->SetReturnFocusWidget(this);
 	LeaveConfirmation->OnConfirmed.BindUObject(this, &ThisClass::ConfirmLeaveRoom);
 	SetIsEnabled(false);
@@ -145,8 +219,12 @@ void UASInGameMenuWidget::ConfirmLeaveRoom()
 	UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	if (!Sessions) return;
 	bLeavingRoom = true;
+	// 솔로 일시정지 중이면 세션 종료와 맵 이동이 월드 틱·타이머에 의존하므로 먼저 푼다.
+	if (AASPlayerController* Player = GetOwningPlayer<AASPlayerController>()) Player->ReleaseInGameMenuPause();
 	if (ResumeButton) ResumeButton->SetIsEnabled(false);
 	if (SettingsButton) SettingsButton->SetIsEnabled(false);
+	if (DeveloperModeButton) DeveloperModeButton->SetIsEnabled(false);
 	if (LeaveRoomButton) LeaveRoomButton->SetIsEnabled(false);
-	Sessions->LeaveRoom();
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())) Sessions->LeaveRoom();
+	else Sessions->LeaveRoomForPrivateLobby();
 }

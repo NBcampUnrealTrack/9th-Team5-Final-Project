@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Fonts/SlateFontInfo.h"
+#include "MapSystem/Ping/ASPingTypes.h"
 #include "Styling/SlateBrush.h"
 #include "ASMapWidget.generated.h"
 
@@ -72,6 +73,22 @@ class APOCALYPSESURVIVAL_API UASMapWidget : public UUserWidget
 
 public:
 	UASMapWidget(const FObjectInitializer& ObjectInitializer);
+	virtual void SetVisibility(ESlateVisibility InVisibility) override;
+
+	/** 확장 맵의 위젯 로컬 좌표를 월드 XY(Z=0)로 변환한다. 그리기 범위 안에서만 성공한다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	bool ExpandedLocalToWorld(FVector2D Local, FVector& OutWorld) const;
+
+	/** 마지막으로 그린 미니맵 또는 확장 맵의 로컬 좌표를 월드 XY(Z=0)로 변환한다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	bool MapLocalToWorld(FVector2D Local, FVector& OutWorld) const;
+
+	UFUNCTION(BlueprintPure, Category = "Map|Test")
+	int32 GetDrawnPingCountForTest() const { return DrawnPingCount; }
+
+	/** 월드 위치를 현재 확장 맵의 위젯 로컬 좌표로 변환한다. */
+	UFUNCTION(BlueprintPure, Category = "Map")
+	bool WorldToExpandedLocal(const FVector& World, FVector2D& OutLocal) const;
 
 	/** 월드가 공유하는 마커 위치. 로컬 PIE 테스트가 리플렉션으로 확인한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
@@ -242,6 +259,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	TMap<EASMapIconType, FASMapMarkerStyle> MarkerStyles;
 
+	/** 핑 종류별 아이콘. 흰 실루엣을 글자색으로 틴트한다. 비우면 글자 기호로 그린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Ping")
+	TMap<EASPingType, FSlateBrush> PingIcons;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor MarkerOutlineColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.85f);
 
@@ -261,7 +282,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "2.0"))
 	float QuestMarkerSize = 6.0f;
 
-	/** 비워 두면 엔진 기본 굵은 폰트 11pt를 사용한다. */
+	/** 폰트 에셋을 비워 두면 엔진 기본 굵은 폰트를 Size 크기로 사용한다(크기도 0이면 11pt). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FSlateFontInfo LabelFont;
 
@@ -270,6 +291,9 @@ protected:
 	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual int32 NativePaint(
 		const FPaintArgs& Args,
@@ -298,16 +322,44 @@ private:
 			return FVector2D(Point.X * RotationCos - Point.Y * Sin, Point.X * Sin + Point.Y * RotationCos);
 		}
 
+		bool IsRotated() const { return RotationSin != 0.0 || RotationCos != 1.0; }
+
+		FVector2D GetUVRange(bool bRotated) const
+		{
+			const FVector2D Range = UVMax - UVMin;
+			return bRotated && Range.X > 0.0 && Range.Y > 0.0
+				? Range : Range.ComponentMax(FVector2D(UE_KINDA_SMALL_NUMBER));
+		}
+
 		FVector2D UVToLocal(const FVector2D& UV, bool bApplyRotation = true) const
 		{
-			const bool bRotated = RotationSin != 0.0 || RotationCos != 1.0;
-			const FVector2D UVRange = UVMax - UVMin;
-			const FVector2D Range = bRotated && UVRange.X > 0.0 && UVRange.Y > 0.0
-				? UVRange : UVRange.ComponentMax(FVector2D(UE_KINDA_SMALL_NUMBER));
-			const FVector2D Local = Position + (UV - UVMin) / Range * Size;
+			const bool bRotated = IsRotated();
+			const FVector2D Local = Position + (UV - UVMin) / GetUVRange(bRotated) * Size;
 			return bApplyRotation && bRotated ? Pivot + Rotate(Local - Pivot) : Local;
 		}
+
+		FVector2D LocalToUV(const FVector2D& Local) const
+		{
+			const bool bRotated = IsRotated();
+			const FVector2D Unrotated = bRotated ? Pivot + Rotate(Local - Pivot, true) : Local;
+			return UVMin + (Unrotated - Position) / Size * GetUVRange(bRotated);
+		}
+
+		FVector2D ClampToBounds(const FVector2D& Local) const
+		{
+			return Local.ComponentMax(Position).ComponentMin(Position + Size);
+		}
 	};
+
+	/** 마지막으로 그린 뷰를 저장해 핑 입력과 카메라 이동에 같은 좌표 변환을 쓴다. */
+	mutable FMapView PaintedView;
+	mutable TWeakObjectPtr<const UASMapDefinition> PaintedDefinition;
+	mutable FVector2D PaintedLocalSize = FVector2D::ZeroVector;
+	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
+	mutable int32 DrawnPingCount = 0;
+	bool bDraggingCamera = false;
+
+	bool MoveCameraToExpandedLocal(FVector2D Local);
 
 	/** 구역마다 월드 공간 삼각형을 한 번만 계산한다. */
 	struct FZoneAreaCache
@@ -315,6 +367,8 @@ private:
 		TArray<TArray<FVector2D>> WorldTriangles;
 		/** 도형 합집합의 바깥 경계 구간. 시작·끝 점을 짝으로 담는다. */
 		TArray<FVector2D> WorldBorderSegments;
+		/** 이어지는 경계 구간을 묶은 선. 닫힌 선은 시작점을 잇도록 둘째 점을 끝에 한 번 더 담는다. */
+		TArray<TArray<FVector2D>> WorldBorderChains;
 		int32 DangerLevel = INDEX_NONE;
 		bool bRisePending = false;
 		bool bUseLabelPlate = false;
@@ -338,7 +392,7 @@ private:
 	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
 		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
-	void DrawSquareMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
+	void DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
@@ -351,6 +405,7 @@ private:
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
+	void DrawPings(const FPaintContext& Context, int32 Layer) const;
 	/** Layer부터 사망 마커, 시야 표시, 아군 마커, 로컬 마커를 그린다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
 	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓴다. */
@@ -360,6 +415,8 @@ private:
 
 	/** 기본 브러시: 사각형과 다각형에 전달한 색상으로 틴트한다. */
 	FSlateBrush SolidBrush;
+	/** 몬스터 기본 마커용 원 브러시 */
+	FSlateBrush CircleBrush;
 	FSlateBrush MapTextureBrush;
 	FSlateBrush FogBrush;
 };

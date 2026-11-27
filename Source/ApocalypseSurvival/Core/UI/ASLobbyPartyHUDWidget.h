@@ -6,6 +6,7 @@
 #include "ASLobbyPartyHUDWidget.generated.h"
 
 class UButton;
+class UBorder;
 class UImage;
 class UTextBlock;
 class UPanelWidget;
@@ -23,12 +24,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor OtherNameColor = FLinearColor(.83f,.82f,.75f);
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor ReadyTextColor = FLinearColor(.66f,.53f,.28f);
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Appearance") FLinearColor WaitingTextColor = FLinearColor(.43f,.46f,.42f);
+	UPROPERTY(EditDefaultsOnly, Category="Lobby|Appearance") FLinearColor ReadyBadgeColor = FLinearColor(.32f, .80f, .54f);
+	UPROPERTY(EditDefaultsOnly, Category="Lobby|Appearance") FLinearColor WaitingBadgeColor = FLinearColor(.016f, .021f, .027f);
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> ProfileImage;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ProfileFallback;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> PlayerNameText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ReadyStateText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> ReadyShade;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ReadyCheck;
+private:
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UBorder> ReadyBadge;
 };
 
 /** Compact room controls shown after the player minimizes matchmaking. */
@@ -57,6 +62,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly,Category="Lobby|UI") TSoftClassPtr<UASLobbyPartyMemberWidget> MemberWidgetClass;
 private:
 	void HandleGameStateSet(AGameStateBase* State);
+	void ApplyPartyPresentation();
 	UFUNCTION() void HandleSessionChanged(bool bSuccess);
 	UFUNCTION() void HandleSessionJoined(bool bSuccess, const FString& ErrorMessage);
 	bool bMatchmakingMinimized = false;

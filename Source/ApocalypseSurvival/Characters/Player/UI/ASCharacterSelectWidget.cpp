@@ -280,7 +280,9 @@ void UASCharacterSelectWidget::LeaveRoom()
 	ULocalPlayer* Local = GetOwningLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
-	LeaveConfirmation = CreateWidget<UASLeaveRoomConfirmationWidget>(GetOwningPlayer());
+	const auto Class = UASLeaveRoomConfirmationWidget::GetConfiguredClass();
+	if (!Class) return;
+	LeaveConfirmation = CreateWidget<UASLeaveRoomConfirmationWidget>(GetOwningPlayer(), Class);
 	if (!LeaveConfirmation) return;
 	LeaveConfirmation->SetReturnFocusWidget(this);
 	LeaveConfirmation->OnConfirmed.BindUObject(this, &ThisClass::ConfirmLeaveRoom);

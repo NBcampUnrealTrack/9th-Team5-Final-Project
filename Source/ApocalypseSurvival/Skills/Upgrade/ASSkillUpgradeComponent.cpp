@@ -2,10 +2,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "Blueprint/UserWidget.h"
-#include "Core/UI/ASUIManagerSubsystem.h"
-#include "Engine/LocalPlayer.h"
-#include "TimerManager.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Characters/Player/Data/ASProgressionData.h"
 #include "Engine/Engine.h"
@@ -13,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
+#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Net/UnrealNetwork.h"
 #include "Skills/ASSkillAbility.h"
 #include "Skills/Data/ASSkillData.h"
@@ -37,16 +34,64 @@ namespace ASSkillUpgradePrivate
 		}
 		return (BaseValue + AddSum) * MulProduct;
 	}
+
+	//모아 둔 수치 강화를 DT 행 복사본에 적용 (FASSkillStatsRow 에 있는 칸만). 하나라도 바뀌면 true
+	bool ApplyModifierList(const TArray<const FASSkillStatModifier*>& AllModifiers, FASSkillStatsRow& InOutStats)
+	{
+		if (AllModifiers.Num() == 0)
+		{
+			return false;
+		}
+
+		TSet<FName> StatNames;
+		for (const FASSkillStatModifier* Modifier : AllModifiers)
+		{
+			StatNames.Add(Modifier->StatName);
+		}
+
+		const UScriptStruct* StatsStruct = FASSkillStatsRow::StaticStruct();
+		bool bChanged = false;
+
+		for (const FName& StatName : StatNames)
+		{
+			//DT 에 없는 이름은 스킬 전용 값 (GetModifiedValue 로 읽음)
+			const FProperty* Property = StatsStruct->FindPropertyByName(StatName);
+			if (!Property)
+			{
+				continue;
+			}
+
+			const TArray<const FASSkillStatModifier*> Modifiers = AllModifiers.FilterByPredicate([&StatName](const FASSkillStatModifier* Modifier)
+			{
+				return Modifier->StatName == StatName;
+			});
+
+			if (const FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
+			{
+				float* Value = FloatProperty->ContainerPtrToValuePtr<float>(&InOutStats);
+				*Value = ASSkillUpgradePrivate::ApplyModifiers(*Value, Modifiers);
+				bChanged = true;
+			}
+			else if (const FIntProperty* IntProperty = CastField<FIntProperty>(Property))
+			{
+				int32* Value = IntProperty->ContainerPtrToValuePtr<int32>(&InOutStats);
+				//PierceCount -1(무한 관통) 같은 특수값은 건드리지 않음
+				if (*Value >= 0)
+				{
+					*Value = FMath::RoundToInt(ASSkillUpgradePrivate::ApplyModifiers(static_cast<float>(*Value), Modifiers));
+					bChanged = true;
+				}
+			}
+		}
+
+		return bChanged;
+	}
 }
 
 UASSkillUpgradeComponent::UASSkillUpgradeComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(true);
-
-	//[임시] 토글 위젯 기본 경로 (MVVM 전환 시 삭제)
-	TempToggleWidgetClass = TSoftClassPtr<UUserWidget>(FSoftObjectPath(
-		TEXT("/Game/ApocalypseSurvival/Core/UI/SkillUpgrade/WBP_SkillUpgradeToggle.WBP_SkillUpgradeToggle_C")));
 }
 
 void UASSkillUpgradeComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -61,9 +106,6 @@ void UASSkillUpgradeComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 void UASSkillUpgradeComponent::BeginPlay()
 {
 	Super::BeginPlay();
-
-	//[임시] 로컬 플레이어면 토글 UI 열기 (서버·클라이언트 공통, MVVM 전환 시 삭제)
-	TryOpenTempToggleUI();
 
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -83,11 +125,6 @@ void UASSkillUpgradeComponent::BeginPlay()
 
 void UASSkillUpgradeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(TempToggleUITimerHandle);
-	}
-
 	if (UASProgressionComponent* Progression = GetProgressionComponent())
 	{
 		Progression->OnSkillUpgradeUnlocked.RemoveDynamic(this, &ThisClass::HandleSkillUpgradeUnlocked);
@@ -268,53 +305,67 @@ bool UASSkillUpgradeComponent::ApplyStatModifiers(const UASSkillData* SkillData,
 {
 	TArray<const FASSkillStatModifier*> AllModifiers;
 	GatherModifiers(SkillData, NAME_None, AllModifiers);
-	if (AllModifiers.Num() == 0)
+	return ASSkillUpgradePrivate::ApplyModifierList(AllModifiers, InOutStats);
+}
+
+bool UASSkillUpgradeComponent::PreviewStatModifiers(const UASSkillData* SkillData, const FASSkillUpgradeRow& ExtraUpgrade,
+	FASSkillStatsRow& OutBefore, FASSkillStatsRow& OutAfter) const
+{
+	const FASSkillStatsRow* BaseStats = SkillData ? SkillData->FindStats() : nullptr;
+	if (!BaseStats)
 	{
 		return false;
 	}
 
-	TSet<FName> StatNames;
-	for (const FASSkillStatModifier* Modifier : AllModifiers)
+	//Add 는 전부 더한 뒤 Multiply 를 곱하므로, 지금 수치에 덧붙이지 않고 원본부터 다시 계산한다
+	TArray<const FASSkillStatModifier*> Modifiers;
+	GatherModifiers(SkillData, NAME_None, Modifiers);
+	OutBefore = *BaseStats;
+	ASSkillUpgradePrivate::ApplyModifierList(Modifiers, OutBefore);
+
+	for (const FASSkillStatModifier& Modifier : ExtraUpgrade.StatModifiers)
 	{
-		StatNames.Add(Modifier->StatName);
+		if (!Modifier.StatName.IsNone())
+		{
+			Modifiers.Add(&Modifier);
+		}
+	}
+	OutAfter = *BaseStats;
+	ASSkillUpgradePrivate::ApplyModifierList(Modifiers, OutAfter);
+	return true;
+}
+
+bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower, float& OutBaseDamageBonus) const
+{
+	OutAttackPower = 0.0f;
+	OutBaseDamageBonus = 0.0f;
+
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (!ASC || !SlotTag.IsValid())
+	{
+		return false;
 	}
 
-	const UScriptStruct* StatsStruct = FASSkillStatsRow::StaticStruct();
-	bool bChanged = false;
-
-	for (const FName& StatName : StatNames)
+	//UASSkillAbility::CalculateDamage 와 같은 값 (BaseDamage x (1 + 모듈 보너스) + 공격력 x AttackPowerScale)
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
 	{
-		//DT 에 없는 이름은 스킬 전용 값 (GetModifiedValue 로 읽음)
-		const FProperty* Property = StatsStruct->FindPropertyByName(StatName);
-		if (!Property)
+		if (!Spec.GetDynamicSpecSourceTags().HasTagExact(SlotTag))
 		{
 			continue;
 		}
 
-		const TArray<const FASSkillStatModifier*> Modifiers = AllModifiers.FilterByPredicate([&StatName](const FASSkillStatModifier* Modifier)
+		const UASSkillAbility* Skill = Cast<UASSkillAbility>(Spec.Ability);
+		if (!Skill || !Skill->GetAttackPowerAttribute().IsValid())
 		{
-			return Modifier->StatName == StatName;
-		});
+			continue;
+		}
 
-		if (const FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
-		{
-			float* Value = FloatProperty->ContainerPtrToValuePtr<float>(&InOutStats);
-			*Value = ASSkillUpgradePrivate::ApplyModifiers(*Value, Modifiers);
-			bChanged = true;
-		}
-		else if (const FIntProperty* IntProperty = CastField<FIntProperty>(Property))
-		{
-			int32* Value = IntProperty->ContainerPtrToValuePtr<int32>(&InOutStats);
-			//PierceCount -1(무한 관통) 같은 특수값은 건드리지 않음
-			if (*Value >= 0)
-			{
-				*Value = FMath::RoundToInt(ASSkillUpgradePrivate::ApplyModifiers(static_cast<float>(*Value), Modifiers));
-				bChanged = true;
-			}
-		}
+		bool bFound = false;
+		OutAttackPower = ASC->GetGameplayAttributeValue(Skill->GetAttackPowerAttribute(), bFound);
+		OutBaseDamageBonus = UASModulePercentStatEffect::GetAttackBonusRatio(ASC);
+		return bFound;
 	}
-
-	return bChanged;
+	return false;
 }
 
 float UASSkillUpgradeComponent::GetModifiedValue(const UASSkillData* SkillData, FName StatName, float BaseValue) const
@@ -462,52 +513,6 @@ UAbilitySystemComponent* UASSkillUpgradeComponent::GetAbilitySystemComponent() c
 UASProgressionComponent* UASSkillUpgradeComponent::GetProgressionComponent() const
 {
 	return GetOwner() ? GetOwner()->FindComponentByClass<UASProgressionComponent>() : nullptr;
-}
-
-// ---------- [임시] 토글 UI 자동 열기 ----------
-// TODO(SkillUpgrade): MVVM/정식 HUD로 옮기면 이 함수와 헤더의 TempUI 블록, BeginPlay·EndPlay·생성자의 [임시] 줄을 삭제
-
-void UASSkillUpgradeComponent::TryOpenTempToggleUI()
-{
-	constexpr float RetryInterval = 0.2f;
-	constexpr int32 MaxRetryCount = 50;
-
-	UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_DedicatedServer || TempToggleWidgetClass.IsNull())
-	{
-		return;
-	}
-
-	//이 PlayerState 주인 컨트롤러가 이 화면의 플레이어인지 확인 (다른 플레이어 것은 무시)
-	//GetFirstPlayerController는 리슨 서버에서 원격 클라이언트 컨트롤러를 돌려줄 수 있어서 쓰지 않음
-	const APlayerState* OwnerPlayerState = Cast<APlayerState>(GetOwner());
-	APlayerController* LocalPC = OwnerPlayerState ? OwnerPlayerState->GetPlayerController() : nullptr;
-	if (!LocalPC || LocalPC->PlayerState != OwnerPlayerState)
-	{
-		//컨트롤러·PlayerState 연결이 늦을 수 있어 잠시 후 다시 확인 (다른 플레이어 것은 클라이언트에서 끝까지 비어 있음)
-		if (++TempToggleUIRetryCount <= MaxRetryCount)
-		{
-			World->GetTimerManager().SetTimer(TempToggleUITimerHandle, this, &ThisClass::TryOpenTempToggleUI, RetryInterval, false);
-		}
-		return;
-	}
-
-	if (!LocalPC->IsLocalController())
-	{
-		return;
-	}
-
-	ULocalPlayer* LocalPlayer = LocalPC->GetLocalPlayer();
-	UASUIManagerSubsystem* UI = LocalPlayer ? LocalPlayer->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
-	UClass* WidgetClass = TempToggleWidgetClass.LoadSynchronous();
-	if (!UI || !WidgetClass)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[SkillUpgrade] 임시 토글 UI를 열 수 없음 (UI 매니저 또는 위젯 클래스 없음: %s)"), *TempToggleWidgetClass.ToString());
-		return;
-	}
-
-	//같은 이름이면 UI 매니저가 기존 것을 돌려주므로 중복 생성 없음
-	UI->OpenHUD(TEXT("SkillUpgradeToggle"), WidgetClass, 10);
 }
 
 // ---------- 복제 ----------

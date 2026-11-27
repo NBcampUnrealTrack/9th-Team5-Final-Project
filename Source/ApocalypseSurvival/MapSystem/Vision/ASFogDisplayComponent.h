@@ -22,6 +22,8 @@ struct FASFogMaterialState
 	float LocalVisionRadius = 0.0f;
 	float LocalVisionSoftness = 90.0f;
 	bool bHasLocalVisionMask = false;
+
+	bool operator==(const FASFogMaterialState& Other) const = default;
 };
 
 /** 로컬 CPU 시야/탐색 마스크, 안개 텍스처, 월드 포스트 프로세스. */
@@ -38,6 +40,9 @@ public:
 	void Configure(UASVisionDefinition* Definition, const FVector2D& WorldMin, const FVector2D& WorldMax);
 	UTexture2D* GetFogTexture() const { return FogTexture; }
 	FASFogMaterialState GetMaterialState() const;
+	/** 로컬 월드 안개의 현재 모래폭풍 강도를 반환한다. */
+	UFUNCTION(BlueprintPure, Category = "AS|Vision")
+	float GetStormFogAlpha() const { return StormAlpha; }
 	/** 로컬 팀 시야 마스크가 적어도 한 번 갱신됐는지 반환한다. */
 	bool HasLocalVisionMask() const { return bDebugMapRevealed || bHasLocalVisionMask; }
 	void SetDebugMapRevealed(bool bEnabled);
@@ -45,6 +50,7 @@ public:
 	bool IsLocationVisibleLocally(const FVector& Location) const;
 	/** 현재 로컬 팀 시야 주변의 Mass ISM 유지 Buffer에 위치하는지 반환한다. */
 	bool IsLocationInLocalVisionBuffer(const FVector& Location) const;
+	bool IsLocationSeenForSpawning(const FVector& Location) const;
 	void ResetExplored();
 	/** bDisplayOnly는 마지막 팀 마스크를 유지하고 로컬 표시 Snapshot만 갱신한다. */
 	void UpdateLocalMask(bool bDisplayOnly = false);
@@ -76,7 +82,7 @@ private:
 	};
 	void AdvancePendingFade();
 	void ClearPreviousVisibleCells();
-	bool NeedsImmediateLocalMaskRefresh() const;
+	bool NeedsImmediateLocalMaskRefresh(const UASVisionSourceComponent* Source) const;
 	void TraceSource(const AASFogOfWarManager& Manager, const UASVisionSourceComponent* Source,
 		const FVector& Origin, float Radius, float DisplayRadius, const UASVisionSourceComponent* LocalSource);
 	FIntRect RasterizeTeamSources(const UASVisionWorldSubsystem& Subsystem,
@@ -93,11 +99,15 @@ private:
 	FVector2D GetFogWorldSize() const { return (FogWorldMax - FogWorldMin).ComponentMax(FVector2D(1.0, 1.0)); }
 	FVector2D WorldToGrid(const FVector& Location) const;
 	int32 GridIndexAt(const FVector& Location) const;
+	bool IsLocationInLocalVisionBufferCell(const FVector& Location) const;
 	void RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii, bool bMarkTiles = true);
 	void RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C, bool bMarkTiles = true);
 	bool HasLocalPlayer() const;
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
+	float GetStormFogTarget() const;
+	void ApplyStormFogParameters();
+	void UpdateStormFog(float DeltaTime);
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
 	void UploadLogicalChanges();
@@ -157,6 +167,8 @@ private:
 	FIntRect LocalRegion = FIntRect(0, 0, 0, 0);
 	/** 마지막 전체 갱신의 자기 시야도 G/R로 덮어 A에 남은 밝은 잔상을 가린다. */
 	FIntRect TeamLocalRegion = FIntRect(0, 0, 0, 0);
+	/** 마지막 전체 갱신에서 팀원 마스크 계산 시 제외한 로컬 시야 소스다. */
+	TWeakObjectPtr<const UASVisionSourceComponent> LastFullLocalSource;
 	/** 타이머와 로컬 표시 Tick이 같은 갱신 간격을 공유한다. */
 	double LastLocalRebuildTime = 0.0;
 	float FadeStartTime = 0.0f;
@@ -173,6 +185,8 @@ private:
 	FVector2D LocalVisionCenter = FVector2D::ZeroVector;
 	float LocalVisionRadius = 0.0f;
 	float LocalVisionSoftness = 90.0f;
+	float StormAlpha = 0.0f;
+	float StormNightAlpha = 0.0f;
 	bool bMaskDirty = true;
 	/** 첫 RasterizeTeamSources 전에는 VisibleCells가 모두 0이므로 표현 컬링에 사용하면 안 된다. */
 	bool bHasLocalVisionMask = false;

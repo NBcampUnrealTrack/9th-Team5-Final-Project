@@ -24,8 +24,9 @@ bool FASHumanoidBossChargeConfig::IsValid() const
 		&& FMath::IsFinite(MinTravelDistance) && MinTravelDistance > 0 && FMath::IsFinite(MaxTravelDistance) && MaxTravelDistance >= MinTravelDistance
 		&& FMath::IsFinite(UppercutPlayRate) && UppercutPlayRate > 0 && FMath::IsFinite(UppercutHitFraction) && UppercutHitFraction > 0 && UppercutHitFraction < 1
 		&& FMath::IsFinite(UppercutRadius) && UppercutRadius > 0 && FMath::IsFinite(UppercutAngle) && UppercutAngle > 0 && UppercutAngle <= 360
-		&& FMath::IsFinite(UppercutDamage) && UppercutDamage >= 0 && FMath::IsFinite(UppercutLaunchSpeed) && UppercutLaunchSpeed >= 0
-		&& FMath::IsFinite(MissRecoveryTime) && MissRecoveryTime >= 0;
+		&& FMath::IsFinite(UppercutDamage) && UppercutDamage >= 0 && FMath::IsFinite(GroggyDuration) && GroggyDuration >= 0 && FMath::IsFinite(UppercutLaunchSpeed) && UppercutLaunchSpeed >= 0
+		&& FMath::IsFinite(MissRecoveryTime) && MissRecoveryTime >= 0 && FMath::IsFinite(WallStunDuration) && WallStunDuration >= 0
+		&& FMath::IsFinite(WallContactRadiusScale) && WallContactRadiusScale >= 0.1f && WallContactRadiusScale <= 1.0f;
 }
 
 bool UASHumanoidBossChargeAbility::LoadConfig()
@@ -43,6 +44,8 @@ bool UASHumanoidBossChargeAbility::LoadConfig()
 			const auto* Phase = Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>();
 			if (!Phase || !Phase->AllowsPattern(Entry)) return false;
 			Config = *Value; Config.HitPadding = 0; WindupScale = Phase->GetAttackWindupScale(); Config.WindupTime *= WindupScale;
+				// 가드 뒤 연계 돌진은 선딜만 줄인다(어퍼컷 타이밍 등 나머지는 그대로).
+				Config.WindupTime *= Phase->GetChargeFollowUpWindupScale();
 			if (const TArray<float> HitTimes = UASHumanoidBossPatternAbility::GetMontageHitTimes(Config.UppercutMontage); HitTimes.Num() > 0)
 			{
 				const float Fraction = HitTimes[0] / Config.UppercutMontage->GetPlayLength();
@@ -58,7 +61,7 @@ void UASHumanoidBossChargeAbility::ActivateAbility(FGameplayAbilitySpecHandle Ha
 	FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* Event)
 {
 	SetCurrentActorInfo(Handle, ActorInfo);
-	bUppercutStarted = false; ContactTarget.Reset(); RequestedTarget.Reset();
+	bUppercutStarted = false; bHitWall = false; ContactTarget.Reset(); RequestedTarget.Reset();
 	if (!HasSkillAuthority() || !LoadConfig()) { EndAbility(Handle, ActorInfo, ActivationInfo, true, true); return; }
 	auto* Monster = CastChecked<AASMonsterCharacter>(GetOwnerCharacter());
 	RequestedTarget = Monster->GetCombatComponent()->GetRequestedPatternTarget();
@@ -101,7 +104,9 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 	Geometry.AddObjectTypesToQuery(ECC_WorldStatic);
 	Geometry.AddObjectTypesToQuery(ECC_WorldDynamic);
 	const auto Body = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
-	GetWorld()->SweepMultiByObjectType(Walls, Start, End, FQuat::Identity, Geometry, Body, Params);
+	const float WallRadius = FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius() * Config.WallContactRadiusScale);
+	const auto WallBody = FCollisionShape::MakeCapsule(WallRadius, FMath::Max(WallRadius, Capsule->GetScaledCapsuleHalfHeight()));
+	GetWorld()->SweepMultiByObjectType(Walls, Start, End, FQuat::Identity, Geometry, WallBody, Params);
 	Walls.Sort([](const FHitResult& A, const FHitResult& B) { return A.Time < B.Time; });
 	const FHitResult* Wall = Walls.FindByPredicate([](const FHitResult& Hit)
 	{
@@ -124,9 +129,18 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 		const float Power = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
 		Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -(ChargeConfig.BaseDamage + Power * ChargeConfig.AttackPowerScale));
 		FASCombatImpactContext Impact; Impact.Preset = ChargeConfig.ImpactPreset;
+		Impact.bAlignPlayerFallToHitDirection = true;
+		Impact.PlayerGroggyDuration = ChargeConfig.GroggyDuration;
+		if (Impact.PlayerGroggyDuration <= 0.0f) Impact.PlayerReactionDurationOverride = ChargeConfig.PlayerReactionDuration;
 		Impact.HitLocation = Hit.ImpactPoint; Impact.HitDirection = (End - Hit.TraceStart).GetSafeNormal2D();
 		Monster.SetActorLocation(Hit.Location, false, nullptr, ETeleportType::TeleportPhysics);
 		UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Player, Impact);
+		// Shows whether the charge hit put the player into knockdown (Phase 1 = Falling) and whether it is held.
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] ContactReaction Player=%s Preset=%d Override=%.2f Phase=%d KnockedDown=%d Staggered=%d Protected=%d"),
+			*Player->GetName(), static_cast<int32>(Impact.Preset), Impact.PlayerReactionDurationOverride, static_cast<int32>(Player->GetKnockdownPhase()),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)),
+			static_cast<int32>(ASC->HasMatchingGameplayTag(ASGameplayTags::State_StaggerProtected)));
 		// Geometric contact triggers the follow-up; immunity only suppresses the damage.
 		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] BodyContact Hit=1 Boss=%s Player=%s Invulnerable=%d -> Uppercut"),
 			*Monster.GetName(), *Player->GetName(), ASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable));
@@ -136,6 +150,11 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 	if (Wall)
 	{
 		Monster.SetActorLocation(Wall->Location, false, nullptr, ETeleportType::TeleportPhysics);
+		bHitWall = true;
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 이동 중 벽 충돌: Boss=%s Wall=%s Location=%s"), *Monster.GetName(),
+			*GetNameSafe(Wall->GetComponent()), *Wall->Location.ToString());
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 벽 충돌 거리: 충돌점까지 %.1fcm, 캡슐 반경 %.1f, 적용 반경 %.1f"),
+			FVector::Dist2D(Wall->Location, Wall->ImpactPoint), Capsule->GetScaledCapsuleRadius(), WallRadius);
 		BeginRecovery();
 		return false;
 	}
@@ -153,6 +172,7 @@ void UASHumanoidBossChargeAbility::ApplyLockedFacing()
 float UASHumanoidBossChargeAbility::GetChargeRecoveryDuration() const
 {
 	if (bUppercutStarted) return Config.UppercutMontage->GetPlayLength() / Config.UppercutPlayRate * (1 - Config.UppercutHitFraction * (1 - WindupScale)) + 0.05f;
+	if ((bHitWall || IsChargeBlockedByWall()) && Config.WallStunDuration > 0) return Config.WallStunDuration;
 	return Config.MissRecoveryMontage ? Config.MissRecoveryMontage->GetPlayLength() + 0.05f : Config.MissRecoveryTime;
 }
 
@@ -161,7 +181,18 @@ void UASHumanoidBossChargeAbility::StartRecoveryPresentation()
 	StopPresentationMontage();
 	if (!ContactTarget.IsValid())
 	{
-		if (Config.MissRecoveryMontage) PlayPresentationMontage(Config.MissRecoveryMontage);
+		const bool bWallStun = (bHitWall || IsChargeBlockedByWall()) && Config.WallStunDuration > 0;
+		UAnimMontage* Montage = bWallStun && Config.WallStunMontage ? Config.WallStunMontage.Get() : Config.MissRecoveryMontage.Get();
+		if (Montage)
+		{
+			float PlayRate = 1.0f;
+			if (bWallStun && Config.WallStunMontage)
+				PlayRate = Config.WallStunMontagePlayRate > 0 ? Config.WallStunMontagePlayRate : Montage->GetPlayLength() / Config.WallStunDuration;
+			PlayPresentationMontage(Montage, PlayRate);
+		}
+		if (bWallStun && Config.bLeapAfterWallStun)
+			if (auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+				Phase->QueueLeapFollowUp(Config.WallStunDuration + Config.LeapFollowUpWindow);
 		return;
 	}
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
@@ -203,7 +234,8 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	Query.bBroadphaseFromInstigatorFeet = true;
 	Query.Domain = EASCombatTargetDomain::ActorOnly;
 	Query.bCanHitPlayers = true;
-	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy;
+	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Knockdown;
+	Impact.PlayerReactionDurationOverride = Config.PlayerReactionDuration;
 	Impact.HitDirection = UppercutFacing; Impact.HitLocation = UppercutOrigin;
 	for (AActor* Target : Targets->FindActorTargets(Query))
 	{

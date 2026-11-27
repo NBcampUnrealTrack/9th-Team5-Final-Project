@@ -7,6 +7,9 @@
 class USceneComponent;
 class UNiagaraSystem;
 class UDecalComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UASMonsterTelegraphMeshComponent;
 
 /** 저격 빔 텔레그래프의 시각 단계. 피해 판정은 Ability 서버 코드가 담당한다. */
 UENUM(BlueprintType)
@@ -77,6 +80,12 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
 
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<UASMonsterTelegraphMeshComponent> TelegraphMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TelegraphMID;
+
 	UPROPERTY(ReplicatedUsing = OnRep_BeamConfig)
 	float Length = 2200.0f;
 
@@ -99,4 +108,5 @@ private:
 	bool bFiredFeedbackPlayed = false;
 	bool bKeepCompletedWarning = false;
 	TWeakObjectPtr<UDecalComponent> GroundDecal;
+	TWeakObjectPtr<UMaterialInterface> LastGroundDecalMaterial;
 };

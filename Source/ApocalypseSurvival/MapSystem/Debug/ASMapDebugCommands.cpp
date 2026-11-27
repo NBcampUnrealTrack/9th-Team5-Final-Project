@@ -1,13 +1,18 @@
-﻿// 맵 시스템 디버그 콘솔 명령. 모두 서버/호스트에서 실행하며 Shipping 빌드에는 포함하지 않는다.
+﻿// 맵 시스템 디버그 콘솔 명령. Shipping 빌드에는 포함하지 않는다.
 
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/DefaultValueHelper.h"
+#include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
+#include "UObject/Class.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ASMapDebugCommandsPrivate
@@ -23,6 +28,17 @@ namespace ASMapDebugCommandsPrivate
 		return Flow;
 	}
 
+	UASZoneEffectComponent* FindZoneEffects(UWorld* World)
+	{
+		const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
+		UASZoneEffectComponent* Component = GameMode ? GameMode->FindComponentByClass<UASZoneEffectComponent>() : nullptr;
+		if (!Component)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: no zone effect component on the GameMode (server/host only)."));
+		}
+		return Component;
+	}
+
 	AASFogOfWarManager* FindFogManager(UWorld* World)
 	{
 		const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(World);
@@ -34,6 +50,36 @@ namespace ASMapDebugCommandsPrivate
 		}
 		return Manager;
 	}
+
+	static FAutoConsoleCommandWithWorldAndArgs PingCommand(
+		TEXT("DebugPing"),
+		TEXT("DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]: request a ping from the local player."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const int64 Type = Args.IsEmpty() ? INDEX_NONE : StaticEnum<EASPingType>()->GetValueByNameString(Args[0]);
+			const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
+			FVector Location = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
+			if (Type < 0 || Type > static_cast<int64>(EASPingType::Enemy)
+				|| (Args.Num() != 1 && Args.Num() != 3)
+				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseDouble(Args[1], Location.X)
+					|| !FDefaultValueHelper::ParseDouble(Args[2], Location.Y) || Location.ContainsNaN())))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]"));
+				return;
+			}
+
+			if (!Pawn && Args.Num() == 1)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: a local pawn or explicit X Y is required."));
+				return;
+			}
+
+			UASPingSubsystem* Subsystem = UASPingSubsystem::Get(World);
+			if (!Subsystem || !Subsystem->RequestPing(static_cast<EASPingType>(Type), Location))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: ping requests are unavailable in this world."));
+			}
+		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs MapDumpCommand(
 		TEXT("DebugShowMap"),
@@ -51,22 +97,18 @@ namespace ASMapDebugCommandsPrivate
 		TEXT("DebugSetMapPhase <Day> <Day|Night>: send a step directly (bypasses the GameMode clock)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			UASMapGameFlowComponent* Flow = FindMapFlow(World);
-			if (!Flow || Args.Num() != 2)
-			{
-				return;
-			}
-
 			FASMapPhaseContext Context;
-			Context.Day = FCString::Atoi(*Args[0]);
-			if (Context.Day < 1
+			if (Args.Num() != 2 || !FDefaultValueHelper::ParseInt(Args[0], Context.Day) || Context.Day < 1
 				|| (!Args[1].Equals(TEXT("Day"), ESearchCase::IgnoreCase) && !Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase)))
 			{
 				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetMapPhase <Day >= 1> <Day|Night>"));
 				return;
 			}
-			Context.DayPhase = Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase) ? EASDayPhase::Night : EASDayPhase::Day;
-			Flow->HandlePhaseChanged(Context);
+			if (UASMapGameFlowComponent* Flow = FindMapFlow(World))
+			{
+				Context.DayPhase = Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase) ? EASDayPhase::Night : EASDayPhase::Day;
+				Flow->HandlePhaseChanged(Context);
+			}
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs ZoneEffectDumpCommand(
@@ -74,15 +116,45 @@ namespace ASMapDebugCommandsPrivate
 		TEXT("Log tracked zone effects on the server/host."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
-			const UASZoneEffectComponent* Component = GameMode ? GameMode->FindComponentByClass<UASZoneEffectComponent>() : nullptr;
-			if (Component)
+			if (const UASZoneEffectComponent* Component = FindZoneEffects(World))
 			{
 				Component->DumpState();
 			}
-			else
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs ZoneSandstormCommand(
+		TEXT("DebugZoneSandstorm"),
+		TEXT("DebugZoneSandstorm <ZoneId> [WarningSeconds=0] [DurationSeconds=Sandstorm.DurationSeconds]: start or replace a sandstorm on the server/host (DurationSeconds >= UpdateInterval)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UASZoneEffectComponent* Component = FindZoneEffects(World);
+			if (!Component)
 			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: no zone effect component on the GameMode (server/host only)."));
+				return;
+			}
+
+			float Warning = 0.0f;
+			float Duration = 0.0f;
+			if (Args.Num() < 1 || Args.Num() > 3
+				|| (Args.Num() >= 2 && (!FDefaultValueHelper::ParseFloat(Args[1], Warning) || !FMath::IsFinite(Warning) || Warning < 0.0f))
+				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseFloat(Args[2], Duration) || !FMath::IsFinite(Duration) || Duration <= 0.0f)))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneSandstorm <ZoneId> [WarningSeconds >= 0] [DurationSeconds >= UpdateInterval]"));
+				return;
+			}
+
+			const UASZoneEffectDefinition* Definition = Component->ZoneEffectDefinition.Get();
+			if (Args.Num() == 3 && IsValid(Definition) && Duration < Definition->UpdateInterval)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneSandstorm: DurationSeconds must be at least UpdateInterval (%g s)."),
+					Definition->UpdateInterval);
+				return;
+			}
+
+			const TOptional<float> DurationSeconds = Args.Num() == 3 ? TOptional<float>(Duration) : TOptional<float>();
+			if (!Component->StartDebugSandstorm(FName(*Args[0]), Warning, DurationSeconds))
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: could not start a sandstorm in '%s' (requires an existing zone in a running match)."), *Args[0]);
 			}
 		}));
 

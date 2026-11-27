@@ -14,6 +14,7 @@ class APOCALYPSESURVIVAL_API AASLobbyGameMode : public AGameModeBase
 
 public:
 	AASLobbyGameMode();
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void HandleSeamlessTravelPlayer(AController*& C) override;
 	virtual void PostSeamlessTravel() override;

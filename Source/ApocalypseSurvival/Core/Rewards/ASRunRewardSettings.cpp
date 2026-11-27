@@ -8,26 +8,28 @@ int32 GetMaxUnlockedModuleTier(const UASQuestComponent* Quests)
 {
 	if (!Quests || !Quests->IsPersistenceReady()) return 1;
 
-	struct FTierUnlock
-	{
-		FName QuestId;
-		int32 Tier;
-	};
-	static const FTierUnlock Unlocks[] = {
-		{FName(TEXT("Main.Chapter04")), 4},
-		{FName(TEXT("Main.Chapter03")), 3},
-		{FName(TEXT("Main.Chapter01")), 2}
-	};
-	for (const auto& Unlock : Unlocks)
+	for (int32 Tier = 4; Tier >= 2; --Tier)
 	{
 		FASQuestProgress Progress;
-		if (Quests->GetQuestProgress(Unlock.QuestId, Progress) && Progress.Status == EASQuestStatus::RewardClaimed)
+		if (Quests->GetQuestProgress(UASRunRewardSettings::GetModuleTierUnlockQuest(Tier), Progress)
+			&& Progress.Status == EASQuestStatus::RewardClaimed)
 		{
-			return Unlock.Tier;
+			return Tier;
 		}
 	}
 	return 1;
 }
+}
+
+FName UASRunRewardSettings::GetModuleTierUnlockQuest(int32 Tier)
+{
+	switch (Tier)
+	{
+	case 2: return TEXT("Main.Chapter01");
+	case 3: return TEXT("Main.Chapter03");
+	case 4: return TEXT("Main.Chapter04");
+	default: return NAME_None;
+	}
 }
 
 int32 UASRunRewardSettings::GetKillScore(EASMonsterRewardTier Tier) const

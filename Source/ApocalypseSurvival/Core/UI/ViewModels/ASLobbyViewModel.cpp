@@ -6,6 +6,7 @@
 void UASLobbyViewModel::Refresh(const AASLobbyGameState* State, const APlayerState* LocalPlayer, bool bInRoom, bool bProfileReady)
 {
 	const auto Actions = FASLobbyActionState::Evaluate(State, LocalPlayer, bInRoom, bProfileReady);
+	ReadyLabel = Actions.ReadyLabel;
 	FString List;
 	if (State)
 	{

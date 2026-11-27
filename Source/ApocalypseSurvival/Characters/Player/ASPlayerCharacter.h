@@ -26,6 +26,14 @@ class UASItemDefinition;
 class AASBossSpiderWebTrap;
 struct FGameplayEventData;
 
+struct FASKnockdownTiming
+{
+	float FallDuration = 0.f; // 쓰러짐 단계 길이
+	float LyingDuration = 0.f; // 누워있음 단계 길이
+	float GetUpDuration = 0.f; // 일어남 단계 길이
+	float ControlLockDuration = 0.f; // 전체 조작 잠금 시간
+};
+
 /**
  * 플레이어가 조종하는 캐릭터.
  *
@@ -49,12 +57,18 @@ public:
 	AASPlayerCharacter();
 	/** True after the local appearance and animation have been applied to the visible mesh. */
 	bool IsVisualReady() const;
+	const TSoftObjectPtr<USkeletalMesh>& GetVisualMeshAsset() const { return VisualMeshAsset; }
+	const TSoftClassPtr<UAnimInstance>& GetVisualAnimClass() const { return VisualAnimClass; }
 	
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** 지정한 방향으로 몸을 부드럽게 돌린다 (공격 방향 전환용, 판정 방향과는 별개인 보이는 회전) */
-	void TurnToYaw(float TargetYaw);
-
+	void TurnToYaw(float TargetYaw);	
+	
+	/** 본인 클라이언트에서 정한 회전을 서버에도 적용한다. 다른 화면에도 보이게 하려는 것 (짧은 클릭 회전용) */
+	UFUNCTION(Server, Unreliable)
+	void ServerTurnToYaw(float TargetYaw);
+	
 	/** 서버: 빙의되는 시점에는 PlayerState 가 이미 있다. 기본 어빌리티도 여기서 부여한다. */
 	virtual void PossessedBy(AController* NewController) override;
 
@@ -121,6 +135,13 @@ public:
 	/** 서버 전용. 돌진 피격 시 짧은 공중 넉백을 적용한다. */
 	bool ApplyChargeKnockback(const FVector& Direction, bool bEffectsApplied,
 		float Distance = 160.0f, float Height = 60.0f, float Duration = 0.35f);
+	/** 넉다운 단계 길이와 전체 조작 잠금 시간을 계산한다. */
+	static FASKnockdownTiming ComputeKnockdownTiming(float DownTime, float FallDuration, float GetUpDuration, bool bLockDuringGetUp);
+	/** 복제된 단계 태그에서 현재 넉다운 단계를 반환한다. */
+	UFUNCTION(BlueprintPure, Category = "Knockdown")
+	EASKnockdownPhase GetKnockdownPhase() const;
+	/** 설정된 Fall 섹션의 재생 시간을 반환한다. */
+	float GetKnockdownFallDuration() const;
 	
 	/* 서버 전용. 멀티 규칙에서 체력이 0이 되면 사망 대신 쓰러진다. */
 	void EnterDowned();
@@ -164,29 +185,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mass|Monster|Targeting")
 	UASMonsterTargetableComponent* GetMonsterTargetableComponent() const { return MonsterTargetableComponent; }
-
-	/** Listen-server debug visualization for the normal weapon attack. */
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastDrawWeaponAttackDebug(
-		FVector Start,
-		FVector End,
-		float Radius,
-		bool bIsMelee,
-		bool bHit);
 	
 	/** 현재 시야 반경(낮·밤 반영). 시야 정보가 없으면 -1 (모든 머신에서 같은 값) */
 	UFUNCTION(BlueprintPure, Category = "Vision")
 	float GetCurrentVisionRadius() const;
 
 	/**
-	 * 실제 기본 공격 사거리 = min(무기 사거리, 현재 시야).
 	 * 어택땅 탐색, 서버 검증, 공격 실행이 모두 이 값을 써야 서로 어긋나지 않는다.
 	 */
 	static float ResolveAttackRange(const AActor* Avatar, const UASItemDefinition* Definition);
-	
-	/** 근접 평타 부채꼴 판정 디버그 표시 (모든 머신) */
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastDrawMeleeConeDebug(FVector Origin, FVector Direction, float Radius, float AngleDegrees, bool bHit);
 
 	/** 서버가 확인한 근접 명중의 로컬 공격자 몽타주만 잠시 멈춘다. 게임플레이 시간에는 영향을 주지 않는다. */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -206,13 +213,11 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerDebugKillSelf();
 
-	/** 서버 전용. CheatManager의 무적 명령에 따라 상태를 변경한다. Shipping에서는 동작하지 않는다. */
+	/** 서버에서 개발자 모드 접근을 확인한 뒤 무적 상태를 변경한다. */
 	void ToggleDebugInvulnerability();
 
-#if !UE_BUILD_SHIPPING
 	bool ToggleDebugNoDamage();
 	bool IsDebugNoDamageEnabled() const { return bDebugNoDamageEnabled; }
-#endif
 
 	/** 체력 변화 없이 적중했을 때 Blueprint 피격 애니메이션을 재생한다. */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -280,6 +285,24 @@ protected:
 	/** 쓰러질 때 재생할 몽타주. Auto Blend Out 을 끄고 마지막 누운 자세를 유지한다 (임시: 사망 몽타주와 같은 것) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")
 	TObjectPtr<UAnimMontage> DownedMontage;
+
+	/** Fall, Lie, GetUp 섹션을 가진 넉다운 연출 몽타주. */
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") TObjectPtr<UAnimMontage> KnockdownMontage;
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") FName KnockdownFallSection = "Fall";
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") FName KnockdownLieSection = "Lie";
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") FName KnockdownGetUpSection = "GetUp";
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown", meta = (ClampMin = "0.1")) float KnockdownFallPlayRate = 1.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown", meta = (ClampMin = "0.1")) float KnockdownGetUpPlayRate = 1.5f;
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") bool bLockControlDuringGetUp = true;
+	/** 그로기(머리를 잡고 휘청이는) 연출 몽타주. 비워 두면 연출 없이 행동불가만 적용한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown") TObjectPtr<UAnimMontage> GroggyMontage;
+	/** 서버가 정한 쓰러지는 방향(Yaw). Falling/Lying 동안 모든 머신에 적용한다. */
+	UPROPERTY(ReplicatedUsing = OnRep_KnockdownFacingYaw)
+	float KnockdownFacingYaw = 0.0f;
+	UFUNCTION()
+	void OnRep_KnockdownFacingYaw();
+	/** 넉다운 단계가 바뀔 때 모든 머신에서 호출한다. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Knockdown") void OnKnockdownPhaseChanged(EASKnockdownPhase Phase);
 
 	/** 부활 시 쓰러짐 몽타주를 거꾸로 재생하는 속도 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "0.1"))
@@ -367,9 +390,7 @@ private:
 	/** 서버에서 이 캐릭터가 추가한 무적 태그 한 개만 추적한다. */
 	bool bDebugGodEnabled = false;
 
-#if !UE_BUILD_SHIPPING
 	bool bDebugNoDamageEnabled = false;
-#endif
 
 	void InitAbilitySystemFromPlayerState();
 	void UnbindDeathDelegates();
@@ -414,6 +435,11 @@ private:
 
 	/** 피격 경직 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleStaggeredTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void HandleKnockdownPhaseTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void HandleKnockdownPhaseTransition();
+	void ClearKnockdownPhase(bool bRemoveReactionTags, bool bStopMontage);
+	float GetKnockdownSectionDuration(FName SectionName, float PlayRate) const;
+	void UpdateKnockdownPresentation();
 
 	/** 무적 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. 치트 무적은 제외한다. */
 	void HandleInvulnerableTagChanged(const FGameplayTag Tag, int32 NewCount);
@@ -445,12 +471,19 @@ private:
 
 	FDelegateHandle DownedTagChangedHandle;
 	FDelegateHandle StaggeredTagChangedHandle;
+	FDelegateHandle KnockdownFallingTagChangedHandle;
+	FDelegateHandle KnockdownLyingTagChangedHandle;
+	FDelegateHandle KnockdownGettingUpTagChangedHandle;
+	FDelegateHandle KnockdownGroggyTagChangedHandle;
 	FDelegateHandle InvulnerableTagChangedHandle;
 	FDelegateHandle WebBoundTagChangedHandle;
 	FDelegateHandle FrozenTagChangedHandle;
 	TMap<FGameplayTag, FDelegateHandle> ElementStatusTagHandles;
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;
+	FTimerHandle KnockdownPhaseTimerHandle;
+	EASKnockdownPhase LocalKnockdownPhase = EASKnockdownPhase::None;
+	FASKnockdownTiming ActiveKnockdownTiming;
 	FTimerHandle StaggerProtectionTimerHandle;
 	FTimerHandle MeleeHitStopTimerHandle;
 	TWeakObjectPtr<AASBossSpiderWebTrap> ActiveWebTrap;

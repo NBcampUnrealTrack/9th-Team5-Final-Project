@@ -36,6 +36,7 @@ namespace ASHumanoidBossTags
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Dodge1H, "Ability.Monster.Attack.HumanoidBoss.Dodge1H");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(GuardReduction, "Data.HumanoidBoss.GuardReduction");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(GuardSpeed, "Data.HumanoidBoss.GuardSpeed");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(DamageReductionBuff, "Buff.Defense.DamageReduction");
 	FGameplayTag GetSpecialPatternTag(FName Name)
 	{
 		return FGameplayTag::RequestGameplayTag(FName(*(TEXT("Ability.Monster.Attack.HumanoidBoss.") + Name.ToString())), false);
@@ -397,6 +398,19 @@ void UASHumanoidBossComboAbility::TickExecution()
 	{
 		// Start the jump while the release is still on screen so it cross-fades straight into the take-off
 		// instead of blending out to the two-hand idle first.
+		if (Config.bChargeAfterGuard)
+		{
+			// 낙하 공격 대신, 가드 해제 동작이 끝나가는 시점에 패턴을 마치고 다음 패턴으로 돌진을 우선 선택하게 한다.
+			// 해제 동작을 끊지 않고 블렌드 아웃 구간만큼 겹쳐서, 돌진 준비 동작이 기본 자세를 거치지 않고 이어진다.
+			// 패턴 사이 대기 시간은 위상 컴포넌트가 이 경우에만 0으로 만든다(GetPostAttackRecovery).
+			if (Elapsed >= FMath::Max(0.0f, Config.GuardEnd->GetPlayLength() - Config.GuardEnd->BlendOut.GetBlendTime()))
+			{
+				if (auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+					Phase->QueueChargeFollowUp(Config.ChargeFollowUpWindow, Config.ChargeWindupScale);
+				FinishPattern(false);
+			}
+			return;
+		}
 		const float Overlap = FMath::Max(Config.GuardEnd->BlendOut.GetBlendTime(), Config.JumpBegin->BlendIn.GetBlendTime());
 		if (Elapsed >= FMath::Max(0.0f, Config.GuardEnd->GetPlayLength() - Overlap)) StartJump();
 		return;
@@ -507,6 +521,10 @@ void UASHumanoidBossComboAbility::StartGuard()
 	auto* ASC = GetAbilitySystemComponentFromActorInfo();
 	auto Spec = MakeOutgoingGameplayEffectSpec(UASHumanoidBossGuardEffect::StaticClass());
 	Spec.Data->SetSetByCallerMagnitude(ASHumanoidBossTags::GuardReduction, Config.GuardReduction);
+	if (Config.GuardReduction > 0.0f)
+	{
+		Spec.Data->DynamicGrantedTags.AddTag(ASHumanoidBossTags::DamageReductionBuff);
+	}
 	GuardEffect = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
 	DamageDelegate = ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::OnGuardDamage);
 	SetGuardSpeed(false);

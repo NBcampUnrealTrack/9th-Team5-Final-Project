@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "InputCoreTypes.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "Core/Settings/ASFrontendSettings.h"
@@ -11,6 +13,7 @@ class UASLocalSettingsSaveGame;
 class USoundMix;
 
 DECLARE_MULTICAST_DELEGATE(FASKeyMappingsChanged);
+DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberModeChanged, EASDamageNumberMode);
 
 UCLASS()
 class APOCALYPSESURVIVAL_API UASLocalSettingsSubsystem : public ULocalPlayerSubsystem
@@ -35,6 +38,15 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
 	void SetRightClickAttackEnabled(bool bEnabled);
+	UFUNCTION(BlueprintPure, Category = "Settings|Gameplay")
+	EASDamageNumberMode GetDamageNumberMode() const;
+	UFUNCTION(BlueprintCallable, Category = "Settings|Gameplay")
+	void SetDamageNumberMode(EASDamageNumberMode Mode);
+	FASDamageNumberModeChanged OnDamageNumberModeChanged;
+
+	bool IsDeveloperModeEnabled() const;
+	void SetDeveloperModeEnabled(bool bEnabled);
+	FSimpleMulticastDelegate OnDeveloperModeChanged;
 
 	/** 화면 스크롤 속도 배율. 1 이 기본 속도, MinCameraScrollSpeed..MaxCameraScrollSpeed 사이다. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Camera")
@@ -60,6 +72,12 @@ public:
 
 	/** 밝기 배율을 엔진 디스플레이 감마로 바꾼다. 1 → 2.2, 범위 밖 값은 잘라낸다. */
 	static float BrightnessToDisplayGamma(float Brightness);
+
+	/** 점이 들어 있는 모니터 번호. 어디에도 없으면 주 모니터 번호, 주 모니터도 없으면 INDEX_NONE. */
+	static int32 FindMonitorIndexForPoint(const TArray<FMonitorInfo>& Monitors, FIntPoint Point);
+
+	/** 드롭다운에 보일 모니터 이름. 예: "모니터 2 (주) (1920 x 1080)". 주 모니터에만 "(주)"가 붙는다. MonitorIndex 는 0 부터 센다. */
+	static FString MakeMonitorLabel(const FMonitorInfo& Monitor, int32 MonitorIndex);
 
 	/** 게임 창이 포커스를 잃었을 때 소리를 끄는지. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Audio")

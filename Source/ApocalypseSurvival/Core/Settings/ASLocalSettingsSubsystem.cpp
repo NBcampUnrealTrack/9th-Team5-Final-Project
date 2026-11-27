@@ -2,6 +2,7 @@
 
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
 #include "Core/Audio/ASSoundSubsystem.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -75,6 +76,9 @@ void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		Settings = Cast<UASLocalSettingsSaveGame>(UGameplayStatics::LoadGameFromSlot(GetSaveSlot(), 0));
 	}
 	if (!Settings) Settings = NewObject<UASLocalSettingsSaveGame>(this);
+	FKey LegacyEncyclopediaKey;
+	if (Settings->KeyOverrides.RemoveAndCopyValue(TEXT("Menu.ToggleCodex"), LegacyEncyclopediaKey))
+		Settings->KeyOverrides.FindOrAdd(MenuShortcutId(EASMenuShortcut::ToggleEncyclopedia), LegacyEncyclopediaKey);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandleMapLoaded);
 	OriginalDisplayGamma = GEngine ? GEngine->DisplayGamma : DefaultDisplayGamma;
 	OriginalUnfocusedVolume = FApp::GetUnfocusedVolumeMultiplier();
@@ -98,12 +102,50 @@ FString UASLocalSettingsSubsystem::GetSaveSlot() const
 	return FString::Printf(TEXT("LocalSettings_%d"), FMath::Max(0, GetLocalPlayer()->GetControllerId()));
 }
 
+EASDamageNumberMode UASLocalSettingsSubsystem::GetDamageNumberMode() const
+{
+	if (Settings && IsValidDamageNumberMode(Settings->DamageNumberMode))
+	{
+		return Settings->DamageNumberMode;
+	}
+	return EASDamageNumberMode::OwnOnly;
+}
+
+void UASLocalSettingsSubsystem::SetDamageNumberMode(const EASDamageNumberMode Mode)
+{
+	if (!Settings || !IsValidDamageNumberMode(Mode) || Settings->DamageNumberMode == Mode) return;
+	Settings->DamageNumberMode = Mode;
+	SaveSettings();
+	OnDamageNumberModeChanged.Broadcast(Mode);
+}
+
 void UASLocalSettingsSubsystem::SaveSettings()
 {
 	if (!UGameplayStatics::SaveGameToSlot(Settings, GetSaveSlot(), 0))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[Settings] Failed to save local settings."));
 	}
+}
+
+bool UASLocalSettingsSubsystem::IsDeveloperModeEnabled() const
+{
+#if UE_BUILD_SHIPPING
+	const ULocalPlayer* Local = GetLocalPlayer();
+	const UWorld* World = Local ? Local->GetWorld() : nullptr;
+	return World && ASDeveloperAccess::CanUseGameplayCommands(Local->GetPlayerController(World));
+#else
+	return Settings && Settings->bDeveloperModeEnabled;
+#endif
+}
+
+void UASLocalSettingsSubsystem::SetDeveloperModeEnabled(bool bEnabled)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Settings || Settings->bDeveloperModeEnabled == bEnabled) return;
+	Settings->bDeveloperModeEnabled = bEnabled;
+	SaveSettings();
+	OnDeveloperModeChanged.Broadcast();
+#endif
 }
 
 void UASLocalSettingsSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
@@ -175,6 +217,25 @@ void UASLocalSettingsSubsystem::SetCameraScrollSpeed(const float Speed)
 	if (!Settings) return;
 	Settings->CameraScrollSpeed = FMath::Clamp(Speed, MinCameraScrollSpeed, MaxCameraScrollSpeed);
 	SaveSettings();
+}
+
+int32 UASLocalSettingsSubsystem::FindMonitorIndexForPoint(const TArray<FMonitorInfo>& Monitors, const FIntPoint Point)
+{
+	int32 PrimaryIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < Monitors.Num(); ++Index)
+	{
+		const FPlatformRect& Rect = Monitors[Index].DisplayRect;
+		if (Point.X >= Rect.Left && Point.X < Rect.Right && Point.Y >= Rect.Top && Point.Y < Rect.Bottom) return Index;
+		if (PrimaryIndex == INDEX_NONE && Monitors[Index].bIsPrimary) PrimaryIndex = Index;
+	}
+	return PrimaryIndex;
+}
+
+FString UASLocalSettingsSubsystem::MakeMonitorLabel(const FMonitorInfo& Monitor, const int32 MonitorIndex)
+{
+	const int32 Width = Monitor.DisplayRect.Right - Monitor.DisplayRect.Left;
+	const int32 Height = Monitor.DisplayRect.Bottom - Monitor.DisplayRect.Top;
+	return FString::Printf(TEXT("모니터 %d%s (%d x %d)"), MonitorIndex + 1, Monitor.bIsPrimary ? TEXT(" (주)") : TEXT(""), Width, Height);
 }
 
 float UASLocalSettingsSubsystem::GetBrightness() const

@@ -155,12 +155,18 @@ struct FASResolvedMonsterPatternSet
  * 모든 몬스터 패턴의 공통 Data Asset. 부모/자식 Asset의 직접 비교는 금지하고 Resolver API만 사용한다.
  * 같은 PatternId를 자식에 작성하면 Entry 전체를 교체한다. 이는 암묵적 필드 병합을 피하기 위한 규칙이다.
  */
-UCLASS(BlueprintType, Const)
+UCLASS(BlueprintType, Const, Config = Game, DefaultConfig)
 class APOCALYPSESURVIVAL_API UASMonsterPatternSet : public UDataAsset
 {
     GENERATED_BODY()
 
 public:
+    /** Cue roots configured for this PatternSet class when native code emits the cues directly. */
+    TConstArrayView<FName> GetNativePreloadCueRoots() const
+    {
+        return GetClass()->GetDefaultObject<UASMonsterPatternSet>()->NativePreloadCueRoots;
+    }
+
     /** 선택 사항. 순환 참조는 Data Validation과 런타임 Resolver에서 거부한다. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern Set|Inheritance")
     TObjectPtr<UASMonsterPatternSet> ParentPatternSet;
@@ -201,6 +207,9 @@ public:
 #endif
 
 private:
+    UPROPERTY(Config)
+    TArray<FName> NativePreloadCueRoots;
+
     bool ResolvePatternSetInternal(FASResolvedMonsterPatternSet& OutResolved,
         TSet<const UASMonsterPatternSet*>& VisitingSets) const;
 };

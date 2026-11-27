@@ -14,7 +14,7 @@
 
 namespace ASPlayerStatusViewModelPrivate
 {
-	FText MakeResourceText(float CurrentValue, float MaxValue, int32 MaximumFractionalDigits = 2)
+	FText MakeResourceText(float CurrentValue, float MaxValue, int32 MaximumFractionalDigits = 0)
 	{
 		FNumberFormattingOptions Format;
 		Format.SetMaximumFractionalDigits(MaximumFractionalDigits);

@@ -943,6 +943,7 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnMonster(TSubclassOf<AASMonsterChara
 		if (InitialBossTarget)
 		{
 			Monster->bAlwaysRelevant = true;
+			Monster->SetBossIntroPending(true);
 			// StateTree의 첫 상태 선택 전에 경로가 확인된 플레이어를 타깃으로 잡는다.
 			if (!Monster->GetTargetingComponent()->ForceAggro(InitialBossTarget, 1.0f))
 			{

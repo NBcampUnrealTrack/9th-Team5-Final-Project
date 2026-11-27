@@ -9,6 +9,7 @@ class USceneComponent;
 class UDecalComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UASMonsterTelegraphMeshComponent;
 class UNiagaraSystem;
 
 /** 공격 직전 위험 범위를 표현하는 형태. 실제 피해 판정에는 사용하지 않는다. */
@@ -24,7 +25,7 @@ enum class EASMonsterAttackIndicatorShape : uint8
 /**
  * 서버 Ability가 생성하는 복제형 선딜 인디케이터.
  * 시작 시각과 크기만 복제하고, 각 클라이언트가 서버 시간을 기준으로 진행률을 계산한다.
- * 공통 Decal과 Shape별 Material 선택, 크기, 진행률을 이 Actor가 직접 관리한다.
+ * 지면 표시와 Shape별 Material 선택, 크기, 진행률을 이 Actor가 직접 관리한다.
  * Blueprint 이벤트는 추가 연출이 필요한 프로젝트 호환용 확장 지점으로만 남긴다.
  */
 UCLASS(Blueprintable)
@@ -35,6 +36,7 @@ class APOCALYPSESURVIVAL_API AASMonsterAttackIndicatorActor : public AActor
 public:
     AASMonsterAttackIndicatorActor();
 
+    virtual void PreRegisterAllComponents() override;
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -137,7 +139,8 @@ private:
     void NotifyIndicatorInitialized();
     UMaterialInterface* GetShapeMaterial(EASMonsterAttackIndicatorShape InShape) const;
     void ConfigureCommonIndicatorVisual();
-    bool PositionIndicatorOnGround();
+    void TryShowIndicatorVisual();
+    void HideIndicatorVisual();
     void UpdateCommonIndicatorProgress(float Progress);
     void ApplyCommonIndicatorMaterialParameters();
     float GetMaterialReferenceExtent() const;
@@ -148,6 +151,9 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<UDecalComponent> IndicatorDecal;
+
+    UPROPERTY(VisibleAnywhere, Category = "Components")
+    TObjectPtr<UASMonsterTelegraphMeshComponent> TelegraphMesh;
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> IndicatorMID;

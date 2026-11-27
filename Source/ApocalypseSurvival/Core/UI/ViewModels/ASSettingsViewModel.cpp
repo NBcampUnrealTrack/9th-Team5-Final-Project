@@ -31,6 +31,30 @@ void UASSettingsViewModel::RefreshValues(const FASSettingsValues& Values, const 
 	}
 }
 
+const TArray<FText>& UASSettingsViewModel::GetDamageNumberModeOptions()
+{
+	static const TArray<FText> Options =
+	{
+		NSLOCTEXT("ASSettings", "DamageNumbersOwnOnly", "내 데미지만"),
+		NSLOCTEXT("ASSettings", "DamageNumbersAllPlayers", "모든 플레이어"),
+		NSLOCTEXT("ASSettings", "DamageNumbersOff", "끄기"),
+	};
+	return Options;
+}
+
+void UASSettingsViewModel::SelectDamageNumberMode(const int32 OptionIndex)
+{
+	if (!GetDamageNumberModeOptions().IsValidIndex(OptionIndex)) return;
+	FASSettingsValues NewValues = SettingsValues;
+	NewValues.DamageNumberMode = static_cast<EASDamageNumberMode>(OptionIndex);
+	RefreshValues(NewValues);
+}
+
+void UASSettingsViewModel::ApplyDamageNumberMode(UASLocalSettingsSubsystem& LocalSettings) const
+{
+	LocalSettings.SetDamageNumberMode(SettingsValues.DamageNumberMode);
+}
+
 void UASSettingsViewModel::SetStatusText(const FText& Text)
 {
 	if (!StatusText.EqualTo(Text)) UE_MVVM_SET_PROPERTY_VALUE(StatusText, Text);

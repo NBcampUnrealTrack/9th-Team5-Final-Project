@@ -2,12 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Items/Data/ASItemAssetLoading.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "ASLoadingFlowSubsystem.generated.h"
 
 class UASLoadingDefinition;
+class UASCharacterDefinition;
+class FASMonsterPreloadRequest;
+class UMassEntityConfigAsset;
 class UPackage;
 
 UENUM(BlueprintType)
@@ -46,6 +50,7 @@ public:
 	/** Authority only: lobby -> loading level -> destination, preserving the current network session. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Loading|Travel")
 	bool TravelThroughLoadingLevel(const FString& DestinationMap);
+	bool TravelToMatchThroughLoadingLevel(const FString& DestinationMap);
 	UFUNCTION(BlueprintPure, Category="Loading") UASLoadingDefinition* GetLoadingDefinition() const;
 	UFUNCTION(BlueprintPure, Category="Loading|Travel") FString GetDestinationMap() const { return Status.DestinationMap; }
 	UFUNCTION(BlueprintPure, Category="Loading|Travel") bool IsPreparingInLoadingLevel() const { return bPreparingInLoadingLevel; }
@@ -68,12 +73,16 @@ public:
 	void AbortForTravelFailure();
 	static FString NormalizeMapName(const FString& MapName);
 	bool IsLoadingLevelMap(const FString& MapName) const;
-	void BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float TimeoutSeconds);
+	void BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float TimeoutSeconds, bool bHasBoardingScene);
+	void FinishBoardingPresentation();
 	void ReportLoadingLevelFailure(const FText& Error);
 	const FString& GetPendingDestination() const { return PendingDestination; }
 	FGuid GetPendingTravelId() const { return PendingTravelId; }
 	int32 GetExpectedPlayers() const { return ExpectedPlayers; }
+	const TArray<TObjectPtr<const UASCharacterDefinition>>& GetPendingBoardingParty() const { return PendingBoardingParty; }
+	const TArray<const UMassEntityConfigAsset*>* GetPreparedMassConfigs(const UWorld& World) const;
 private:
+	bool StartLoadingLevelTravel(const FString& DestinationMap, bool bBoarding);
 	void BeginLoading(FText Title, float TimeoutSeconds, bool bWaitForPSO);
 	struct FTask { FText Label; TWeakObjectPtr<UObject> Owner; };
 	TMap<FGuid, FTask> Tasks;
@@ -86,11 +95,13 @@ private:
 	bool bWaitForPSO = true;
 	bool bPreparingInLoadingLevel = false;
 	bool bPreparationReported = false;
+	bool bBoardingPresentationPending = false;
 	FString PreparationDestination;
 	FGuid PreparationId;
 	FString PendingDestination;
 	FGuid PendingTravelId;
 	int32 ExpectedPlayers = 0;
+	UPROPERTY(Transient) TArray<TObjectPtr<const UASCharacterDefinition>> PendingBoardingParty;
 	void HandleWorldChanged(UGameInstance* Instance, UWorld* OldWorld, UWorld* NewWorld);
 	bool Tick(float DeltaSeconds);
 	void Fail(const FText& Error);
@@ -110,7 +121,23 @@ private:
 	double PreloadStartedAt = 0;
 	FString PreloadedDestination;
 	/** Keeps the read-ahead worlds alive across the transition world's garbage collection. */
-	TArray<TStrongObjectPtr<UObject>> PreloadedMapObjects;
+	TArray<TStrongObjectPtr<UWorld>> PreloadedMapObjects;
+	FString FailedReadAheadPackage;
+
+	void StartGrenadePreload();
+	/** Keeps grenade dependencies resident across seamless travel and throughout the match. */
+	FASItemAssetRequest GrenadePreload;
+
+	// The same task barrier gates monster assets, but their handles outlive the map read-ahead.
+	void StartMonsterPreload();
+	void HandleMonsterPreloadFinished(const FString& FailedAsset, FGuid TravelId);
+	void ReleaseMonsterPreload();
+	FGuid MonsterPreloadTask;
+	FString MonsterPreloadDestination;
+	TSharedPtr<FASMonsterPreloadRequest> MonsterPreload;
+	TWeakObjectPtr<UWorld> PreparedMonsterWorld;
+	int32 MonsterPreloadWorldChangesLeft = 0;
+	bool bMonsterDestination = false;
 
 	// Screen kept up in the destination until the server starts the match.
 	void TickAwaitMatchStart(double Now);

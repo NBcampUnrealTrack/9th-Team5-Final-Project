@@ -26,7 +26,61 @@ public:
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetExpandedMapVisibility() const;
 
+	// 확장 지도가 열려 있고 콘텐츠 폭이 양수일 때만 패널을 표시한다.
+	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
+	ESlateVisibility GetMapSidePanelVisibility() const;
+
+	float GetExpandedMapContentWidth() const { return ExpandedMapContentWidth; }
+	void SetExpandedMapContentWidth(float InWidth);
+
+	const FText& GetToggleMapKeyText() const { return ToggleMapKeyText; }
+	void SetToggleMapKeyText(const FText& InText);
+
+	bool IsNightWaveActive() const { return bNightWaveActive; }
+	int32 GetNightWaveSpawned() const { return NightWaveSpawned; }
+	int32 GetNightWaveKilled() const { return NightWaveKilled; }
+	void SetNightWave(bool bActive, int32 Spawned, int32 Killed);
+
+	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
+	ESlateVisibility GetNightWaveVisibility() const;
+
+	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
+	int32 GetNightWaveRemaining() const;
+
+	int32 GetTeamRevivesRemaining() const { return TeamRevivesRemaining; }
+	int32 GetDiscoveredCampCount() const { return DiscoveredCampCount; }
+	int32 GetRespawningCampCount() const { return RespawningCampCount; }
+	int32 GetKnownChestCount() const { return KnownChestCount; }
+	void SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int32 RespawningCamps, int32 KnownChests);
+
 private:
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "IsExpandedMapOpen", Setter = "SetExpandedMapOpen", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	bool bExpandedMapOpen = false;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	float ExpandedMapContentWidth = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	FText ToggleMapKeyText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsNightWaveActive", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	bool bNightWaveActive = false;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 NightWaveSpawned = 0;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 NightWaveKilled = 0;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 TeamRevivesRemaining = 0;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 DiscoveredCampCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 RespawningCampCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 KnownChestCount = 0;
 };

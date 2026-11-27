@@ -10,14 +10,22 @@
 #include "Engine/World.h"
 #include "Items/Crafting/ASCraftingComponent.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
+#include "MapSystem/UI/ASMapSidePanelWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "MapSystem/UI/ASZoneEffectHudWidget.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogASMapHudWidget, Log, All);
 
 namespace
 {
 	// 뷰포트 레이어 맵 아래에 그려지는 플레이어 레이어 화면들.
 	const FName PlayerLayerScreenNames[] = { TEXT("InGameMenu"), TEXT("ModuleMenu"), TEXT("GameResult") };
+
+	// 맵 중심을 화면 너비의 58% 지점으로 옮기고, 패널과 같은 앵커를 사용한다.
+	const FAnchors ExpandedMapAnchors(0.22f, 0.08f, 0.94f, 0.82f);
 
 	bool HasOpenPlayerLayerScreen(const UUserWidget& Widget)
 	{
@@ -67,9 +75,9 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 {
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
-		UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>();
-		Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		WidgetTree->RootWidget = Root;
+		RootBox = WidgetTree->ConstructWidget<UVerticalBox>();
+		RootBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		WidgetTree->RootWidget = RootBox;
 
 		if (UClass* MinimapClass = MinimapWidgetClass.LoadSynchronous())
 		{
@@ -80,18 +88,7 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 				MinimapBox->SetWidthOverride(MinimapSize);
 				MinimapBox->SetHeightOverride(MinimapSize);
 				MinimapBox->SetContent(Minimap);
-				Root->AddChildToVerticalBox(MinimapBox)->SetHorizontalAlignment(HAlign_Right);
-			}
-		}
-
-		// 미니맵 머리 띠가 같은 정보를 보여 주므로 기본으로는 아래쪽 구역 HUD를 만들지 않는다.
-		if (UClass* ZoneHudClass = bShowZoneHud ? ZoneHudWidgetClass.LoadSynchronous() : nullptr)
-		{
-			if (UUserWidget* ZoneHud = WidgetTree->ConstructWidget<UUserWidget>(ZoneHudClass))
-			{
-				UVerticalBoxSlot* ZoneHudSlot = Root->AddChildToVerticalBox(ZoneHud);
-				ZoneHudSlot->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
-				ZoneHudSlot->SetHorizontalAlignment(HAlign_Right);
+				RootBox->AddChildToVerticalBox(MinimapBox)->SetHorizontalAlignment(HAlign_Right);
 			}
 		}
 	}
@@ -120,9 +117,86 @@ void UASMapHudWidget::NativeConstruct()
 				// 맵 아래에 그려지는 메뉴나 패널이 열려 있으면 NativeTick에서 맵을 닫는다.
 				ExpandedMapWidget->AddToViewport(15);
 				// 위치·크기 설정은 앵커를 좌상단으로 되돌리므로 늘이는 앵커만 지정한다.
-				ExpandedMapWidget->SetAnchorsInViewport(FAnchors(0.1f, 0.1f, 0.9f, 0.9f));
+				// 위쪽 낮·밤 표시(약 6%)와 아래쪽 초상화·체력 바(약 88%부터)를 비켜 둔다.
+				ExpandedMapWidget->SetAnchorsInViewport(ExpandedMapAnchors);
 				ExpandedMapWidget->SetVisibility(ESlateVisibility::Collapsed);
 			}
+		}
+	}
+	CreateMapDefinitionWidgets();
+}
+
+void UASMapHudWidget::CreateMapDefinitionWidgets()
+{
+	const UWorld* World = GetWorld();
+	if (bMapDefinitionWidgetsCreated || IsDesignTime() || !World || !World->IsGameWorld()
+		|| GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		return;
+	}
+
+	// 클라이언트에서는 맵 정의가 HUD보다 늦게 복제될 수 있다.
+	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
+	if (!Definition)
+	{
+		return;
+	}
+
+	bMapDefinitionWidgetsCreated = true;
+	if (bShowZoneEffects && RootBox && !ZoneEffectHud)
+	{
+		UClass* ZoneHudClass = Definition->ZoneHudWidgetClass.LoadSynchronous(LOAD_NoWarn);
+		if (!ZoneHudClass)
+		{
+			if (!Definition->ZoneHudWidgetClass.IsNull())
+			{
+				UE_LOG(LogASMapHudWidget, Warning, TEXT("Failed to load zone HUD widget class: %s"),
+					*Definition->ZoneHudWidgetClass.ToString());
+			}
+			ZoneHudClass = UASZoneEffectHudWidget::StaticClass();
+		}
+		ZoneEffectHud = WidgetTree->ConstructWidget<UASZoneEffectHudWidget>(ZoneHudClass, TEXT("ASZoneEffectHud"));
+		if (ZoneEffectHud)
+		{
+			UVerticalBoxSlot* ZoneEffectsSlot = RootBox->AddChildToVerticalBox(ZoneEffectHud);
+			ZoneEffectsSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+			ZoneEffectsSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+	}
+
+	APlayerController* OwningPlayer = GetOwningPlayer();
+	if (!ExpandedMapWidget || !OwningPlayer || !OwningPlayer->IsLocalPlayerController() || bMapSidePanelWidgetClassLoadFailed)
+	{
+		return;
+	}
+
+	if (UClass* MapSidePanelClass = Definition->MapSidePanelWidgetClass.LoadSynchronous(LOAD_NoWarn))
+	{
+		MapSidePanelWidget = CreateWidget<UASMapSidePanelWidget>(OwningPlayer, MapSidePanelClass);
+	}
+	else
+	{
+		bMapSidePanelWidgetClassLoadFailed = true;
+		if (Definition->MapSidePanelWidgetClass.IsNull())
+		{
+			UE_LOG(LogASMapHudWidget, Warning, TEXT("Map definition has no MapSidePanelWidgetClass."));
+		}
+		else
+		{
+			UE_LOG(LogASMapHudWidget, Warning, TEXT("Failed to load map side panel widget class: %s"),
+				*Definition->MapSidePanelWidgetClass.ToString());
+		}
+	}
+
+	if (MapSidePanelWidget)
+	{
+		MapSidePanelWidget->SetVisibility(ESlateVisibility::Collapsed);
+		MapSidePanelWidget->AddToViewport(16);
+		MapSidePanelWidget->SetAnchorsInViewport(ExpandedMapAnchors);
+		const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+		if (UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr)
+		{
+			MapSidePanelWidget->SetViewModel(ViewModel);
 		}
 	}
 }
@@ -130,6 +204,11 @@ void UASMapHudWidget::NativeConstruct()
 void UASMapHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!bMapDefinitionWidgetsCreated)
+	{
+		CreateMapDefinitionWidgets();
+	}
 
 	if (ExpandedMapWidget)
 	{
@@ -145,16 +224,26 @@ void UASMapHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		{
 			ExpandedMapWidget->SetVisibility(TargetVisibility);
 		}
+		if (ViewModel && MapSidePanelWidget && !MapSidePanelWidget->HasViewModel())
+		{
+			MapSidePanelWidget->SetViewModel(ViewModel);
+		}
 	}
 }
 
 void UASMapHudWidget::NativeDestruct()
 {
+	if (MapSidePanelWidget)
+	{
+		MapSidePanelWidget->RemoveFromParent();
+		MapSidePanelWidget = nullptr;
+	}
 	if (ExpandedMapWidget)
 	{
 		ExpandedMapWidget->RemoveFromParent();
 		ExpandedMapWidget = nullptr;
 	}
 
+	bMapDefinitionWidgetsCreated = false;
 	Super::NativeDestruct();
 }

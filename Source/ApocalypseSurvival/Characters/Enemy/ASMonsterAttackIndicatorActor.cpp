@@ -3,14 +3,20 @@
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
 #include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
+#include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Engine/World.h"
+#include "MapSystem/Vision/ASFogMaterialBinding.h"
+#include "MaterialShared.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "SceneInterface.h"
+#include "ShaderCore.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "AbilitySystemInterface.h"
@@ -30,7 +36,21 @@ AASMonsterAttackIndicatorActor::AASMonsterAttackIndicatorActor()
     IndicatorDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("IndicatorDecal"));
     IndicatorDecal->SetupAttachment(SceneRoot);
     IndicatorDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+
+    TelegraphMesh = CreateDefaultSubobject<UASMonsterTelegraphMeshComponent>(TEXT("TelegraphMesh"));
+    TelegraphMesh->SetupAttachment(SceneRoot);
     SetActorEnableCollision(false);
+}
+
+void AASMonsterAttackIndicatorActor::PreRegisterAllComponents()
+{
+    Super::PreRegisterAllComponents();
+
+    const UWorld* World = GetWorld();
+    if (!bIndicatorInitialized && IndicatorDecal && World && World->IsGameWorld())
+    {
+        HideIndicatorVisual();
+    }
 }
 
 void AASMonsterAttackIndicatorActor::BeginPlay()
@@ -50,6 +70,7 @@ void AASMonsterAttackIndicatorActor::Tick(float DeltaSeconds)
        const float Progress = GetProgress();
        UpdateCommonIndicatorProgress(Progress);
        BP_OnIndicatorProgress(Progress);
+       TryShowIndicatorVisual();
     }
 }
 
@@ -87,6 +108,7 @@ void AASMonsterAttackIndicatorActor::InitializeIndicator(EASMonsterAttackIndicat
     StartServerTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
     SetLifeSpan(Duration + 0.2f);
     ForceNetUpdate();
+    NotifyIndicatorInitialized();
 }
 
 void AASMonsterAttackIndicatorActor::FinishWithImpact(
@@ -122,13 +144,13 @@ void AASMonsterAttackIndicatorActor::MulticastFinishWithImpact_Implementation(
             // A Blueprint-created root can keep its template scale during construction.
             ImpactActor->SetActorScale3D(FVector(Scale));
             ImpactActor->SetLifeSpan(FMath::Max(0.01f, ImpactVFXActorLifetime));
-            IndicatorDecal->SetVisibility(false);
+            HideIndicatorVisual();
             return;
         }
     }
     if (ImpactVFX)
     {
-        IndicatorDecal->SetVisibility(false);
+        HideIndicatorVisual();
         UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, GetActorLocation(),
             GetActorRotation(), FVector(Scale));
     }
@@ -143,8 +165,6 @@ void AASMonsterAttackIndicatorActor::InitializeRectangleIndicator(float InLength
     }
 
     InitializeIndicator(EASMonsterAttackIndicatorShape::Rectangle, 0.0f, InLength, InWidth, InDuration);
-    // 서버는 OnRep이 호출되지 않으므로 BeginPlay 이후 초기화한 경우 직접 시각 초기화를 알린다.
-    NotifyIndicatorInitialized();
 }
 
 void AASMonsterAttackIndicatorActor::InitializeTelegraph(const FASMonsterAttackPattern& Pattern, AActor* MonsterOwner)
@@ -259,7 +279,7 @@ void AASMonsterAttackIndicatorActor::OnRep_IndicatorConfig()
 
 void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
 {
-    if (bImpactFinished || Duration <= 0.0f)
+    if (!HasActorBegunPlay() || bImpactFinished || Duration <= 0.0f)
     {
        return;
     }
@@ -271,6 +291,50 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
     const float Progress = GetProgress();
     UpdateCommonIndicatorProgress(Progress);
     BP_OnIndicatorProgress(Progress);
+    TryShowIndicatorVisual();
+}
+
+void AASMonsterAttackIndicatorActor::HideIndicatorVisual()
+{
+    IndicatorDecal->SetVisibility(false);
+    TelegraphMesh->SetVisibility(false);
+}
+
+void AASMonsterAttackIndicatorActor::TryShowIndicatorVisual()
+{
+    if (bImpactFinished || !IsValid(IndicatorMID) || !IsValid(IndicatorDecal))
+    {
+        return;
+    }
+
+    if (TelegraphMesh->GetMaterial(0) == IndicatorMID)
+    {
+        if (!TelegraphMesh->GetVisibleFlag() && TelegraphMesh->IsTelegraphMaterialReady())
+        {
+            TelegraphMesh->SetVisibility(true);
+        }
+        return;
+    }
+    if (IndicatorDecal->GetVisibleFlag())
+    {
+        return;
+    }
+
+    const UWorld* World = GetWorld();
+    const FSceneInterface* Scene = World ? World->Scene : nullptr;
+    FMaterialResource* Resource = Scene ? IndicatorMID->GetMaterialResource(Scene->GetShaderPlatform()) : nullptr;
+    // The renderer substitutes a rectangular fallback decal while the actual shader is unavailable.
+    if (Resource && Resource->IsGameThreadShaderMapComplete())
+    {
+        IndicatorDecal->SetVisibility(true);
+    }
+#if WITH_EDITOR
+    else if (Resource)
+    {
+        // Direct PIE sessions can spawn a telegraph without going through the loading flow.
+        Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::Normal);
+    }
+#endif
 }
 
 UMaterialInterface* AASMonsterAttackIndicatorActor::GetShapeMaterial(EASMonsterAttackIndicatorShape InShape) const
@@ -291,6 +355,9 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     {
         return;
     }
+
+    HideIndicatorVisual();
+    IndicatorMID = nullptr;
 
     UMaterialInterface* SelectedMaterial = GetShapeMaterial(Shape);
     if (!SelectedMaterial)
@@ -323,33 +390,37 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     }
 
     IndicatorDecal->DecalSize = DecalSize;
-    const bool bGrounded = PositionIndicatorOnGround();
-    IndicatorDecal->SetVisibility(SelectedMaterial != nullptr && bGrounded);
-
-    if (!SelectedMaterial || !bGrounded)
+    FHitResult Ground;
+    if (!SelectedMaterial || SelectedMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal
+        || !FASMonsterIndicatorGroundProjection::PositionDecal(*this, *IndicatorDecal, GetActorLocation(), Ground,
+            ProjectionDepth, GroundTraceStartHeight, GroundTraceDepth, GroundSurfaceAllowance))
     {
-        IndicatorMID = nullptr;
         return;
     }
 
-    IndicatorDecal->SetDecalMaterial(SelectedMaterial);
-    IndicatorMID = IndicatorDecal->CreateDynamicMaterialInstance();
-    if (!IndicatorMID)
+    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(SelectedMaterial);
+    if (IndicatorMID)
     {
-        return;
+        TelegraphMesh->AlignToGround(*IndicatorDecal, Ground);
+    }
+    else
+    {
+        IndicatorMID = UMaterialInstanceDynamic::Create(SelectedMaterial, IndicatorDecal);
+        if (!IndicatorMID)
+        {
+            return;
+        }
+        IndicatorDecal->SetDecalMaterial(IndicatorMID);
     }
 
     IndicatorMID->SetScalarParameterValue(TEXT("AngleDegrees"), AngleDegrees);
     IndicatorMID->SetScalarParameterValue(TEXT("AspectRatio"), Width > KINDA_SMALL_NUMBER ? Length / Width : 1.0f);
     IndicatorMID->SetScalarParameterValue(TEXT("InnerRadiusRatio"),
         Radius > KINDA_SMALL_NUMBER ? InnerRadius / Radius : 0.0f);
-}
-
-bool AASMonsterAttackIndicatorActor::PositionIndicatorOnGround()
-{
-    return IsValid(IndicatorDecal)
-        && FASMonsterIndicatorGroundProjection::PositionDecal(*this, *IndicatorDecal, GetActorLocation(),
-            ProjectionDepth, GroundTraceStartHeight, GroundTraceDepth, GroundSurfaceAllowance);
+    if (ASFogMaterialBinding::SupportsFog(IndicatorMID))
+    {
+        ASFogMaterialBinding::Register(*this, *IndicatorMID);
+    }
 }
 
 void AASMonsterAttackIndicatorActor::UpdateCommonIndicatorProgress(float Progress)

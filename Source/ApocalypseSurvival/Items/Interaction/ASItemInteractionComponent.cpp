@@ -89,8 +89,8 @@ bool UASItemInteractionComponent::TryInteractWith(AActor* Target)
 bool UASItemInteractionComponent::RequestPickupDroppedItem(AASDroppedItem* Item)
 {
 	AASPlayerController* PC = GetASController();
-	if (!bDroppedItemNamesVisible || !PC || !PC->IsLocalController() || IsDeadPawn(PC) || !IsValid(PC->GetPawn())
-		|| !IsValid(Item) || !Item->GetDroppedItem() || !GetPlayerInventory()) return false;
+	if (!PC || !PC->IsLocalController() || IsDeadPawn(PC) || !IsValid(PC->GetPawn())
+		|| !IsValid(Item) || !Item->GetDroppedItem() || !CanShowDroppedItemName(*Item) || !GetPlayerInventory()) return false;
 	CloseLoot();
 	PendingTarget = Item;
 	PendingStartedAt = GetWorld()->GetTimeSeconds();
@@ -120,9 +120,17 @@ void UASItemInteractionComponent::HandleWorldRightClick()
 	{
 		ASC->LocalInputCancel();
 	}
-	CancelPendingInteraction();
-	FVector Destination;
-	if (PC->GetCursorMoveLocation(Destination)) PC->RequestMoveTo(Destination);
+	PC->RequestCursorGroundMove();
+}
+
+void UASItemInteractionComponent::HandleInventoryWorldRightClick()
+{
+	const AASPlayerController* PC = GetASController();
+	// MoveAction already handles a mapped world click, including its interaction and attack priorities.
+	if (PC && !PC->IsMoveInputKeyMapped(EKeys::RightMouseButton))
+	{
+		HandleWorldRightClick();
+	}
 }
 
 void UASItemInteractionComponent::CancelPendingInteraction()
@@ -132,8 +140,13 @@ void UASItemInteractionComponent::CancelPendingInteraction()
 
 void UASItemInteractionComponent::SetHoveredDroppedItemLabel(AASDroppedItem* Item, const bool bHovered)
 {
-	if (bHovered && bDroppedItemNamesVisible) HoveredDroppedItemLabel = Item;
+	if (bHovered && IsValid(Item) && CanShowDroppedItemName(*Item)) HoveredDroppedItemLabel = Item;
 	else if (HoveredDroppedItemLabel.Get() == Item) HoveredDroppedItemLabel.Reset();
+}
+
+bool UASItemInteractionComponent::CanShowDroppedItemName(const AASDroppedItem& Item) const
+{
+	return AreDroppedItemNamesVisible() || Item.IsInInitialNameReveal();
 }
 
 void UASItemInteractionComponent::ToggleDroppedItemNames()
@@ -141,41 +154,29 @@ void UASItemInteractionComponent::ToggleDroppedItemNames()
 	AASPlayerController* PC = GetASController();
 	if (!PC || !PC->IsLocalController() || PC->IsInGameMenuOpen()) return;
 
-	bDroppedItemNamesVisible = !bDroppedItemNamesVisible;
-	if (!bDroppedItemNamesVisible)
-	{
-		if (PendingTarget.IsValid() && PendingTarget->IsA<AASDroppedItem>())
-		{
-			PC->StopMovement();
-			CancelPendingInteraction();
-		}
-		if (HoveredDroppedItem.IsValid()) HoveredDroppedItem->SetWorldHovered(false);
-		HoveredDroppedItem.Reset();
-		HoveredDroppedItemLabel.Reset();
-	}
+	const bool bWasRevealing = AreDroppedItemNamesVisible();
+	bAlwaysShowDroppedItemNames = !bAlwaysShowDroppedItemNames;
+	if (AreDroppedItemNamesVisible() != bWasRevealing) RefreshDroppedItemNames();
+}
 
+void UASItemInteractionComponent::RefreshDroppedItemNames()
+{
 	for (TActorIterator<AASDroppedItem> It(GetWorld()); It; ++It)
 	{
 		It->RefreshNameVisibility();
 	}
-	ServerSetDroppedItemNamesVisible(bDroppedItemNamesVisible);
-}
-
-void UASItemInteractionComponent::ServerSetDroppedItemNamesVisible_Implementation(const bool bVisible)
-{
-	bDroppedItemNamesVisible = bVisible;
 }
 
 void UASItemInteractionComponent::UpdateDroppedItemHover()
 {
 	AASDroppedItem* Next = nullptr;
 	AASPlayerController* PC = GetASController();
-	if (bDroppedItemNamesVisible && PC && IsValid(PC->GetPawn()) && PC->bShowMouseCursor && !IsDeadPawn(PC)
+	if (PC && IsValid(PC->GetPawn()) && PC->bShowMouseCursor && !IsDeadPawn(PC)
 		&& !IsCursorOverInventory() && !IsLootOpen() && !IsInventoryOpen()
 		&& FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsDragDropping())
 	{
-		if (HoveredDroppedItemLabel.IsValid() && HoveredDroppedItemLabel->GetDroppedItem())
-			Next = HoveredDroppedItemLabel.Get();
+		AASDroppedItem* Label = HoveredDroppedItemLabel.Get();
+		if (Label && Label->GetDroppedItem() && CanShowDroppedItemName(*Label)) Next = Label;
 	}
 	if (HoveredDroppedItem.Get() != Next)
 	{
@@ -190,6 +191,10 @@ void UASItemInteractionComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	AASPlayerController* PC = GetASController();
 	if (!PC || !PC->IsLocalController()) return;
+	const bool bWasRevealing = AreDroppedItemNamesVisible();
+	bHoldingDroppedItemReveal = !PC->IsInGameMenuOpen()
+		&& (PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt));
+	if (AreDroppedItemNamesVisible() != bWasRevealing) RefreshDroppedItemNames();
 	InitializeInventoryBar();
 	if (IsInventoryOpen() && (!PC->GetPawn() || IsDeadPawn(PC))) CloseInventory();
 	UpdateDroppedItemHover();
@@ -214,10 +219,10 @@ void UASItemInteractionComponent::TickComponent(float DeltaTime, ELevelTick Tick
 void UASItemInteractionComponent::ServerInteract_Implementation(AActor* Target)
 {
 	AASPlayerController* PC = GetASController();
-	if (IsValid(Target) && Target->IsA<AASDroppedItem>() && !bDroppedItemNamesVisible) return;
 	if (!CanReachTarget(Target) || !IASInteractable::Execute_CanInteract(Target, PC->GetPawn())) return;
 	if (Target->IsA<AASDroppedItem>())
 	{
+		// A pickup selected while visible may reach the item after its nameplate hides.
 		IASInteractable::Execute_Interact(Target, PC->GetPawn());
 		return;
 	}
@@ -337,7 +342,7 @@ void UASItemInteractionComponent::InitializeInventoryBar()
 		InventoryInput->Priority = 1;
 		FInputKeyBinding RightClick(FInputChord(EKeys::RightMouseButton), IE_Pressed);
 		RightClick.bConsumeInput = true;
-		RightClick.KeyDelegate.GetDelegateForManualSet().BindUObject(this, &ThisClass::HandleWorldRightClick);
+		RightClick.KeyDelegate.GetDelegateForManualSet().BindUObject(this, &ThisClass::HandleInventoryWorldRightClick);
 		InventoryInput->KeyBindings.Add(RightClick);
 		PC->PushInputComponent(InventoryInput);
 	}

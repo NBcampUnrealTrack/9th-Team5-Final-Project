@@ -16,7 +16,7 @@ class APOCALYPSESURVIVAL_API UASSettingsPageHost : public UObject
 	GENERATED_BODY()
 public:
 	void Initialize(UUserWidget* Owner, UWidgetSwitcher* Switcher, UWidget* ReturnFocus);
-	void Open(TSubclassOf<UASSettingsWidget> Class);
+	void Open(TSubclassOf<UASSettingsWidget> Class, bool bShowDeveloperMode = false);
 	void Close();
 	bool IsOpen() const;
 	void Shutdown();

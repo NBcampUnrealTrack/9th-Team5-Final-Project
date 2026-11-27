@@ -5,6 +5,19 @@
 기본 실행 맵은 MainMenu_Hub_Proto이며, 메인메뉴→개인 로비 및 로비→게임 시작은 실제 Loading_Proto 레벨을 거칩니다.
 로딩 프로필이나 RequiredAssets 목록을 등록할 필요는 없습니다.
 
+## 게임 시작 시 헬기 탑승 연출
+
+게임 시작 버튼으로 이동할 때 로비에서 확정한 캐릭터 목록을 로딩 맵으로 넘깁니다.
+목적지 프리로드가 진행되는 동안 카메라는 파티의 마지막 대원을 숄더뷰로 따라갑니다.
+대원이 경사로에 도착하면 카메라가 하늘을 향해 올라가고, 전원이 탑승한 뒤 헬기가 이륙합니다.
+헬기가 멀어지면 기존 로딩 UI를 표시하고, 서버는 종전의 준비 완료 조건에 따라 플레이 맵으로 이동합니다.
+
+헬기 에셋을 교체하려면 `Loading_Proto`에 `ASLoadingBoardingScene` 액터 또는 그 Blueprint를 한 개 배치하세요.
+`Helicopter` 컴포넌트의 Static Mesh와 트랜스폼을 설정하면 임시 헬기가 교체됩니다.
+`AnimatedHelicopter` 컴포넌트에 Skeletal Mesh와 `Use Animation Asset`의 `Anim to Play`를 지정하면 애니메이션이 있는 헬기를 사용합니다.
+`FormationCenter`, `RampStart`, `Doorway`, `Cabin`을 모델의 측면 문과 바닥 높이에 맞추고, `SkyCameraPosition`과 `SkyLookAt`으로 하늘을 향하는 구도를 조정하세요.
+`DepartureOffset`은 액터의 로컬 좌표에서 이륙 후 도달할 위치입니다. 기본 모델의 기수는 로컬 +X, 옆문은 +Y를 향합니다.
+
 ```text
 로비에서 캐릭터 선택 완료
 → Loading_Proto로 서버·클라이언트 모두 이동

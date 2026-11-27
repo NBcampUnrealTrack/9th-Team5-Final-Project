@@ -36,10 +36,12 @@
 #include "Items/Loot/ASMonsterDropSubsystem.h"
 #include "Quests/ASQuestEventLibrary.h"
 #include "Core/Combat/ASCombatEvents.h"
+#include "Core/Combat/ASElementStatusEffects.h"
 #include "Kismet/GameplayStatics.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "Net/UnrealNetwork.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
@@ -64,6 +66,7 @@ AASMonsterCharacter::AASMonsterCharacter()
 
     bUseControllerRotationYaw = false;
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+    MovementComponent->GetNavAgentPropertiesRef().SetPreferredNavData(ARecastNavMesh::StaticClass());
     MovementComponent->bOrientRotationToMovement = true;
     MovementComponent->bUseRVOAvoidance = true;
     MovementComponent->AvoidanceConsiderationRadius = 200.0f;
@@ -95,6 +98,29 @@ void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
     DOREPLIFETIME(AASMonsterCharacter, MonsterDisplayName);
+}
+
+void AASMonsterCharacter::SetBossIntroPending(const bool bPending)
+{
+    if (!HasAuthority() || bBossIntroPending == bPending)
+    {
+       return;
+    }
+
+    bBossIntroPending = bPending;
+    const FGameplayTagContainer AttackTags(ASGameplayTags::Ability_Monster_Attack);
+    if (bPending)
+    {
+       OwnedAbilitySystemComponent->BlockAbilitiesWithTags(AttackTags);
+    }
+    else
+    {
+       OwnedAbilitySystemComponent->UnBlockAbilitiesWithTags(AttackTags);
+       if (AASMonsterAIController* AIController = Cast<AASMonsterAIController>(GetController()))
+       {
+          AIController->TryStartAI();
+       }
+    }
 }
 
 void AASMonsterCharacter::BeginPlay()
@@ -380,6 +406,8 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
        return;
     }
 
+    UASVisibilityComponent* Visibility = FindComponentByClass<UASVisibilityComponent>();
+
     if (!bActive)
     {
        for (int32 MaterialIndex = 0; MaterialIndex < TargetedAttackOriginalMaterials.Num(); ++MaterialIndex)
@@ -394,6 +422,10 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
        TargetedAttackOriginalMaterials.Reset();
        TargetedAttackMaterialInstances.Reset();
        bTargetedAttackTintActive = false;
+       if (Visibility)
+       {
+          Visibility->RefreshLocalPresentation();
+       }
        return;
     }
 
@@ -414,18 +446,28 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
           continue;
        }
 
-       UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(OriginalMaterial, this);
+       UMaterialInstanceDynamic* OriginalDynamic = Cast<UMaterialInstanceDynamic>(OriginalMaterial);
+       UMaterialInterface* ParentMaterial = OriginalDynamic ? OriginalDynamic->Parent.Get() : OriginalMaterial;
+       UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
        if (!IsValid(DynamicMaterial))
        {
           continue;
        }
 
+       if (OriginalDynamic)
+       {
+          DynamicMaterial->CopyParameterOverrides(OriginalDynamic);
+       }
        DynamicMaterial->SetVectorParameterValue(TargetedAttackTintParameter, TargetedAttackTintColor);
        MeshComponent->SetMaterial(MaterialIndex, DynamicMaterial);
        TargetedAttackMaterialInstances[MaterialIndex] = DynamicMaterial;
     }
 
     bTargetedAttackTintActive = true;
+    if (Visibility)
+    {
+       Visibility->RefreshLocalPresentation();
+    }
 }
 
 bool AASMonsterCharacter::IsDead() const
@@ -720,7 +762,7 @@ void AASMonsterCharacter::ApplyMonsterDefinition()
        }
 
        FGameplayAbilitySpec PatternSpec(Pattern.AbilityClass, 1);
-       PatternSpec.DynamicAbilityTags.AddTag(Pattern.PatternId);
+       PatternSpec.GetDynamicSpecSourceTags().AddTag(Pattern.PatternId);
        PatternAbilityHandles.Add(OwnedAbilitySystemComponent->GiveAbility(PatternSpec));
     }
 
@@ -751,11 +793,20 @@ void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data
        HitPresentationComponent->PlayDamageFlash();
     }
 
+    const FGameplayEffectModCallbackData* EffectData = Data.GEModData;
+    if (HasAuthority() && Data.NewValue < Data.OldValue && EffectData
+       && EffectData->EvaluatedData.Magnitude < 0.0f && EffectData->EffectSpec.Def
+       && !EffectData->EffectSpec.Def->IsA<UASElementBurnEffect>())
+    {
+       const FGameplayEffectContextHandle& EffectContext = EffectData->EffectSpec.GetContext();
+       ASCombatEvents::ReportMonsterDamageNumber(EffectContext.GetOriginalInstigator(), *this,
+          -EffectData->EvaluatedData.Magnitude);
+    }
+
 #if !UE_BUILD_SHIPPING
     const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
     if (GameMode && GameMode->IsActiveBoss(this) && !FMath::IsNearlyEqual(Data.OldValue, Data.NewValue))
     {
-       const FGameplayEffectModCallbackData* EffectData = Data.GEModData;
        const FGameplayEffectContextHandle Context = EffectData ? EffectData->EffectSpec.GetContext() : FGameplayEffectContextHandle();
        UE_LOG(LogTemp, Log, TEXT("[BossDebug][Health] Boss=%s Old=%.2f New=%.2f Max=%.2f Damage=%.2f Instigator=%s Causer=%s Effect=%s"),
           *GetName(), Data.OldValue, Data.NewValue, OwnedHealthAttributeSet->GetMaxHealth(),

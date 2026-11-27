@@ -4,8 +4,10 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
@@ -115,7 +117,9 @@ void UASZoneSpawnSubsystem::Activate()
 
 	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
 	GatherCamps();
-	PreloadNightWaves();
+	const UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const UASLoadingFlowSubsystem* Loading = Instance ? Instance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
+	if (!Loading || !Loading->GetPreparedMassConfigs(*GetWorld())) PreloadNightWaves();
 }
 
 void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
@@ -155,8 +159,7 @@ void UASZoneSpawnSubsystem::PreloadNightWaves()
 	{
 		for (const FASMonsterSpawnGroupUnitEntry& Unit : Row->Units)
 		{
-			const FSoftObjectPath Path = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass
-				? Unit.MassEntityConfig.ToSoftObjectPath() : Unit.MonsterClass.ToSoftObjectPath();
+			const FSoftObjectPath Path = Unit.GetSpawnAssetPath();
 			if (Unit.Count > 0 && !Path.IsNull())
 			{
 				Paths.AddUnique(Path);
@@ -531,14 +534,9 @@ bool UASZoneSpawnSubsystem::IsSeen(const FVector& Location) const
 	{
 		return false;
 	}
-	if (!Manager->HasLocalVisionMask())
-	{
-		// 마스크가 아직 만들어지지 않았으면 생성을 기다린다.
-		return true;
-	}
 	// 리슨 서버/스탠드얼론 전용: 호스트의 로컬 팀 마스크는 같은 팀의 모든 시야 소스를 합친다.
 	// 시야 경계에서 몬스터가 갑자기 나타나지 않도록 버퍼 여유를 의도적으로 둔다.
-	return Manager->IsLocationInLocalVisionBuffer(Location);
+	return Manager->IsLocationSeenForSpawning(Location);
 }
 
 bool UASZoneSpawnSubsystem::IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry& Unit) const
@@ -556,7 +554,8 @@ bool UASZoneSpawnSubsystem::IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry&
 		return Template.IsValid() && Elements.Contains<FTransformFragment>()
 			&& Elements.Contains<FASMassMonsterHomeFragment>() && Elements.Contains<FASMassMonsterBehaviorFragment>();
 	}
-	return Unit.MonsterClass.LoadSynchronous() != nullptr;
+	const UClass* MonsterClass = Unit.MonsterClass.LoadSynchronous();
+	return MonsterClass && !MonsterClass->HasAnyClassFlags(CLASS_Abstract);
 }
 
 bool UASZoneSpawnSubsystem::GetZoneDanger(FName ZoneId, int32& OutDanger) const
@@ -964,8 +963,8 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 		Camp.RespawnSeconds = Row.RespawnSeconds;
 		Camp.Pack = SpawnUnits(MakeArrayView(Row.Units), Camp.Anchor,
 			Zone->GetSpawnSettings(), EPackRole::Camp);
-		// 배치 실패 시 같은 주기로 재시도한다. 성공한 캠프는 전멸 시점부터 시간을 센다.
-		Camp.SpawnAt = Camp.Pack.Members.IsEmpty() ? Now + Camp.RespawnSeconds : -1.0;
+		// 배치 실패 시 최소 1초 뒤에 재시도한다. 성공한 캠프는 전멸 시점부터 시간을 센다.
+		Camp.SpawnAt = Camp.Pack.Members.IsEmpty() ? Now + FMath::Max(Camp.RespawnSeconds, 1.0f) : -1.0;
 		bCampMarkersDirty = true;
 	}
 }

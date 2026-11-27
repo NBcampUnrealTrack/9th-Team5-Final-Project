@@ -3,9 +3,16 @@
 #include "ApocalypseSurvival.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Engine/ChildConnection.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Mass/EntityHandle.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientBubble.h"
 #include "Mass/Monster/Traits/ASMassMonsterReplicationTrait.h"
 #include "MassClientBubbleInfoBase.h"
@@ -74,6 +81,52 @@ void UASMassMonsterReplicationSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	RegisterClientEntityTemplates();
 }
 
+bool UASMassMonsterReplicationSubsystem::IsMonsterRelevantToPlayer(
+	const FMassEntityHandle Entity, const APlayerController& Player) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || World != Player.GetWorld() || !Player.HasAuthority() || !Entity.IsSet())
+	{
+		return false;
+	}
+
+	// 호스트는 서버 Mass 엔티티를 직접 표시하며 별도의 복제 버블이 없다.
+	if (Player.GetLocalPlayer())
+	{
+		return true;
+	}
+
+	UNetConnection* PlayerConnection = Player.GetNetConnection();
+	if (UChildConnection* ChildConnection = PlayerConnection ? PlayerConnection->GetUChildConnection() : nullptr)
+	{
+		PlayerConnection = ChildConnection->GetParentConnection();
+	}
+	const UMassReplicationSubsystem* Replication = World->GetSubsystem<UMassReplicationSubsystem>();
+	if (!PlayerConnection || !Replication)
+	{
+		return false;
+	}
+
+	const FMassBubbleInfoClassHandle BubbleClass = Replication->GetBubbleInfoClassHandle(
+		AASMassMonsterClientBubbleInfo::StaticClass());
+	if (!BubbleClass.IsValid())
+	{
+		return false;
+	}
+
+	for (const FMassClientHandle Client : Replication->GetClientReplicationHandles())
+	{
+		const AMassClientBubbleInfoBase* Bubble = Replication->GetClientBubble(BubbleClass, Client);
+		if (Bubble && Bubble->GetNetConnection() == PlayerConnection)
+		{
+			const FMassClientReplicationInfo& ClientInfo = Replication->GetClientReplicationInfoChecked(Client);
+			const FMassReplicatedAgentData* Agent = ClientInfo.AgentsData.Find(Entity);
+			return Agent && Agent->Handle.IsValid() && !Agent->bPendingDestruction;
+		}
+	}
+	return false;
+}
+
 void UASMassMonsterReplicationSubsystem::HandleSeamlessTravelTransition(UWorld* TravelingWorld)
 {
 	UWorld* World = GetWorld();
@@ -118,19 +171,12 @@ void UASMassMonsterReplicationSubsystem::RegisterClientEntityTemplates()
 		return;
 	}
 
-	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	AssetRegistry.WaitForCompletion();
-	TArray<FAssetData> EntityConfigAssets;
-	AssetRegistry.GetAssetsByClass(UMassEntityConfigAsset::StaticClass()->GetClassPathName(),
-		EntityConfigAssets, /*bSearchSubClasses=*/true);
-
 	int32 RegisteredTemplateCount = 0;
-	for (const FAssetData& Asset : EntityConfigAssets)
+	const auto RegisterTemplate = [&RegisteredTemplateCount, World](const UMassEntityConfigAsset* EntityConfig)
 	{
-		const UMassEntityConfigAsset* EntityConfig = Cast<UMassEntityConfigAsset>(Asset.GetAsset());
 		if (!EntityConfig || !EntityConfig->FindTrait(UASMassMonsterReplicationTrait::StaticClass()))
 		{
-			continue;
+			return;
 		}
 
 		if (ensureMsgf(EntityConfig->GetOrCreateEntityTemplate(*World).IsValid(),
@@ -138,6 +184,34 @@ void UASMassMonsterReplicationSubsystem::RegisterClientEntityTemplates()
 			*EntityConfig->GetPathName()))
 		{
 			++RegisteredTemplateCount;
+		}
+	};
+
+	const UGameInstance* Instance = World->GetGameInstance();
+	const UASLoadingFlowSubsystem* Loading = Instance ? Instance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
+	const auto* PreparedConfigs = Loading ? Loading->GetPreparedMassConfigs(*World) : nullptr;
+	if (PreparedConfigs)
+	{
+		for (const UMassEntityConfigAsset* Config : *PreparedConfigs) RegisterTemplate(Config);
+	}
+	else
+	{
+		if (!GEngine || !GEngine->GetWorldContextFromWorld(World) || World->IsInSeamlessTravel()
+			|| AASPrivateLobbyGameMode::IsPrivateLobby(World)
+			|| (Loading && Loading->IsLoadingLevelMap(World->GetOutermost()->GetName())))
+		{
+			return;
+		}
+
+		// Direct map entry (including test maps) has no match preload to supply the list.
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		AssetRegistry.WaitForCompletion();
+		TArray<FAssetData> EntityConfigAssets;
+		AssetRegistry.GetAssetsByClass(UMassEntityConfigAsset::StaticClass()->GetClassPathName(),
+			EntityConfigAssets, /*bSearchSubClasses=*/true);
+		for (const FAssetData& Asset : EntityConfigAssets)
+		{
+			RegisterTemplate(Cast<UMassEntityConfigAsset>(Asset.GetAsset()));
 		}
 	}
 

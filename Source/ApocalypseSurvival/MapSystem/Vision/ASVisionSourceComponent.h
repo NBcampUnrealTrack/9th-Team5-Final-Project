@@ -22,7 +22,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	int32 GetTeamId() const { return TeamId; }
 
-	/** cm 단위 실제 반경. 낮/밤 기본 반경이 각각 0 이하이면 시야 정의의 값을 사용한다. */
+	/** cm 단위 실제 반경. 낮/밤 기본 반경이 각각 0 이하이면 시야 정의의 값을 사용하고, 구역 효과의 시야 배율(UASVisionAttributeSet)을 곱한다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	float GetVisionRadius(const FASVisionSettings& Settings, float NightAlpha) const;
 
@@ -40,6 +40,14 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	float GetBlendedVisionMultiplier(float TargetMultiplier, float BlendSeconds) const;
+
+	// 서버와 클라이언트에서 각 월드 시간으로 배율을 평가한다.
+	mutable double VisionMultiplierBlendStartTime = 0.0;
+	mutable float VisionMultiplierBlendFrom = 1.0f;
+	mutable float VisionMultiplierBlendTarget = 1.0f;
+	mutable bool bHasVisionMultiplier = false;
+
 	/** 협동 모드에서 모든 플레이어는 팀 0을 공유한다. UASVisibilityComponent 팀 마스크의 비트 인덱스 (0..7). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true", ClampMin = "0", ClampMax = "7"))
 	int32 TeamId = 0;

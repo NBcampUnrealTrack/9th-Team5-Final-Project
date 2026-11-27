@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameMode.h"
 #include "Core/Framework/ASGameTypes.h"
+#include "UObject/SoftObjectPath.h"
 #include "ASGameMode.generated.h"
 
 class AASGameState;
 class AASRespawnPoint;
 class UASPlayerRecordComponent;
 class UASMapGameFlowComponent;
+class UASMapDefinition;
 class UASVisionSetupComponent;
 class UASZoneEffectComponent;
 class UDataTable;
@@ -29,7 +31,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lobby")
 	bool ReturnToLobby();
 	UPROPERTY(EditDefaultsOnly, Category = "Lobby")
-	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/PrivateLobby_Proto");
+	FString LobbyMapPath = TEXT("/Game/ApocalypseSurvival/Maps/LobbyCamp/PrivateLobby_Camp");
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 		const FString& Options, const FString& Portal = TEXT("")) override;
@@ -74,6 +76,8 @@ public:
 	bool IsActiveBoss(const AASMonsterCharacter* Monster) const { return ActiveBoss == Monster; }
 	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
 	TSoftClassPtr<AASMonsterCharacter> GetBossClassForDay(int32 Day) const;
+	const UASMapDefinition* GetConfiguredMapDefinition() const;
+	void GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn, bool bHasLegacySpawnPoints) const;
 
 	// 밤이 끝날 때 웨이브 결과 (보상 시스템 등이 참조)
 	UPROPERTY(BlueprintAssignable, Category = "GameFlow")
@@ -109,6 +113,7 @@ bool IsMultiplayerRules() const;
 	void DebugSkipPhase();
 
 	bool SetDebugDayNightTimerPaused(bool bPaused);
+	bool IsDebugDayNightTimerPaused() const { return bDebugDayNightTimerPaused; }
 	
 	UFUNCTION(Exec)
 	void DebugAddKillCount();

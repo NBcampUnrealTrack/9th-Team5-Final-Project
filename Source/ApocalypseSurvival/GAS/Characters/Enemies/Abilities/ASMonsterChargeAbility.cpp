@@ -197,11 +197,11 @@ void UASMonsterChargeAbility::TickCharge()
 	if (ChargeElapsedTime >= SafeDuration || (!bMoved && bStopOnBlockingHit))
 	{
 		EndChargeMovement();
-		OnChargeFinished();
+		HandleChargeMovementFinished();
 	}
 }
 
-void UASMonsterChargeAbility::OnChargeFinished()
+void UASMonsterChargeAbility::HandleChargeMovementFinished()
 {
 	FinishCharge(false);
 }

@@ -107,6 +107,11 @@ void AASMassMonsterFunctionalTestActor::BeginPlay()
 		return;
 	}
 
+	if (ConfigureNavigationBenchmark())
+	{
+		return;
+	}
+
 	bCommandLineMeleeVerification = FParse::Param(
 		FCommandLine::Get(), TEXT("MassMeleeVerify"));
 	if (bCommandLineMeleeVerification)
@@ -129,6 +134,7 @@ void AASMassMonsterFunctionalTestActor::BeginPlay()
 
 void AASMassMonsterFunctionalTestActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	EndNavigationBenchmark();
 	GetWorldTimerManager().ClearTimer(StartTimer);
 	GetWorldTimerManager().ClearTimer(SpawnBatchTimer);
 	GetWorldTimerManager().ClearTimer(StateReportTimer);
@@ -170,8 +176,19 @@ void AASMassMonsterFunctionalTestActor::TryStartTest()
 
 	if (UNavigationSystemV1::IsNavigationBeingBuiltOrLocked(World))
 	{
+		if (NavigationBenchmark)
+		{
+			WaitForNavigationBenchmark(TEXT("NavMesh is being built or locked."));
+			return;
+		}
 		GetWorldTimerManager().SetTimer(StartTimer, this,
 			&AASMassMonsterFunctionalTestActor::TryStartTest, 0.25f, false);
+		return;
+	}
+
+	if (NavigationBenchmark)
+	{
+		PrepareNavigationBenchmark();
 		return;
 	}
 
@@ -216,12 +233,18 @@ void AASMassMonsterFunctionalTestActor::SpawnNextBatch()
 	TArray<FTransform> Batch;
 	Batch.Append(PendingSpawnTransforms.GetData() + NextSpawnIndex, BatchCount);
 
-	const FASMassMonsterSpawnResult Result = MonsterSubsystem->SpawnMonstersAtTransforms(EntityConfig, Batch, WorldBehavior);
+	const FASMassMonsterSpawnResult Result = NavigationBenchmark
+		? SpawnNavigationBenchmarkBatch(*MonsterSubsystem, Batch)
+		: MonsterSubsystem->SpawnMonstersAtTransforms(EntityConfig, Batch, WorldBehavior);
 	if (!Result.IsSuccess())
 	{
 		UE_LOG(LogTemp, Error, TEXT("[MassFunctionalTest] Spawn failed at %d/%d: %s"),
 			NextSpawnIndex, PendingSpawnTransforms.Num(), *Result.ErrorMessage);
 		GetWorldTimerManager().ClearTimer(SpawnBatchTimer);
+		if (NavigationBenchmark)
+		{
+			FailNavigationBenchmark(Result.ErrorMessage);
+		}
 		return;
 	}
 
@@ -235,6 +258,11 @@ void AASMassMonsterFunctionalTestActor::SpawnNextBatch()
 
 void AASMassMonsterFunctionalTestActor::HandleSpawnComplete()
 {
+	if (NavigationBenchmark)
+	{
+		CompleteNavigationBenchmarkSpawning();
+		return;
+	}
 	UE_LOG(LogTemp, Display, TEXT("[MassFunctionalTest] Spawn complete: %d Mass monsters."), NextSpawnIndex);
 	GetWorldTimerManager().SetTimer(StateReportTimer, this,
 		&AASMassMonsterFunctionalTestActor::ReportStateCounts, FMath::Max(0.01f, StateReportDelay), false);
