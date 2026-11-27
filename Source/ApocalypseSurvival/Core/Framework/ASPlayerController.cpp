@@ -904,23 +904,6 @@ void AASPlayerController::QueueDamageNumber(const FASDamageNumberEntry& Entry)
 		ResetDamageNumberBatch();
 	}
 
-	if (PendingDamageNumbers.Num() >= MaxDamageNumbersPerBatch)
-	{
-		// 광역 공격으로 배치가 가득 차면 본인 피해를 우선한다.
-		if (Entry.bOwnDamage)
-		{
-			const int32 OtherDamageIndex = PendingDamageNumbers.FindLastByPredicate([](const FASDamageNumberEntry& Pending)
-			{
-				return !Pending.bOwnDamage;
-			});
-			if (OtherDamageIndex != INDEX_NONE)
-			{
-				PendingDamageNumbers[OtherDamageIndex] = Entry;
-			}
-		}
-		return;
-	}
-
 	PendingDamageNumbers.Add(Entry);
 	if (!DamageNumberBatchTimer.IsValid())
 	{
@@ -947,7 +930,22 @@ void AASPlayerController::FlushDamageNumberBatch()
 	}
 	else if (GetNetConnection())
 	{
-		ClientReceiveDamageNumbers(Entries);
+		if (Entries.Num() <= MaxDamageNumbersPerBatch)
+		{
+			ClientReceiveDamageNumbers(Entries);
+			return;
+		}
+
+		TArray<FASDamageNumberEntry> Batch;
+		Batch.Reserve(MaxDamageNumbersPerBatch);
+		for (int32 StartIndex = 0; StartIndex < Entries.Num();)
+		{
+			const int32 Count = FMath::Min(MaxDamageNumbersPerBatch, Entries.Num() - StartIndex);
+			Batch.Reset();
+			Batch.Append(Entries.GetData() + StartIndex, Count);
+			ClientReceiveDamageNumbers(Batch);
+			StartIndex += Count;
+		}
 	}
 }
 

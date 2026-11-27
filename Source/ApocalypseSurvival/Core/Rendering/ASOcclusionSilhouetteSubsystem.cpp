@@ -3,10 +3,12 @@
 #include "ApocalypseSurvival.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/ASCharacterBase.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "CollisionQueryParams.h"
 #include "Components/BrushComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/ShapeComponent.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -107,10 +109,10 @@ namespace
 		});
 	}
 
-	void GatherBuildingMeshes(const AActor& Actor, const UASOcclusionSilhouetteSettings& Settings,
-		bool bCutawayTarget, TArray<TWeakObjectPtr<UPrimitiveComponent>>& OutComponents)
+	void GatherIndicatorOccluders(const AActor& Actor, const UASOcclusionSilhouetteSettings& Settings,
+		bool bCutawayTarget, bool bLevelPlaced, TArray<TWeakObjectPtr<UPrimitiveComponent>>& OutComponents)
 	{
-		if (Actor.IsA<APawn>() || Actor.IsA<AASMassMonsterSkeletalPresentationActor>())
+		if (IsPartOfPawn(&Actor) || Actor.IsA<AASMassMonsterSkeletalPresentationActor>())
 		{
 			return;
 		}
@@ -118,16 +120,26 @@ namespace
 		const FName BuildingTag = Settings.BuildingOccluderTag;
 		const bool bWholeBuilding = bCutawayTarget || (!BuildingTag.IsNone() && Actor.ActorHasTag(BuildingTag))
 			|| MatchesBuildingPackage(*Actor.GetClass(), Settings.BuildingActorPackagePrefixes);
-		TInlineComponentArray<UStaticMeshComponent*> Meshes(&Actor, bWholeBuilding);
-		for (UStaticMeshComponent* Mesh : Meshes)
+		TInlineComponentArray<UMeshComponent*> Meshes(&Actor, bWholeBuilding || bLevelPlaced);
+		for (UMeshComponent* Mesh : Meshes)
 		{
-			if (!IsValid(Mesh) || !Mesh->GetStaticMesh())
+			if (!IsValid(Mesh))
 			{
 				continue;
 			}
 
-			if (bWholeBuilding || (!BuildingTag.IsNone() && Mesh->ComponentHasTag(BuildingTag))
-				|| MatchesBuildingPackage(*Mesh->GetStaticMesh(), Settings.BuildingMeshPackagePrefixes))
+			const UStaticMeshComponent* StaticMesh = Cast<UStaticMeshComponent>(Mesh);
+			const bool bBuilding = StaticMesh && StaticMesh->GetStaticMesh()
+				&& (bWholeBuilding || (!BuildingTag.IsNone() && Mesh->ComponentHasTag(BuildingTag))
+					|| MatchesBuildingPackage(*StaticMesh->GetStaticMesh(), Settings.BuildingMeshPackagePrefixes));
+			// Level props can be decorative with no collision. Spawned meshes must have world collision.
+			const ECollisionChannel ObjectType = Mesh->GetCollisionObjectType();
+			const bool bWorldGeometry = bLevelPlaced || (Mesh->IsQueryCollisionEnabled()
+				&& (ObjectType == ECC_WorldStatic || ObjectType == ECC_WorldDynamic)
+				&& Mesh->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block);
+			if (bBuilding || (bWorldGeometry && Mesh->bRenderInMainPass && !Mesh->bVisibleInSceneCaptureOnly
+				&& !Mesh->ComponentHasTag(NoSilhouetteTag) && !IsPartOfPawn(Mesh->GetOwner())
+				&& !FASMonsterIndicatorGroundProjection::IsTelegraphGround(*Mesh)))
 			{
 				OutComponents.AddUnique(Mesh);
 			}
@@ -165,15 +177,15 @@ void UASOcclusionSilhouetteSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		return;
 	}
 
-	BuildingSpawnHandle = InWorld.AddOnActorSpawnedHandler(
-		FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::QueueBuildingActor));
-	BuildingDestroyHandle = InWorld.AddOnActorDestroyedHandler(
-		FOnActorDestroyed::FDelegate::CreateUObject(this, &ThisClass::UnregisterBuildingActor));
-	FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleBuildingLevelAdded);
-	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ThisClass::HandleBuildingLevelRemoved);
+	OccluderSpawnHandle = InWorld.AddOnActorSpawnedHandler(
+		FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::QueueOccluderActor));
+	OccluderDestroyHandle = InWorld.AddOnActorDestroyedHandler(
+		FOnActorDestroyed::FDelegate::CreateUObject(this, &ThisClass::UnregisterOccluderActor));
+	FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleOccluderLevelAdded);
+	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ThisClass::HandleOccluderLevelRemoved);
 	for (ULevel* Level : InWorld.GetLevels())
 	{
-		HandleBuildingLevelAdded(Level, &InWorld);
+		HandleOccluderLevelAdded(Level, &InWorld);
 	}
 }
 
@@ -183,10 +195,10 @@ void UASOcclusionSilhouetteSubsystem::Deinitialize()
 	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 	if (UWorld* World = GetWorld())
 	{
-		if (BuildingSpawnHandle.IsValid())
+		if (OccluderSpawnHandle.IsValid())
 		{
-			World->RemoveOnActorSpawnedHandler(BuildingSpawnHandle);
-			World->RemoveOnActorDestroyedHandler(BuildingDestroyHandle);
+			World->RemoveOnActorSpawnedHandler(OccluderSpawnHandle);
+			World->RemoveOnActorDestroyedHandler(OccluderDestroyHandle);
 		}
 		if (!World->bIsTearingDown)
 		{
@@ -200,9 +212,9 @@ void UASOcclusionSilhouetteSubsystem::Deinitialize()
 	MarkedComponents.Reset();
 	HiddenCharacters.Reset();
 	SentHiddenSpheres.Reset();
-	BuildingSources.Reset();
-	PendingBuildingActors.Reset();
-	BuildingOccluders.Reset();
+	OccluderSources.Reset();
+	PendingOccluderActors.Reset();
+	IndicatorOccluders.Reset();
 	Super::Deinitialize();
 }
 
@@ -687,15 +699,15 @@ bool UASOcclusionSilhouetteSubsystem::IsVisibleOccluder(const FHitResult& Hit)
 	return true;
 }
 
-void UASOcclusionSilhouetteSubsystem::QueueBuildingActor(AActor* Actor)
+void UASOcclusionSilhouetteSubsystem::QueueOccluderActor(AActor* Actor)
 {
 	if (IsValid(Actor))
 	{
-		PendingBuildingActors.Add(Actor);
+		PendingOccluderActors.Add(Actor);
 	}
 }
 
-void UASOcclusionSilhouetteSubsystem::RegisterBuildingActor(AActor* Actor)
+void UASOcclusionSilhouetteSubsystem::RegisterOccluderActor(AActor* Actor, bool bLevelPlaced)
 {
 	if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || Actor->GetWorld() != GetWorld())
 	{
@@ -704,48 +716,49 @@ void UASOcclusionSilhouetteSubsystem::RegisterBuildingActor(AActor* Actor)
 
 	const UASOcclusionSilhouetteSettings& Settings = *GetDefault<UASOcclusionSilhouetteSettings>();
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> Components;
-	GatherBuildingMeshes(*Actor, Settings, false, Components);
+	GatherIndicatorOccluders(*Actor, Settings, false, bLevelPlaced, Components);
 	if (const AASBuildingCutaway* Cutaway = Cast<AASBuildingCutaway>(Actor))
 	{
 		for (const AActor* Target : Cutaway->GetTargetActors())
 		{
 			if (IsValid(Target) && Target->GetWorld() == GetWorld())
 			{
-				GatherBuildingMeshes(*Target, Settings, true, Components);
+				GatherIndicatorOccluders(*Target, Settings, true, false, Components);
 			}
 		}
 	}
 
 	if (Components.IsEmpty())
 	{
-		bBuildingOccludersDirty |= BuildingSources.Remove(Actor) > 0;
+		bIndicatorOccludersDirty |= OccluderSources.Remove(Actor) > 0;
 	}
 	else
 	{
-		BuildingSources.Add(Actor, MoveTemp(Components));
-		bBuildingOccludersDirty = true;
+		OccluderSources.Add(Actor, MoveTemp(Components));
+		bIndicatorOccludersDirty = true;
 	}
 }
 
-void UASOcclusionSilhouetteSubsystem::UnregisterBuildingActor(AActor* Actor)
+void UASOcclusionSilhouetteSubsystem::UnregisterOccluderActor(AActor* Actor)
 {
-	PendingBuildingActors.Remove(Actor);
-	bBuildingOccludersDirty |= BuildingSources.Remove(Actor) > 0;
+	PendingOccluderActors.Remove(Actor);
+	bIndicatorOccludersDirty |= OccluderSources.Remove(Actor) > 0;
 }
 
-void UASOcclusionSilhouetteSubsystem::HandleBuildingLevelAdded(ULevel* Level, UWorld* World)
+void UASOcclusionSilhouetteSubsystem::HandleOccluderLevelAdded(ULevel* Level, UWorld* World)
 {
 	if (World == GetWorld() && Level)
 	{
 		for (AActor* Actor : Level->Actors)
 		{
-			RegisterBuildingActor(Actor);
+			PendingOccluderActors.Remove(Actor);
+			RegisterOccluderActor(Actor, true);
 		}
-		bBuildingOccludersDirty = true;
+		bIndicatorOccludersDirty = true;
 	}
 }
 
-void UASOcclusionSilhouetteSubsystem::HandleBuildingLevelRemoved(ULevel* Level, UWorld* World)
+void UASOcclusionSilhouetteSubsystem::HandleOccluderLevelRemoved(ULevel* Level, UWorld* World)
 {
 	if (World != GetWorld())
 	{
@@ -756,34 +769,34 @@ void UASOcclusionSilhouetteSubsystem::HandleBuildingLevelRemoved(ULevel* Level, 
 	{
 		for (AActor* Actor : Level->Actors)
 		{
-			UnregisterBuildingActor(Actor);
+			UnregisterOccluderActor(Actor);
 		}
 	}
 	else
 	{
-		BuildingSources.Reset();
-		PendingBuildingActors.Reset();
+		OccluderSources.Reset();
+		PendingOccluderActors.Reset();
 	}
-	bBuildingOccludersDirty = true;
+	bIndicatorOccludersDirty = true;
 }
 
-const TArray<TWeakObjectPtr<UPrimitiveComponent>>& UASOcclusionSilhouetteSubsystem::GetIndicatorBuildingOccluders()
+const TArray<TWeakObjectPtr<UPrimitiveComponent>>& UASOcclusionSilhouetteSubsystem::GetIndicatorOccluders()
 {
 	// Deferred actor construction can add the meshes after the spawn callback.
-	for (auto Pending = PendingBuildingActors.CreateIterator(); Pending; ++Pending)
+	for (auto Pending = PendingOccluderActors.CreateIterator(); Pending; ++Pending)
 	{
 		AActor* Actor = Pending->Get();
 		if (!Actor || Actor->IsActorInitialized())
 		{
-			RegisterBuildingActor(Actor);
+			RegisterOccluderActor(Actor, false);
 			Pending.RemoveCurrent();
 		}
 	}
 
-	if (bBuildingOccludersDirty)
+	if (bIndicatorOccludersDirty)
 	{
 		TSet<TWeakObjectPtr<UPrimitiveComponent>> Components;
-		for (const auto& Source : BuildingSources)
+		for (const auto& Source : OccluderSources)
 		{
 			if (!Source.Key.IsValid())
 			{
@@ -797,10 +810,10 @@ const TArray<TWeakObjectPtr<UPrimitiveComponent>>& UASOcclusionSilhouetteSubsyst
 				}
 			}
 		}
-		BuildingOccluders = Components.Array();
-		bBuildingOccludersDirty = false;
+		IndicatorOccluders = Components.Array();
+		bIndicatorOccludersDirty = false;
 	}
-	return BuildingOccluders;
+	return IndicatorOccluders;
 }
 
 uint8 UASOcclusionSilhouetteSubsystem::GetLocalTeamId() const

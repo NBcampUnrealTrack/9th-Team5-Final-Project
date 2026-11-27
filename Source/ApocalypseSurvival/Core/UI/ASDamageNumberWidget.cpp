@@ -45,12 +45,9 @@ void UASDamageNumberLayerWidget::NativeConstruct()
 		UASDamageNumberViewModel::FFieldNotificationClassDescriptor::Numbers,
 		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId)
-	{
-		if (UWorld* World = GetWorld())
-		{
-			RenderNumbers(GetCachedGeometry(), World->GetRealTimeSeconds());
-		}
-	}));
+			{
+				ReleaseInactiveNumbers();
+			}));
 	Settings = LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>();
 	if (UASLocalSettingsSubsystem* LocalSettings = Settings.Get())
 	{
@@ -100,8 +97,30 @@ void UASDamageNumberLayerWidget::ReceiveNumbers(const TArray<FASDamageNumberEntr
 {
 	if (ViewModel && GetWorld())
 	{
-		ViewModel->AddNumbers(*GetWorld(), Batch, FMath::Clamp(MaxActiveNumbers, 1, 64),
-			FMath::Clamp(DisplayDuration, 0.1f, 5.0f));
+		ViewModel->AddNumbers(*GetWorld(), Batch, FMath::Clamp(DisplayDuration, 0.1f, 5.0f));
+	}
+}
+
+void UASDamageNumberLayerWidget::ReleaseInactiveNumbers()
+{
+	if (ActiveWidgets.IsEmpty())
+	{
+		return;
+	}
+	const TArray<FASDamageNumberPresentation>& Numbers = ViewModel->GetNumbers();
+	TSet<int64> VisibleNumberIds;
+	VisibleNumberIds.Reserve(Numbers.Num());
+	for (const FASDamageNumberPresentation& Number : Numbers)
+	{
+		VisibleNumberIds.Add(Number.Id);
+	}
+	for (auto It = ActiveWidgets.CreateIterator(); It; ++It)
+	{
+		if (!VisibleNumberIds.Contains(It.Key()))
+		{
+			ReleaseEntry(*It.Value());
+			It.RemoveCurrent();
+		}
 	}
 }
 
@@ -124,22 +143,14 @@ void UASDamageNumberLayerWidget::RenderNumbers(const FGeometry& Geometry, const 
 		return;
 	}
 	const TArray<FASDamageNumberPresentation>& Numbers = ViewModel->GetNumbers();
-	for (auto It = ActiveWidgets.CreateIterator(); It; ++It)
-	{
-		const int64 Id = It.Key();
-		if (!Numbers.ContainsByPredicate([Id](const FASDamageNumberPresentation& Number) { return Number.Id == Id; }))
-		{
-			ReleaseEntry(*It.Value());
-			It.RemoveCurrent();
-		}
-	}
-
 	const FVector2D Size = Geometry.GetLocalSize();
 	if (Size.X <= 0.0 || Size.Y <= 0.0)
 	{
 		return;
 	}
 	const float Duration = FMath::Clamp(DisplayDuration, 0.1f, 5.0f);
+	const double HorizontalSpacing = FMath::Max(StackSpacing.X, 0.0);
+	const double VerticalSpacing = FMath::Max(StackSpacing.Y, 0.0);
 	for (const FASDamageNumberPresentation& Number : Numbers)
 	{
 		FVector2D Position;
@@ -162,7 +173,7 @@ void UASDamageNumberLayerWidget::RenderNumbers(const FGeometry& Geometry, const 
 			{
 				Entry = InactiveWidgets.Pop(EAllowShrinking::No);
 			}
-			else if (ActiveWidgets.Num() < FMath::Clamp(MaxActiveNumbers, 1, 64))
+			else
 			{
 				Entry = CreateWidget<UASDamageNumberEntryWidget>(Controller, EntryWidgetClass);
 				if (Entry)
@@ -179,6 +190,8 @@ void UASDamageNumberLayerWidget::RenderNumbers(const FGeometry& Geometry, const 
 			ActiveWidgets.Add(Number.Id, Entry);
 			Entry->ShowNumber(Number, FMath::Clamp(Duration - static_cast<float>(Number.EndTime - Now), 0.0f, Duration), Duration);
 		}
+		Position.X += (Number.StackRow % 2) * HorizontalSpacing;
+		Position.Y -= Number.StackRow * VerticalSpacing;
 		CastChecked<UCanvasPanelSlot>(Entry->Slot)->SetPosition(Position);
 	}
 }
@@ -186,5 +199,12 @@ void UASDamageNumberLayerWidget::RenderNumbers(const FGeometry& Geometry, const 
 void UASDamageNumberLayerWidget::ReleaseEntry(UASDamageNumberEntryWidget& Entry)
 {
 	Entry.Recycle();
-	InactiveWidgets.Add(&Entry);
+	if (InactiveWidgets.Num() < MaxPooledNumbers)
+	{
+		InactiveWidgets.Add(&Entry);
+	}
+	else
+	{
+		Entry.RemoveFromParent();
+	}
 }

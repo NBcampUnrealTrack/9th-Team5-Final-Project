@@ -7,6 +7,7 @@
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Data/ASHumanoidBossPatternSet.h"
@@ -118,6 +119,7 @@ bool FASHumanoidBossCombatTest::RunTest(const FString& Parameters)
 	Floor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
 	Floor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 	Floor->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+	Floor->GetStaticMeshComponent()->SetCollisionResponseToChannel(FASMonsterIndicatorGroundProjection::GroundTraceChannel, ECR_Block);
 	Floor->SetActorScale3D(FVector(20.0f, 20.0f, 1.0f));
 	UClass* BossClass = LoadClass<AASMonsterCharacter>(nullptr, TEXT("/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/BP_HumanoidBoss.BP_HumanoidBoss_C"));
 	UClass* PlayerClass = LoadClass<AASPlayerCharacter>(nullptr, TEXT("/Game/ApocalypseSurvival/Characters/Player/BluePrints/BP_PlayerCharacter_Jaei.BP_PlayerCharacter_Jaei_C"));
@@ -1068,25 +1070,66 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 		Cleanup(Charge);
 	}
 	Player->GetCapsuleComponent()->SetCollisionObjectType(OriginalObjectType);
-	Player->SetActorLocation(FVector(1200, 0, 100));
-	Player->GetCharacterMovement()->StopMovementImmediately();
-	if (auto* Charge = Start(TEXT("Charge1H"), true))
+	const auto SpawnChargeWall = [&]()
 	{
-		// Add a normal wall after windup starts to exercise runtime collision, not the initial blocker scan.
 		auto* Wall = World->SpawnActor<AStaticMeshActor>(FVector(500, 0, 200), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Charge wall fixture"), Wall)) return Wall;
 		Wall->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
 		Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 		Wall->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
 		Wall->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Ignore);
 		Wall->SetActorScale3D(FVector(1, 5, 5));
-		auto* Owner = Charge->GetOwnerCharacter(); uint64 Frame = GFrameCounter;
-		for (int32 Index = 0; Index < 120 && Charge->IsActive(); ++Index)
+		return Wall;
+	};
+	for (const bool bWallBeforeWindup : {true, false})
+	{
+		Player->SetActorLocation(FVector(650, 0, 100));
+		Player->GetCharacterMovement()->StopMovementImmediately();
+		const float Before = PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
+		AStaticMeshActor* Wall = bWallBeforeWindup ? SpawnChargeWall() : nullptr;
+		if (auto* Charge = Start(TEXT("Charge1H"), true))
 		{
-			TGuardValue<uint64> Counter(GFrameCounter, ++Frame); World->Tick(LEVELTICK_All, 0.02f);
+			auto* Owner = Charge->GetOwnerCharacter();
+			const double StartX = Owner->GetActorLocation().X;
+			double LaneEndX = StartX;
+			for (TActorIterator<AASMonsterAttackIndicatorActor> It(World); It; ++It)
+			{
+				if (It->GetOwner() == Owner && !It->IsActorBeingDestroyed()
+					&& It->GetShape() == EASMonsterAttackIndicatorShape::Rectangle)
+				{
+					LaneEndX = It->GetActorLocation().X + It->GetLength() * 0.5;
+					TestEqual(TEXT("The charge lane uses the resolved travel distance"),
+						It->GetLength(), Charge->GetResolvedChargeDistance());
+					break;
+				}
+			}
+
+			if (bWallBeforeWindup)
+			{
+				TestTrue(TEXT("A wall present at windup shortens the lane"), LaneEndX > 100.0 && LaneEndX < 450.0);
+			}
+			else
+			{
+				TestTrue(TEXT("The initial lane covers the full clear path"), FMath::IsNearlyEqual(LaneEndX - StartX, 800.0));
+				Wall = SpawnChargeWall();
+			}
+			uint64 Frame = GFrameCounter;
+			for (int32 Index = 0; Index < 120 && Charge->IsActive(); ++Index)
+			{
+				TGuardValue<uint64> Counter(GFrameCounter, ++Frame); World->Tick(LEVELTICK_All, 0.02f);
+			}
+			const double StopX = Owner->GetActorLocation().X;
+			TestTrue(TEXT("Ordinary wall stops charge before penetration"), StopX > 100.0 && StopX < 400.0);
+			TestFalse(TEXT("Wall contact cannot trigger uppercut"), Charge->bUppercutStarted);
+			TestEqual(TEXT("Charge cannot damage a player behind the wall"),
+				PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()), Before);
+			if (bWallBeforeWindup)
+			{
+				TestTrue(TEXT("The charge stops where its wall-clipped warning ended"), FMath::IsNearlyEqual(StopX, LaneEndX, 3.0));
+			}
+			Cleanup(Charge);
 		}
-		TestTrue(TEXT("Ordinary wall stops charge before penetration"), Owner->GetActorLocation().X > 100 && Owner->GetActorLocation().X < 400);
-		TestFalse(TEXT("Wall contact cannot trigger uppercut"), Charge->bUppercutStarted);
-		Cleanup(Charge); Wall->Destroy();
+		if (Wall) Wall->Destroy();
 	}
 	Player->SetActorLocation(FVector(400, 0, 100));
 	Player->GetCharacterMovement()->StopMovementImmediately();
