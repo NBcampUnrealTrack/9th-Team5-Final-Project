@@ -64,16 +64,6 @@ private:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Ping")
 	TArray<FASPingSoundEntry> PingSounds;
 
-	/** 드래그로 핑 종류를 고를 때 표시할 휠 클래스. */
-	UPROPERTY(Config, EditDefaultsOnly, Category = "Ping")
-	TSoftClassPtr<UASPingWheelWidget> WheelWidgetClass{FSoftObjectPath(
-		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_PingWheel.WBP_PingWheel_C"))};
-
-	/** 월드 핑을 화면에 표시할 위젯 클래스. */
-	UPROPERTY(Config, EditDefaultsOnly, Category = "Ping")
-	TSoftClassPtr<UASPingWorldWidget> WorldWidgetClass{FSoftObjectPath(
-		TEXT("/Game/ApocalypseSurvival/MapSystem/UI/WBP_PingWorld.WBP_PingWorld_C"))};
-
 	UPROPERTY(Transient)
 	TObjectPtr<UASPingWheelViewModel> WheelViewModel;
 

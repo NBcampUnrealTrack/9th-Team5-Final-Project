@@ -367,6 +367,8 @@ private:
 		TArray<TArray<FVector2D>> WorldTriangles;
 		/** 도형 합집합의 바깥 경계 구간. 시작·끝 점을 짝으로 담는다. */
 		TArray<FVector2D> WorldBorderSegments;
+		/** 이어지는 경계 구간을 묶은 선. 닫힌 선은 시작점을 잇도록 둘째 점을 끝에 한 번 더 담는다. */
+		TArray<TArray<FVector2D>> WorldBorderChains;
 		int32 DangerLevel = INDEX_NONE;
 		bool bRisePending = false;
 		bool bUseLabelPlate = false;
