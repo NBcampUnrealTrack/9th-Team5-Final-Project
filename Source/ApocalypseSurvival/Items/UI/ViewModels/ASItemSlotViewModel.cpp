@@ -5,6 +5,10 @@
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Relics/ASRelicComponent.h"
+#include "Relics/Data/ASRelicDefinition.h"
 
 bool FASItemSlotPresentation::operator==(const FASItemSlotPresentation& O) const
 {
@@ -71,6 +75,19 @@ void UASItemSlotViewModel::Refresh()
 		Value.Tooltip = Definition->ItemType == EASItemType::Bag
 			? FText::Format(NSLOCTEXT("Items", "BagCapacityTooltip", "{0}\n장착 시 보관함 +{1}칸"), Definition->DisplayName, FText::AsNumber(Definition->BagAdditionalSlots))
 			: Definition->DisplayName;
+		if (Definition->ItemType == EASItemType::Relic)
+		{
+			// 장착 여부는 PlayerState 의 RelicComponent 가 복제한 아이템 GUID 목록으로 판단한다.
+			const UASInventoryComponent* Source = Inventory.IsValid() ? Inventory->GetInventory() : nullptr;
+			const APlayerController* Controller = Source ? Cast<APlayerController>(Source->GetOwner()) : nullptr;
+			const UASRelicComponent* Relics = Controller && Controller->PlayerState
+				? Controller->PlayerState->FindComponentByClass<UASRelicComponent>() : nullptr;
+			Value.bEquipped = Relics && Relics->IsRelicItemEquipped(Item->GetInstanceId());
+			Value.Equipped = Value.bEquipped ? FText::FromString(TEXT("E")) : FText::GetEmpty();
+			const FText RelicDescription = Definition->RelicDefinition ? Definition->RelicDefinition->Description : Definition->Description;
+			Value.Tooltip = FText::Format(NSLOCTEXT("Items", "RelicTooltip", "{0}\n{1}\n{2}"), Definition->DisplayName, RelicDescription,
+				Value.bEquipped ? NSLOCTEXT("Items", "RelicEquipped", "[장착 중] 클릭하면 해제") : NSLOCTEXT("Items", "RelicUnequipped", "클릭하면 장착"));
+		}
 	}
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
 }
