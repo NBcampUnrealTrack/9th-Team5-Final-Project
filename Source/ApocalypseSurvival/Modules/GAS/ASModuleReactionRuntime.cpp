@@ -8,6 +8,7 @@
 #include "Core/Input/ASInputTags.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameplayEffectExtension.h"
 #include "GAS/ASAbilityTags.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
@@ -21,6 +22,7 @@ namespace
 UE_DEFINE_GAMEPLAY_TAG_STATIC(HealthTag, "Data.Module.Reaction.Health");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(ManaTag, "Data.Module.Reaction.Mana");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(StaminaTag, "Data.Module.Reaction.Stamina");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(ZoneEffectTag, "Effect.Zone");
 
 float Ratio(const UAbilitySystemComponent* ASC, FGameplayAttribute Current, FGameplayAttribute Maximum)
 {
@@ -365,6 +367,8 @@ void UASModuleReactionRuntime::OnAttributeChanged(const FOnAttributeChangeData& 
 {
 	if (bDispatching || Data.NewValue >= Data.OldValue || !CanReact()) return;
 	const bool bHealth = Data.Attribute == UASHealthAttributeSet::GetHealthAttribute();
+	// 구역 효과(사막 더위 등)가 줄인 스태미나·마나는 소비가 아니다.
+	if (!bHealth && Data.GEModData && Data.GEModData->EffectSpec.GetDynamicAssetTags().HasTag(ZoneEffectTag)) return;
 	const bool bMana = Data.Attribute == UASPlayerAttributeSet::GetManaAttribute();
 	const FGameplayAttribute Maximum = bHealth ? UASHealthAttributeSet::GetMaxHealthAttribute()
 		: bMana ? UASPlayerAttributeSet::GetMaxManaAttribute() : UASPlayerAttributeSet::GetMaxStaminaAttribute();

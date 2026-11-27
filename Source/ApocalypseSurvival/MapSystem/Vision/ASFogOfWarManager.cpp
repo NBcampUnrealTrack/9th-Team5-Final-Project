@@ -3,6 +3,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ApocalypseSurvival.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Core/Framework/ASGameMode.h"
 #include "CoreGlobals.h"
@@ -168,6 +169,12 @@ void AASFogOfWarManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	ActorSpawnedDelegateHandle.Reset();
 
+	if (UWorld* World = GetWorld(); World && FogExemptSpawnedHandle.IsValid())
+	{
+		World->RemoveOnActorSpawnedHandler(FogExemptSpawnedHandle);
+	}
+	FogExemptSpawnedHandle.Reset();
+
 	GetWorldTimerManager().ClearTimer(VisionTimerHandle);
 	FogDisplayComponent->RemoveWorldFog();
 
@@ -278,6 +285,21 @@ bool AASFogOfWarManager::EnsureConfigured(bool bLogMissingDefinition)
 		FogDisplayComponent->Configure(VisionDefinition, MapDefinition->MapWorldMin, MapDefinition->MapWorldMax);
 	}
 
+	if (GetNetMode() != NM_DedicatedServer && !bFogExemptInitialized)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			bFogExemptInitialized = true;
+			FogExemptSpawnedHandle = World->AddOnActorSpawnedHandler(
+				FOnActorSpawned::FDelegate::CreateUObject(this, &AASFogOfWarManager::MarkFogExemptActor));
+
+			for (AActor* Actor : TActorRange<AActor>(World))
+			{
+				MarkFogExemptActor(Actor);
+			}
+		}
+	}
+
 	const float WantedInterval = 1.0f / FMath::Clamp(VisionDefinition->Settings.UpdateHz, 1.0f, 60.0f);
 	if (!FMath::IsNearlyEqual(WantedInterval, ActiveInterval))
 	{
@@ -342,6 +364,43 @@ int32 AASFogOfWarManager::AutoAttachVisionComponents(AActor* Actor)
 	}
 
 	return AttachedCount;
+}
+
+void AASFogOfWarManager::MarkFogExemptActor(AActor* Actor)
+{
+	if (!VisionDefinition || VisionDefinition->FogExemptActorClasses.IsEmpty() || !IsValid(Actor) || Actor->IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	if (!VisionDefinition->FogExemptActorClasses.ContainsByPredicate([Actor](const TSubclassOf<AActor>& ActorClass)
+	{
+		return ActorClass && Actor->IsA(ActorClass.Get());
+	}))
+	{
+		return;
+	}
+
+	const auto ApplyStencil = [StencilValue = VisionDefinition->FogExemptStencilValue](AActor* Target)
+	{
+		TInlineComponentArray<UPrimitiveComponent*> Primitives(Target);
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			Primitive->SetCustomDepthStencilValue(StencilValue);
+			Primitive->SetRenderCustomDepth(true);
+		}
+	};
+	ApplyStencil(Actor);
+
+	// BeginPlay나 OnRep에서 뒤늦게 추가된 컴포넌트에도 다음 틱에 적용한다.
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,
+		[this, WeakActor = TWeakObjectPtr<AActor>(Actor), ApplyStencil]()
+		{
+			if (AActor* Target = WeakActor.Get(); FogExemptSpawnedHandle.IsValid() && Target && !Target->IsActorBeingDestroyed())
+			{
+				ApplyStencil(Target);
+			}
+		}));
 }
 
 UTexture2D* AASFogOfWarManager::GetFogTexture() const

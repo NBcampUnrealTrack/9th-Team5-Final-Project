@@ -420,6 +420,9 @@ FActiveGameplayEffectHandle UASZoneEffectComponent::ApplyEffect(UAbilitySystemCo
 	{
 		return FActiveGameplayEffectHandle();
 	}
+	// 다른 시스템이 구역 효과로 바뀐 값을 구분할 수 있게 표시한다(모듈은 이 감소를 자원 소비로 치지 않는다).
+	static const FGameplayTag ZoneEffectTag = FGameplayTag::RequestGameplayTag(TEXT("Effect.Zone"));
+	Spec.Data->AddDynamicAssetTag(ZoneEffectTag);
 	// 지속 정책과 그룹의 SetByCaller 규칙은 시작할 때 ValidateDefinition이 검사한다.
 	// 주기 효과의 행 값은 초당 값이다. 한 번 실행할 때마다 주기만큼 나눠 적용한다.
 	const float Period = Spec.Data->GetPeriod();

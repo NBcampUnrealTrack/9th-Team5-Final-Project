@@ -123,6 +123,7 @@ private:
 	void UpdateVision();
 	bool EnsureConfigured(bool bLogMissingDefinition = false);
 	int32 AutoAttachVisionComponents(AActor* Actor);
+	void MarkFogExemptActor(AActor* Actor);
 	bool CanSourceSeeTarget(const UASVisionSourceComponent* Source, const UASVisibilityComponent* Target,
 		FName SourceBush, TOptional<FName>& TargetBush, double ServerTime, bool bWallOcclusion, float NightAlpha) const;
 	bool IsBlockedByWall(const FVector& From, const FVector& To, const AActor* IgnoreA, const AActor* IgnoreB) const;
@@ -175,6 +176,8 @@ private:
 	bool bConfigurationErrorLogged = false;
 	bool bAutoAttachInitialized = false;
 	FDelegateHandle ActorSpawnedDelegateHandle;
+	bool bFogExemptInitialized = false;
+	FDelegateHandle FogExemptSpawnedHandle;
 	float ActiveInterval = 0.0f;
 	FTimerHandle VisionTimerHandle;
 };
