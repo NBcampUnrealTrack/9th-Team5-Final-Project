@@ -69,10 +69,6 @@ public:
 	UFUNCTION(Server, Unreliable)
 	void ServerTurnToYaw(float TargetYaw);
 	
-	/** 프리로드 서브시스템이 게임 실행 직후 미리 불러 둘 외형 에셋 */
-	const TSoftObjectPtr<USkeletalMesh>& GetVisualMeshAsset() const { return VisualMeshAsset; }
-	const TSoftClassPtr<UAnimInstance>& GetVisualAnimClass() const { return VisualAnimClass; }
-
 	/** 서버: 빙의되는 시점에는 PlayerState 가 이미 있다. 기본 어빌리티도 여기서 부여한다. */
 	virtual void PossessedBy(AController* NewController) override;
 
