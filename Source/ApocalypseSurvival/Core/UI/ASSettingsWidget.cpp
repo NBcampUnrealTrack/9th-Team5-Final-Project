@@ -105,6 +105,7 @@ void UASSettingsWidget::NativeConstruct()
 	}
 	if (VSyncCheckBox) VSyncCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
 	if (RightClickAttackCheckBox) RightClickAttackCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (DamageNumberModeCombo) DamageNumberModeCombo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleDamageNumberModeSelectionChanged);
 	if (KeyBindingsPanel) KeyBindingsPanel->SetMappingContext(KeyMappingContext);
 	RefreshSettings();
 	ShowTab(0);
@@ -138,6 +139,7 @@ void UASSettingsWidget::NativeDestruct()
 	}
 	if (VSyncCheckBox) VSyncCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
 	if (RightClickAttackCheckBox) RightClickAttackCheckBox->OnCheckStateChanged.RemoveDynamic(this, &ThisClass::HandleCheckStateChanged);
+	if (DamageNumberModeCombo) DamageNumberModeCombo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleDamageNumberModeSelectionChanged);
 	CloseKeyBindings();
 	Super::NativeDestruct();
 }
@@ -208,6 +210,14 @@ void UASSettingsWidget::PopulateOptions()
 		SmartCastComboBox->ClearOptions();
 		for (const TCHAR* Label : { TEXT("즉시 시전"), TEXT("범위 표시 후 키를 놓으면 시전"), TEXT("일반 시전") }) SmartCastComboBox->AddOption(Label);
 	}
+	if (DamageNumberModeCombo)
+	{
+		DamageNumberModeCombo->ClearOptions();
+		for (const FText& Label : UASSettingsViewModel::GetDamageNumberModeOptions())
+		{
+			DamageNumberModeCombo->AddOption(Label.ToString());
+		}
+	}
 }
 
 void UASSettingsWidget::RefreshSettings()
@@ -241,6 +251,7 @@ void UASSettingsWidget::RefreshSettings()
 			Values.BGMVolume = Local->GetBGMVolume();
 			Values.SFXVolume = Local->GetSFXVolume();
 			Values.RightClickAttackState = Local->IsRightClickAttackEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			Values.DamageNumberMode = Local->GetDamageNumberMode();
 			Values.CameraScrollSpeed = Local->GetCameraScrollSpeed();
 			Values.Brightness = Local->GetBrightness();
 			Values.MuteWhenUnfocusedState = Local->IsMuteWhenUnfocused() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -312,6 +323,7 @@ void UASSettingsWidget::RefreshLegacyDisplay()
 	if (WalkToCastCheckBox) WalkToCastCheckBox->SetCheckedState(Values.WalkToCastState);
 	// 모니터 줄도 WBP 뷰모델 바인딩에 들어 있지 않으므로 밝기처럼 여기서 채운다.
 	if (MonitorComboBox) MonitorComboBox->SetSelectedIndex(Values.MonitorIndex);
+	if (DamageNumberModeCombo) DamageNumberModeCombo->SetSelectedIndex(static_cast<int32>(Values.DamageNumberMode));
 	if (bUseViewModelBindings) return;
 	if (WindowModeComboBox) WindowModeComboBox->SetSelectedIndex(Values.WindowModeIndex);
 	if (ResolutionComboBox) ResolutionComboBox->SetSelectedIndex(Values.ResolutionIndex);
@@ -336,6 +348,12 @@ void UASSettingsWidget::RefreshLegacyDisplay()
 void UASSettingsWidget::HandleSettingsSelectionChanged(FString Item, ESelectInfo::Type SelectionType)
 {
 	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::HandleDamageNumberModeSelectionChanged(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (bUpdatingUI || !SettingsViewModel || !DamageNumberModeCombo) return;
+	SettingsViewModel->SelectDamageNumberMode(DamageNumberModeCombo->FindOptionIndex(Item));
 }
 
 void UASSettingsWidget::HandleCheckStateChanged(bool bChecked)
@@ -484,6 +502,7 @@ void UASSettingsWidget::ApplyGameSettings()
 			if (BGMVolumeSlider) Local->SetBGMVolume(Values.BGMVolume);
 			if (SFXVolumeSlider) Local->SetSFXVolume(Values.SFXVolume);
 			if (RightClickAttackCheckBox) Local->SetRightClickAttackEnabled((Values.RightClickAttackState == ECheckBoxState::Checked));
+			if (DamageNumberModeCombo) SettingsViewModel->ApplyDamageNumberMode(*Local);
 			if (CameraScrollSpeedSlider) Local->SetCameraScrollSpeed(Values.CameraScrollSpeed);
 			if (BrightnessSlider) Local->SetBrightness(Values.Brightness);
 			if (MuteWhenUnfocusedCheckBox) Local->SetMuteWhenUnfocused(Values.MuteWhenUnfocusedState == ECheckBoxState::Checked);

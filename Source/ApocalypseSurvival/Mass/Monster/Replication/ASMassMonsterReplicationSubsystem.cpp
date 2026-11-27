@@ -5,11 +5,14 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Engine/ChildConnection.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Mass/EntityHandle.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientBubble.h"
 #include "Mass/Monster/Traits/ASMassMonsterReplicationTrait.h"
 #include "MassClientBubbleInfoBase.h"
@@ -76,6 +79,52 @@ void UASMassMonsterReplicationSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	// 일부 travel 경로에서는 PostInitialize 뒤에 NetDriver가 연결된다. 최종 NetMode에서 한 번 더
 	// 확인해 클라이언트 Entity Template 사전 생성을 보장한다.
 	RegisterClientEntityTemplates();
+}
+
+bool UASMassMonsterReplicationSubsystem::IsMonsterRelevantToPlayer(
+	const FMassEntityHandle Entity, const APlayerController& Player) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || World != Player.GetWorld() || !Player.HasAuthority() || !Entity.IsSet())
+	{
+		return false;
+	}
+
+	// 호스트는 서버 Mass 엔티티를 직접 표시하며 별도의 복제 버블이 없다.
+	if (Player.GetLocalPlayer())
+	{
+		return true;
+	}
+
+	UNetConnection* PlayerConnection = Player.GetNetConnection();
+	if (UChildConnection* ChildConnection = PlayerConnection ? PlayerConnection->GetUChildConnection() : nullptr)
+	{
+		PlayerConnection = ChildConnection->GetParentConnection();
+	}
+	const UMassReplicationSubsystem* Replication = World->GetSubsystem<UMassReplicationSubsystem>();
+	if (!PlayerConnection || !Replication)
+	{
+		return false;
+	}
+
+	const FMassBubbleInfoClassHandle BubbleClass = Replication->GetBubbleInfoClassHandle(
+		AASMassMonsterClientBubbleInfo::StaticClass());
+	if (!BubbleClass.IsValid())
+	{
+		return false;
+	}
+
+	for (const FMassClientHandle Client : Replication->GetClientReplicationHandles())
+	{
+		const AMassClientBubbleInfoBase* Bubble = Replication->GetClientBubble(BubbleClass, Client);
+		if (Bubble && Bubble->GetNetConnection() == PlayerConnection)
+		{
+			const FMassClientReplicationInfo& ClientInfo = Replication->GetClientReplicationInfoChecked(Client);
+			const FMassReplicatedAgentData* Agent = ClientInfo.AgentsData.Find(Entity);
+			return Agent && Agent->Handle.IsValid() && !Agent->bPendingDestruction;
+		}
+	}
+	return false;
 }
 
 void UASMassMonsterReplicationSubsystem::HandleSeamlessTravelTransition(UWorld* TravelingWorld)

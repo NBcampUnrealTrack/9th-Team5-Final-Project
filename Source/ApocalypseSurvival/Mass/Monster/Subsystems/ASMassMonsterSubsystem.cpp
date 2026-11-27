@@ -45,6 +45,20 @@ namespace
 		});
 	}
 
+	void ReportMassDamageNumber(const AActor* Instigator, FMassEntityManager& EntityManager,
+		const FMassEntityHandle Target, const FVector& Position, const float HitRadius, const float Damage,
+		const bool bPlayerDamageRevealed)
+	{
+		if (!Instigator)
+		{
+			return;
+		}
+		const FASMassMonsterCombatFragment* Combat = EntityManager.GetFragmentDataPtr<FASMassMonsterCombatFragment>(Target);
+		const bool bCombatRevealed = bPlayerDamageRevealed
+			|| (Combat && Combat->AttackState != EASMassMonsterAttackState::Ready);
+		ASCombatEvents::ReportMonsterDamageNumber(Instigator, Target, Position, HitRadius * 2.0f, Damage, bCombatRevealed);
+	}
+
 	float GetPlayerDamageRevealSeconds(UWorld* World)
 	{
 		const UASVisionWorldSubsystem* VisionSubsystem = UASVisionWorldSubsystem::Get(World);
@@ -1117,6 +1131,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 			: 1.0f;
 		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Candidate.Entity, CurrentTime);
+		const float HealthBeforeDamage = Health->CurrentHealth;
 		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
 		if (Health->CurrentHealth > 0.0f)
@@ -1150,6 +1165,11 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 			}
 		}
 
+		if (Health->CurrentHealth < HealthBeforeDamage)
+		{
+			ReportMassDamageNumber(DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
+				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+		}
 		InOutHitEntityIndices.Add(Candidate.Entity.Index);
 		++DamagedCount;
 	}
@@ -1238,6 +1258,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			: 1.0f;
 		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Entity, CurrentTime);
+		const float HealthBeforeDamage = Health->CurrentHealth;
 		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
 		if (Health->CurrentHealth > 0.0f)
@@ -1276,6 +1297,11 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			}
 		}
 
+		if (Health->CurrentHealth < HealthBeforeDamage)
+		{
+			ReportMassDamageNumber(DamageInstigator, EntityManager, Entity, RelicTargetLocation,
+				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+		}
 		++DamagedCount;
 		if (MaxTargets > 0 && DamagedCount >= MaxTargets)
 		{

@@ -102,6 +102,23 @@ FString UASLocalSettingsSubsystem::GetSaveSlot() const
 	return FString::Printf(TEXT("LocalSettings_%d"), FMath::Max(0, GetLocalPlayer()->GetControllerId()));
 }
 
+EASDamageNumberMode UASLocalSettingsSubsystem::GetDamageNumberMode() const
+{
+	if (Settings && IsValidDamageNumberMode(Settings->DamageNumberMode))
+	{
+		return Settings->DamageNumberMode;
+	}
+	return EASDamageNumberMode::OwnOnly;
+}
+
+void UASLocalSettingsSubsystem::SetDamageNumberMode(const EASDamageNumberMode Mode)
+{
+	if (!Settings || !IsValidDamageNumberMode(Mode) || Settings->DamageNumberMode == Mode) return;
+	Settings->DamageNumberMode = Mode;
+	SaveSettings();
+	OnDamageNumberModeChanged.Broadcast(Mode);
+}
+
 void UASLocalSettingsSubsystem::SaveSettings()
 {
 	if (!UGameplayStatics::SaveGameToSlot(Settings, GetSaveSlot(), 0))

@@ -59,9 +59,21 @@
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/UI/ViewModels/ASPlayerMenuTypes.h"
 #include "Interaction/ASInteractable.h"
+#include "TimerManager.h"
+
+namespace
+{
+	constexpr int32 MaxDamageNumbersPerBatch = 24;
+}
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ResetDamageNumberBatch();
+	if (UASLocalSettingsSubsystem* Settings = DamageNumberSettings.Get())
+	{
+		Settings->OnDamageNumberModeChanged.RemoveAll(this);
+	}
+	DamageNumberSettings.Reset();
 	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
@@ -85,6 +97,7 @@ void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
 {
+	ResetDamageNumberBatch();
 	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
@@ -95,6 +108,12 @@ void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 		}
 	}
 	Super::PreClientTravel(PendingURL, TravelType, bIsSeamlessTravel);
+}
+
+void AASPlayerController::PostSeamlessTravel()
+{
+	ResetDamageNumberBatch();
+	Super::PostSeamlessTravel();
 }
 
 AASPlayerController::AASPlayerController()
@@ -693,9 +712,21 @@ void AASPlayerController::ReceivedPlayer()
 {
 	Super::ReceivedPlayer();
 
-	if (!IsLocalController() || !IsValid(GetLocalPlayer()))
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (!IsLocalController() || !IsValid(LocalPlayer))
 	{
 		return;
+	}
+
+	if (UASLocalSettingsSubsystem* PreviousSettings = DamageNumberSettings.Get())
+	{
+		PreviousSettings->OnDamageNumberModeChanged.RemoveAll(this);
+	}
+	DamageNumberSettings = LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>();
+	if (UASLocalSettingsSubsystem* Settings = DamageNumberSettings.Get())
+	{
+		Settings->OnDamageNumberModeChanged.AddUObject(this, &ThisClass::HandleLocalDamageNumberModeChanged);
+		HandleLocalDamageNumberModeChanged(Settings->GetDamageNumberMode());
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -712,6 +743,120 @@ void AASPlayerController::ReceivedPlayer()
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
 	InputMode.SetHideCursorDuringCapture(false);
 	SetInputMode(InputMode);
+}
+
+void AASPlayerController::HandleLocalDamageNumberModeChanged(EASDamageNumberMode Mode)
+{
+	ServerSetDamageNumberMode(Mode);
+}
+
+void AASPlayerController::ServerSetDamageNumberMode_Implementation(EASDamageNumberMode Mode)
+{
+	if (!IsValidDamageNumberMode(Mode) || Mode == DamageNumberModeForDelivery)
+	{
+		return;
+	}
+
+	DamageNumberModeForDelivery = Mode;
+	PendingDamageNumbers.RemoveAll([Mode](const FASDamageNumberEntry& Entry)
+	{
+		return !ShouldShowDamageNumber(Mode, Entry.bOwnDamage);
+	});
+}
+
+void AASPlayerController::QueueDamageNumber(const FASDamageNumberEntry& Entry)
+{
+	UWorld* World = GetWorld();
+	if (!HasAuthority() || !World || !ShouldShowDamageNumber(DamageNumberModeForDelivery, Entry.bOwnDamage))
+	{
+		return;
+	}
+
+	if (DamageNumberBatchTimer.IsValid() && DamageNumberBatchWorld.Get() != World)
+	{
+		ResetDamageNumberBatch();
+	}
+
+	if (PendingDamageNumbers.Num() >= MaxDamageNumbersPerBatch)
+	{
+		// 광역 공격으로 배치가 가득 차면 본인 피해를 우선한다.
+		if (Entry.bOwnDamage)
+		{
+			const int32 OtherDamageIndex = PendingDamageNumbers.FindLastByPredicate([](const FASDamageNumberEntry& Pending)
+			{
+				return !Pending.bOwnDamage;
+			});
+			if (OtherDamageIndex != INDEX_NONE)
+			{
+				PendingDamageNumbers[OtherDamageIndex] = Entry;
+			}
+		}
+		return;
+	}
+
+	PendingDamageNumbers.Add(Entry);
+	if (!DamageNumberBatchTimer.IsValid())
+	{
+		DamageNumberBatchWorld = World;
+		DamageNumberBatchTimer = World->GetTimerManager().SetTimerForNextTick(this, &ThisClass::FlushDamageNumberBatch);
+	}
+}
+
+void AASPlayerController::FlushDamageNumberBatch()
+{
+	DamageNumberBatchTimer.Invalidate();
+	const bool bSameWorld = DamageNumberBatchWorld.Get() == GetWorld();
+	DamageNumberBatchWorld.Reset();
+
+	TArray<FASDamageNumberEntry> Entries = MoveTemp(PendingDamageNumbers);
+	if (!bSameWorld || Entries.IsEmpty())
+	{
+		return;
+	}
+
+	if (GetLocalPlayer())
+	{
+		ClientReceiveDamageNumbers_Implementation(Entries);
+	}
+	else if (GetNetConnection())
+	{
+		ClientReceiveDamageNumbers(Entries);
+	}
+}
+
+void AASPlayerController::ResetDamageNumberBatch()
+{
+	UWorld* World = DamageNumberBatchWorld.Get();
+	if (!World)
+	{
+		World = GetWorld();
+	}
+	if (World && DamageNumberBatchTimer.IsValid())
+	{
+		World->GetTimerManager().ClearTimer(DamageNumberBatchTimer);
+	}
+	DamageNumberBatchTimer.Invalidate();
+	DamageNumberBatchWorld.Reset();
+	PendingDamageNumbers.Reset();
+}
+
+void AASPlayerController::ClientReceiveDamageNumbers_Implementation(const TArray<FASDamageNumberEntry>& Entries)
+{
+	if (!GetLocalPlayer() || !OnDamageNumberBatch.IsBound())
+	{
+		return;
+	}
+
+	const UASLocalSettingsSubsystem* Settings = DamageNumberSettings.Get();
+	const EASDamageNumberMode Mode = Settings ? Settings->GetDamageNumberMode() : EASDamageNumberMode::OwnOnly;
+	const TArray<FASDamageNumberEntry> VisibleEntries = Entries.FilterByPredicate([Mode](const FASDamageNumberEntry& Entry)
+	{
+		return ShouldShowDamageNumber(Mode, Entry.bOwnDamage);
+	});
+	if (!VisibleEntries.IsEmpty())
+	{
+		OnDamageNumberBatch.Broadcast(VisibleEntries);
+	}
 }
 
 void AASPlayerController::ServerDebugGod_Implementation()
