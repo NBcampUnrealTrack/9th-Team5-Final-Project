@@ -244,7 +244,8 @@ void UASPingInputSubsystem::HandleWorldTick(UWorld* World, ELevelTick, float)
 	}
 
 	UASPingSubsystem* Subsystem = UASPingSubsystem::Get(Controller);
-	if (!Subsystem || !UASMapFunctionLibrary::GetMapDefinition(Controller) || !FSlateApplication::IsInitialized())
+	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(Controller);
+	if (!Subsystem || !Definition || !FSlateApplication::IsInitialized())
 	{
 		DetachFromWorld();
 		return;
@@ -273,12 +274,19 @@ void UASPingInputSubsystem::HandleWorldTick(UWorld* World, ELevelTick, float)
 	{
 		if (!LoadedWorldWidgetClass && !bWorldWidgetClassLoadFailed)
 		{
-			LoadedWorldWidgetClass = WorldWidgetClass.LoadSynchronous(LOAD_NoWarn);
+			LoadedWorldWidgetClass = Definition->PingWorldWidgetClass.LoadSynchronous(LOAD_NoWarn);
 			if (!LoadedWorldWidgetClass)
 			{
 				bWorldWidgetClassLoadFailed = true;
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping world widget class '%s'. Using the native widget."),
-					*WorldWidgetClass.ToString());
+				if (Definition->PingWorldWidgetClass.IsNull())
+				{
+					UE_LOG(LogApocalypseSurvival, Warning, TEXT("Map definition has no PingWorldWidgetClass. Using the native widget."));
+				}
+				else
+				{
+					UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping world widget class '%s'. Using the native widget."),
+						*Definition->PingWorldWidgetClass.ToString());
+				}
 			}
 		}
 		WorldWidget = CreateWidget<UASPingWorldWidget>(Controller,
@@ -332,6 +340,9 @@ void UASPingInputSubsystem::DetachFromWorld()
 		WorldWidget->RemoveFromParent();
 		WorldWidget = nullptr;
 	}
+	LoadedWorldWidgetClass = nullptr;
+	bWorldWidgetClassLoadFailed = false;
+	bWheelWidgetClassLoadFailed = false;
 }
 
 bool UASPingInputSubsystem::HasBlockingScreen() const
@@ -471,22 +482,39 @@ void UASPingInputSubsystem::MoveGesture(const FVector2D& ScreenPosition)
 		SelectedType = Delta.Y < 0.0 ? EASPingType::Danger : EASPingType::Help;
 	}
 
-	bWheelShown = true;
-	WheelViewModel->ShowAt(PressPosition, SelectedType);
 	if (!WheelWidget && !bWheelWidgetClassLoadFailed)
 	{
-		if (UClass* WheelClass = WheelWidgetClass.LoadSynchronous(LOAD_NoWarn))
+		APlayerController* Controller = GetLocalPlayerChecked()->PlayerController.Get();
+		if (const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(Controller))
 		{
-			WheelWidget = CreateWidget<UASPingWheelWidget>(GetLocalPlayerChecked()->PlayerController.Get(), WheelClass);
-		}
-		else
-		{
-			bWheelWidgetClassLoadFailed = true;
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping wheel widget class '%s'."),
-				*WheelWidgetClass.ToString());
+			if (UClass* WheelClass = Definition->PingWheelWidgetClass.LoadSynchronous(LOAD_NoWarn))
+			{
+				WheelWidget = CreateWidget<UASPingWheelWidget>(Controller, WheelClass);
+			}
+			else
+			{
+				bWheelWidgetClassLoadFailed = true;
+				if (Definition->PingWheelWidgetClass.IsNull())
+				{
+					UE_LOG(LogApocalypseSurvival, Warning, TEXT("Map definition has no PingWheelWidgetClass."));
+				}
+				else
+				{
+					UE_LOG(LogApocalypseSurvival, Warning, TEXT("Could not load ping wheel widget class '%s'."),
+						*Definition->PingWheelWidgetClass.ToString());
+				}
+			}
 		}
 	}
-	if (WheelWidget && !WheelWidget->IsInViewport())
+	if (!WheelWidget)
+	{
+		SelectedType = EASPingType::Default;
+		return;
+	}
+
+	bWheelShown = true;
+	WheelViewModel->ShowAt(PressPosition, SelectedType);
+	if (!WheelWidget->IsInViewport())
 	{
 		WheelWidget->SetViewModel(WheelViewModel);
 		// 확장 맵이 들어 있는 공용 뷰포트 레이어 위에 같은 소유자의 휠을 놓는다.

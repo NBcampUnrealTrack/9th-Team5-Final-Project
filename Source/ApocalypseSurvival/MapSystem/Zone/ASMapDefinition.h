@@ -4,12 +4,17 @@
 #include "Engine/DataAsset.h"
 #include "MapSystem/Zone/ASMapTypes.h"
 #include "MapSystem/Zone/ASZoneDangerSchedule.h"
+#include "UObject/SoftObjectPtr.h"
 #include "ASMapDefinition.generated.h"
 
 class UTexture2D;
+class UASMapSidePanelWidget;
+class UASPingWheelWidget;
+class UASPingWorldWidget;
 class UASSpawnDefinition;
 class UASVisionDefinition;
 class UASZoneEffectDefinition;
+class UASZoneEffectHudWidget;
 
 /** 위험도 한 단계의 표시 색과 밤 웨이브 배율. */
 USTRUCT(BlueprintType)
@@ -69,6 +74,22 @@ public:
 	/** 맵 위젯에서 구역 아래에 그리는 선택적 탑다운 이미지. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
 	TObjectPtr<UTexture2D> MapTexture;
+
+	/** 미니맵 아래 구역 효과 HUD. 비우면 네이티브 클래스를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSoftClassPtr<UASZoneEffectHudWidget> ZoneHudWidgetClass;
+
+	/** 확장 맵 왼쪽 패널. 비우면 패널을 띄우지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSoftClassPtr<UASMapSidePanelWidget> MapSidePanelWidgetClass;
+
+	/** 핑 종류 휠. 비우면 휠 없이 기본 핑을 보낸다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSoftClassPtr<UASPingWheelWidget> PingWheelWidgetClass;
+
+	/** 월드 핑 표시. 비우면 네이티브 클래스를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSoftClassPtr<UASPingWorldWidget> PingWorldWidgetClass;
 
 	/** 인덱스 0은 위험도 1이다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Danger", meta = (EditFixedSize))
