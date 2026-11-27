@@ -6,6 +6,7 @@
 
 class UASTeamMemberViewModel;
 class UASTeamStatusViewModel;
+class UButton;
 class UTextBlock;
 class UProgressBar;
 class UVerticalBox;
@@ -21,6 +22,8 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UButton> FocusButton;
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
 	TObjectPtr<UTextBlock> PlayerNameText;
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
@@ -33,6 +36,8 @@ protected:
 	TObjectPtr<UASTeamMemberViewModel> ViewModel;
 
 private:
+	UFUNCTION()
+	void HandleFocusClicked();
 	void RefreshView();
 };
 
