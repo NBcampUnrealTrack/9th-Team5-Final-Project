@@ -119,9 +119,17 @@ void UASItemInteractionComponent::HandleWorldRightClick()
 	{
 		ASC->LocalInputCancel();
 	}
-	CancelPendingInteraction();
-	FVector Destination;
-	if (PC->GetCursorMoveLocation(Destination)) PC->RequestMoveTo(Destination);
+	PC->RequestCursorGroundMove();
+}
+
+void UASItemInteractionComponent::HandleInventoryWorldRightClick()
+{
+	const AASPlayerController* PC = GetASController();
+	// MoveAction already handles a mapped world click, including its interaction and attack priorities.
+	if (PC && !PC->IsMoveInputKeyMapped(EKeys::RightMouseButton))
+	{
+		HandleWorldRightClick();
+	}
 }
 
 void UASItemInteractionComponent::CancelPendingInteraction()
@@ -328,7 +336,7 @@ void UASItemInteractionComponent::InitializeInventoryBar()
 		InventoryInput->Priority = 1;
 		FInputKeyBinding RightClick(FInputChord(EKeys::RightMouseButton), IE_Pressed);
 		RightClick.bConsumeInput = true;
-		RightClick.KeyDelegate.GetDelegateForManualSet().BindUObject(this, &ThisClass::HandleWorldRightClick);
+		RightClick.KeyDelegate.GetDelegateForManualSet().BindUObject(this, &ThisClass::HandleInventoryWorldRightClick);
 		InventoryInput->KeyBindings.Add(RightClick);
 		PC->PushInputComponent(InventoryInput);
 	}

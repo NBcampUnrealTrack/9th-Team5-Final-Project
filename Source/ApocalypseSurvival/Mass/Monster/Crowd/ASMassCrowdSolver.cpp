@@ -1,0 +1,570 @@
+#include "Mass/Monster/Crowd/ASMassCrowdSolver.h"
+
+#include "Async/ParallelFor.h"
+#include "Mass/Monster/Crowd/ASMassCrowdObstacles.h"
+#include "Mass/Monster/Crowd/ASMassCrowdSettings.h"
+#include "Mass/Monster/Crowd/ASMassCrowdTypes.h"
+
+namespace
+{
+	constexpr double ObstacleContactMargin = 1.0;
+	constexpr double ExcessOverlapAllowance = 0.1;
+	constexpr double NearPlayerDistance = 600.0;
+
+	FIntPoint GetCell(const FVector2D& Position, double CellSize)
+	{
+		return FIntPoint(FMath::FloorToInt32(Position.X / CellSize), FMath::FloorToInt32(Position.Y / CellSize));
+	}
+
+	struct FBodyGrid
+	{
+		explicit FBodyGrid(double InCellSize) : CellSize(InCellSize) {}
+
+		void Add(int32 Index, const FVector2D& Position)
+		{
+			Cells.FindOrAdd(GetCell(Position, CellSize)).Add(Index);
+		}
+
+		template <typename FVisit>
+		void ForEachNearby(const FVector2D& Position, double Radius, FVisit Visit) const
+		{
+			const FVector2D Extent(Radius, Radius);
+			const FIntPoint Min = GetCell(Position - Extent, CellSize);
+			const FIntPoint Max = GetCell(Position + Extent, CellSize);
+			for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+			{
+				for (int32 X = Min.X; X <= Max.X; ++X)
+				{
+					if (const auto* Indices = Cells.Find(FIntPoint(X, Y)))
+					{
+						for (int32 Index : *Indices)
+						{
+							Visit(Index);
+						}
+					}
+				}
+			}
+		}
+
+		double CellSize;
+		TMap<FIntPoint, TArray<int32, TInlineAllocator<8>>> Cells;
+	};
+
+	float GetPairRadius(const FASCrowdSolverBody& Body)
+	{
+		return Body.PairRadius > 0.0f ? Body.PairRadius : Body.Radius;
+	}
+
+	bool CanMoveInIteration(const FASCrowdSolverBody& Body, int32 Iteration)
+	{
+		return !Body.bPlayer && !Body.bObstacleExempt && Iteration < Body.PairIterations;
+	}
+
+	bool CanMoveForPair(const FASCrowdSolverBody& Body, const FASCrowdSolverBody& Other, int32 Iteration)
+	{
+		// Melee-locked monsters hold against free bodies but can split with peers and yield to players.
+		return CanMoveInIteration(Body, Iteration)
+			&& (!Body.bPairFixed || Other.bPlayer || (Other.bPairFixed && !Other.bObstacleExempt));
+	}
+
+	double GetPairWeight(const FASCrowdSolverBody& Body, const FASCrowdSolverBody& Other,
+		const UASMassCrowdSettings& Settings, int32 Iteration)
+	{
+		if (Body.bPairFixed && !Other.bPlayer)
+		{
+			return 0.5;
+		}
+		if (!CanMoveForPair(Other, Body, Iteration))
+		{
+			return 1.0;
+		}
+		if (Body.bFlow && Other.bFlow)
+		{
+			const FVector2D AverageFlow = (Body.FlowDirection + Other.FlowDirection) * 0.5;
+			const double ForwardGap = FVector2D::DotProduct(Body.Position - Other.Position, AverageFlow);
+			const double AheadThreshold = 0.25 * (GetPairRadius(Body) + GetPairRadius(Other));
+			if (FMath::Abs(ForwardGap) > AheadThreshold)
+			{
+				return ForwardGap > 0.0 ? Settings.FrontWeight : 1.0f - Settings.FrontWeight;
+			}
+		}
+		return 0.5;
+	}
+
+	EASCrowdOverlapPair GetOverlapPair(const FASCrowdSolverBody& Body, const FASCrowdSolverBody& Other)
+	{
+		if (Other.bPlayer)
+		{
+			return EASCrowdOverlapPair::MonsterPlayer;
+		}
+		const bool bBodyFixed = Body.bPairFixed || Body.bObstacleExempt;
+		const bool bOtherFixed = Other.bPairFixed || Other.bObstacleExempt;
+		if (bBodyFixed != bOtherFixed)
+		{
+			return EASCrowdOverlapPair::FreeFixed;
+		}
+		return bBodyFixed ? EASCrowdOverlapPair::FixedFixed : EASCrowdOverlapPair::FreeFree;
+	}
+
+	FVector2D GetCoincidentDirection(const FASCrowdSolverBody& Body, const FASCrowdSolverBody& Other)
+	{
+		const uint64 Low = FMath::Min(Body.StableId, Other.StableId);
+		const uint64 High = FMath::Max(Body.StableId, Other.StableId);
+		const uint32 Hash = HashCombineFast(GetTypeHash(Low), GetTypeHash(High));
+		const double Angle = (Hash % 3600u) * (UE_DOUBLE_TWO_PI / 3600.0);
+		const FVector2D Direction(FMath::Cos(Angle), FMath::Sin(Angle));
+		return Body.StableId < Other.StableId ? Direction : -Direction;
+	}
+
+	FVector2D PushOutOfBox(const FASCrowdSolverBody& Body, const FVector2D& Position,
+		const FASCrowdObstacle& Obstacle, double Expansion, const FASCrowdSolverQueries& Queries,
+		double PriorityTie, bool& bNoWalkableFace)
+	{
+		const FVector2D Local(Obstacle.Rotation.UnrotateVector(FVector(Position - Obstacle.Center, 0.0)));
+		const FVector2D Extent = Obstacle.BoxHalfExtent + FVector2D(Expansion, Expansion);
+		const FVector2D LocalFaces[] = {{-Extent.X, Local.Y}, {Extent.X, Local.Y}, {Local.X, -Extent.Y}, {Local.X, Extent.Y}};
+
+		struct FFace
+		{
+			FVector2D Position;
+			double Distance;
+			bool bWalkable;
+		};
+		TArray<FFace, TInlineAllocator<UE_ARRAY_COUNT(LocalFaces)>> Faces;
+		for (const FVector2D& Face : LocalFaces)
+		{
+			const FVector2D World = Obstacle.Center + FVector2D(Obstacle.Rotation.RotateVector(FVector(Face, 0.0)));
+			Faces.Add({World, FVector2D::Distance(Face, Local), !Queries.IsStaticWalkable || Queries.IsStaticWalkable(Body, World)});
+		}
+		Faces.StableSort([](const FFace& A, const FFace& B) { return A.Distance < B.Distance; });
+		const FFace* Nearest = Faces.FindByPredicate([](const FFace& Face) { return Face.bWalkable; });
+		if (!Nearest)
+		{
+			bNoWalkableFace = true;
+			return Faces[0].Position;
+		}
+		if (!Body.bFlow || !Queries.SampleTimeToGoal)
+		{
+			return Nearest->Position;
+		}
+
+		FVector2D BestPosition = Nearest->Position;
+		float BestTime = TNumericLimits<float>::Max();
+		for (const FFace& Face : Faces)
+		{
+			if (Face.Distance > Nearest->Distance + PriorityTie)
+			{
+				break;
+			}
+			if (Face.bWalkable)
+			{
+				const TOptional<float> Time = Queries.SampleTimeToGoal(Body, Face.Position);
+				if (Time.IsSet() && *Time < BestTime)
+				{
+					BestTime = *Time;
+					BestPosition = Face.Position;
+				}
+			}
+		}
+		return BestPosition;
+	}
+
+	using FBlockedObstacleFaces = TArray<const FASCrowdObstacle*, TInlineAllocator<4>>;
+
+	void ApplyObstacleConstraints(FASCrowdSolverBody& Body, TConstArrayView<FASCrowdObstacle> Obstacles,
+		const FASCrowdSolverQueries& Queries, double Padding, double PriorityTie,
+		FBlockedObstacleFaces* OutBlockedFaces = nullptr)
+	{
+		const double Expansion = Body.Radius + Padding;
+		const auto ClipApproach = [&]()
+		{
+			const double Travel = FVector2D::Distance(Body.Start, Body.Position);
+			if (Travel <= UE_DOUBLE_SMALL_NUMBER) return;
+
+			double FirstEntry = 1.0;
+			bool bHit = false;
+			for (const FASCrowdObstacle& Obstacle : Obstacles)
+			{
+				double Enter;
+				double Exit;
+				if (!ASMassCrowdObstacles::Contains(Obstacle, Body.Start, Expansion)
+					&& ASMassCrowdObstacles::ClipSegment(Obstacle, Body.Start, Body.Position, Expansion, Enter, Exit))
+				{
+					FirstEntry = FMath::Min(FirstEntry, Enter);
+					bHit = true;
+				}
+			}
+			if (bHit)
+			{
+				const double Stop = FMath::Max(0.0, FirstEntry - ObstacleContactMargin / Travel);
+				Body.Position = FMath::Lerp(Body.Start, Body.Position, Stop);
+			}
+		};
+
+		// An approach stops at the entrance. A body already within an obstacle may exit through a valid face.
+		ClipApproach();
+		bool bPushedOut = false;
+		for (const FASCrowdObstacle& Obstacle : Obstacles)
+		{
+			if (!ASMassCrowdObstacles::Contains(Obstacle, Body.Position, Expansion))
+			{
+				continue;
+			}
+			bPushedOut = true;
+			if (Obstacle.bIsBox)
+			{
+				bool bNoWalkableFace = false;
+				Body.Position = PushOutOfBox(Body, Body.Position, Obstacle, Expansion + ObstacleContactMargin,
+					Queries, PriorityTie, bNoWalkableFace);
+				if (bNoWalkableFace && OutBlockedFaces)
+				{
+					OutBlockedFaces->Add(&Obstacle);
+				}
+			}
+			else
+			{
+				Body.Position += FVector2D(ASMassCrowdObstacles::CalculateCorrection(Obstacle, GetTypeHash(Body.StableId),
+					FVector(Body.Position, Body.Z), Body.Radius, static_cast<float>(Padding + ObstacleContactMargin)));
+			}
+		}
+
+		if (bPushedOut)
+		{
+			// The exit chosen for one obstacle can lead into another obstacle along this frame's move.
+			ClipApproach();
+		}
+	}
+
+	TOptional<FVector2D> FindValidAxisSlide(const FASCrowdSolverBody& Body,
+		TConstArrayView<FASCrowdObstacle> Obstacles, const FASCrowdSolverQueries& Queries, double ObstaclePadding)
+	{
+		const FVector2D Delta = Body.Position - Body.Start;
+		if (FMath::IsNearlyZero(Delta.X) || FMath::IsNearlyZero(Delta.Y))
+		{
+			// The only nonzero axis was already tested as the full segment.
+			return {};
+		}
+		if (Queries.IsStaticWalkable && !Queries.IsStaticWalkable(Body, Body.Start))
+		{
+			// Preserve start recovery. Axis tests need a known origin for both static and obstacle checks.
+			return {};
+		}
+
+		const FVector2D AlongX(Body.Position.X, Body.Start.Y);
+		const FVector2D AlongY(Body.Start.X, Body.Position.Y);
+		const bool bXFirst = FMath::Abs(Delta.X) >= FMath::Abs(Delta.Y);
+		const FVector2D Endpoints[] = { bXFirst ? AlongX : AlongY, bXFirst ? AlongY : AlongX };
+		const double Expansion = Body.Radius + ObstaclePadding;
+		for (const FVector2D& Endpoint : Endpoints)
+		{
+			const TOptional<FVector2D> Validated = Queries.ClampStatic(Body, Endpoint);
+			if (!Validated.IsSet() || !Validated->Equals(Endpoint) ||
+				(Queries.IsStaticWalkable && !Queries.IsStaticWalkable(Body, Endpoint)))
+			{
+				continue;
+			}
+
+			// An axis segment differs from the path cleared by rule A and can hit a different obstacle.
+			const bool bHitsObstacle = Obstacles.ContainsByPredicate([&](const FASCrowdObstacle& Obstacle)
+			{
+				double Enter;
+				double Exit;
+				return ASMassCrowdObstacles::Contains(Obstacle, Endpoint, Expansion)
+					|| (!ASMassCrowdObstacles::Contains(Obstacle, Body.Start, Expansion)
+						&& ASMassCrowdObstacles::ClipSegment(Obstacle, Body.Start, Endpoint, Expansion, Enter, Exit));
+			});
+			if (!bHitsObstacle)
+			{
+				return Endpoint;
+			}
+		}
+		return {};
+	}
+}
+
+TOptional<FVector2D> ASMassCrowd::FindWalkableSolverStart(const FVector2D& Start, double CellSize,
+	TFunctionRef<bool(const FVector2D&)> IsWalkable)
+{
+	if (IsWalkable(Start)) return Start;
+	CellSize = FMath::Max(1.0, CellSize);
+	const FIntPoint Cell = GetCell(Start, CellSize);
+	double BestDistance = TNumericLimits<double>::Max();
+	TOptional<FVector2D> Origin;
+	for (int32 Y = -1; Y <= 1; ++Y)
+	{
+		for (int32 X = -1; X <= 1; ++X)
+		{
+			const FVector2D Candidate((Cell.X + X + 0.5) * CellSize, (Cell.Y + Y + 0.5) * CellSize);
+			const double Distance = FVector2D::DistSquared(Start, Candidate);
+			if (Distance <= FMath::Square(CellSize) && Distance < BestDistance && IsWalkable(Candidate))
+			{
+				BestDistance = Distance;
+				Origin = Candidate;
+			}
+		}
+	}
+	return Origin;
+}
+
+TOptional<FVector2D> ASMassCrowd::ClampWalkableSegment(const FVector2D& Start, const FVector2D& End, double CellSize,
+	TFunctionRef<bool(const FVector2D&)> IsWalkable)
+{
+	CellSize = FMath::Max(1.0, CellSize);
+	const TOptional<FVector2D> Origin = FindWalkableSolverStart(Start, CellSize, IsWalkable);
+	if (!Origin.IsSet()) return {};
+
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(*Origin, End) / (CellSize * 0.5)));
+	FVector2D LastWalkable = *Origin;
+	for (int32 Step = 1; Step <= Steps; ++Step)
+	{
+		FVector2D Probe = FMath::Lerp(*Origin, End, static_cast<double>(Step) / Steps);
+		if (!IsWalkable(Probe))
+		{
+			for (int32 Refinement = 0; Refinement < 4; ++Refinement)
+			{
+				const FVector2D Middle = (LastWalkable + Probe) * 0.5;
+				if (IsWalkable(Middle))
+				{
+					LastWalkable = Middle;
+				}
+				else
+				{
+					Probe = Middle;
+				}
+			}
+			return LastWalkable;
+		}
+		LastWalkable = Probe;
+	}
+	return LastWalkable;
+}
+
+void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArrayView<FASCrowdObstacle> Obstacles,
+	const FASCrowdSolverQueries& Queries, const UASMassCrowdSettings& Settings, float DeltaTime, float ObstaclePadding,
+	FASCrowdFrameStats& Stats, bool bLimitPairCorrection, TConstArrayView<FVector2D> PlayerLocations)
+{
+	if (Bodies.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<int32> OrderedIndices;
+	OrderedIndices.Reserve(Bodies.Num());
+	TArray<FVector2D, TInlineAllocator<4>> SolverPlayerLocations;
+	float MaxRadius = 1.0f;
+	for (int32 Index = 0; Index < Bodies.Num(); ++Index)
+	{
+		FASCrowdSolverBody& Body = Bodies[Index];
+		Body.Position = Body.Proposed;
+		Body.bBodyContact = false;
+		Body.bStaticContact = false;
+		MaxRadius = FMath::Max3(MaxRadius, Body.Radius, GetPairRadius(Body));
+		OrderedIndices.Add(Index);
+		if (PlayerLocations.IsEmpty() && Body.bPlayer)
+		{
+			SolverPlayerLocations.Add(Body.Position);
+		}
+	}
+	if (PlayerLocations.IsEmpty())
+	{
+		PlayerLocations = TConstArrayView<FVector2D>(SolverPlayerLocations);
+	}
+	OrderedIndices.Sort([Bodies](int32 Left, int32 Right) { return Bodies[Left].StableId < Bodies[Right].StableId; });
+	FBodyGrid Grid(2.0 * MaxRadius);
+	Grid.Cells.Reserve(Bodies.Num());
+	for (int32 Index : OrderedIndices)
+	{
+		Grid.Add(Index, Bodies[Index].Proposed);
+	}
+
+	struct FCorrection
+	{
+		FVector2D Delta = FVector2D::ZeroVector;
+		int32 Pairs = 0;
+		bool bContact = false;
+	};
+	TArray<FCorrection> Corrections;
+	Corrections.SetNum(Bodies.Num());
+	TArray<FVector2D> PairOffsets;
+	PairOffsets.Init(FVector2D::ZeroVector, Bodies.Num());
+	const float RadiusFactor = 1.0f - FMath::Clamp(Settings.Softness, 0.0f, 1.0f);
+	const EParallelForFlags ParallelFlags = IsSolverParallel() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
+	double MaxDrift = 0.0;
+	for (int32 Iteration = 0; Iteration < Settings.SolverIterations; ++Iteration)
+	{
+		// Preserve Jacobi semantics: each task reads the same positions and writes one correction slot.
+		ParallelFor(Bodies.Num(), [&](int32 Index)
+		{
+			const FASCrowdSolverBody& Body = Bodies[Index];
+			FCorrection& Correction = Corrections[Index];
+			Correction = {};
+			if (!CanMoveInIteration(Body, Iteration))
+			{
+				return;
+			}
+			const float Radius = GetPairRadius(Body);
+			Grid.ForEachNearby(Body.Position, RadiusFactor * (Radius + MaxRadius) + MaxDrift, [&](int32 OtherIndex)
+			{
+				if (OtherIndex == Index)
+				{
+					return;
+				}
+				const FASCrowdSolverBody& Other = Bodies[OtherIndex];
+				if (!CanMoveForPair(Body, Other, Iteration))
+				{
+					return;
+				}
+				const double Minimum = RadiusFactor * (Radius + GetPairRadius(Other));
+				const FVector2D Offset = Body.Position - Other.Position;
+				const double DistanceSquared = Offset.SizeSquared();
+				if (DistanceSquared >= FMath::Square(Minimum))
+				{
+					return;
+				}
+				const double Distance = FMath::Sqrt(DistanceSquared);
+				const FVector2D Direction = Distance > UE_DOUBLE_SMALL_NUMBER ? Offset / Distance : GetCoincidentDirection(Body, Other);
+				Correction.Delta += Direction * ((Minimum - Distance) * GetPairWeight(Body, Other, Settings, Iteration));
+				Correction.bContact = true;
+				Correction.Pairs += Body.StableId < Other.StableId || !CanMoveForPair(Other, Body, Iteration) ? 1 : 0;
+			});
+		}, ParallelFlags);
+
+		MaxDrift = 0.0;
+		for (int32 Index : OrderedIndices)
+		{
+			FASCrowdSolverBody& Body = Bodies[Index];
+			const FCorrection& Correction = Corrections[Index];
+			const FVector2D PairDelta = (Correction.Delta * Settings.Relaxation).GetClampedToMaxSize(GetPairRadius(Body) * 0.5);
+			Body.Position += PairDelta;
+			PairOffsets[Index] += PairDelta;
+			Body.bBodyContact |= Correction.bContact;
+			Stats.SolverPairs += Correction.Pairs;
+			if (!Body.bPlayer && !Body.bObstacleExempt && !Obstacles.IsEmpty())
+			{
+				ApplyObstacleConstraints(Body, Obstacles, Queries, ObstaclePadding, Settings.PriorityTieCm);
+			}
+			MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
+		}
+	}
+
+	MaxDrift = 0.0;
+	for (int32 Index : OrderedIndices)
+	{
+		FASCrowdSolverBody& Body = Bodies[Index];
+		FBlockedObstacleFaces BlockedFaces;
+		FVector2D BeforeStaticClamp = Body.Position;
+		if (!Body.bPlayer && !Body.bObstacleExempt)
+		{
+			// Rule C limits only accumulated pair displacement. Keep the unrestricted obstacle and wall results.
+			if (bLimitPairCorrection)
+			{
+				const double Limit = FMath::Max(GetPairRadius(Body) * 0.5, static_cast<double>(Body.ChaseSpeed) * DeltaTime);
+				Body.Position += PairOffsets[Index].GetClampedToMaxSize(Limit) - PairOffsets[Index];
+			}
+			if (!Obstacles.IsEmpty())
+			{
+				ApplyObstacleConstraints(Body, Obstacles, Queries, ObstaclePadding, Settings.PriorityTieCm, &BlockedFaces);
+			}
+			BeforeStaticClamp = Body.Position;
+			if (Queries.ClampStatic)
+			{
+				TOptional<FVector2D> Position = Queries.ClampStatic(Body, Body.Position);
+				bool bWalkable = Position.IsSet() && (!Queries.IsStaticWalkable || Queries.IsStaticWalkable(Body, *Position));
+				Body.bStaticContact = !bWalkable || !Position->Equals(Body.Position);
+				if (Body.bStaticContact && Position.IsSet())
+				{
+					if (const TOptional<FVector2D> Slide = FindValidAxisSlide(Body, Obstacles, Queries, ObstaclePadding))
+					{
+						Position = Slide;
+						bWalkable = true;
+					}
+				}
+				Stats.NavClamps += Body.bStaticContact ? 1 : 0;
+				Stats.StaticViolationAgentFrames += bWalkable ? 0 : 1;
+				Body.Position = Position.Get(Body.Start);
+			}
+		}
+
+		MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
+		if (Body.bPlayer || !Body.bReportStats)
+		{
+			continue;
+		}
+		const double TestExpansion = FMath::Max(0.0, Body.Radius + ObstaclePadding - ObstacleContactMargin);
+		bool bUnresolvedOverlap = false;
+		for (const FASCrowdObstacle& Obstacle : Obstacles)
+		{
+			if (ASMassCrowdObstacles::Contains(Obstacle, Body.Position, TestExpansion))
+			{
+				if (Body.bObstacleExempt)
+				{
+					++Stats.ExemptInsideObstacleAgentFrames;
+					break;
+				}
+				if (BlockedFaces.Contains(&Obstacle) || (Body.bStaticContact
+					&& !ASMassCrowdObstacles::Contains(Obstacle, BeforeStaticClamp, TestExpansion)))
+				{
+					bUnresolvedOverlap = true;
+					continue;
+				}
+				++Stats.ObstaclePenetrations;
+				break;
+			}
+		}
+		Stats.UnresolvedObstacleOverlapAgentFrames += bUnresolvedOverlap ? 1 : 0;
+	}
+	const double ExcessOverlapScale = FMath::Max(0.0, RadiusFactor - ExcessOverlapAllowance);
+	for (int32 Index : OrderedIndices)
+	{
+		const FASCrowdSolverBody& Body = Bodies[Index];
+		if (Body.bPlayer || !Body.bReportStats)
+		{
+			continue;
+		}
+		float MaxOverlap = 0.0f;
+		uint32 ExcessPairs = 0;
+		const float PairRadius = GetPairRadius(Body);
+		Grid.ForEachNearby(Body.Position, FMath::Max(Body.Radius, PairRadius) + MaxRadius + MaxDrift, [&](int32 OtherIndex)
+		{
+			if (OtherIndex == Index)
+			{
+				return;
+			}
+			const FASCrowdSolverBody& Other = Bodies[OtherIndex];
+			const double Distance = FVector2D::Distance(Body.Position, Other.Position);
+			const double RawRadiusSum = Body.Radius + Other.Radius;
+			if (RawRadiusSum > UE_DOUBLE_SMALL_NUMBER)
+			{
+				MaxOverlap = FMath::Max(MaxOverlap, static_cast<float>(1.0 - Distance / RawRadiusSum));
+			}
+			// The allowance and the solver's minimum separation both use the effective pair radii.
+			const double EffectiveRadiusSum = PairRadius + GetPairRadius(Other);
+			if (Distance < ExcessOverlapScale * EffectiveRadiusSum)
+			{
+				ExcessPairs |= 1u << static_cast<uint32>(GetOverlapPair(Body, Other));
+			}
+		});
+		Stats.MaxOverlapFraction = FMath::Max(Stats.MaxOverlapFraction, MaxOverlap);
+		if (ExcessPairs == 0)
+		{
+			continue;
+		}
+
+		const bool bNearPlayer = PlayerLocations.ContainsByPredicate([&Body](const FVector2D& Location)
+		{
+			return FVector2D::DistSquared(Location, Body.Position) <= FMath::Square(NearPlayerDistance);
+		});
+		FASCrowdOverlapStats& Overlap = Stats.ExcessOverlap;
+		Overlap.AgentSeconds += DeltaTime;
+		double& RangeAgentSeconds = bNearPlayer ? Overlap.NearPlayerAgentSeconds : Overlap.FarFromPlayersAgentSeconds;
+		RangeAgentSeconds += DeltaTime;
+		double* AgentSecondsByPair = bNearPlayer ? Overlap.NearByPair : Overlap.FarByPair;
+		for (int32 Pair = 0; Pair < FASCrowdOverlapStats::PairCount; ++Pair)
+		{
+			if ((ExcessPairs & (1u << Pair)) != 0)
+			{
+				AgentSecondsByPair[Pair] += DeltaTime;
+			}
+		}
+	}
+}

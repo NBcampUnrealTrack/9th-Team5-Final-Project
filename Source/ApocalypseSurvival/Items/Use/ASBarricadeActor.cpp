@@ -6,7 +6,6 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "NavAreas/NavArea_Null.h"
 
 AASBarricadeActor::AASBarricadeActor()
 {
@@ -17,8 +16,7 @@ AASBarricadeActor::AASBarricadeActor()
 	CollisionComponent->SetCollisionResponseToAllChannels(ECR_Block);
 	CollisionComponent->SetGenerateOverlapEvents(false);
 	CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CollisionComponent->bDynamicObstacle = true;
-	CollisionComponent->SetAreaClassOverride(UNavArea_Null::StaticClass());
+	// The placed barricade blocks bodies and can be attacked without cutting the NavMesh.
 	CollisionComponent->SetCanEverAffectNavigation(false);
 	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	MeshComponent->SetupAttachment(CollisionComponent);
@@ -27,10 +25,7 @@ AASBarricadeActor::AASBarricadeActor()
 	MeshComponent->SetRelativeScale3D(FVector(0.4f, 2.0f, 1.2f));
 	MeshAsset = FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	MeshComponent->SetVisibility(false);
-	// Barricades are normal combat objectives in open areas and temporary blockers when they obstruct a route.
-	SetDefaultMonsterTargetProfile(
-		EASMonsterTargetCapability::PrimaryTarget | EASMonsterTargetCapability::BlockingTarget,
-		20.0f);
+	SetDefaultMonsterTargetProfile(EASMonsterTargetCapability::BlockingTarget, 20.0f);
 }
 
 void AASBarricadeActor::BeginPlay()
@@ -129,7 +124,6 @@ void AASBarricadeActor::ApplyPlacementState(const bool bIsActive)
 	Super::ApplyPlacementState(bIsActive);
 	CollisionComponent->SetCollisionEnabled(
 		bIsActive ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
-	CollisionComponent->SetCanEverAffectNavigation(bIsActive);
 	MeshComponent->SetVisibility(bIsActive);
 }
 

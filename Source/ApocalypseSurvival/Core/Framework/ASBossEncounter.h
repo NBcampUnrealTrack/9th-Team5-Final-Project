@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Combat/ASStatusEffectStack.h"
 #include "GameFramework/Actor.h"
 #include "ASBossEncounter.generated.h"
 
@@ -8,9 +9,11 @@ class AASMonsterCharacter;
 class AASPlayerController;
 class APlayerState;
 class SWidget;
-class SProgressBar;
-class STextBlock;
+class UASBossHealthBarViewModel;
+class UASBossHealthBarWidget;
 class UASFogDisplayComponent;
+class UASStatusEffectListViewModel;
+class UASUIManagerSubsystem;
 
 /** Replicates the boss introduction before pausing, then advances it using real time. */
 UCLASS()
@@ -41,17 +44,22 @@ private:
 	UFUNCTION()
 	void OnRep_IntroState();
 	UFUNCTION()
-	void HandleMonsterDisplayNameChanged(FText NewDisplayName);
+	void OnRep_StatusEffectStacks();
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastBeginIntro();
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastEndIntro();
 
 	void TryStartLocalIntro();
+	void ResolveHealthBarClass();
+	void InitializeHealthBarViewModel();
+	void InitializeStatusEffectViewModel();
+	void RefreshReplicatedStatusEffectStacks();
 	bool EnsureHealthBar();
+	void CaptureHealthBarInput();
 	void FinishLocalIntro();
 	void RemoveHealthBar();
-	void BuildHealthBar();
+	void BuildLegacyHealthBar();
 	void UpdateLocalIntro(float Elapsed);
 	bool ArePlayersReady() const;
 
@@ -60,27 +68,35 @@ private:
 	// Persistent state recovers presentation when the one-shot RPC arrives before local setup.
 	UPROPERTY(ReplicatedUsing = OnRep_IntroState)
 	uint8 IntroState = 0;
+	// The boss ASC uses minimal replication, so observers need a snapshot for the stack counts.
+	UPROPERTY(ReplicatedUsing = OnRep_StatusEffectStacks)
+	TArray<FASStatusEffectStack> ReplicatedStatusEffectStacks;
 	TSet<TWeakObjectPtr<AASPlayerController>> ReadyPlayers;
 	TWeakObjectPtr<AASPlayerController> LocalPlayer;
 	TWeakObjectPtr<APlayerState> PreviousPauser;
 	TWeakObjectPtr<APlayerState> IntroPauser;
 	TArray<TWeakObjectPtr<UASFogDisplayComponent>> FogDisplays;
-	TSharedPtr<SWidget> HealthBar;
-	TSharedPtr<SProgressBar> HealthProgress;
-	TSharedPtr<STextBlock> BossNameText;
+	UPROPERTY(Transient)
+	TObjectPtr<UASBossHealthBarViewModel> HealthBarViewModel;
+	UPROPERTY(Transient)
+	TObjectPtr<UASStatusEffectListViewModel> StatusEffectViewModel;
+	UPROPERTY(Transient)
+	TSubclassOf<UASBossHealthBarWidget> HealthBarWidgetClass;
+	UPROPERTY(Transient)
+	TObjectPtr<UASBossHealthBarWidget> HealthBarWidget;
+	TWeakObjectPtr<UASUIManagerSubsystem> HealthBarUI;
+	TSharedPtr<SWidget> LegacyHealthBar;
 	TWeakPtr<SWidget> PreviousKeyboardFocus;
 	double PreparationStartTime = 0.0;
 	double IntroStartTime = 0.0;
 	bool bIntroStarted = false;
 	bool bIntroFinished = false;
 	bool bLocalIntroActive = false;
+	bool bResolvedHealthBarClass = false;
+	bool bHealthBarInputCaptured = false;
 	bool bAcknowledged = false;
 	bool bDeathReported = false;
 	bool bBossWasAlwaysRelevant = false;
 	bool bPreviousCameraMoveableWhenPaused = false;
 	bool bCameraPauseStateSaved = false;
-#if !UE_BUILD_SHIPPING
-	float LastLoggedHealth = -1.0f;
-	float LastLoggedMaxHealth = -1.0f;
-#endif
 };

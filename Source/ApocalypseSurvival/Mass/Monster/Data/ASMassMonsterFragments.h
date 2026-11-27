@@ -50,9 +50,12 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterTargetFragment : public FMassFragmen
 	FASTargetHandle BlockingTarget;
 	FVector CachedPrimaryTargetLocation = FVector::ZeroVector;
 	FVector CachedBlockingTargetLocation = FVector::ZeroVector;
+	// A Flow blocker may time out until an attack against it actually starts.
+	double FlowBlockingTargetSelectedAt = -1.0;
 	float RefreshTimeRemaining = 0.0f;
 	float TargetLockTimeRemaining = 0.0f;
 	bool bRefreshScheduleInitialized = false;
+	bool bStartedFlowBlockingAttack = false;
 
 	bool HasPrimaryTarget() const
 	{
@@ -62,6 +65,30 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterTargetFragment : public FMassFragmen
 	bool HasBlockingTarget() const
 	{
 		return BlockingTarget.IsValid();
+	}
+
+	bool HasFlowBlockingTarget() const
+	{
+		return HasBlockingTarget() && FlowBlockingTargetSelectedAt >= 0.0;
+	}
+
+	bool SetPrimaryTarget(const FASTargetHandle NewTarget)
+	{
+		if (PrimaryTarget == NewTarget)
+		{
+			return false;
+		}
+		PrimaryTarget = NewTarget;
+		ClearBlockingTarget();
+		return true;
+	}
+
+	void MarkBlockingAttackStarted(const FASTargetHandle AttackedTarget)
+	{
+		if (HasFlowBlockingTarget() && BlockingTarget == AttackedTarget)
+		{
+			bStartedFlowBlockingAttack = true;
+		}
 	}
 
 	bool HasTarget() const
@@ -83,6 +110,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterTargetFragment : public FMassFragmen
 	{
 		BlockingTarget = FASTargetHandle();
 		CachedBlockingTargetLocation = FVector::ZeroVector;
+		FlowBlockingTargetSelectedAt = -1.0;
+		bStartedFlowBlockingAttack = false;
 	}
 
 	void Reset()

@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "NavigationData.h"
 #include "NavigationSystem.h"
 
@@ -126,7 +127,8 @@ bool UASMassMonsterEngagementSubsystem::RefreshRing(const FASTargetSnapshot& Tar
 	UWorld& World = *GetWorld();
 	const UNavigationSystemV1* Navigation = UNavigationSystemV1::GetCurrent(&World);
 	const FVector Ground = GetGroundReference(Target);
-	const FNavAgentProperties Props(Ring.AgentRadius, Ring.AgentHeight);
+	FNavAgentProperties Props(Ring.AgentRadius, Ring.AgentHeight);
+	Props.SetPreferredNavData(ARecastNavMesh::StaticClass());
 	const ANavigationData* NavData = Navigation ? Navigation->GetNavDataForProps(Props, Ground) : nullptr;
 	constexpr double ProjectionTolerance = 18.0;
 	const FVector ProjectionExtent(ProjectionTolerance, ProjectionTolerance, MaxGroundHeightDelta);

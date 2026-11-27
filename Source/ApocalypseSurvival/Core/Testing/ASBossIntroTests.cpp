@@ -4,6 +4,10 @@
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/UI/ASBossHealthBarWidget.h"
+#include "Core/UI/ViewModels/ASBossHealthBarViewModel.h"
+#include "GAS/ASAbilitySystemComponent.h"
+#include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Slate/SceneViewport.h"
@@ -128,9 +132,17 @@ bool FASBossIntroReplicationRecoveryTest::RunTest(const FString& Parameters)
 	{
 		Encounter = World->SpawnActor<AASBossEncounter>();
 		Encounter->Boss = Boss;
+		// This synthetic viewport can exercise the missing-asset path without an engine game layer.
+		Encounter->bResolvedHealthBarClass = true;
+		UASAbilitySystemComponent* ASC = Boss->GetASAbilitySystemComponent();
+		if (TestNotNull(TEXT("Boss health source"), ASC))
+		{
+			ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetMaxHealthAttribute(), 100.0f);
+			ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), 45.0f);
+		}
 		Encounter->IntroState = 2;
 		Encounter->OnRep_IntroState();
-		TestFalse(TEXT("Health bar waits while the local viewport is missing"), Encounter->HealthProgress.IsValid());
+		TestFalse(TEXT("Health bar waits while the local viewport is missing"), Encounter->LegacyHealthBar.IsValid());
 		UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
 		Instance->GetWorldContext()->GameViewport = Viewport;
 		Viewport->Init(*Instance->GetWorldContext(), Instance, false);
@@ -143,8 +155,25 @@ bool FASBossIntroReplicationRecoveryTest::RunTest(const FString& Parameters)
 		{
 			LocalController->SetPlayer(Local);
 			Encounter->Tick(0.0f);
-			TestTrue(TEXT("Completion without start recovers the health bar once the viewport is ready"), Encounter->HealthProgress.IsValid());
-			TestTrue(TEXT("Recovered health bar does not intercept gameplay input"), Encounter->HealthBar.IsValid() && Encounter->HealthBar->GetVisibility() == EVisibility::HitTestInvisible);
+			TestTrue(TEXT("Completion without start recovers the health bar once the viewport is ready"), Encounter->LegacyHealthBar.IsValid());
+			TestTrue(TEXT("Recovered health bar does not intercept gameplay input"), Encounter->LegacyHealthBar.IsValid() && Encounter->LegacyHealthBar->GetVisibility() == EVisibility::HitTestInvisible);
+			UASBossHealthBarViewModel* Model = Encounter->HealthBarViewModel.Get();
+			if (TestNotNull(TEXT("Recovered health bar model"), Model) && ASC)
+			{
+				TestEqual(TEXT("Recovered health bar displays current health"), Model->GetHealthFill(), 0.45f);
+				TestEqual(TEXT("Recovery does not show a damage trail"), Model->GetDamageTrailFill(), 0.45f);
+
+				ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), 35.0f);
+				Model->Advance(0.0);
+				TestEqual(TEXT("Damage updates the main fill"), Model->GetHealthFill(), 0.35f);
+				TestEqual(TEXT("Damage briefly retains the previous fill"), Model->GetDamageTrailFill(), 0.45f);
+				Model->Advance(0.5);
+				TestEqual(TEXT("The damage trail catches up to current health"), Model->GetDamageTrailFill(), 0.35f);
+
+				ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), 40.0f);
+				Model->Advance(0.0);
+				TestEqual(TEXT("Healing snaps the damage trail to current health"), Model->GetDamageTrailFill(), 0.40f);
+			}
 		}
 		Encounter->Destroy();
 	}
@@ -212,14 +241,30 @@ bool FASBossIntroRenderingTest::RunTest(const FString& Parameters)
 	World->InitializeActorsForPlay(FURL());
 	AASBossEncounter* Encounter = World->SpawnActor<AASBossEncounter>();
 	World->GetWorldSettings()->SetPauserPlayerState(World->SpawnActor<APlayerState>());
-	Encounter->BuildHealthBar();
+	Encounter->InitializeHealthBarViewModel();
+	Encounter->ResolveHealthBarClass();
+	TSharedPtr<SWidget> HealthBar;
+	if (Encounter->HealthBarWidgetClass)
+	{
+		Encounter->HealthBarWidget = CreateWidget<UASBossHealthBarWidget>(Instance, Encounter->HealthBarWidgetClass);
+		if (TestNotNull(TEXT("Authored boss health bar"), Encounter->HealthBarWidget.Get()))
+		{
+			Encounter->HealthBarWidget->SetViewModel(Encounter->HealthBarViewModel);
+			HealthBar = Encounter->HealthBarWidget->TakeWidget();
+		}
+	}
+	else
+	{
+		Encounter->BuildLegacyHealthBar();
+		HealthBar = Encounter->LegacyHealthBar;
+	}
 	FWidgetRenderer Renderer(false, true);
 	TArray<int32> FilledPixelCounts;
 	const float ElapsedTimes[] = {0.75f, 1.75f, 2.75f};
-	for (int32 Index = 0; Index < 3; ++Index)
+	for (int32 Index = 0; HealthBar && Index < UE_ARRAY_COUNT(ElapsedTimes); ++Index)
 	{
 		Encounter->UpdateLocalIntro(ElapsedTimes[Index]);
-		UTextureRenderTarget2D* Target = Renderer.DrawWidget(Encounter->HealthBar.ToSharedRef(), FVector2D(800.0f, 150.0f));
+		UTextureRenderTarget2D* Target = Renderer.DrawWidget(HealthBar.ToSharedRef(), FVector2D(800.0f, 150.0f));
 		TArray<FColor> Pixels;
 		if (!Target || !Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels))
 		{
