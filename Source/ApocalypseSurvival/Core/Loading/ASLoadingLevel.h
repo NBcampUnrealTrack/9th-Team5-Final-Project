@@ -19,7 +19,8 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FString DestinationMap;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FGuid TravelId;
-	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") float PreparationTimeout = 120.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading", meta=(DisplayName="Preload Retry Interval"))
+	float PreparationTimeout = 120.f;
 	UPROPERTY(Replicated) TArray<TObjectPtr<const UASCharacterDefinition>> BoardingParty;
 	UPROPERTY(Replicated) TArray<FASLoadingMember> LoadingParty;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") bool bPreparationFailed = false;
@@ -68,7 +69,6 @@ private:
 	FTimerHandle PreparationTimer;
 	TSet<TWeakObjectPtr<AASLoadingLevelPlayerController>> PreparedPlayers;
 	int32 ExpectedPlayerCount = 1;
-	double PreparationStartedAt = 0;
 	bool bFinished = false;
 	void PollPreparation();
 	void AbortPreparation(const FText& Message);

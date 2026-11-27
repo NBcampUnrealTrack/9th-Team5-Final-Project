@@ -14,7 +14,8 @@ public:
 	TSoftObjectPtr<UWorld> LoadingMap;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Maps")
 	TSoftObjectPtr<UWorld> DefaultGameMap;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="1", Units="s"))
+	/** Interval between retries of failed preloads. Retain the serialized property name for existing data assets. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(DisplayName="Preload Retry Interval", ClampMin="1", Units="s"))
 	float TimeoutSeconds = 120.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
 	float ReadyQuietSeconds = 0.2f;

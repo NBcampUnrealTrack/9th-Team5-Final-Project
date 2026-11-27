@@ -193,7 +193,6 @@ void AASLoadingLevelGameMode::BeginPlay()
 	State->BoardingParty = Flow->GetPendingBoardingParty();
 	State->LoadingParty = Flow->GetExpectedParty();
 	ExpectedPlayerCount = FMath::Max(1, Flow->GetExpectedPlayers());
-	PreparationStartedAt = FPlatformTime::Seconds();
 	State->ForceNetUpdate();
 	if (!FPackageName::IsValidLongPackageName(State->DestinationMap)
 		|| !FPackageName::DoesPackageExist(State->DestinationMap)
@@ -250,11 +249,6 @@ void AASLoadingLevelGameMode::PollPreparation()
 	if (Flow->GetStatus().Phase == EASLoadingPhase::Failed)
 	{
 		AbortPreparation(Flow->GetStatus().Message);
-		return;
-	}
-	if (FPlatformTime::Seconds() - PreparationStartedAt > State->PreparationTimeout)
-	{
-		AbortPreparation(NSLOCTEXT("ASLoadingLevel", "Timeout", "Timed out waiting for all players. Return to the menu and try again."));
 		return;
 	}
 	if (!Flow->IsLoadingLevelPrepared() || GetWorld()->IsInSeamlessTravel()) return;
