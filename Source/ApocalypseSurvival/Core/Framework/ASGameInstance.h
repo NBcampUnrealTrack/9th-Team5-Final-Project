@@ -13,6 +13,7 @@ class APOCALYPSESURVIVAL_API UASGameInstance : public UGameInstance
 	GENERATED_BODY()
 public:
 	virtual TSubclassOf<UOnlineSession> GetOnlineSessionClass() override;
+	virtual void OnStart() override;
 
 	/** Assign the project's loading definition in the GameInstance Blueprint defaults. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Loading")

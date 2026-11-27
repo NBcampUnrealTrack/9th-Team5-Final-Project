@@ -227,13 +227,11 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerDebugKillSelf();
 
-	/** 서버 전용. CheatManager의 무적 명령에 따라 상태를 변경한다. Shipping에서는 동작하지 않는다. */
+	/** 서버에서 개발자 모드 접근을 확인한 뒤 무적 상태를 변경한다. */
 	void ToggleDebugInvulnerability();
 
-#if !UE_BUILD_SHIPPING
 	bool ToggleDebugNoDamage();
 	bool IsDebugNoDamageEnabled() const { return bDebugNoDamageEnabled; }
-#endif
 
 	/** 체력 변화 없이 적중했을 때 Blueprint 피격 애니메이션을 재생한다. */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -406,9 +404,7 @@ private:
 	/** 서버에서 이 캐릭터가 추가한 무적 태그 한 개만 추적한다. */
 	bool bDebugGodEnabled = false;
 
-#if !UE_BUILD_SHIPPING
 	bool bDebugNoDamageEnabled = false;
-#endif
 
 	void InitAbilitySystemFromPlayerState();
 	void UnbindDeathDelegates();
