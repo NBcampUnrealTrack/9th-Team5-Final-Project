@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "AI/Navigation/NavigationTypes.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
+#include "Engine/TimerHandle.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayTagContainer.h"
 #include "ASPlayerController.generated.h"
@@ -17,6 +19,7 @@ class UASPlayerAttackMoveComponent;
 class UASInputConfig;
 class UASInventoryComponent;
 class UASCraftingComponent;
+class UASLocalSettingsSubsystem;
 class UInputAction;
 class UInputMappingContext;
 class UNiagaraSystem;
@@ -29,6 +32,7 @@ struct FInputActionValue;
 struct FASPrimaryAttackRequest;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLocalPawnChangedSignature, APawn*, NewPawn);
+DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberBatchSignature, const TArray<FASDamageNumberEntry>&);
 
 /**
  * 클릭 이동 방식의 플레이어 컨트롤러.
@@ -57,7 +61,13 @@ public:
 	void SetBossIntroInputBlocked(bool bBlocked);
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
+	virtual void PostSeamlessTravel() override;
 	virtual void StopMovement() override;
+
+	EASDamageNumberMode GetDamageNumberModeForDelivery() const { return DamageNumberModeForDelivery; }
+	void QueueDamageNumber(const FASDamageNumberEntry& Entry);
+	FASDamageNumberBatchSignature OnDamageNumberBatch;
+
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void ToggleInGameMenu();
 	UFUNCTION(BlueprintCallable, Category = "Menu")
@@ -195,6 +205,22 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	UFUNCTION(Server, Reliable)
+	void ServerSetDamageNumberMode(EASDamageNumberMode Mode);
+
+	UFUNCTION(Client, Unreliable)
+	void ClientReceiveDamageNumbers(const TArray<FASDamageNumberEntry>& Entries);
+
+	void HandleLocalDamageNumberModeChanged(EASDamageNumberMode Mode);
+	void FlushDamageNumberBatch();
+	void ResetDamageNumberBatch();
+
+	EASDamageNumberMode DamageNumberModeForDelivery = EASDamageNumberMode::OwnOnly;
+	TWeakObjectPtr<UASLocalSettingsSubsystem> DamageNumberSettings;
+	TWeakObjectPtr<UWorld> DamageNumberBatchWorld;
+	FTimerHandle DamageNumberBatchTimer;
+	TArray<FASDamageNumberEntry> PendingDamageNumbers;
+
 	void ResetGameplayInputForMenu();
 	void UpdateHumanoidDistance(bool bRecord);
 	bool bBossIntroInputBlocked = false;

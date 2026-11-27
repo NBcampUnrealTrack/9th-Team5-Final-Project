@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Combat/ASDamageNumberTypes.h"
 #include "GameFramework/SaveGame.h"
 #include "InputCoreTypes.h"
 #include "ASLocalSettingsSaveGame.generated.h"
@@ -26,6 +27,9 @@ public:
 	/** 몬스터 우클릭 시 공격 여부. false면 우클릭은 항상 이동만 한다. */
 	UPROPERTY()
 	bool bRightClickAttackEnabled = true;
+
+	UPROPERTY()
+	EASDamageNumberMode DamageNumberMode = EASDamageNumberMode::OwnOnly;
 
 	UPROPERTY()
 	bool bDeveloperModeEnabled = false;
