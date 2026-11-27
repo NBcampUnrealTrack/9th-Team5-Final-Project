@@ -371,7 +371,7 @@ FLinearColor UASPingSubsystem::GetTypeColor(EASPingType Type)
 	switch (Type)
 	{
 	case EASPingType::Danger: return FLinearColor::Red;
-	case EASPingType::OnMyWay: return FLinearColor::Blue;
+	case EASPingType::OnMyWay: return FLinearColor(0.25f, 0.6f, 1.0f);
 	case EASPingType::Help: return FLinearColor::Yellow;
 	case EASPingType::Enemy: return FLinearColor(1.0f, 0.35f, 0.0f);
 	default: return FLinearColor::White;
