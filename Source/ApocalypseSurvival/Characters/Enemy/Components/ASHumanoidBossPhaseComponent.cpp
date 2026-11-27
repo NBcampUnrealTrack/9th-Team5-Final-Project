@@ -322,6 +322,7 @@ void UASHumanoidBossPhaseComponent::OnPatternStarted(FGameplayTag Id)
 	if (const auto* Monster = Cast<AASMonsterCharacter>(GetOwner()))
 		if (auto* Target = Monster->GetCombatComponent()->GetRequestedPatternTarget()) FacingTarget = Target;
 	ConsecutiveBasicAttacks = IsBasicMelee(Id) ? FMath::Min(2, ConsecutiveBasicAttacks + 1) : 0;
+	LeapFollowUpExpire = 0.0;
 #if !UE_BUILD_SHIPPING
 	const FString Message = FString::Printf(TEXT("[HumanoidBossUse] %s Boss=%s"), *Id.ToString(), *GetOwner()->GetName());
 	UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
@@ -336,7 +337,26 @@ float UASHumanoidBossPhaseComponent::GetPostAttackRecovery(FGameplayTag PatternI
 
 float UASHumanoidBossPhaseComponent::GetSelectionWeight(const FASMonsterPatternEntry& Pattern) const
 {
-	return Pattern.SelectionWeight * (ConsecutiveBasicAttacks >= 2 && Pattern.PatternId == ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Approach1H")) ? 3.0f : 1.0f);
+	float Weight = Pattern.SelectionWeight * (ConsecutiveBasicAttacks >= 2 && Pattern.PatternId == ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Approach1H")) ? 3.0f : 1.0f);
+	if (IsLeapFollowUpActive())
+	{
+		// 점프 공격을 거의 확정으로 고르고 돌진은 제외한다. 나머지는 0이 아닌 아주 작은 값이라 점프 공격이 불가능할 때만 뽑힌다.
+		if (Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>()) return 0.0f;
+		Weight *= Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>() ? 1000.0f : 0.001f;
+	}
+	return Weight;
+}
+
+void UASHumanoidBossPhaseComponent::QueueLeapFollowUp(float Duration)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld() || Duration <= 0.0f) return;
+	LeapFollowUpExpire = GetWorld()->GetTimeSeconds() + Duration;
+	UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 벽 기절 후 점프 공격 연계 예약: Boss=%s %.1f초"), *GetOwner()->GetName(), Duration);
+}
+
+bool UASHumanoidBossPhaseComponent::IsLeapFollowUpActive() const
+{
+	return LeapFollowUpExpire > 0.0 && GetWorld() && GetWorld()->GetTimeSeconds() < LeapFollowUpExpire;
 }
 
 void UASHumanoidBossPhaseComponent::ReportHit(AActor* Player, bool bInvulnerable)
@@ -353,7 +373,7 @@ void UASHumanoidBossPhaseComponent::ReportHit(AActor* Player, bool bInvulnerable
 void UASHumanoidBossPhaseComponent::MulticastDebugMessage_Implementation(const FString& Message, bool bHit)
 {
 #if !UE_BUILD_SHIPPING
-	if (GEngine && GetNetMode() != NM_DedicatedServer) GEngine->AddOnScreenDebugMessage(-1, 3, bHit ? FColor::Orange : FColor::Cyan, Message);
+	// 화면 출력은 없앴다. 같은 내용은 서버 Output Log의 [HumanoidBossUse]/[HumanoidBossHit]에 남는다.
 #endif
 }
 

@@ -28,8 +28,14 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossChargeConfig : public FASBossSpider
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact", meta = (ClampMin = "0.0", Units = "s")) float WallStunDuration = 0.0f;
 	/** 돌진 중 벽 충돌 검사에만 쓰는 캡슐 반경 배율. 1이면 캡슐이 벽에 닿는 순간 멈추고, 줄이면 벽에 더 붙은 뒤 멈춘다. 너무 줄이면 몸통이 벽에 파고든다. 플레이어 접촉 판정에는 영향이 없다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact", meta = (ClampMin = "0.1", ClampMax = "1.0")) float WallContactRadiusScale = 1.0f;
+	/** 벽 기절 뒤 다음 패턴을 점프 공격으로 몰아 줄지. 돌진은 제외되고, 점프 공격을 쓸 수 없는 거리나 쿨타임이면 다른 패턴으로 넘어간다. 기본 꺼짐. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact") bool bLeapAfterWallStun = false;
+	/** 기절이 끝난 뒤에도 점프 공격 연계가 유지되는 시간. 이 안에 점프 공격을 못 쓰면 연계는 사라진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact", meta = (ClampMin = "0.0", Units = "s", EditCondition = "bLeapAfterWallStun")) float LeapFollowUpWindow = 3.0f;
 	/** 벽에 부딪혔을 때 재생할 몽타주. 비어 있으면 Miss Recovery Montage를 쓴다. 정지 시간은 Wall Stun Duration이 정한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact") TObjectPtr<UAnimMontage> WallStunMontage;
+	/** Wall Stun Montage 재생 속도. 0이면 몽타주 길이를 Wall Stun Duration에 맞춰 늘이거나 줄인다(예: 1초 몽타주, 3초 기절 → 0.33배). 기본 1은 원래 속도. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact", meta = (ClampMin = "0.0")) float WallStunMontagePlayRate = 1.0f;
 	/** Giant footstep dust Cue during the charge. Empty plays nothing; the Spider's Cues are no longer inherited. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (Categories = "GameplayCue")) FGameplayTag MoveCueTag;
 	/** Giant Cue when the charge stops. Empty plays nothing. */

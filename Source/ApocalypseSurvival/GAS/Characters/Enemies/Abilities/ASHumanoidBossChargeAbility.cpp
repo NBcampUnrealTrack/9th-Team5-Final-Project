@@ -179,8 +179,18 @@ void UASHumanoidBossChargeAbility::StartRecoveryPresentation()
 	StopPresentationMontage();
 	if (!ContactTarget.IsValid())
 	{
-		UAnimMontage* Montage = (bHitWall || IsChargeBlockedByWall()) && Config.WallStunDuration > 0 && Config.WallStunMontage ? Config.WallStunMontage.Get() : Config.MissRecoveryMontage.Get();
-		if (Montage) PlayPresentationMontage(Montage);
+		const bool bWallStun = (bHitWall || IsChargeBlockedByWall()) && Config.WallStunDuration > 0;
+		UAnimMontage* Montage = bWallStun && Config.WallStunMontage ? Config.WallStunMontage.Get() : Config.MissRecoveryMontage.Get();
+		if (Montage)
+		{
+			float PlayRate = 1.0f;
+			if (bWallStun && Config.WallStunMontage)
+				PlayRate = Config.WallStunMontagePlayRate > 0 ? Config.WallStunMontagePlayRate : Montage->GetPlayLength() / Config.WallStunDuration;
+			PlayPresentationMontage(Montage, PlayRate);
+		}
+		if (bWallStun && Config.bLeapAfterWallStun)
+			if (auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+				Phase->QueueLeapFollowUp(Config.WallStunDuration + Config.LeapFollowUpWindow);
 		return;
 	}
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
