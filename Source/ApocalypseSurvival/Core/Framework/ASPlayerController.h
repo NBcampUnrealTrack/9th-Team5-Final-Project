@@ -198,9 +198,6 @@ protected:
 private:
 	void ResetGameplayInputForMenu();
 	void UpdateHumanoidDistance(bool bRecord);
-	float HumanoidDistanceRefresh = 0;
-	TSharedPtr<SWidget> HumanoidDistanceOverlay;
-	TSharedPtr<STextBlock> HumanoidDistanceText;
 	bool bBossIntroInputBlocked = false;
 
 	/** 솔로 플레이에서 인게임 메뉴를 열며 월드를 일시정지했는지. 메뉴를 닫거나 컨트롤러가 사라질 때 해제한다. */
