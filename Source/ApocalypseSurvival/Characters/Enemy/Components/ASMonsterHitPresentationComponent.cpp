@@ -1,6 +1,7 @@
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/Rendering/ASOcclusionSilhouetteSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
@@ -165,6 +166,7 @@ void UASMonsterHitPresentationComponent::CreateOutlineMesh()
     OutlineMesh->SetCastShadow(false);
     OutlineMesh->SetReceivesDecals(false);
     OutlineMesh->SetRenderCustomDepth(false);
+    UASOcclusionSilhouetteSubsystem::ExcludeVisualEffect(*OutlineMesh);
     OutlineMesh->SetBoundsScale(1.05f);
 
     const int32 MaterialCount = OutlineMesh->GetNumMaterials();

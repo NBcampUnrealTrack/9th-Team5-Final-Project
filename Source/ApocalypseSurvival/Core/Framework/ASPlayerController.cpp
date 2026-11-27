@@ -65,10 +65,6 @@
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ReleaseInGameMenuPause();
-	if (HumanoidDistanceOverlay && GetLocalPlayer() && GetWorld()->GetGameViewport())
-		GetWorld()->GetGameViewport()->RemoveViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef());
-	HumanoidDistanceText.Reset();
-	HumanoidDistanceOverlay.Reset();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
 	{
 		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
@@ -924,13 +920,6 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	{
 		HideBufferedAttackIndicator();
 	}
-#if !UE_BUILD_SHIPPING
-	if (IsLocalController())
-	{
-		HumanoidDistanceRefresh -= DeltaTime;
-		if (HumanoidDistanceRefresh <= 0) { HumanoidDistanceRefresh = 0.1f; UpdateHumanoidDistance(false); }
-	}
-#endif
 	if (const ULocalPlayer* Local = GetLocalPlayer())
 		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
 	if (IsResultPhase())
@@ -1709,22 +1698,10 @@ void AASPlayerController::UpdateHumanoidDistance(bool bRecord)
 			*Boss->GetName(), *CharacterPawn->GetName(), FVector::Dist2D(From, To) / 100, FVector::Dist(From, To) / 100);
 	}
 	else Message = TEXT("[BossDistance] No humanoid boss or player");
-	if (!HumanoidDistanceText && GetLocalPlayer() && GetWorld()->GetGameViewport())
-	{
-		HumanoidDistanceOverlay = SNew(SBox).HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(20, 180))
-			[SAssignNew(HumanoidDistanceText, STextBlock).ColorAndOpacity(FLinearColor::White)];
-		HumanoidDistanceOverlay->SetVisibility(EVisibility::HitTestInvisible);
-		GetWorld()->GetGameViewport()->AddViewportWidgetForPlayer(GetLocalPlayer(), HumanoidDistanceOverlay.ToSharedRef(), 100);
-	}
-	if (HumanoidDistanceText)
-	{
-		HumanoidDistanceText->SetText(FText::FromString(Message + TEXT("  [0: record]")));
-		HumanoidDistanceOverlay->SetVisibility(Boss ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
-	}
+	// 화면 표시는 없앴다. 0 키를 누르면 거리를 Output Log에만 남긴다.
 	if (bRecord)
 	{
 		UE_LOG(LogApocalypseSurvival, Display, TEXT("%s"), *Message);
-		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 100.0f, FColor::Yellow, Message);
 	}
 #endif
 }

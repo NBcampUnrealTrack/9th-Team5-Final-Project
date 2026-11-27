@@ -3,6 +3,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
 #include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
+#include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Engine/World.h"
 #include "MapSystem/Vision/ASFogMaterialBinding.h"
@@ -35,6 +36,9 @@ AASMonsterAttackIndicatorActor::AASMonsterAttackIndicatorActor()
     IndicatorDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("IndicatorDecal"));
     IndicatorDecal->SetupAttachment(SceneRoot);
     IndicatorDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+
+    TelegraphMesh = CreateDefaultSubobject<UASMonsterTelegraphMeshComponent>(TEXT("TelegraphMesh"));
+    TelegraphMesh->SetupAttachment(SceneRoot);
     SetActorEnableCollision(false);
 }
 
@@ -45,7 +49,7 @@ void AASMonsterAttackIndicatorActor::PreRegisterAllComponents()
     const UWorld* World = GetWorld();
     if (!bIndicatorInitialized && IndicatorDecal && World && World->IsGameWorld())
     {
-        IndicatorDecal->SetVisibility(false);
+        HideIndicatorVisual();
     }
 }
 
@@ -66,7 +70,7 @@ void AASMonsterAttackIndicatorActor::Tick(float DeltaSeconds)
        const float Progress = GetProgress();
        UpdateCommonIndicatorProgress(Progress);
        BP_OnIndicatorProgress(Progress);
-       TryShowIndicatorDecal();
+       TryShowIndicatorVisual();
     }
 }
 
@@ -140,13 +144,13 @@ void AASMonsterAttackIndicatorActor::MulticastFinishWithImpact_Implementation(
             // A Blueprint-created root can keep its template scale during construction.
             ImpactActor->SetActorScale3D(FVector(Scale));
             ImpactActor->SetLifeSpan(FMath::Max(0.01f, ImpactVFXActorLifetime));
-            IndicatorDecal->SetVisibility(false);
+            HideIndicatorVisual();
             return;
         }
     }
     if (ImpactVFX)
     {
-        IndicatorDecal->SetVisibility(false);
+        HideIndicatorVisual();
         UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, GetActorLocation(),
             GetActorRotation(), FVector(Scale));
     }
@@ -287,12 +291,31 @@ void AASMonsterAttackIndicatorActor::NotifyIndicatorInitialized()
     const float Progress = GetProgress();
     UpdateCommonIndicatorProgress(Progress);
     BP_OnIndicatorProgress(Progress);
-    TryShowIndicatorDecal();
+    TryShowIndicatorVisual();
 }
 
-void AASMonsterAttackIndicatorActor::TryShowIndicatorDecal()
+void AASMonsterAttackIndicatorActor::HideIndicatorVisual()
 {
-    if (bImpactFinished || !IsValid(IndicatorMID) || !IsValid(IndicatorDecal) || IndicatorDecal->GetVisibleFlag())
+    IndicatorDecal->SetVisibility(false);
+    TelegraphMesh->SetVisibility(false);
+}
+
+void AASMonsterAttackIndicatorActor::TryShowIndicatorVisual()
+{
+    if (bImpactFinished || !IsValid(IndicatorMID) || !IsValid(IndicatorDecal))
+    {
+        return;
+    }
+
+    if (TelegraphMesh->GetMaterial(0) == IndicatorMID)
+    {
+        if (!TelegraphMesh->GetVisibleFlag() && TelegraphMesh->IsTelegraphMaterialReady())
+        {
+            TelegraphMesh->SetVisibility(true);
+        }
+        return;
+    }
+    if (IndicatorDecal->GetVisibleFlag())
     {
         return;
     }
@@ -333,7 +356,7 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
         return;
     }
 
-    IndicatorDecal->SetVisibility(false);
+    HideIndicatorVisual();
     IndicatorMID = nullptr;
 
     UMaterialInterface* SelectedMaterial = GetShapeMaterial(Shape);
@@ -367,15 +390,27 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     }
 
     IndicatorDecal->DecalSize = DecalSize;
-    if (!SelectedMaterial || SelectedMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal || !PositionIndicatorOnGround())
+    FHitResult Ground;
+    if (!SelectedMaterial || SelectedMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal
+        || !FASMonsterIndicatorGroundProjection::PositionDecal(*this, *IndicatorDecal, GetActorLocation(), Ground,
+            ProjectionDepth, GroundTraceStartHeight, GroundTraceDepth, GroundSurfaceAllowance))
     {
         return;
     }
 
-    IndicatorMID = UMaterialInstanceDynamic::Create(SelectedMaterial, IndicatorDecal);
-    if (!IndicatorMID)
+    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(SelectedMaterial);
+    if (IndicatorMID)
     {
-        return;
+        TelegraphMesh->AlignToGround(*IndicatorDecal, Ground);
+    }
+    else
+    {
+        IndicatorMID = UMaterialInstanceDynamic::Create(SelectedMaterial, IndicatorDecal);
+        if (!IndicatorMID)
+        {
+            return;
+        }
+        IndicatorDecal->SetDecalMaterial(IndicatorMID);
     }
 
     IndicatorMID->SetScalarParameterValue(TEXT("AngleDegrees"), AngleDegrees);
@@ -386,14 +421,6 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     {
         ASFogMaterialBinding::Register(*this, *IndicatorMID);
     }
-    IndicatorDecal->SetDecalMaterial(IndicatorMID);
-}
-
-bool AASMonsterAttackIndicatorActor::PositionIndicatorOnGround()
-{
-    return IsValid(IndicatorDecal)
-        && FASMonsterIndicatorGroundProjection::PositionDecal(*this, *IndicatorDecal, GetActorLocation(),
-            ProjectionDepth, GroundTraceStartHeight, GroundTraceDepth, GroundSurfaceAllowance);
 }
 
 void AASMonsterAttackIndicatorActor::UpdateCommonIndicatorProgress(float Progress)

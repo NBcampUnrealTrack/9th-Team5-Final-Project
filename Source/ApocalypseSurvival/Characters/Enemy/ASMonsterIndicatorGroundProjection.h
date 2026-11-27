@@ -13,7 +13,7 @@ struct APOCALYPSESURVIVAL_API FASMonsterIndicatorGroundProjection
 	static bool FindGround(const AActor& Source, const FVector& SampleLocation, FHitResult& OutGround,
 		float TraceStartHeight = 500.0f, float TraceDepth = 3000.0f);
 
-	static bool PositionDecal(AActor& Indicator, UDecalComponent& Decal, const FVector& SampleLocation,
+	static bool PositionDecal(AActor& Indicator, UDecalComponent& Decal, const FVector& SampleLocation, FHitResult& OutGround,
 		float ProjectionDepth = 8.0f, float TraceStartHeight = 500.0f,
 		float TraceDepth = 3000.0f, float SurfaceAllowance = 2.0f);
 };

@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
 #include "GameFramework/Character.h"
+#include "HAL/IConsoleManager.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Items/Data/ASItemDefinition.h"
@@ -22,6 +23,12 @@
 
 namespace ASWeaponAttackExecutionPrivate
 {
+	TAutoConsoleVariable<bool> CVarWeaponAttackDebugDraw(
+		TEXT("DebugDrawWeaponAttack"),
+		false,
+		TEXT("Draw normal weapon attack hit shapes. 0: off, 1: on."),
+		ECVF_Cheat);
+
 	float GetStaminaCost(const FASWeaponAttackExecutionContext& Context)
 	{
 		const UASMeleeAttackProfile* Profile = Cast<UASMeleeAttackProfile>(Context.Profile);
