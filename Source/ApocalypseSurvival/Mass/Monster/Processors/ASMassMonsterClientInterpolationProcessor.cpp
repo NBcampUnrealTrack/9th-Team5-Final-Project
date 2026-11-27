@@ -1,12 +1,9 @@
 #include "Mass/Monster/Processors/ASMassMonsterClientInterpolationProcessor.h"
 
-#include "Engine/World.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
 #include "MassExecutionContext.h"
-#include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
-#include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 #include "MassNavigationProcessors.h"
 #include "MassRepresentationTypes.h"
 
@@ -29,9 +26,6 @@ void UASMassMonsterClientInterpolationProcessor::ConfigureQueries(
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterClientInterpolationFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
-	EntityQuery.AddRequirement<FAgentHeightFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
-	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FASMassMonsterClientReplicaTag>(EMassFragmentPresence::All);
 }
 
@@ -39,17 +33,12 @@ void UASMassMonsterClientInterpolationProcessor::Execute(
 	FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	const float DeltaTime = FMath::Max(0.0f, Context.GetDeltaTimeSeconds());
-	TArray<ASMassMonsterBodyCollision::FBody> Bodies;
-	EntityQuery.ForEachEntityChunk(Context, [DeltaTime, &Bodies](FMassExecutionContext& QueryContext)
+	EntityQuery.ForEachEntityChunk(Context, [DeltaTime](FMassExecutionContext& QueryContext)
 	{
 		const TArrayView<FTransformFragment> Transforms =
 			QueryContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FASMassMonsterClientInterpolationFragment> Interpolations =
 			QueryContext.GetMutableFragmentView<FASMassMonsterClientInterpolationFragment>();
-		const auto Radii = QueryContext.GetFragmentView<FAgentRadiusFragment>();
-		const auto Heights = QueryContext.GetFragmentView<FAgentHeightFragment>();
-		const auto Healths = QueryContext.GetFragmentView<FASMassMonsterHealthFragment>();
-		const bool bHasBodies = !Radii.IsEmpty() && !Heights.IsEmpty() && !Healths.IsEmpty();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = QueryContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
@@ -71,17 +60,6 @@ void UASMassMonsterClientInterpolationProcessor::Execute(
 			FTransform& Transform = Transforms[EntityIt].GetMutableTransform();
 			Transform.SetLocation(FMath::Lerp(Interpolation.StartLocation, Interpolation.TargetLocation, Alpha));
 			Transform.SetRotation(FQuat(FVector::UpVector, InterpolatedYaw));
-			if (bHasBodies && Healths[EntityIt].CurrentHealth > 0.0f)
-			{
-				Bodies.Add({Transform.GetLocation(), FMath::Max(1.0f, Radii[EntityIt].Radius), Heights[EntityIt].Height});
-			}
 		}
 	});
-	if (UWorld* World = Context.GetWorld())
-	{
-		if (auto* Targets = World->GetSubsystem<UASMassMonsterTargetQuerySubsystem>())
-		{
-			Targets->SetBodySnapshot(MoveTemp(Bodies));
-		}
-	}
 }

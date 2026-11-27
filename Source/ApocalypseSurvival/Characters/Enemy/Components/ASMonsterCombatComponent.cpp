@@ -51,9 +51,7 @@ void UASMonsterCombatComponent::ConfigurePatterns(const TArray<FASMonsterPattern
     const EASMonsterPatternSelectionPolicy InSelectionPolicy)
 {
     AttackPatterns = InPatterns;
-#if !UE_BUILD_SHIPPING
 	DebugLockedPatternId = FGameplayTag();
-#endif
     PatternSelectionPolicy = InSelectionPolicy;
     bPatternPolicyResolved = false;
     PatternRuntime.Reset();
@@ -666,7 +664,6 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
     return SurfaceDistance >= MinRange && SurfaceDistance <= MaxRange;
 }
 
-#if !UE_BUILD_SHIPPING
 TArray<FGameplayTag> UASMonsterCombatComponent::GetDebugAvailablePatternIds() const
 {
 	TArray<FGameplayTag> PatternIds;
@@ -689,15 +686,10 @@ void UASMonsterCombatComponent::SetDebugLockedPatternId(FGameplayTag PatternId)
 		DebugLockedPatternId = PatternId;
 	}
 }
-#endif
 
 FGameplayTag UASMonsterCombatComponent::GetDebugLockedPatternId() const
 {
-#if !UE_BUILD_SHIPPING
 	return DebugLockedPatternId;
-#else
-	return FGameplayTag();
-#endif
 }
 
 bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double CurrentTime, const bool bRequireSelectionWeight) const
@@ -708,12 +700,10 @@ bool UASMonsterCombatComponent::IsPatternReady(int32 PatternIndex, double Curren
     }
 
     const FASMonsterPatternEntry& Pattern = AttackPatterns[PatternIndex];
-#if !UE_BUILD_SHIPPING
 	if (DebugLockedPatternId.IsValid() && Pattern.PatternId != DebugLockedPatternId)
 	{
 		return false;
 	}
-#endif
     const FPatternRuntime& Runtime = PatternRuntime[PatternIndex];
     const float OwnerHealthPercent = GetHealthPercent();
     const IASMonsterPatternPolicy* Policy = GetPatternPolicy();

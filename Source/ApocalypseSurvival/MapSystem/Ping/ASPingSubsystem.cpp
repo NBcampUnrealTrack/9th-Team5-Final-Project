@@ -12,6 +12,7 @@
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
+#include "Math/Box2D.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "ASPing"
@@ -244,9 +245,11 @@ void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPin
 		return;
 	}
 
-	// 맵 경계는 XY에만 적용하고, 요청의 높이는 그대로 사용한다.
-	if (Location.X < Definition->MapWorldMin.X || Location.X > Definition->MapWorldMax.X
-		|| Location.Y < Definition->MapWorldMin.Y || Location.Y > Definition->MapWorldMax.Y)
+	// 네트워크 좌표 반올림으로 넘을 수 있는 1cm를 허용하고 XY를 맵 경계에 맞춘다.
+	constexpr double NetBoundsTolerance = 1.0;
+	const FBox2D Bounds(Definition->MapWorldMin, Definition->MapWorldMax);
+	const FVector2D XY(Location.X, Location.Y);
+	if (!Bounds.ExpandBy(NetBoundsTolerance).IsInsideOrOn(XY))
 	{
 		return;
 	}
@@ -285,7 +288,7 @@ void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPin
 	FASPingState& Ping = Pings.AddDefaulted_GetRef();
 	Ping.PingId = ++LastPingId;
 	Ping.Type = Type;
-	Ping.Location = Location;
+	Ping.Location = FVector(Bounds.GetClosestPointTo(XY), Location.Z);
 	Ping.Owner = PlayerState;
 	Ping.StartServerTime = Now;
 

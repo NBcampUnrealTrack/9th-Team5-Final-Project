@@ -10,10 +10,13 @@
 #include "Engine/World.h"
 #include "Items/Crafting/ASCraftingComponent.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
+#include "MapSystem/UI/ASMapSidePanelWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/UI/ASZoneEffectHudWidget.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogASMapHudWidget, Log, All);
 
 namespace
 {
@@ -117,6 +120,8 @@ void UASMapHudWidget::NativeConstruct()
 	APlayerController* OwningPlayer = GetOwningPlayer();
 	if (!bHideHud && !IsDesignTime() && OwningPlayer && OwningPlayer->IsLocalPlayerController() && !ExpandedMapWidget)
 	{
+		// 맵 중심을 화면 너비의 58% 지점으로 옮기고, 패널과 같은 앵커를 사용한다.
+		const FAnchors ExpandedMapAnchors(0.22f, 0.08f, 0.94f, 0.82f);
 		if (UClass* ExpandedMapClass = ExpandedMapWidgetClass.LoadSynchronous())
 		{
 			ExpandedMapWidget = CreateWidget<UUserWidget>(OwningPlayer, ExpandedMapClass);
@@ -127,8 +132,34 @@ void UASMapHudWidget::NativeConstruct()
 				ExpandedMapWidget->AddToViewport(15);
 				// 위치·크기 설정은 앵커를 좌상단으로 되돌리므로 늘이는 앵커만 지정한다.
 				// 위쪽 낮·밤 표시(약 6%)와 아래쪽 초상화·체력 바(약 88%부터)를 비켜 둔다.
-				ExpandedMapWidget->SetAnchorsInViewport(FAnchors(0.1f, 0.08f, 0.9f, 0.82f));
+				ExpandedMapWidget->SetAnchorsInViewport(ExpandedMapAnchors);
 				ExpandedMapWidget->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
+
+		if (ExpandedMapWidget && !bMapSidePanelWidgetClassLoadFailed)
+		{
+			if (UClass* MapSidePanelClass = MapSidePanelWidgetClass.LoadSynchronous())
+			{
+				MapSidePanelWidget = CreateWidget<UASMapSidePanelWidget>(OwningPlayer, MapSidePanelClass);
+			}
+			else
+			{
+				bMapSidePanelWidgetClassLoadFailed = true;
+				UE_LOG(LogASMapHudWidget, Warning, TEXT("Failed to load map side panel widget class: %s"),
+					*MapSidePanelWidgetClass.ToString());
+			}
+
+			if (MapSidePanelWidget)
+			{
+				MapSidePanelWidget->SetVisibility(ESlateVisibility::Collapsed);
+				MapSidePanelWidget->AddToViewport(16);
+				MapSidePanelWidget->SetAnchorsInViewport(ExpandedMapAnchors);
+				const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
+				if (UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr)
+				{
+					MapSidePanelWidget->SetViewModel(ViewModel);
+				}
 			}
 		}
 	}
@@ -152,11 +183,20 @@ void UASMapHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		{
 			ExpandedMapWidget->SetVisibility(TargetVisibility);
 		}
+		if (ViewModel && MapSidePanelWidget && !MapSidePanelWidget->HasViewModel())
+		{
+			MapSidePanelWidget->SetViewModel(ViewModel);
+		}
 	}
 }
 
 void UASMapHudWidget::NativeDestruct()
 {
+	if (MapSidePanelWidget)
+	{
+		MapSidePanelWidget->RemoveFromParent();
+		MapSidePanelWidget = nullptr;
+	}
 	if (ExpandedMapWidget)
 	{
 		ExpandedMapWidget->RemoveFromParent();

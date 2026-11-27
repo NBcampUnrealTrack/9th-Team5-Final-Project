@@ -13,7 +13,7 @@ AASQuestLootChest::AASQuestLootChest()
 		if (Shape.Succeeded()) DisplayMesh->SetStaticMesh(Shape.Object);
 		DisplayMesh->SetRelativeScale3D(FVector(.8f, .6f, .5f));
 		DisplayMesh->SetRelativeLocation(FVector(0, 0, 25));
-		DisplayMesh->SetCanEverAffectNavigation(false);
+		DisplayMesh->SetCanEverAffectNavigation(true);
 	}
 }
 

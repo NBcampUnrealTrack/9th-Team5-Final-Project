@@ -3,16 +3,16 @@
 #include "CoreMinimal.h"
 #include "MassEntityQuery.h"
 #include "MassProcessor.h"
-#include "ASMassMonsterSeparationProcessor.generated.h"
+#include "ASMassCrowdSolverProcessor.generated.h"
 
-/** 이동 후보를 살아 있는 Mass 몸통과 캐릭터 캡슐의 접촉 지점까지 허용한다. */
+/** Resolves authoritative monster movement against the crowd, obstacles, and NavMesh. */
 UCLASS()
-class APOCALYPSESURVIVAL_API UASMassMonsterSeparationProcessor : public UMassProcessor
+class APOCALYPSESURVIVAL_API UASMassCrowdSolverProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UASMassMonsterSeparationProcessor();
+	UASMassCrowdSolverProcessor();
 
 protected:
 	virtual bool ShouldAllowQueryBasedPruning(bool) const override { return false; }

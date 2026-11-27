@@ -50,7 +50,7 @@ public:
 	uint8 UnexploredAlpha = 235;
 
 	/** 시야 설정의 값 범위를 검사한다. 오류가 없으면 true. */
-	bool ValidateDefinition(TArray<FString>& OutErrors) const;
+	bool ValidateDefinition(TArray<FString>& OutErrors, TArray<FString>* OutWarnings = nullptr) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;

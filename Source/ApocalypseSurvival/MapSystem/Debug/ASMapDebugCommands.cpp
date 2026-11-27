@@ -97,22 +97,18 @@ namespace ASMapDebugCommandsPrivate
 		TEXT("DebugSetMapPhase <Day> <Day|Night>: send a step directly (bypasses the GameMode clock)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			UASMapGameFlowComponent* Flow = FindMapFlow(World);
-			if (!Flow || Args.Num() != 2)
-			{
-				return;
-			}
-
 			FASMapPhaseContext Context;
-			Context.Day = FCString::Atoi(*Args[0]);
-			if (Context.Day < 1
+			if (Args.Num() != 2 || !FDefaultValueHelper::ParseInt(Args[0], Context.Day) || Context.Day < 1
 				|| (!Args[1].Equals(TEXT("Day"), ESearchCase::IgnoreCase) && !Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase)))
 			{
 				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetMapPhase <Day >= 1> <Day|Night>"));
 				return;
 			}
-			Context.DayPhase = Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase) ? EASDayPhase::Night : EASDayPhase::Day;
-			Flow->HandlePhaseChanged(Context);
+			if (UASMapGameFlowComponent* Flow = FindMapFlow(World))
+			{
+				Context.DayPhase = Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase) ? EASDayPhase::Night : EASDayPhase::Day;
+				Flow->HandlePhaseChanged(Context);
+			}
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs ZoneEffectDumpCommand(

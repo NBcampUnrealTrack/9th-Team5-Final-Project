@@ -6,8 +6,8 @@
 #include "ASMassMonsterNavigationProcessor.generated.h"
 
 /**
- * Chase/ReturnHome 상태가 지정한 목적지를 Mass NavMesh 경로로 변환한다.
- * 행동 전환과 타깃 선택은 담당하지 않으며, 동기 경로 탐색 수만 프레임 단위로 제한한다.
+ * 가까운 일반 추격에는 Flow를 적용하고, 그 외 Chase/ReturnHome 목적지는 Mass NavMesh 경로로 변환한다.
+ * 동기 NavMesh 경로 탐색 수는 프레임 단위로 제한한다.
  */
 UCLASS(Config = Game, DefaultConfig)
 class APOCALYPSESURVIVAL_API UASMassMonsterNavigationProcessor : public UMassProcessor
@@ -16,6 +16,9 @@ class APOCALYPSESURVIVAL_API UASMassMonsterNavigationProcessor : public UMassPro
 
 public:
 	UASMassMonsterNavigationProcessor();
+	int32 GetPathRequestBudget() const { return FMath::Max(1, MaxPathRequestsPerFrame); }
+	float GetCorridorWidth() const { return CorridorWidth; }
+	float GetOffsetFromBoundaries() const { return OffsetFromBoundaries; }
 
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;

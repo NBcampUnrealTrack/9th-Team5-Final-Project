@@ -259,7 +259,7 @@ void AASLobbyGameMode::FinishCharacterSelection(AController* ExcludedPlayer)
 	const auto* Definition = GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()->GetLoadingDefinition();
 	const FString DestinationMap = Definition ? Definition->DefaultGameMap.ToSoftObjectPath().GetLongPackageName() : FString();
 	UE_LOG(LogTemp, Log, TEXT("[Lobby] Starting game: %s"), *DestinationMap);
-	if (!GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()->TravelThroughLoadingLevel(DestinationMap))
+	if (!GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>()->TravelToMatchThroughLoadingLevel(DestinationMap))
 	{
 		UE_LOG(LogTemp, Error, TEXT("[CharacterSelect] Game map travel request failed."));
 		AbortCharacterSelection(FText::FromString(TEXT("게임 맵으로 이동하지 못했습니다. 맵 설정을 확인한 후 다시 방을 생성해 주세요.")));

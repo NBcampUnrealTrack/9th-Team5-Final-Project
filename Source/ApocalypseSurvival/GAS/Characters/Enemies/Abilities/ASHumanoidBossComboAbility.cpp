@@ -36,6 +36,7 @@ namespace ASHumanoidBossTags
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Dodge1H, "Ability.Monster.Attack.HumanoidBoss.Dodge1H");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(GuardReduction, "Data.HumanoidBoss.GuardReduction");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(GuardSpeed, "Data.HumanoidBoss.GuardSpeed");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(DamageReductionBuff, "Buff.Defense.DamageReduction");
 	FGameplayTag GetSpecialPatternTag(FName Name)
 	{
 		return FGameplayTag::RequestGameplayTag(FName(*(TEXT("Ability.Monster.Attack.HumanoidBoss.") + Name.ToString())), false);
@@ -507,6 +508,10 @@ void UASHumanoidBossComboAbility::StartGuard()
 	auto* ASC = GetAbilitySystemComponentFromActorInfo();
 	auto Spec = MakeOutgoingGameplayEffectSpec(UASHumanoidBossGuardEffect::StaticClass());
 	Spec.Data->SetSetByCallerMagnitude(ASHumanoidBossTags::GuardReduction, Config.GuardReduction);
+	if (Config.GuardReduction > 0.0f)
+	{
+		Spec.Data->DynamicGrantedTags.AddTag(ASHumanoidBossTags::DamageReductionBuff);
+	}
 	GuardEffect = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
 	DamageDelegate = ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::OnGuardDamage);
 	SetGuardSpeed(false);

@@ -47,7 +47,7 @@ namespace
 		}
 	}
 
-	TArray<FSoftObjectPath> Expand(const TArray<FSoftObjectPath>& Input)
+	TArray<FSoftObjectPath> Expand(const TArray<FSoftObjectPath>& Input, bool bIncludeItemVisuals = false)
 	{
 		TArray<FSoftObjectPath> Paths;
 		TSet<const UObject*> Visited;
@@ -57,7 +57,7 @@ namespace
 			Paths.AddUnique(Path);
 			UObject* Loaded = Path.ResolveObject();
 			if (UClass* Class = Cast<UClass>(Loaded)) Loaded = Class->GetDefaultObject();
-			if (IsItemData(Loaded)) GatherDependencies(*Loaded, Paths, Visited, false);
+			if (IsItemData(Loaded)) GatherDependencies(*Loaded, Paths, Visited, bIncludeItemVisuals);
 		}
 		Paths.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
 		return Paths;
@@ -66,6 +66,13 @@ namespace
 	{
 		return !Paths.ContainsByPredicate([](const FSoftObjectPath& Path) { return !IsValid(Path.ResolveObject()); });
 	}
+}
+
+const FSoftObjectPath& ASItemAssetLoading::GetGrenadeDefinitionPath()
+{
+	static const FSoftObjectPath Path(
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Grenade.PDA_Item_Grenade"));
+	return Path;
 }
 
 TArray<FSoftObjectPath> ASItemAssetLoading::Gather(const UASItemDefinition& Definition, const bool bIncludeVisuals)
@@ -99,40 +106,40 @@ TArray<FSoftObjectPath> ASItemAssetLoading::GatherObject(const UObject& Object)
 	return Expand(Paths);
 }
 
-bool ASItemAssetLoading::AreLoaded(const TArray<FSoftObjectPath>& Paths)
+bool ASItemAssetLoading::AreLoaded(const TArray<FSoftObjectPath>& Paths, bool bIncludeItemVisuals)
 {
-	return AllResolved(Expand(Paths));
+	return AllResolved(Expand(Paths, bIncludeItemVisuals));
 }
 
-bool FASItemAssetRequest::Request(const FSoftObjectPath& Path, FStreamableDelegate OnComplete)
+bool FASItemAssetRequest::Request(const FSoftObjectPath& Path, FStreamableDelegate OnComplete, bool bIncludeItemVisuals)
 {
-	return Request(Path.IsNull() ? TArray<FSoftObjectPath>() : TArray<FSoftObjectPath>{Path}, MoveTemp(OnComplete));
+	return Request(Path.IsNull() ? TArray<FSoftObjectPath>() : TArray<FSoftObjectPath>{Path}, MoveTemp(OnComplete), bIncludeItemVisuals);
 }
 
-bool FASItemAssetRequest::Request(const TArray<FSoftObjectPath>& Paths, FStreamableDelegate OnComplete)
+bool FASItemAssetRequest::Request(const TArray<FSoftObjectPath>& Paths, FStreamableDelegate OnComplete, bool bIncludeItemVisuals)
 {
-	const TArray<FSoftObjectPath> UniquePaths = Expand(Paths);
-	if (UniquePaths == RequestedPaths && Handle.IsValid()
-		&& (!Handle->HasLoadCompleted() || ASItemAssetLoading::AreLoaded(UniquePaths))) return true;
+	const TArray<FSoftObjectPath> UniquePaths = Expand(Paths, bIncludeItemVisuals);
+	if (UniquePaths == RequestedPaths && bIncludeItemVisuals == bRequestedItemVisuals && Handle.IsValid()
+		&& (!Handle->HasLoadCompleted() || AllResolved(UniquePaths))) return true;
 	FinishLoadingScreenTask(true);
-	return RequestStage(UniquePaths, MoveTemp(OnComplete));
+	return RequestStage(UniquePaths, MoveTemp(OnComplete), bIncludeItemVisuals);
 }
 
-bool FASItemAssetRequest::RequestStage(const TArray<FSoftObjectPath>& UniquePaths, FStreamableDelegate OnComplete)
+bool FASItemAssetRequest::RequestStage(const TArray<FSoftObjectPath>& UniquePaths, FStreamableDelegate OnComplete, bool bIncludeItemVisuals)
 {
 	// Start the replacement before releasing old references shared by both requests.
 	TSharedPtr<FStreamableHandle> NextHandle;
 	if (!UniquePaths.IsEmpty())
 	{
 		NextHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(UniquePaths,
-			FStreamableDelegate::CreateLambda([this, PathsToCheck = UniquePaths, Completion = MoveTemp(OnComplete)]() mutable
+			FStreamableDelegate::CreateLambda([this, PathsToCheck = UniquePaths, Completion = MoveTemp(OnComplete), bIncludeItemVisuals]() mutable
 			{
 				// A newly loaded profile/ability may introduce another layer of soft references.
-				const TArray<FSoftObjectPath> Expanded = Expand(PathsToCheck);
+				const TArray<FSoftObjectPath> Expanded = Expand(PathsToCheck, bIncludeItemVisuals);
 				if (AllResolved(PathsToCheck) && Expanded != PathsToCheck)
 				{
 					FStreamableDelegate FailureCompletion = Completion;
-					if (!RequestStage(Expanded, MoveTemp(Completion)))
+					if (!RequestStage(Expanded, MoveTemp(Completion), bIncludeItemVisuals))
 					{
 						FinishLoadingScreenTask(false);
 						FailureCompletion.ExecuteIfBound();
@@ -141,13 +148,14 @@ bool FASItemAssetRequest::RequestStage(const TArray<FSoftObjectPath>& UniquePath
 				}
 				for (const FSoftObjectPath& Path : PathsToCheck)
 					if (!IsValid(Path.ResolveObject())) UE_LOG(LogTemp, Warning, TEXT("[ItemAssets] Could not load %s."), *Path.ToString());
-				FinishLoadingScreenTask(ASItemAssetLoading::AreLoaded(PathsToCheck));
+				FinishLoadingScreenTask(AllResolved(Expanded));
 				Completion.ExecuteIfBound();
 			}), FStreamableManager::DefaultAsyncLoadPriority, false, true);
 	}
 	if (Handle) Handle->CancelHandle();
 	Handle.Reset();
 	RequestedPaths = UniquePaths;
+	bRequestedItemVisuals = bIncludeItemVisuals;
 	Handle = MoveTemp(NextHandle);
 	if (Handle) Handle->StartStalledHandle();
 	return Handle.IsValid();
@@ -160,7 +168,7 @@ void FASItemAssetRequest::TrackLoadingScreen(UObject* Owner, const FText& Label)
 	UWorld* World = IsValid(Owner) ? Owner->GetWorld() : nullptr;
 	UGameInstance* Instance = World ? World->GetGameInstance() : nullptr;
 	if (!Instance || World->GetNetMode() == NM_DedicatedServer || RequestedPaths.IsEmpty()
-		|| ASItemAssetLoading::AreLoaded(RequestedPaths)) return;
+		|| ASItemAssetLoading::AreLoaded(RequestedPaths, bRequestedItemVisuals)) return;
 	UASLoadingFlowSubsystem* Flow = Instance->GetSubsystem<UASLoadingFlowSubsystem>();
 	if (!Flow || !Flow->IsLoading()) return;
 	ScreenFlow = Flow;

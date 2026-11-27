@@ -5,6 +5,7 @@
 #include "MassCommonFragments.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
+#include "Mass/Monster/Crowd/ASMassCrowdFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
@@ -167,6 +168,7 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	BuildContext.AddFragment<FASMassMonsterModifierFragment>();
 	BuildContext.AddFragment<FASMassMonsterRuntimeStatsFragment>();
 	BuildContext.AddFragment<FASMassMonsterNavigationFragment>();
+	BuildContext.AddFragment<FASMassMonsterCrowdFragment>();
 	// 로컬 전장의 안개 표현 상태이며 Mass Replication 대상에 포함하지 않는다.
 	BuildContext.AddFragment<FASMassMonsterFogVisibilityFragment>();
 	BuildContext.AddFragment<FASMassElementStatusFragment>();

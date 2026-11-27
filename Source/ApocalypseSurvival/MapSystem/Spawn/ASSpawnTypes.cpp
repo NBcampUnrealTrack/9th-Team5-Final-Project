@@ -3,6 +3,8 @@
 #include "MapSystem/Spawn/ASSpawnPointTypes.h"
 #include "Math/RandomStream.h"
 
+#include <cmath>
+
 TArray<ASSpawnRules::FASZoneChestPlacement> ASSpawnRules::PlanZoneChests(TConstArrayView<FASZoneChestRow> Rows,
 	TConstArrayView<FASZoneChestPointEntry> Points, int32 Danger, FRandomStream& Random)
 {
@@ -168,18 +170,22 @@ TArray<int32> ASSpawnRules::AllocateWholeUnits(TConstArrayView<double> Accumulat
 double ASSpawnRules::EstimateCampRespawnTime(double SpawnAt, double Now, bool bDay, double PhaseEnd,
 	double DayDuration, double NightDuration)
 {
-	double Start = Now;
-	double End = FMath::Max(PhaseEnd, Now);
-	// 낮/밤을 몇 번 넘기는 재등장 대기만 다루므로 단계 수를 제한한다.
-	for (int32 Step = 0; Step < 8; ++Step)
+	const double End = FMath::Max(PhaseEnd, Now);
+	if (bDay && SpawnAt <= End)
 	{
-		if (bDay && SpawnAt <= End)
-		{
-			return FMath::Max(SpawnAt, Start);
-		}
-		Start = End;
-		bDay = !bDay;
-		End = Start + FMath::Max(0.0, bDay ? DayDuration : NightDuration);
+		return FMath::Max(SpawnAt, Now);
 	}
-	return FMath::Max(SpawnAt, Start);
+
+	DayDuration = FMath::Max(0.0, DayDuration);
+	NightDuration = FMath::Max(0.0, NightDuration);
+	const double NextDayStart = End + (bDay ? NightDuration : 0.0);
+	const double CycleDuration = DayDuration + NightDuration;
+	if (CycleDuration <= 0.0 || SpawnAt <= NextDayStart)
+	{
+		return FMath::Max(SpawnAt, NextDayStart);
+	}
+
+	// 다음 낮부터 완전한 낮·밤 주기를 건너뛰고 남은 시간이 밤이면 다음 낮까지 기다린다.
+	const double CycleOffset = std::fmod(SpawnAt - NextDayStart, CycleDuration);
+	return CycleOffset <= DayDuration ? SpawnAt : SpawnAt + (CycleDuration - CycleOffset);
 }

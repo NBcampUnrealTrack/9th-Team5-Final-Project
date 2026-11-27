@@ -315,6 +315,7 @@ void AASGrenadeActor::MulticastExplosion_Implementation(const FVector_NetQuantiz
 	if (GetNetMode() == NM_DedicatedServer) return;
 	const float ReferenceRadius = FMath::IsFinite(ExplosionEffectReferenceRadius)
 		? FMath::Max(ExplosionEffectReferenceRadius, 1.0f) : 100.0f;
+	const float EffectHeight = FMath::IsFinite(ExplosionEffectHeightOffset) ? ExplosionEffectHeightOffset : 0.0f;
 	TArray<FSoftObjectPath> FeedbackPaths;
 	for (const auto& Path : { ExplosionEffect.ToSoftObjectPath(), ExplosionSound.ToSoftObjectPath(), SoundAttenuation.ToSoftObjectPath() })
 		if (!Path.IsNull()) FeedbackPaths.AddUnique(Path);
@@ -322,11 +323,13 @@ void AASGrenadeActor::MulticastExplosion_Implementation(const FVector_NetQuantiz
 	// Keep this request independent of the actor; never delay authoritative damage/fuse timing.
 	FStreamableDelegate Feedback = FStreamableDelegate::CreateLambda(
 		[World = TWeakObjectPtr<UWorld>(GetWorld()), Effect = ExplosionEffect, Sound = ExplosionSound,
-		 Attenuation = SoundAttenuation, Position = FVector(Location), Scale = ExplosionRadius / ReferenceRadius]()
+		 Attenuation = SoundAttenuation, Position = FVector(Location), EffectHeight, Scale = ExplosionRadius / ReferenceRadius]()
 		{
 			UWorld* CurrentWorld = World.Get();
 			if (!CurrentWorld || CurrentWorld->bIsTearingDown) return;
-			if (Effect.Get()) UNiagaraFunctionLibrary::SpawnSystemAtLocation(CurrentWorld, Effect.Get(), Position, FRotator::ZeroRotator, FVector(Scale));
+			if (UNiagaraSystem* Visual = Effect.Get())
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(CurrentWorld, Visual, Position + FVector(0.0, 0.0, EffectHeight),
+					FRotator::ZeroRotator, FVector(Scale));
 			if (Sound.Get())
 			{
 				if (UGameInstance* GameInstance = CurrentWorld->GetGameInstance())

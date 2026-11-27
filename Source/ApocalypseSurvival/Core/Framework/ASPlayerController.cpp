@@ -10,9 +10,12 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Core/Cheats/ASCheatManager.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASElementTags.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
+#include "Core/Framework/ASClickMoveGoal.h"
+#include "Core/Framework/ASClickMovePathFollowingComponent.h"
 #include "Core/Framework/ASBossEncounter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Input/ASInputConfig.h"
@@ -27,6 +30,7 @@
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
@@ -49,7 +53,6 @@
 #include "InputMappingContext.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
-#include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Components/DecalComponent.h"
@@ -102,7 +105,7 @@ void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 
 AASPlayerController::AASPlayerController()
 {
-	PathFollowingComponent = CreateDefaultSubobject<UPathFollowingComponent>(TEXT("PathFollowingComponent"));
+	PathFollowingComponent = CreateDefaultSubobject<UASClickMovePathFollowingComponent>(TEXT("PathFollowingComponent"));
 	ItemInteractionComponent = CreateDefaultSubobject<UASItemInteractionComponent>(TEXT("ItemInteractionComponent"));
 	InventoryComponent = CreateDefaultSubobject<UASInventoryComponent>(TEXT("InventoryComponent"));
 	CraftingComponent = CreateDefaultSubobject<UASCraftingComponent>(TEXT("CraftingComponent"));
@@ -185,6 +188,8 @@ void AASPlayerController::PostInitializeComponents()
 
 void AASPlayerController::HandlePossessedPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
 {
+	OnMoveCompleted();
+	PathFollowingComponent->AbortClickMove();
 	ItemInteractionComponent->CloseInventory();
 	CraftingComponent->CloseCrafting();
 	AttackMoveComponent->CancelAttackMove();
@@ -356,6 +361,11 @@ FKey AASPlayerController::GetAbilityInputKey(FGameplayTag InputTag) const
 bool AASPlayerController::IsInventoryToggleKey(FKey Key) const
 {
 	return GetMappedActionKeys(ToggleInventoryAction).Contains(Key);
+}
+
+bool AASPlayerController::IsMoveInputKeyMapped(FKey Key) const
+{
+	return GetMappedActionKeys(MoveAction).Contains(Key);
 }
 
 bool AASPlayerController::IsCraftingToggleKey(FKey Key) const
@@ -808,6 +818,8 @@ void AASPlayerController::ReceivedPlayer()
 #if !UE_BUILD_SHIPPING
 	// 클라이언트에도 콘솔 명령 진입점을 만든다. 실제 상태 변경은 서버 RPC가 맡는다.
 	EnableCheats();
+#else
+	ASDeveloperAccess::InitializeShippingCheats(*this);
 #endif
 
 	// 커서가 보이는 채로 플레이하고, 커서는 창 밖으로 나가면 안 된다.
@@ -821,7 +833,7 @@ void AASPlayerController::ReceivedPlayer()
 
 void AASPlayerController::ServerDebugGod_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	if (AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn()))
 	{
 		PlayerCharacter->ToggleDebugInvulnerability();
@@ -830,12 +842,11 @@ void AASPlayerController::ServerDebugGod_Implementation()
 	{
 		ClientMessage(TEXT("[DebugGod] No player character is possessed."));
 	}
-#endif
 }
 
 void AASPlayerController::ServerDebugNoDamage_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
 	if (!PlayerCharacter || !PlayerCharacter->GetAbilitySystemComponent())
 	{
@@ -847,62 +858,49 @@ void AASPlayerController::ServerDebugNoDamage_Implementation()
 	const FString Message = bEnabled ? TEXT("[DebugNoDamage] ON") : TEXT("[DebugNoDamage] OFF");
 	UE_LOG(LogTemp, Log, TEXT("%s: %s"), *GetNameSafe(PlayerCharacter), *Message);
 	ClientMessage(Message);
-#endif
 }
 
 void AASPlayerController::ServerDebugBossPattern_Implementation(FName Pattern, FName BossActorName)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::HandleBossPatternCommand(this, Pattern, BossActorName);
-#endif
 }
 
 void AASPlayerController::ServerDebugSkipPhase_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
 		GameMode->DebugSkipPhase();
 	}
-#endif
 }
 
 void AASPlayerController::ServerDebugKillBoss_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
 		GameMode->DebugKillBoss();
 	}
-#endif
 }
 
 void AASPlayerController::ServerDebugDayNightTimer_Implementation(FName Mode)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::HandleDayNightTimerCommand(this, Mode);
-#endif
 }
 
 void AASPlayerController::ServerDebugGiveWeapon_Implementation(FName WeaponName)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::GiveWeaponToPlayer(this, WeaponName);
-#endif
 }
 
 void AASPlayerController::ServerDebugGiveItem_Implementation(FName ItemName, int32 Quantity)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::GiveItemToPlayer(this, ItemName, Quantity);
-#endif
 }
 
 void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName RelicId, int32 Value)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::HandleRelicCommand(this, Action, RelicId, Value);
-#endif
 }
 
 void AASPlayerController::PlayerTick(const float DeltaTime)
@@ -1019,6 +1017,11 @@ AASPlayerCameraManager* AASPlayerController::GetASPlayerCameraManager() const
 
 namespace ASPlayerControllerPrivate
 {
+	// 이동 키를 누르고 있을 때, 커서가 마지막 명령 지점에서 이만큼(cm) 이상 움직여야 새 목적지로 바꾼다.
+	constexpr float HeldRetargetDistance = 30.0f;
+	// 목적지가 발에서 이만큼(cm) 안이면 걸어갈 필요 없이 그쪽을 보기만 한다.
+	constexpr float AlreadyThereDistance = 10.0f;
+
 	// 커서 광선 하나가 지나칠 수 있는 부품 수. 건물 하나가 벽, 창, 지붕 부품 여러 개라서 넉넉히 둔다.
 	constexpr int32 MaxCursorHits = 64;
 	// 가로와 세로가 모두 이만큼(반 크기, cm)을 넘는 충돌체는 땅으로 본다(지면 충돌 판, 랜드스케이프 조각).
@@ -1033,47 +1036,47 @@ namespace ASPlayerControllerPrivate
 		const FVector Extent = Component->Bounds.BoxExtent;
 		return Extent.X >= GroundMinHalfSize && Extent.Y >= GroundMinHalfSize;
 	}
+}
 
-	/**
-	 * 커서 광선에 걸리는 것을 가까운 것부터 차례로 Visit 에 넘긴다. Visit 가 true 를 돌려주면 거기서 멈춘다.
-	 * 쿼터뷰에서는 건물이 땅을 가리는 일이 흔하다. 그래서 커서 판정은 처음 맞은 것 하나만 보지 않고,
-	 * 광선이 지나는 것을 땅에 닿을 때까지 차례로 본다(건물이 잘려 보이든 아니든 결과가 같다).
-	 * 땅에 닿으면 더 깊이 가지 않는다. 땅 밑에 묻힌 바위나 건물 밑동이 잡히는 것을 막는다.
-	 * @return Visit 가 멈췄으면 true
-	 */
-	bool ForEachCursorHit(const APlayerController& Controller, const ECollisionChannel Channel,
-		TFunctionRef<bool(const FHitResult&)> Visit)
+/**
+ * 커서 광선에 걸리는 것을 가까운 것부터 차례로 Visit 에 넘긴다.
+ * Visit 가 true 를 돌려주거나 가릴 수 없는 땅에 닿으면 탐색을 멈춘다.
+ */
+bool AASPlayerController::ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit,
+	TOptional<double> GroundMoveFloorMaxZ) const
+{
+	const UWorld* World = GetWorld();
+	FVector Origin;
+	FVector Direction;
+	if (!World || !DeprojectMousePositionToWorld(Origin, Direction))
 	{
-		const UWorld* World = Controller.GetWorld();
-		FVector Origin;
-		FVector Direction;
-		if (!World || !Controller.DeprojectMousePositionToWorld(Origin, Direction))
+		return false;
+	}
+
+	const FVector End = Origin + Direction * HitResultTraceDistance;
+	FCollisionQueryParams Params(FName(TEXT("ASCursorTrace")), true);
+	for (int32 Index = 0; Index < ASPlayerControllerPrivate::MaxCursorHits; ++Index)
+	{
+		FHitResult Hit;
+		if (!World->LineTraceSingleByChannel(Hit, Origin, End, CursorTraceChannel, Params))
 		{
 			return false;
 		}
-
-		const FVector End = Origin + Direction * Controller.HitResultTraceDistance;
-		FCollisionQueryParams Params(FName(TEXT("ASCursorTrace")), true);
-		for (int32 Index = 0; Index < MaxCursorHits; ++Index)
+		if (Visit(Hit))
 		{
-			FHitResult Hit;
-			if (!World->LineTraceSingleByChannel(Hit, Origin, End, Channel, Params))
-			{
-				return false;
-			}
-			if (Visit(Hit))
-			{
-				return true;
-			}
-			const UPrimitiveComponent* HitComponent = Hit.GetComponent();
-			if (!HitComponent || IsGroundSized(HitComponent))
-			{
-				return false;
-			}
-			Params.AddIgnoredComponent(HitComponent);
+			return true;
 		}
-		return false;
+		const UPrimitiveComponent* HitComponent = Hit.GetComponent();
+		// A large roof can occlude ground. Ground movement has already tested the hit for a walkable surface.
+		const bool bStopAtLargeHit = !GroundMoveFloorMaxZ.IsSet()
+			|| (Hit.ImpactNormal.Z > 0.5 && Hit.ImpactPoint.Z <= GroundMoveFloorMaxZ.GetValue());
+		if (!HitComponent || (bStopAtLargeHit && ASPlayerControllerPrivate::IsGroundSized(HitComponent)))
+		{
+			return false;
+		}
+		Params.AddIgnoredComponent(HitComponent);
 	}
+	return false;
 }
 
 bool AASPlayerController::GetCursorWorldLocation(FVector& OutLocation) const
@@ -1081,7 +1084,7 @@ bool AASPlayerController::GetCursorWorldLocation(FVector& OutLocation) const
 	// 커서가 놓인 자리의 땅. 광선이 지나는 건물, 지붕, 소품은 모두 지나치고 가장 안쪽에 닿은 곳을 쓴다.
 	// 그래서 조준점과 스킬 표시가 화면의 커서 바로 아래 땅에 놓인다(건물 벽을 찍어도 벽 높이만큼 밀리지 않는다).
 	bool bHit = false;
-	ASPlayerControllerPrivate::ForEachCursorHit(*this, CursorTraceChannel, [&](const FHitResult& Hit)
+	ForEachCursorHit([&](const FHitResult& Hit)
 	{
 		OutLocation = Hit.Location;
 		bHit = true;
@@ -1090,48 +1093,99 @@ bool AASPlayerController::GetCursorWorldLocation(FVector& OutLocation) const
 	return bHit;
 }
 
-bool AASPlayerController::GetCursorMoveLocation(FVector& OutLocation) const
+/**
+ * 커서 위치로 클릭 이동한다. (롤·스타크래프트 방식)
+ *
+ *  - 목적지는 ASClickMove::ResolveGoal 이 정한다: 클릭 지점, 걸을 수 없으면 가장 가까운 걸을 수 있는 곳,
+ *    길이 없으면 갈 수 있는 곳 중 클릭에 가장 가까운 곳.
+ *  - 이동과 몬스터 회피는 UASClickMovePathFollowingComponent 가 한다.
+ *  - 캐릭터 가까이(MinMoveDistance)를 찍으면 걷지 않고 그쪽으로 몸만 돌린다.
+ *  - 누르고 있으면 HeldMoveInterval 마다 커서를 다시 보고, 커서가 충분히 움직였을 때만 목적지를 바꾼다.
+ *  - 갈 곳을 찾지 못한 클릭은 무시한다(진행 중인 이동은 그대로).
+ */
+void AASPlayerController::MoveTowardCursor(bool bInitialClick)
 {
-	const UWorld* World = GetWorld();
-	const APawn* ControlledPawn = GetPawn();
-	if (!World || !ControlledPawn)
+	using namespace ASPlayerControllerPrivate;
+	UWorld* World = GetWorld();
+	ACharacter* ControlledCharacter = GetCharacter();
+	if (!World || !IsLocalController() || !IsValid(ControlledCharacter) || bBossIntroInputBlocked || IsResultPhase()
+	|| IsPawnCombatControlBlocked() || IsMoveLockedByAttack())
 	{
-		return false;
+		return;
+	}
+	UCharacterMovementComponent* Movement = ControlledCharacter->GetCharacterMovement();
+	if (!Movement)
+	{
+		return;
 	}
 
-	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const ANavigationData* NavData = NavSys
-		? NavSys->GetNavDataForProps(ControlledPawn->GetNavAgentPropertiesRef(), ControlledPawn->GetNavAgentLocation())
-		: nullptr;
-	const FVector PawnNavLocation = ControlledPawn->GetNavAgentLocation();
-
-	// 맞은 곳 바로 곁에 내비메시가 있고, 지금 서 있는 곳에서 걸어서 닿을 수 있는가.
-	// 벽 아랫부분(1 m 이하)을 찍으면 그 벽 앞 땅으로 치고, 그보다 높은 곳은 가리는 물체로 본다.
-	const FVector WalkableExtent(50.0, 50.0, 100.0);
-	auto IsWalkableSpot = [&](const FVector& Point)
+	const double Now = World->GetTimeSeconds();
+	if (!bInitialClick && Now < NextGroundMoveUpdateTime)
 	{
-		FNavLocation NavLocation;
-		if (!NavSys->ProjectPointToNavigation(Point, NavLocation, WalkableExtent, NavData))
+		return;
+	}
+	NextGroundMoveUpdateTime = Now + HeldMoveInterval;
+
+	// 커서 아래 땅. 건물·지붕은 지나치고 바닥을 찾는다. 바닥이 없으면(맵 밖) 캐릭터 높이 평면을 쓴다.
+	FVector Cursor;
+	if (!GetCursorWorldLocation(Cursor) && !GetCursorPlaneLocation(Cursor))
+	{
+		return;
+	}
+
+	// 누르고 있는 중이면, 커서가 거의 그대로일 때 진행 중인 명령을 유지한다.
+	if (!bInitialClick && LastClickMoveCursor.IsSet()
+		&& FVector::DistSquared2D(Cursor, LastClickMoveCursor.GetValue()) < FMath::Square(HeldRetargetDistance))
+	{
+		return;
+	}
+	LastClickMoveCursor = Cursor;
+
+	const FVector Feet = ControlledCharacter->GetNavAgentLocation();
+	const auto TurnToward = [&](const FVector& Point)
+	{
+		AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(ControlledCharacter);
+		const FVector Direction = (Point - Feet).GetSafeNormal2D();
+		if (!PlayerCharacter || Direction.IsNearlyZero() || !Movement->IsMovingOnGround())
 		{
-			return false;
+			return;
 		}
-		const FPathFindingQuery Query(this, *NavData, PawnNavLocation, NavLocation.Location);
-		return NavSys->TestPathSync(Query, EPathFindingMode::Regular);
+		// 경로만 멈춘다(우리 StopMovement 는 홀드까지 멈추므로 부모 것을 부른다).
+		Super::StopMovement();
+		const float TargetYaw = Direction.Rotation().Yaw;
+		PlayerCharacter->TurnToYaw(TargetYaw);
+		if (!HasAuthority())
+		{
+			PlayerCharacter->ServerTurnToYaw(TargetYaw);
+		}
 	};
 
-	// 광선을 따라가며 걸을 수 없는 것(건물 벽, 지붕, 소품)은 지나친다.
-	// 높은 건물이 땅을 가리고 있어도, 그 건물을 찍으면 뒤에 가려진 땅을 찍은 것으로 친다.
-	bool bHitAnything = false;
-	const bool bFoundWalkable = ASPlayerControllerPrivate::ForEachCursorHit(*this, CursorTraceChannel, [&](const FHitResult& Hit)
+	// 캐릭터 바로 옆 클릭: 걷지 않고 몸만 돌린다.
+	if (FVector::DistSquared2D(Cursor, Feet) < FMath::Square(MinMoveDistance))
 	{
-		OutLocation = Hit.Location;
-		bHitAnything = true;
-		return !NavData || IsWalkableSpot(Hit.Location);
-	});
+		TurnToward(Cursor);
+		return;
+	}
 
-	// 걸을 수 있는 곳에 닿지 못했으면 마지막으로 닿은 곳(땅)을 돌려준다. RequestMoveTo 가 거기서 가장 가까운
-	// 걸을 수 있는 지점으로 보낸다. 아무것도 못 맞혔으면 캐릭터 높이의 평면을 쓴다.
-	return bFoundWalkable || bHitAnything || GetCursorPlaneLocation(OutLocation);
+	ASClickMove::FGoal Goal;
+	if (!PathFollowingComponent->IsPathFollowingAllowed()
+		|| !ASClickMove::ResolveGoal(*ControlledCharacter, *this, Cursor, Goal))
+	{
+		return;
+	}
+
+	// 벽 바로 앞에서 벽을 찍은 경우처럼 갈 곳이 이미 발밑이면, 그쪽을 보기만 한다.
+	if (FVector::DistSquared2D(Goal.Location, Feet) < FMath::Square(AlreadyThereDistance))
+	{
+		TurnToward(Cursor);
+		return;
+	}
+
+	if (PathFollowingComponent->RequestClickMove(Goal).IsValid() && bInitialClick && IsValid(MoveCursorFX))
+	{
+		// 표시는 실제로 가는 곳에 띄운다(벽을 찍었으면 벽 앞).
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, Goal.Location);
+	}
 }
 
 bool AASPlayerController::GetCursorPlaneLocation(FVector& OutLocation) const
@@ -1169,10 +1223,10 @@ namespace ASPlayerControllerPrivate
 	constexpr float NavSearchCellHalfSize = 400.0f;
 	constexpr int32 NavSearchMaxRings = 8;
 
-	bool FindNearestNavLocation(const UNavigationSystemV1& NavSys, const FVector& Point, const FVector& NearExtent,
-		FNavLocation& OutLocation)
+	bool FindNearestNavLocation(const UNavigationSystemV1& NavSys, const ANavigationData& NavData,
+		const FVector& Point, const FVector& NearExtent, FNavLocation& OutLocation)
 	{
-		if (NavSys.ProjectPointToNavigation(Point, OutLocation, NearExtent))
+		if (NavSys.ProjectPointToNavigation(Point, OutLocation, NearExtent, &NavData))
 		{
 			return true;
 		}
@@ -1182,7 +1236,7 @@ namespace ASPlayerControllerPrivate
 		bool bFound = false;
 		for (const float Radius : WideNavSearchRadii)
 		{
-			if (NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(Radius, Radius, WideNavSearchHalfHeight)))
+			if (NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(Radius, Radius, WideNavSearchHalfHeight), &NavData))
 			{
 				BestDistSq = FVector::DistSquared2D(OutLocation.Location, Point);
 				bFound = true;
@@ -1219,7 +1273,7 @@ namespace ASPlayerControllerPrivate
 					}
 					FNavLocation Candidate;
 					const FVector CellCenter(Point.X + X * CellSize, Point.Y + Y * CellSize, Point.Z);
-					if (!NavSys.ProjectPointToNavigation(CellCenter, Candidate, CellExtent))
+					if (!NavSys.ProjectPointToNavigation(CellCenter, Candidate, CellExtent, &NavData))
 					{
 						continue;
 					}
@@ -1244,7 +1298,7 @@ namespace ASPlayerControllerPrivate
 				FMath::Clamp(Point.Y, CellCenter.Y - NavSearchCellHalfSize, CellCenter.Y + NavSearchCellHalfSize),
 				Point.Z);
 			FNavLocation Candidate;
-			if (NavSys.ProjectPointToNavigation(Toward, Candidate, CellExtent)
+			if (NavSys.ProjectPointToNavigation(Toward, Candidate, CellExtent, &NavData)
 				&& FVector::DistSquared2D(Candidate.Location, Point) < BestDistSq)
 			{
 				OutLocation = Candidate;
@@ -1268,35 +1322,29 @@ void AASPlayerController::RequestMoveTo(const FVector& Destination)
 		return;
 	}
 
-	// 벽이나 이동할 수 없는 곳을 클릭해도 무시하지 않고,
-	// 갈 수 있는 가장 가까운 지점까지 가게 한다.
+	// SimpleMoveToLocation이 경로를 찾는 것과 같은 내비 데이터에서 목적지를 투영한다.
+	const ANavigationData* NavData = NavSys->GetNavDataForProps(GetNavAgentPropertiesRef(), GetNavAgentLocation());
 	FNavLocation NavLocation;
-	if (!ASPlayerControllerPrivate::FindNearestNavLocation(*NavSys, Destination, NavProjectExtent, NavLocation))
+	if (!NavData
+		|| !ASPlayerControllerPrivate::FindNearestNavLocation(*NavSys, *NavData, Destination, NavProjectExtent, NavLocation))
 	{
-		return;
-	}
-	
-	// 발밑 근처를 찍으면 걷지 않고 그쪽으로 몸만 돌린다.
-	const FVector ToDestination = NavLocation.Location - GetPawn()->GetActorLocation();
-	if (ToDestination.SizeSquared2D() < FMath::Square(MinMoveDistance))
-	{
-		StopMovement();
-		AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
-		if (PlayerCharacter && !ToDestination.GetSafeNormal2D().IsNearlyZero())
-		{
-			const float TargetYaw = ToDestination.Rotation().Yaw;
-			PlayerCharacter->TurnToYaw(TargetYaw);
-			if (!HasAuthority())
-			{
-				PlayerCharacter->ServerTurnToYaw(TargetYaw);
-			}
-		}
-		LastMoveRequestTime = GetWorld()->GetTimeSeconds();
 		return;
 	}
 
 	UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, NavLocation.Location);
-	LastMoveRequestTime = GetWorld()->GetTimeSeconds();
+	NextGroundMoveUpdateTime = GetWorld()->GetTimeSeconds() + HeldMoveInterval;
+}
+
+void AASPlayerController::RequestCursorGroundMove()
+{
+	if (!IsLocalController() || bBossIntroInputBlocked || IsResultPhase() || IsInGameMenuOpen()
+		|| CraftingComponent->IsCraftingOpen() || IsPawnCombatControlBlocked())
+	{
+		return;
+	}
+	AttackMoveComponent->NotifyExternalMoveRequested();
+	ItemInteractionComponent->CancelPendingInteraction();
+	MoveTowardCursor(true);
 }
 
 void AASPlayerController::ServerAcknowledgeBossIntro_Implementation(AASBossEncounter* Encounter)
@@ -1315,6 +1363,7 @@ void AASPlayerController::SetBossIntroInputBlocked(bool bBlocked)
 	if (bBlocked) { CraftingComponent->CloseCrafting(); ItemInteractionComponent->CloseInventory(); }
 	if (bBlocked)
 	{
+		OnMoveCompleted();
 		bFullTickBeforeBossIntro = bShouldPerformFullTickWhenPaused;
 		bTickWhenPausedBeforeBossIntro = PrimaryActorTick.bTickEvenWhenPaused;
 	}
@@ -1343,13 +1392,41 @@ bool AASPlayerController::RequestNpcInteraction(AActor* Npc)
 
 void AASPlayerController::OnMoveStarted()
 {
-	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
-	if (IsInGameMenuOpen()) return;
+	// 우클릭이 무엇으로 처리됐는지(UI, 상호작용, 공격, 이동) 남긴다. -LogCmds="LogASClickMove Verbose" 로 본다.
+	const auto LogInputOutcome = [](const TCHAR* Outcome)
+	{
+		UE_LOG(LogASClickMove, Verbose, TEXT("Move input consumed by: %s"), Outcome);
+	};
+	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()
+		|| ItemInteractionComponent->IsCursorOverInventory())
+	{
+		LogInputOutcome(TEXT("inventory_or_crafting"));
+		return;
+	}
+	if (IsInGameMenuOpen() || bBossIntroInputBlocked || IsResultPhase())
+	{
+		LogInputOutcome(TEXT("menu_intro_or_result"));
+		return;
+	}
+	if (ItemInteractionComponent->IsLootOpen())
+	{
+		LogInputOutcome(TEXT("loot_input"));
+		if (WasInputKeyJustPressed(EKeys::RightMouseButton)) ItemInteractionComponent->HandleWorldRightClick();
+		return;
+	}
+	bMoveInputHeld = true;
+	bGroundMoveHoldStopped = false;
+	LastClickMoveCursor.Reset();
 	bInteractionClickHeld = false;
-	if (IsPawnCombatControlBlocked() || ItemInteractionComponent->IsLootOpen()) return;
+	if (IsPawnCombatControlBlocked())
+	{
+		LogInputOutcome(TEXT("combat_control_blocked"));
+		return;
+	}
 	// 타격 전에는 이동을 받지 않는다(선입력만 버린다). 타격 후에는 공격 모션을 끊고 새 명령을 처리한다(평캔).
 	if (IsMoveLockedByAttack())
 	{
+		LogInputOutcome(TEXT("attack_move_locked"));
 		ClearBufferedPrimaryAttack();
 		return;
 	}
@@ -1368,22 +1445,17 @@ void AASPlayerController::OnMoveStarted()
 	// 이동이든 몬스터 우클릭이든 새 명령이므로 저장된 선입력은 버린다. 몬스터 우클릭은 아래에서 새로 시작한다.
 	ClearBufferedPrimaryAttack();
 	// 상호작용 대상은 광선이 지나는 것 가운데 가장 가까운 것을 고른다. 건물에 가려 있어도 커서 자리에 있으면 잡힌다.
-	if (ASPlayerControllerPrivate::ForEachCursorHit(*this, CursorTraceChannel, [this](const FHitResult& Hit)
+	if (ForEachCursorHit([this](const FHitResult& Hit)
 		{
 			return ItemInteractionComponent->TryInteractWith(Hit.GetActor());
 		}))
 	{
+		LogInputOutcome(TEXT("interaction_selected"));
 		bInteractionClickHeld = true;
 		return;
 	}
 	ItemInteractionComponent->CancelPendingInteraction();
-	FVector Destination;
-	// 커서가 아무것도 맞히지 못하면(맵 바깥) 캐릭터 높이의 평면에서 위치를 잡는다. 그쪽으로 갈 수 있는 데까지 간다.
-	if (!GetCursorWorldLocation(Destination) && !GetCursorPlaneLocation(Destination))
-	{
-		return;
-	}
-	
+
 	// 설정에서 켜져 있을 때만, 몬스터를 우클릭하면 그 몬스터를 1회 공격한다 (사거리 밖이면 다가감). 상호작용이 우선이다.
 	bool bRightClickAttackEnabled = true;
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
@@ -1393,22 +1465,16 @@ void AASPlayerController::OnMoveStarted()
 			bRightClickAttackEnabled = LocalSettings->IsRightClickAttackEnabled();
 		}
 	}
+	FVector AttackDestination;
 	if (bRightClickAttackEnabled && !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())
-		&& AttackMoveComponent->StartTargetAttack(Destination))
+		&& (GetCursorWorldLocation(AttackDestination) || GetCursorPlaneLocation(AttackDestination))
+		&& AttackMoveComponent->StartTargetAttack(AttackDestination))
 	{
+		LogInputOutcome(TEXT("right_click_attack_selected"));
 		return;
 	}
 
-	// 이동 목적지는 따로 잡는다. 광선이 처음 닿는 걸을 수 있는 곳이 목적지다(지붕을 찍으면 그 집의 바닥,
-	// 걸을 수 있는 곳이 없으면 위에서 구한 땅 위치에서 가장 가까운 길).
-	FVector MoveDestination = Destination;
-	GetCursorMoveLocation(MoveDestination);
-	RequestMoveTo(MoveDestination);
-
-	if (IsValid(MoveCursorFX))
-	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, MoveDestination);
-	}
+	MoveTowardCursor(true);
 }
 
 void AASPlayerController::DebugSetRightClickAttack(const bool bEnabled)
@@ -1425,37 +1491,40 @@ void AASPlayerController::DebugSetRightClickAttack(const bool bEnabled)
 
 void AASPlayerController::OnMoveHeld()
 {
+	if (!bMoveInputHeld || bGroundMoveHoldStopped) return;
 	if (CraftingComponent->IsCraftingOpen() || ItemInteractionComponent->IsInventoryOpen()) return;
 	if (IsInGameMenuOpen()) return;
 	if (AttackMoveComponent->HasActiveCommand()) return;
 	if (IsPawnCombatControlBlocked() || bInteractionClickHeld
 		|| ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
 	if (IsMoveLockedByAttack()) return;
-	// 매 프레임 길을 다시 찾는 것은 낭비라서 누르고 있는 동안에는 간격을 둔다.
-	if (GetWorld()->GetTimeSeconds() - LastMoveRequestTime < HeldMoveInterval)
+	// 우클릭을 누르고 있으면 타격이 끝나는 순간 공격을 끊고 이어서 이동한다.
+	if (IsAttackCancelableByMove())
 	{
-		return;
+		CancelPrimaryAttackForMove();
+		// 커서가 그대로여도 이동 명령을 다시 내리도록 직전 커서 기록을 지운다.
+		LastClickMoveCursor.Reset();
 	}
-
-	FVector Destination;
-	if (GetCursorMoveLocation(Destination))
-	{
-		// 우클릭을 누르고 있으면 타격이 끝나는 순간 공격을 끊고 이어서 이동한다.
-		if (IsAttackCancelableByMove())
-		{
-			CancelPrimaryAttackForMove();
-		}
-		RequestMoveTo(Destination);
-	}
+	MoveTowardCursor(false);
 }
 
 void AASPlayerController::OnMoveCompleted()
 {
+	bMoveInputHeld = false;
+	bGroundMoveHoldStopped = false;
+	LastClickMoveCursor.Reset();
 	bInteractionClickHeld = false;
+}
+
+void AASPlayerController::StopMovement()
+{
+	if (bMoveInputHeld && LastClickMoveCursor.IsSet()) bGroundMoveHoldStopped = true;
+	Super::StopMovement();
 }
 
 void AASPlayerController::OnStop()
 {
+	bGroundMoveHoldStopped = bMoveInputHeld;
 	// 경직/넉다운 중 입력 해제 이벤트가 Root Motion 넉백까지 중단하면 안 된다.
 	if (IsPawnCombatControlBlocked())
 	{
