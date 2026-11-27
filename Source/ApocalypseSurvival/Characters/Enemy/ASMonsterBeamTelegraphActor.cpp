@@ -3,6 +3,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
 #include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
+#include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "MapSystem/Vision/ASFogMaterialBinding.h"
@@ -20,6 +21,9 @@ AASMonsterBeamTelegraphActor::AASMonsterBeamTelegraphActor()
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	RootComponent = SceneRoot;
+
+	TelegraphMesh = CreateDefaultSubobject<UASMonsterTelegraphMeshComponent>(TEXT("TelegraphMesh"));
+	TelegraphMesh->SetupAttachment(SceneRoot);
 }
 
 void AASMonsterBeamTelegraphActor::BeginPlay()
@@ -216,13 +220,35 @@ void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
 					ASFogMaterialBinding::Register(*this, *MID);
 				}
 			}
-			LastGroundDecalMaterial = Decal->GetDecalMaterial();
+			Material = Decal->GetDecalMaterial();
+			LastGroundDecalMaterial = Material;
+			TelegraphMID = TelegraphMesh->SetTelegraphMaterial(Material);
+			if (ASFogMaterialBinding::SupportsFog(TelegraphMID))
+			{
+				ASFogMaterialBinding::Register(*this, *TelegraphMID);
+			}
 		}
 
-		// BP의 매 프레임 갱신 후 투영 위치만 보정한다. 폭·색·진행률은 유지한다.
+		// Blueprint가 갱신한 폭과 재질 파라미터를 지면 표시에도 적용한다.
 		const FVector Center = GetActorLocation() + GetActorForwardVector() * (Length * 0.5f);
-		const bool bGrounded = FASMonsterIndicatorGroundProjection::PositionDecal(*this, *Decal, Center);
-		Decal->SetVisibility(bGrounded);
+		FHitResult Ground;
+		const bool bGrounded = FASMonsterIndicatorGroundProjection::PositionDecal(*this, *Decal, Center, Ground);
+		const bool bShowOverlay = bGrounded && TelegraphMID
+			&& (TelegraphMesh->GetVisibleFlag() || TelegraphMesh->IsTelegraphMaterialReady());
+		if (bShowOverlay)
+		{
+			if (UMaterialInstanceDynamic* SourceMID = Cast<UMaterialInstanceDynamic>(Material))
+			{
+				TelegraphMID->CopyInterpParameters(SourceMID);
+			}
+			TelegraphMesh->AlignToGround(*Decal, Ground);
+		}
+		TelegraphMesh->SetVisibility(bShowOverlay);
+		Decal->SetVisibility(bGrounded && !TelegraphMID);
+	}
+	else
+	{
+		TelegraphMesh->SetVisibility(false);
 	}
 }
 
