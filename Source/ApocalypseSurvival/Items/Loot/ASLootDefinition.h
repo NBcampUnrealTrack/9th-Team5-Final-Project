@@ -99,6 +99,13 @@ struct APOCALYPSESURVIVAL_API FASLootChestPresetRow : public FTableRowBase
 	bool bAllowRepeatedItems = true;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot")
 	bool bMergeIdenticalItems = true;
+	/** Chance (0-1) that a chest from this preset also contains one relic item (ItemType = Relic). 0 disables relics. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Relic", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RelicChance = 0.0f;
+	/** Relic item candidates (ItemType = Relic, uniform pick). Empty uses every relic item asset found in the project.
+	 * Fill this explicitly for packaged builds so the relic item assets are guaranteed to be cooked. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Relic")
+	TArray<TSoftObjectPtr<UASItemDefinition>> RelicItemPool;
 
 	/** Resolves candidate rows in name order and rejects duplicate ItemIds or invalid entries. */
 	bool ResolveRandomEntries(TArray<FASLootPoolEntry>& OutEntries, FString& OutError) const;

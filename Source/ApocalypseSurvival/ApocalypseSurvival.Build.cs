@@ -76,6 +76,7 @@ public class ApocalypseSurvival : ModuleRules
 			"RenderCore",
 			"GeometryCore",
 			"GeometryFramework",
+			"Landscape",
 			"Json",
 			"CoreOnline",
 			"EngineSettings",

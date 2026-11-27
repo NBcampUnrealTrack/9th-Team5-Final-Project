@@ -43,6 +43,7 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "NavigationSystem.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "EngineUtils.h"
@@ -1270,8 +1271,48 @@ bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bo
 	}
 	Movement->StopMovementImmediately();
 	Movement->SetMovementMode(MOVE_Falling);
+	// 착지했을 때 물체 위에 올라갔는지 비교할 시작 발 위치
+	KnockbackStartFeet = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	bCheckKnockbackLanding = true;
 	ForceNetUpdate();
 	return true;
+}
+
+void AASPlayerCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (!bCheckKnockbackLanding)
+	{
+		return;
+	}
+	bCheckKnockbackLanding = false;
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Feet = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
+	// 시작 높이보다 계단 하나 이상 높으면 자동차·상자 같은 물체 위에 올라간 것이다.
+	const float MaxRise = GetCharacterMovement()->MaxStepHeight + 20.0f;
+	if (Feet.Z - KnockbackStartFeet.Z <= MaxRise)
+	{
+		return;
+	}
+
+	// 착지 지점 아래, 시작 높이에서 가장 가까운 길을 찾는다. 못 찾으면 넉백 시작 위치로 돌린다.
+	FVector Destination = KnockbackStartFeet;
+	if (const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		FNavLocation NavLocation;
+		const FVector Query(Feet.X, Feet.Y, KnockbackStartFeet.Z);
+		if (NavSys->ProjectPointToNavigation(Query, NavLocation, FVector(400.0f, 400.0f, MaxRise)))
+		{
+			Destination = NavLocation.Location;
+		}
+	}
+	SetActorLocation(Destination + FVector(0.0f, 0.0f, HalfHeight), false, nullptr, ETeleportType::TeleportPhysics);
+	ForceNetUpdate();
 }
 
 void AASPlayerCharacter::EnterDowned()

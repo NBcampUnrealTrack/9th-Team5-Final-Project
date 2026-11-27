@@ -28,6 +28,10 @@ struct FASDamageNumberEntry
 {
 	GENERATED_BODY()
 
+	/** 피격 대상을 구분하는 서버 식별자. Actor와 Mass는 bMassTarget으로 구분한다. */
+	UPROPERTY()
+	uint64 TargetId = 0;
+
 	UPROPERTY()
 	FVector_NetQuantize WorldPosition = FVector::ZeroVector;
 

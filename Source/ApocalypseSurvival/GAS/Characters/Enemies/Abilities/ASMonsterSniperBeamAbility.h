@@ -124,6 +124,7 @@ private:
 	void DestroyTelegraph();
 	FVector GetMuzzleLocation() const;
 	float GetBlockedBeamLength(const FVector& Start, const FVector& Direction) const;
+	void RefreshBeamPath();
 
 	TWeakObjectPtr<AActor> LockedTarget;
 	TWeakObjectPtr<AASMonsterBeamTelegraphActor> Telegraph;

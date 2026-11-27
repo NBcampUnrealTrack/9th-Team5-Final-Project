@@ -52,14 +52,20 @@ protected:
 
 private:
 	void ReceiveNumbers(const TArray<FASDamageNumberEntry>& Batch);
+	void ReleaseInactiveNumbers();
 	void RenderNumbers(const FGeometry& Geometry, double Now);
 	void ReleaseEntry(UASDamageNumberEntryWidget& Entry);
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UCanvasPanel> DamageNumberCanvas;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Damage Numbers", meta = (ClampMin = "1", ClampMax = "64"))
-	int32 MaxActiveNumbers = 32;
+	/** Horizontal stagger and vertical distance between numbers on the same monster, in Slate units. */
+	UPROPERTY(EditDefaultsOnly, Category = "Damage Numbers", meta = (ClampMin = "0.0"))
+	FVector2D StackSpacing = FVector2D(4.0, 18.0);
+
+	/** Maximum number of recycled widgets to keep when they are no longer visible. */
+	UPROPERTY(EditDefaultsOnly, Category = "Damage Numbers", meta = (ClampMin = "0"))
+	int32 MaxPooledNumbers = 32;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Damage Numbers", meta = (ClampMin = "0.1", ClampMax = "5.0", Units = "s"))
 	float DisplayDuration = 0.8f;

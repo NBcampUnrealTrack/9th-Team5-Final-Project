@@ -26,6 +26,7 @@ class UNiagaraSystem;
 class UASClickMovePathFollowingComponent;
 class UASItemInteractionComponent;
 class AActor;
+class APlayerState;
 class UASInGameMenuWidget;
 class UASSettingsWidget;
 class UMaterialInterface;
@@ -103,6 +104,8 @@ public:
 	bool RequestNpcInteraction(AActor* Npc);
 
 	AASPlayerCameraManager* GetASPlayerCameraManager() const;
+	bool CanFocusCameraOnPlayer(const APlayerState* Target) const;
+	bool FocusCameraOnPlayer(const APlayerState* Target);
 
 	UFUNCTION(BlueprintPure, Category = "Item")
 	UASItemInteractionComponent* GetItemInteractionComponent() const { return ItemInteractionComponent; }
@@ -134,7 +137,7 @@ public:
 	UASPlayerAttackMoveComponent* GetAttackMoveComponent() const { return AttackMoveComponent; }
 
 	/** 실제 시전이 확정된 어빌리티가 기존 클릭 이동·공격 이동을 넘겨받는다. */
-	void CancelMovementForCommittedAbility();
+	void CancelMovementForCommittedAbility(bool bKeepHeldMove = false);
 
 	/** 공격 이동이 준비한 요청을 Primary Attack Ability가 한 번 소비한다. */
 	bool ConsumeAttackMoveRequest(AActor*& OutTarget, FVector& OutTargetLocation,
@@ -256,6 +259,8 @@ private:
 	void OnCameraCenterStarted();
 	void OnCameraCenterCompleted();
 	void OnCameraZoom(const FInputActionValue& Value);
+	void OnTeamViewPressed(int32 Index);
+	bool IsCameraInputBlockedByUI() const;
 	void OnToggleMap();
 	void OnQuickSlotPressed(int32 SlotIndex);
 	void OnToggleItemNames();
@@ -373,6 +378,10 @@ private:
 	/** Ordered by inventory slot index; keys are assigned in the mapping context. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory", meta = (EditFixedSize))
 	TArray<TObjectPtr<UInputAction>> QuickSlotActions;
+
+	/** 인덱스 0은 내 캐릭터, 1부터는 팀 HUD 순서대로 팀원. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TArray<TObjectPtr<UInputAction>> TeamViewActions;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TEnumAsByte<ECollisionChannel> CursorTraceChannel = ECC_Visibility;

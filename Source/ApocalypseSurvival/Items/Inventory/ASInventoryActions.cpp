@@ -11,6 +11,7 @@
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Loot/ASDroppedItem.h"
 #include "Items/Use/ASItemUseComponent.h"
+#include "Relics/ASRelicComponent.h"
 
 AASDroppedItem* UASInventoryComponent::DropSlot(const int32 SlotIndex, const FGuid ExpectedItem, APawn* Avatar)
 {
@@ -154,6 +155,11 @@ bool UASInventoryComponent::UseItem(const FGuid InstanceId, APawn* Avatar)
 	if (!HasInventoryAuthority()) return false;
 	if (UASItemInstance* Item = FindItemById(InstanceId); Item && Item->GetItemDefinition()->ItemType == EASItemType::Bag)
 		return Item == GetEquippedBag() ? UnequipBag(Avatar) : EquipBag(InstanceId, Avatar);
+	if (UASItemInstance* Item = FindItemById(InstanceId); Item && Item->GetItemDefinition()->ItemType == EASItemType::Relic)
+	{
+		FText Error;
+		return Avatar == GetInventoryAvatar() && UASRelicComponent::ToggleRelicItem(this, Item, Error);
+	}
 	bool bQueued = false;
 	if (!PrepareItemAction(InstanceId, Avatar, false, bQueued)) return false;
 	if (bQueued) return true;

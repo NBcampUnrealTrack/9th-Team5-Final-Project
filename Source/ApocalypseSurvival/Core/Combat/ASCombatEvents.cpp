@@ -15,6 +15,7 @@
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
 #include "Mass/EntityHandle.h"
 #include "Mass/Monster/Replication/ASMassMonsterReplicationSubsystem.h"
+#include "UObject/UObjectArray.h"
 
 namespace
 {
@@ -89,7 +90,10 @@ void ReportDamageDealt(AActor* Instigator, AActor* Target, float Damage)
 
 void ReportMonsterDamageNumber(const AActor* Instigator, const AASMonsterCharacter& Target, const float Damage)
 {
+	const int32 ObjectIndex = GUObjectArray.ObjectToIndex(&Target);
+	const uint32 ObjectSerial = static_cast<uint32>(GUObjectArray.AllocateSerialNumber(ObjectIndex));
 	FASDamageNumberEntry Entry;
+	Entry.TargetId = (static_cast<uint64>(ObjectSerial) << 32) | static_cast<uint32>(ObjectIndex);
 	Entry.WorldPosition = Target.GetActorLocation();
 	Entry.Height = Target.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	Entry.Damage = Damage;
@@ -110,6 +114,7 @@ void ReportMonsterDamageNumber(const AActor* Instigator, const FMassEntityHandle
 		? World->GetSubsystem<UASMassMonsterReplicationSubsystem>()
 		: nullptr;
 	FASDamageNumberEntry Entry;
+	Entry.TargetId = Target.AsNumber();
 	Entry.WorldPosition = WorldPosition;
 	Entry.Height = Height;
 	Entry.Damage = Damage;

@@ -2,6 +2,8 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Characters/Enemy/ASMonsterGroundFieldMeshComponent.h"
+#include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
@@ -9,7 +11,17 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "TimerManager.h"
+
+namespace
+{
+	const FName VisualScaleParameter(TEXT("VisualScale"));
+	constexpr float GroundFieldUpdateInterval = 1.0f / 60.0f;
+}
 
 TMap<TWeakObjectPtr<UAbilitySystemComponent>, AASMonsterSlowFieldActor::FSharedSlowState>
 	AASMonsterSlowFieldActor::SharedSlowEffects;
@@ -28,13 +40,33 @@ AASMonsterSlowFieldActor::AASMonsterSlowFieldActor()
 	TriggerSphere->OnComponentBeginOverlap.AddDynamic(this, &AASMonsterSlowFieldActor::HandleBeginOverlap);
 	TriggerSphere->OnComponentEndOverlap.AddDynamic(this, &AASMonsterSlowFieldActor::HandleEndOverlap);
 	ConfigureCollision();
+
+	GroundField = CreateDefaultSubobject<UASMonsterGroundFieldMeshComponent>(TEXT("GroundField"));
+	GroundField->SetupAttachment(SceneRoot);
+}
+
+void AASMonsterSlowFieldActor::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+	SetupGroundFieldPresentation();
 }
 
 void AASMonsterSlowFieldActor::BeginPlay()
 {
 	Super::BeginPlay();
 	ConfigureCollision();
+	SetupGroundFieldPresentation();
 	BP_OnSlowFieldInitialized();
+	UpdateGroundFieldPresentation();
+
+	if (GroundFieldMaterial)
+	{
+		FTimerManagerTimerParameters TimerParameters;
+		TimerParameters.bLoop = true;
+		TimerParameters.bMaxOncePerFrame = true;
+		GetWorldTimerManager().SetTimer(GroundFieldTimerHandle, this, &ThisClass::UpdateGroundFieldPresentation,
+			GroundFieldUpdateInterval, TimerParameters);
+	}
 
 	if (!HasAuthority())
 	{
@@ -51,6 +83,7 @@ void AASMonsterSlowFieldActor::BeginPlay()
 
 void AASMonsterSlowFieldActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(GroundFieldTimerHandle);
 	if (HasAuthority())
 	{
 		ReleaseAllAffectedTargets();
@@ -120,6 +153,75 @@ void AASMonsterSlowFieldActor::ConfigureCollision()
 	TriggerSphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	TriggerSphere->SetGenerateOverlapEvents(true);
 	TriggerSphere->SetCanEverAffectNavigation(false);
+}
+
+void AASMonsterSlowFieldActor::SetupGroundFieldPresentation()
+{
+	if (GroundFieldMaterial || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	const TArray<FASMonsterProjectedFieldPresentation>& Presentations =
+		GetDefault<UASMonsterAttackIndicatorSettings>()->ProjectedSlowFields;
+	const TInlineComponentArray<UNiagaraComponent*> NiagaraComponents(this);
+	for (UNiagaraComponent* Niagara : NiagaraComponents)
+	{
+		const UNiagaraSystem* System = Niagara->GetAsset();
+		if (!System)
+		{
+			continue;
+		}
+
+		const FSoftObjectPath SystemPath(System);
+		const FASMonsterProjectedFieldPresentation* Presentation = Presentations.FindByPredicate(
+			[&SystemPath](const FASMonsterProjectedFieldPresentation& Entry)
+			{
+				return Entry.SourceSystem.ToSoftObjectPath() == SystemPath;
+			});
+		if (!Presentation || Presentation->ReplacedEmitter.IsNone())
+		{
+			continue;
+		}
+
+		UMaterialInterface* Material = Presentation->GroundMaterial.LoadSynchronous();
+		if (!Material)
+		{
+			continue;
+		}
+
+		UMaterialInstanceDynamic* ProjectedMaterial = UMaterialInstanceDynamic::Create(Material, GroundField);
+		if (!GroundField->SetGroundFieldMaterial(ProjectedMaterial))
+		{
+			continue;
+		}
+
+		GroundFieldMaterial = ProjectedMaterial;
+		VisualSpreadDuration = Presentation->SpreadDuration;
+		VisualShrinkDuration = Presentation->ShrinkDuration;
+		// The Blueprint still sets Niagara's radius and lifetime and activates the remaining emitters.
+		Niagara->SetEmitterEnable(Presentation->ReplacedEmitter, false);
+		break;
+	}
+}
+
+void AASMonsterSlowFieldActor::UpdateGroundFieldPresentation()
+{
+	if (!GroundFieldMaterial)
+	{
+		return;
+	}
+
+	const float Age = GetProgress() * Duration;
+	const float Spread = VisualSpreadDuration > 0.0f ? Age / VisualSpreadDuration : 1.0f;
+	const float Shrink = VisualShrinkDuration > 0.0f ? (Duration - Age) / VisualShrinkDuration : 1.0f;
+	const float VisualScale = FMath::Clamp(FMath::Min(Spread, Shrink), 0.0f, 1.0f);
+	if (!FMath::IsNearlyEqual(VisualScale, LastVisualScale))
+	{
+		GroundFieldMaterial->SetScalarParameterValue(VisualScaleParameter, VisualScale);
+		LastVisualScale = VisualScale;
+	}
+	GroundField->UpdateGroundField(GetActorLocation(), Radius);
 }
 
 void AASMonsterSlowFieldActor::ApplySlowToActor(AActor* Actor)
@@ -218,5 +320,10 @@ float AASMonsterSlowFieldActor::GetSynchronizedWorldTime() const
 void AASMonsterSlowFieldActor::OnRep_FieldConfig()
 {
 	ConfigureCollision();
+	SetupGroundFieldPresentation();
 	BP_OnSlowFieldInitialized();
+	if (HasActorBegunPlay())
+	{
+		UpdateGroundFieldPresentation();
+	}
 }

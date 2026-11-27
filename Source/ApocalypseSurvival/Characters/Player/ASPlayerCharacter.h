@@ -61,6 +61,9 @@ public:
 	const TSoftClassPtr<UAnimInstance>& GetVisualAnimClass() const { return VisualAnimClass; }
 	
 	virtual void Tick(float DeltaSeconds) override;
+	
+	/** 돌진 넉백으로 자동차 같은 물체 위에 착지하면 옆 바닥으로 내려놓는다. */
+	virtual void Landed(const FHitResult& Hit) override;
 
 	/** 지정한 방향으로 몸을 부드럽게 돌린다 (공격 방향 전환용, 판정 방향과는 별개인 보이는 회전) */
 	void TurnToYaw(float TargetYaw);	
@@ -504,6 +507,12 @@ private:
 	
 	/** 이번 아이템 동작이 이동을 잠갔는가 (State.ItemUseLocked) */
 	bool bItemUseLocksMovement = false;
+	
+	/** 돌진 넉백 착지 때 물체 위에 올라갔는지 검사할지. 서버 전용 */
+	bool bCheckKnockbackLanding = false;
+
+	/** 돌진 넉백을 시작한 순간의 발 위치 */
+	FVector KnockbackStartFeet = FVector::ZeroVector;
 
 	/** 서버 전용. 부활 시작 / 취소 / 진행 확인 */
 void StartRevive(AASPlayerCharacter* Reviver);

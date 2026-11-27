@@ -1,19 +1,24 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 
 class AActor;
-class UDecalComponent;
+class UPrimitiveComponent;
 struct FHitResult;
 
-/** 공통 공격 예고선과 빔 예고선이 공유하는 얕은 바닥 데칼 투영. */
+/** 공통 공격 예고선과 빔 예고선이 공유하는 바닥 투영. */
 struct APOCALYPSESURVIVAL_API FASMonsterIndicatorGroundProjection
 {
-	/** 실제 바닥만 반환한다. Static/Dynamic 바닥을 포함하고 Pawn/트리거는 제외한다. */
-	static bool FindGround(const AActor& Source, const FVector& SampleLocation, FHitResult& OutGround,
+	static constexpr ECollisionChannel GroundTraceChannel = ECC_GameTraceChannel3;
+
+	/** 예고선 바닥으로 지정한 컴포넌트, Landscape 및 등록된 기존 바닥 메시를 구분한다. */
+	static bool IsTelegraphGround(const UPrimitiveComponent& Surface);
+
+	static bool FindTelegraphGround(const AActor& Source, const FVector& SampleLocation, FHitResult& OutGround,
 		float TraceStartHeight = 500.0f, float TraceDepth = 3000.0f);
 
-	static bool PositionDecal(AActor& Indicator, UDecalComponent& Decal, const FVector& SampleLocation, FHitResult& OutGround,
-		float ProjectionDepth = 8.0f, float TraceStartHeight = 500.0f,
-		float TraceDepth = 3000.0f, float SurfaceAllowance = 2.0f);
+	/** 기존 게임플레이 착지 탐색에 사용하는 Static/Dynamic 바닥 검사. */
+	static bool FindGround(const AActor& Source, const FVector& SampleLocation, FHitResult& OutGround,
+		float TraceStartHeight = 500.0f, float TraceDepth = 3000.0f);
 };

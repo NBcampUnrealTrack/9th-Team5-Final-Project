@@ -131,10 +131,10 @@ void UASIndicatorBuildingDepthSubsystem::UpdateCapture()
 	}
 
 	Capture->ShowOnlyComponents.Reset();
-	for (const TWeakObjectPtr<UPrimitiveComponent>& Candidate : Occlusion->GetIndicatorBuildingOccluders())
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Candidate : Occlusion->GetIndicatorOccluders())
 	{
-		const UPrimitiveComponent* Building = Candidate.Get();
-		if (Building && Building->IsRegistered() && Building->ShouldRender())
+		const UPrimitiveComponent* Occluder = Candidate.Get();
+		if (Occluder && Occluder->IsRegistered() && Occluder->ShouldRender())
 		{
 			Capture->ShowOnlyComponents.Add(Candidate);
 		}

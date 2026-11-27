@@ -43,6 +43,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Loot|Relic")
 	bool HasUnclaimedRelicReward() const;
 
+	/** Server-only. Sets (or clears with nullptr) the relic offered by this chest. Used by preset spawning. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot|Relic")
+	void SetRelicReward(UASRelicDefinition* InRelic);
+
 	/** Server-only. Equips this chest's optional relic offer to the interacting player's run. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot|Relic")
 	bool ClaimRelicReward(APawn* Interactor, FString& OutError);

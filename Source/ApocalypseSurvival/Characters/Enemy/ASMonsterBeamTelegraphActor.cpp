@@ -2,7 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
-#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
+#include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -72,16 +72,23 @@ void AASMonsterBeamTelegraphActor::InitializeBeam(const FVector& InStartLocation
 	ForceNetUpdate();
 }
 
-void AASMonsterBeamTelegraphActor::UpdateTrackingTransform(const FVector& InStartLocation,
+void AASMonsterBeamTelegraphActor::UpdateBeamTransform(const FVector& InStartLocation,
 	const FVector& InDirection, const float InLength)
 {
-	if (!HasAuthority() || Phase != EASMonsterBeamTelegraphPhase::Tracking)
+	if (!HasAuthority() || bFiredFeedbackPlayed)
 	{
 		return;
 	}
 
-	Length = FMath::Max(1.0f, InLength);
-	SetActorLocationAndRotation(InStartLocation, InDirection.GetSafeNormal2D().Rotation());
+	const float NewLength = FMath::Max(1.0f, InLength);
+	const FRotator NewRotation = InDirection.GetSafeNormal2D().Rotation();
+	if (FMath::IsNearlyEqual(Length, NewLength) && GetActorLocation().Equals(InStartLocation)
+		&& GetActorRotation().Equals(NewRotation))
+	{
+		return;
+	}
+	Length = NewLength;
+	SetActorLocationAndRotation(InStartLocation, NewRotation);
 	ForceNetUpdate();
 }
 
@@ -94,14 +101,6 @@ void AASMonsterBeamTelegraphActor::SetPhase(const EASMonsterBeamTelegraphPhase I
 
 	Phase = InPhase;
 	ForceNetUpdate();
-}
-
-void AASMonsterBeamTelegraphActor::UpdateFiringTransform(const FVector& InStartLocation,
-	const FVector& InDirection, const float InLength)
-{
-	if (!HasAuthority()) return;
-	Length = FMath::Max(1.0f, InLength);
-	SetActorLocationAndRotation(InStartLocation, InDirection.GetSafeNormal2D().Rotation());
 }
 
 void AASMonsterBeamTelegraphActor::NotifyBeamFired(UNiagaraSystem* BeamVFX, const float Duration)
@@ -206,7 +205,7 @@ void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
 	{
 		// Blueprint가 예고선 MID를 생성하거나 바꾸면 현재 재질에 안개를 연결한다.
 		UMaterialInterface* Material = Decal->GetDecalMaterial();
-		if (Material != LastGroundDecalMaterial.Get())
+		if (Material != LastGroundDecalMaterial.Get() || !TelegraphMID)
 		{
 			if (ASFogMaterialBinding::SupportsFog(Material))
 			{
@@ -217,34 +216,41 @@ void AASMonsterBeamTelegraphActor::UpdateGroundProjection()
 				}
 				if (MID)
 				{
-					ASFogMaterialBinding::Register(*this, *MID);
+					ASFogMaterialBinding::Register(*this, *MID, true);
 				}
 			}
 			Material = Decal->GetDecalMaterial();
 			LastGroundDecalMaterial = Material;
 			TelegraphMID = TelegraphMesh->SetTelegraphMaterial(Material);
+			if (!TelegraphMID)
+			{
+				TelegraphMID = TelegraphMesh->SetTelegraphMaterial(
+					AASMonsterAttackIndicatorActor::GetDefaultShapeMaterial(EASMonsterAttackIndicatorShape::Rectangle));
+			}
 			if (ASFogMaterialBinding::SupportsFog(TelegraphMID))
 			{
-				ASFogMaterialBinding::Register(*this, *TelegraphMID);
+				ASFogMaterialBinding::Register(*this, *TelegraphMID, true);
 			}
 		}
 
-		// Blueprint가 갱신한 폭과 재질 파라미터를 지면 표시에도 적용한다.
-		const FVector Center = GetActorLocation() + GetActorForwardVector() * (Length * 0.5f);
-		FHitResult Ground;
-		const bool bGrounded = FASMonsterIndicatorGroundProjection::PositionDecal(*this, *Decal, Center, Ground);
-		const bool bShowOverlay = bGrounded && TelegraphMID
+		// Draw the same rectangle the server uses for hit detection, even if the BP decal is stale.
+		const FVector HalfForward = GetActorForwardVector() * (Length * 0.5f);
+		const FVector HalfRight = GetActorRightVector() * (Width * 0.5f);
+		const bool bShowOverlay = TelegraphMID
+			&& TelegraphMesh->UpdateGroundProjection(GetActorLocation() + HalfForward, HalfForward, HalfRight)
 			&& (TelegraphMesh->GetVisibleFlag() || TelegraphMesh->IsTelegraphMaterialReady());
 		if (bShowOverlay)
 		{
 			if (UMaterialInstanceDynamic* SourceMID = Cast<UMaterialInstanceDynamic>(Material))
 			{
 				TelegraphMID->CopyInterpParameters(SourceMID);
+				UASMonsterTelegraphMeshComponent::ApplyInteriorOpacityScale(*TelegraphMID, *SourceMID);
 			}
-			TelegraphMesh->AlignToGround(*Decal, Ground);
+			UASMonsterTelegraphMeshComponent::ApplyOutlineParameters(*TelegraphMID, Width);
+			TelegraphMID->SetScalarParameterValue(TEXT("AspectRatio"), Length / Width);
 		}
 		TelegraphMesh->SetVisibility(bShowOverlay);
-		Decal->SetVisibility(bGrounded && !TelegraphMID);
+		Decal->SetVisibility(false);
 	}
 	else
 	{

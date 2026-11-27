@@ -410,6 +410,7 @@ void UASFogDisplayComponent::UpdateWorldFog()
 	const FVector2D WorldSize = GetFogWorldSize();
 	WorldFogMaterial->SetVectorParameterValue(TEXT("MapWorldMin"), FLinearColor(FogWorldMin.X, FogWorldMin.Y, 0.0f, 0.0f));
 	WorldFogMaterial->SetVectorParameterValue(TEXT("MapWorldSize"), FLinearColor(WorldSize.X, WorldSize.Y, 0.0f, 0.0f));
+	WorldFogMaterial->SetScalarParameterValue(TEXT("FogExemptStencil"), VisionDefinition->FogExemptStencilValue);
 
 	if (!WorldFogVolume)
 	{

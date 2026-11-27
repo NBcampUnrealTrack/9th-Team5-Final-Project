@@ -21,6 +21,7 @@
 #include "Core/Input/ASInputConfig.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/UI/ASInGameMenuWidget.h"
 #include "Core/Encyclopedia/ASEncyclopediaDiscoverySubsystem.h"
@@ -31,6 +32,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerState.h"
 #include "Components/CapsuleComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
@@ -274,6 +276,11 @@ void AASPlayerController::SetupInputComponent()
 	{
 		if (QuickSlotActions[Index])
 			EnhancedInputComponent->BindAction(QuickSlotActions[Index], ETriggerEvent::Started, this, &ThisClass::OnQuickSlotPressed, Index);
+	}
+	for (int32 Index = 0; Index < TeamViewActions.Num(); ++Index)
+	{
+		if (TeamViewActions[Index])
+			EnhancedInputComponent->BindAction(TeamViewActions[Index], ETriggerEvent::Started, this, &ThisClass::OnTeamViewPressed, Index);
 	}
 
 	// 어빌리티 입력은 목록을 돌며 건다. 키마다 함수를 만들지 않고, 태그를 인자로 같이 넘긴다.
@@ -737,7 +744,7 @@ void AASPlayerController::HideBufferedAttackIndicator()
 	BufferedAttackIndicator = nullptr;
 }
 
-void AASPlayerController::CancelMovementForCommittedAbility()
+void AASPlayerController::CancelMovementForCommittedAbility(const bool bKeepHeldMove)
 {
 	// 이 컨트롤러가 실제로 움직임을 지시한 로컬 폰에서만 기존 명령을 정리한다.
 	// 원격 플레이어의 서버 컨트롤러까지 멈추게 하면 클라이언트 예측 이동과 경쟁할 수 있다.
@@ -747,6 +754,13 @@ void AASPlayerController::CancelMovementForCommittedAbility()
 	}
 
 	AttackMoveComponent->CancelAttackMove();
+	if (bKeepHeldMove)
+	{
+		// 경로만 멈추고 우클릭 홀드는 살려 둔다. 커서 기록을 지워야 끝난 뒤 같은 자리라도 다시 길을 찾는다.
+		Super::StopMovement();
+		LastClickMoveCursor.Reset();
+		return;
+	}
 	StopMovement();
 }
 
@@ -890,23 +904,6 @@ void AASPlayerController::QueueDamageNumber(const FASDamageNumberEntry& Entry)
 		ResetDamageNumberBatch();
 	}
 
-	if (PendingDamageNumbers.Num() >= MaxDamageNumbersPerBatch)
-	{
-		// 광역 공격으로 배치가 가득 차면 본인 피해를 우선한다.
-		if (Entry.bOwnDamage)
-		{
-			const int32 OtherDamageIndex = PendingDamageNumbers.FindLastByPredicate([](const FASDamageNumberEntry& Pending)
-			{
-				return !Pending.bOwnDamage;
-			});
-			if (OtherDamageIndex != INDEX_NONE)
-			{
-				PendingDamageNumbers[OtherDamageIndex] = Entry;
-			}
-		}
-		return;
-	}
-
 	PendingDamageNumbers.Add(Entry);
 	if (!DamageNumberBatchTimer.IsValid())
 	{
@@ -933,7 +930,22 @@ void AASPlayerController::FlushDamageNumberBatch()
 	}
 	else if (GetNetConnection())
 	{
-		ClientReceiveDamageNumbers(Entries);
+		if (Entries.Num() <= MaxDamageNumbersPerBatch)
+		{
+			ClientReceiveDamageNumbers(Entries);
+			return;
+		}
+
+		TArray<FASDamageNumberEntry> Batch;
+		Batch.Reserve(MaxDamageNumbersPerBatch);
+		for (int32 StartIndex = 0; StartIndex < Entries.Num();)
+		{
+			const int32 Count = FMath::Min(MaxDamageNumbersPerBatch, Entries.Num() - StartIndex);
+			Batch.Reset();
+			Batch.Append(Entries.GetData() + StartIndex, Count);
+			ClientReceiveDamageNumbers(Batch);
+			StartIndex += Count;
+		}
 	}
 }
 
@@ -1147,6 +1159,22 @@ void AASPlayerController::CloseInGameMenu()
 AASPlayerCameraManager* AASPlayerController::GetASPlayerCameraManager() const
 {
 	return Cast<AASPlayerCameraManager>(PlayerCameraManager);
+}
+
+bool AASPlayerController::CanFocusCameraOnPlayer(const APlayerState* Target) const
+{
+	const AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager();
+	return IsValid(Target) && IsValid(Target->GetPawn()) && !IsCameraInputBlockedByUI()
+		&& IsValid(CameraManager) && CameraManager->CanSetFreeFocus();
+}
+
+bool AASPlayerController::FocusCameraOnPlayer(const APlayerState* Target)
+{
+	if (!CanFocusCameraOnPlayer(Target))
+	{
+		return false;
+	}
+	return GetASPlayerCameraManager()->SetFreeFocusLocation(Target->GetPawn()->GetActorLocation());
 }
 
 namespace ASPlayerControllerPrivate
@@ -1591,7 +1619,7 @@ void AASPlayerController::OnMoveStarted()
 	ItemInteractionComponent->CancelPendingInteraction();
 
 	// 설정에서 켜져 있을 때만, 몬스터를 우클릭하면 그 몬스터를 1회 공격한다 (사거리 밖이면 다가감). 상호작용이 우선이다.
-	bool bRightClickAttackEnabled = true;
+	bool bRightClickAttackEnabled = false;
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (const UASLocalSettingsSubsystem* LocalSettings = LocalPlayer->GetSubsystem<UASLocalSettingsSubsystem>())
@@ -1632,6 +1660,9 @@ void AASPlayerController::OnMoveHeld()
 	if (IsPawnCombatControlBlocked() || bInteractionClickHeld
 		|| ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
 	if (IsMoveLockedByAttack()) return;
+	// 회피 중에는 루트 모션이 이동을 맡는다. 홀드는 유지하고 회피가 끝나면 이어서 이동한다.
+	if (const UASAbilitySystemComponent* Abilities = GetPawnAbilitySystemComponent();
+		Abilities && Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Dodging)) return;
 	// 우클릭을 누르고 있으면 타격이 끝나는 순간 공격을 끊고 이어서 이동한다.
 	if (IsAttackCancelableByMove())
 	{
@@ -1711,13 +1742,45 @@ void AASPlayerController::DebugUnlockZoom(bool bEnabled)
 void AASPlayerController::OnCameraZoom(const FInputActionValue& Value)
 {
 	// GameAndUI can forward unhandled wheel input from the UI to gameplay.
-	if (ItemInteractionComponent->IsInventoryOpen() || ItemInteractionComponent->IsLootOpen()
-		|| CraftingComponent->IsCraftingOpen() || IsInGameMenuOpen()) return;
+	if (IsCameraInputBlockedByUI()) return;
 
 	if (AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager())
 	{
 		CameraManager->AddZoomInput(Value.Get<float>());
 	}
+}
+
+void AASPlayerController::OnTeamViewPressed(int32 Index)
+{
+	if (Index < 0) return;
+
+	const APlayerState* LocalPlayerState = GetPlayerState<APlayerState>();
+	if (!IsValid(LocalPlayerState)) return;
+	if (Index == 0)
+	{
+		if (const AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager();
+			IsValid(CameraManager) && !CameraManager->IsLockedToPawn())
+		{
+			FocusCameraOnPlayer(LocalPlayerState);
+		}
+		return;
+	}
+
+	const AASGameState* State = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+	if (!State) return;
+
+	TArray<AASPlayerState*> Teammates;
+	State->GetTeammatesInHudOrder(LocalPlayerState, Teammates);
+	if (Teammates.IsValidIndex(Index - 1))
+	{
+		FocusCameraOnPlayer(Teammates[Index - 1]);
+	}
+}
+
+bool AASPlayerController::IsCameraInputBlockedByUI() const
+{
+	return ItemInteractionComponent->IsInventoryOpen() || ItemInteractionComponent->IsLootOpen()
+		|| CraftingComponent->IsCraftingOpen() || IsInGameMenuOpen();
 }
 
 void AASPlayerController::OnToggleMap()

@@ -197,7 +197,7 @@ void UASLocalSettingsSubsystem::SetSFXVolume(const float Volume)
 
 bool UASLocalSettingsSubsystem::IsRightClickAttackEnabled() const
 {
-	return Settings ? Settings->bRightClickAttackEnabled : true;
+	return Settings ? Settings->bRightClickAttackEnabled : false;
 }
 
 void UASLocalSettingsSubsystem::SetRightClickAttackEnabled(const bool bEnabled)

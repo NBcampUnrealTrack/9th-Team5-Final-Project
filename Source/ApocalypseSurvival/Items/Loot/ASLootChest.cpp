@@ -74,6 +74,18 @@ bool AASLootChest::HasRemainingLoot() const
 		|| HasUnclaimedRelicReward();
 }
 
+void AASLootChest::SetRelicReward(UASRelicDefinition* InRelic)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	RelicReward = InRelic;
+	bRelicRewardClaimed = false;
+	ForceNetUpdate();
+	UpdateEmptyDespawnTimer();
+}
+
 bool AASLootChest::ClaimRelicReward(APawn* Interactor, FString& OutError)
 {
 	OutError.Reset();
