@@ -24,6 +24,12 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossChargeConfig : public FASBossSpider
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutDamage = 30;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutLaunchSpeed = 600;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MissRecoveryTime = 0.3f;
+	/** 돌진이 지형지물(벽 등)에 부딪혔을 때 보스가 그로기로 멈춰 있는 시간. 0이면 그로기 없이 기존 후딜(Miss Recovery)을 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact", meta = (ClampMin = "0.0", Units = "s")) float WallStunDuration = 0.0f;
+	/** 돌진 중 벽 충돌 검사에만 쓰는 캡슐 반경 배율. 1이면 캡슐이 벽에 닿는 순간 멈추고, 줄이면 벽에 더 붙은 뒤 멈춘다. 너무 줄이면 몸통이 벽에 파고든다. 플레이어 접촉 판정에는 영향이 없다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact", meta = (ClampMin = "0.1", ClampMax = "1.0")) float WallContactRadiusScale = 1.0f;
+	/** 벽에 부딪혔을 때 재생할 몽타주. 비어 있으면 Miss Recovery Montage를 쓴다. 정지 시간은 Wall Stun Duration이 정한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact") TObjectPtr<UAnimMontage> WallStunMontage;
 	/** Giant footstep dust Cue during the charge. Empty plays nothing; the Spider's Cues are no longer inherited. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (Categories = "GameplayCue")) FGameplayTag MoveCueTag;
 	/** Giant Cue when the charge stops. Empty plays nothing. */
@@ -65,6 +71,8 @@ private:
 	FVector ChargeFacing = FVector::ForwardVector;
 	FVector UppercutOrigin = FVector::ZeroVector, UppercutFacing = FVector::ForwardVector;
 	bool bUppercutStarted = false;
+	/** 이번 돌진이 플레이어가 아닌 지형지물에 막혀 끝났는지. */
+	bool bHitWall = false;
 	float WindupScale = 1;
 	FTimerHandle UppercutTimer;
 };

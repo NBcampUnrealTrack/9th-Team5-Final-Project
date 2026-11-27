@@ -10,6 +10,7 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Core/Cheats/ASCheatManager.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASElementTags.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
@@ -704,6 +705,8 @@ void AASPlayerController::ReceivedPlayer()
 #if !UE_BUILD_SHIPPING
 	// 클라이언트에도 콘솔 명령 진입점을 만든다. 실제 상태 변경은 서버 RPC가 맡는다.
 	EnableCheats();
+#else
+	ASDeveloperAccess::InitializeShippingCheats(*this);
 #endif
 
 	// 커서가 보이는 채로 플레이하고, 커서는 창 밖으로 나가면 안 된다.
@@ -717,7 +720,7 @@ void AASPlayerController::ReceivedPlayer()
 
 void AASPlayerController::ServerDebugGod_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	if (AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn()))
 	{
 		PlayerCharacter->ToggleDebugInvulnerability();
@@ -726,12 +729,11 @@ void AASPlayerController::ServerDebugGod_Implementation()
 	{
 		ClientMessage(TEXT("[DebugGod] No player character is possessed."));
 	}
-#endif
 }
 
 void AASPlayerController::ServerDebugNoDamage_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(GetPawn());
 	if (!PlayerCharacter || !PlayerCharacter->GetAbilitySystemComponent())
 	{
@@ -743,62 +745,49 @@ void AASPlayerController::ServerDebugNoDamage_Implementation()
 	const FString Message = bEnabled ? TEXT("[DebugNoDamage] ON") : TEXT("[DebugNoDamage] OFF");
 	UE_LOG(LogTemp, Log, TEXT("%s: %s"), *GetNameSafe(PlayerCharacter), *Message);
 	ClientMessage(Message);
-#endif
 }
 
 void AASPlayerController::ServerDebugBossPattern_Implementation(FName Pattern, FName BossActorName)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::HandleBossPatternCommand(this, Pattern, BossActorName);
-#endif
 }
 
 void AASPlayerController::ServerDebugSkipPhase_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
 		GameMode->DebugSkipPhase();
 	}
-#endif
 }
 
 void AASPlayerController::ServerDebugKillBoss_Implementation()
 {
-#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
 		GameMode->DebugKillBoss();
 	}
-#endif
 }
 
 void AASPlayerController::ServerDebugDayNightTimer_Implementation(FName Mode)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::HandleDayNightTimerCommand(this, Mode);
-#endif
 }
 
 void AASPlayerController::ServerDebugGiveWeapon_Implementation(FName WeaponName)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::GiveWeaponToPlayer(this, WeaponName);
-#endif
 }
 
 void AASPlayerController::ServerDebugGiveItem_Implementation(FName ItemName, int32 Quantity)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::GiveItemToPlayer(this, ItemName, Quantity);
-#endif
 }
 
 void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName RelicId, int32 Value)
 {
-#if !UE_BUILD_SHIPPING
 	UASCheatManager::HandleRelicCommand(this, Action, RelicId, Value);
-#endif
 }
 
 void AASPlayerController::PlayerTick(const float DeltaTime)

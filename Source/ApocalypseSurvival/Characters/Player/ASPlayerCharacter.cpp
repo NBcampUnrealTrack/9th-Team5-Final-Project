@@ -1,4 +1,5 @@
 #include "Characters/Player/ASPlayerCharacter.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -792,12 +793,10 @@ bool AASPlayerCharacter::TryConsumeHitReactCooldown(float HitStrength)
 
 void AASPlayerCharacter::MulticastDebugNoDamageHitReact_Implementation(float AttemptedDamage)
 {
-#if !UE_BUILD_SHIPPING
 	if (TryConsumeHitReactCooldown(AttemptedDamage))
 	{
 		OnHitReact(0.0f);
 	}
-#endif
 }
 
 void AASPlayerCharacter::RequestDeath(const FGameplayEventData& Payload)
@@ -2137,6 +2136,7 @@ void AASPlayerCharacter::RestoreFromDeath()
 
 void AASPlayerCharacter::DebugAddExp(int32 Amount)
 {
+	if (!ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController()))) return;
 	// 경험치는 서버만 바꿀 수 있다. 클라이언트에서 입력하면 서버에 요청한다.
 	if (!HasAuthority())
 	{
@@ -2162,6 +2162,7 @@ void AASPlayerCharacter::ServerDebugAddExp_Implementation(int32 Amount)
 
 void AASPlayerCharacter::DebugKillSelf()
 {
+	if (!ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController()))) return;
 	if (!HasAuthority())
 	{
 		ServerDebugKillSelf();
@@ -2182,8 +2183,7 @@ void AASPlayerCharacter::ServerDebugKillSelf_Implementation()
 
 void AASPlayerCharacter::ToggleDebugInvulnerability()
 {
-#if !UE_BUILD_SHIPPING
-	if (!HasAuthority())
+	if (!HasAuthority() || !ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController())))
 	{
 		return;
 	}
@@ -2215,19 +2215,16 @@ void AASPlayerCharacter::ToggleDebugInvulnerability()
 	{
 		PlayerController->ClientMessage(Message);
 	}
-#endif
 }
 
-#if !UE_BUILD_SHIPPING
 bool AASPlayerCharacter::ToggleDebugNoDamage()
 {
-	if (HasAuthority())
+	if (HasAuthority() && ASDeveloperAccess::CanUseGameplayCommands(Cast<APlayerController>(GetController())))
 	{
 		bDebugNoDamageEnabled = !bDebugNoDamageEnabled;
 	}
 	return bDebugNoDamageEnabled;
 }
-#endif
 
 void AASPlayerCharacter::DebugSelectCharacter(int32 Index)
 {
