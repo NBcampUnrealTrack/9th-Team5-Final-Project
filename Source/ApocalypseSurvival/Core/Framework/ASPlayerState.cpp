@@ -57,6 +57,14 @@ void AASPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 	DOREPLIFETIME(AASPlayerState, CharacterDefinition);
 	DOREPLIFETIME(AASPlayerState, bTeamBeingRevived);
+	DOREPLIFETIME(AASPlayerState, ArrivedLoadingTravelId);
+}
+
+void AASPlayerState::MarkLoadingTravelArrived(FGuid TravelId)
+{
+	if (!HasAuthority()) return;
+	ArrivedLoadingTravelId = TravelId;
+	ForceNetUpdate();
 }
 
 void AASPlayerState::SetTeamBeingRevived(bool bNewBeingRevived)

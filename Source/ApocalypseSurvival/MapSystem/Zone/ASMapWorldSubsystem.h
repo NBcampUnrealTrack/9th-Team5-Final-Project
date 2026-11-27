@@ -36,10 +36,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	FName FindZoneIdAtLocation(const FVector& Location) const;
 
+	/** 등록된 구역이 하나 이상이면 true를 반환한다. */
+	bool HasPlayArea() const;
+
+	/** 구역이 없거나 위치의 XY가 구역 안이면 true를 반환한다. */
+	bool IsInsidePlayArea(const FVector& Location) const;
+	bool IsSegmentInsidePlayArea(const FVector& From, const FVector& To) const;
+
+	/** 영역을 벗어나는 이동을 경계 안으로 제한한다. 높이는 To.Z를 유지한다. */
+	FVector ClampMoveToPlayArea(const FVector& From, const FVector& To) const;
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 private:
+	bool FindFirstOutsideSample(const FVector& From, const FVector& To, bool bEndInside,
+		FVector& Inside, FVector& Outside) const;
+
 	TArray<TWeakObjectPtr<AASMapZone>> Zones;
 	mutable TArray<AASMapZone*> SortedZones;
 	mutable bool bSortedZonesDirty = true;

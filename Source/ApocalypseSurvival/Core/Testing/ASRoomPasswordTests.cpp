@@ -32,6 +32,16 @@ bool FASRoomCapacityTest::RunTest(const FString& Parameters)
 		const auto Settings = UASSessionSubsystem::MakeSessionSettings(bSteam, 4, TEXT("Test Room"), TEXT("123456"), false);
 		TestEqual(bSteam ? TEXT("Steam rooms permit at most three players") : TEXT("LAN rooms permit at most three players"),
 			Settings.NumPublicConnections, 3);
+		FOnlineSession Session;
+		Session.SessionSettings = Settings;
+		Session.NumOpenPublicConnections = 3;
+		TestEqual(TEXT("The host counts even when all backend slots are open"), UASSessionSubsystem::ReadLobbyPlayerCount(Session), 1);
+		Session.SessionSettings.Set(FName(TEXT("LobbyPlayerCount")), 2, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+		TestEqual(TEXT("The actual lobby occupancy takes precedence over backend slots"), UASSessionSubsystem::ReadLobbyPlayerCount(Session), 2);
+		Session.SessionSettings.Remove(FName(TEXT("LobbyPlayerCount")));
+		TestEqual(TEXT("Older rooms still show their host"), UASSessionSubsystem::ReadLobbyPlayerCount(Session), 1);
+		Session.NumOpenPublicConnections = 0;
+		TestEqual(TEXT("Older full rooms use remaining backend slots"), UASSessionSubsystem::ReadLobbyPlayerCount(Session), 3);
 	}
 	return true;
 }

@@ -87,7 +87,6 @@ void UASMatchmakingRoomRow::SetRoom(const FASSessionSearchResult& Room)
 	RoomNameText->SetText(Name);
 	CapacityText->SetText(Capacity);
 	AccessText->SetText(Access);
-	Button->SetToolTipText(Name);
 	SetSelected(false);
 }
 

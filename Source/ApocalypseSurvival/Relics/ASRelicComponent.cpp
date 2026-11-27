@@ -15,6 +15,9 @@
 #include "Relics/GAS/ASRelicAbilities.h"
 #include "Relics/GAS/ASRelicAttributeSet.h"
 #include "Skills/ASSkillAbility.h"
+#include "Items/ASItemInstance.h"
+#include "Items/Data/ASItemDefinition.h"
+#include "Items/Inventory/ASInventoryComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogASRelic, Log, All);
 
@@ -35,6 +38,7 @@ void UASRelicComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME_CONDITION(UASRelicComponent, EquippedRelics, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(UASRelicComponent, SlotCount, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(UASRelicComponent, EquippedRelicItemIds, COND_OwnerOnly);
 }
 
 void UASRelicComponent::BeginPlay()
@@ -130,6 +134,11 @@ void UASRelicComponent::EnsureRelicAttributeSet() const
 
 bool UASRelicComponent::EquipRelic(UASRelicDefinition* Definition, FString& OutError)
 {
+    return EquipRelicInternal(Definition, FGuid(), OutError);
+}
+
+bool UASRelicComponent::EquipRelicInternal(UASRelicDefinition* Definition, const FGuid& SourceItemId, FString& OutError)
+{
     OutError.Reset();
     if (!HasServerAuthority())
     {
@@ -178,6 +187,7 @@ bool UASRelicComponent::EquipRelic(UASRelicDefinition* Definition, FString& OutE
 
     FASAppliedRelic& Applied = AppliedRelics.AddDefaulted_GetRef();
     Applied.Definition = Definition;
+    Applied.SourceItemId = SourceItemId;
     if (bHasAbilitySet)
     {
         AbilitySet->GiveToAbilitySystem(ASC, &Applied.GrantedHandles, Definition);
@@ -197,6 +207,10 @@ bool UASRelicComponent::EquipRelic(UASRelicDefinition* Definition, FString& OutE
     }
 
     EquippedRelics.Add(Definition);
+    if (SourceItemId.IsValid())
+    {
+        EquippedRelicItemIds.AddUnique(SourceItemId);
+    }
     RelicLog(FString::Printf(TEXT("장착: %s (%d/%d) GA=%s%s"), *Definition->RelicId.ToString(), EquippedRelics.Num(), SlotCount,
         *GetNameSafe(AbilityClass.Get()), bUsingDefaultAbility ? TEXT(" (DA 의 RelicAbility 비어 있음 - 기본 GA 사용)") : TEXT("")),
         FColor::White);
@@ -235,6 +249,10 @@ void UASRelicComponent::RemoveAppliedRelic(const FName RelicId)
             // GA 를 회수하면 EndAbility 에서 GA 가 건 GE·태그·타이머가 함께 정리된다.
             Applied.GrantedHandles.TakeFromAbilitySystem(ASC);
         }
+        if (Applied.SourceItemId.IsValid())
+        {
+            EquippedRelicItemIds.Remove(Applied.SourceItemId);
+        }
         AppliedRelics.RemoveAt(Index);
         return;
     }
@@ -266,6 +284,7 @@ void UASRelicComponent::ResetForNewMatch()
     }
     AppliedRelics.Reset();
     EquippedRelics.Reset();
+    EquippedRelicItemIds.Reset();
     SlotCount = DefaultSlotCount;
     bDebugIgnoreSlotLimit = false;
     GetOwner()->ForceNetUpdate();
@@ -281,6 +300,97 @@ TArray<UASRelicDefinition*> UASRelicComponent::GetEquippedRelics() const
         Result.Add(Definition.Get());
     }
     return Result;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 인벤토리 유물 아이템
+// ─────────────────────────────────────────────────────────────
+
+bool UASRelicComponent::ToggleRelicItem(UASInventoryComponent* Inventory, UASItemInstance* Item, FText& OutError)
+{
+    OutError = FText::GetEmpty();
+    const UASItemDefinition* ItemDefinition = IsValid(Item) ? Item->GetItemDefinition() : nullptr;
+    if (!IsValid(Inventory) || !Inventory->GetOwner() || !Inventory->GetOwner()->HasAuthority()
+        || !ItemDefinition || ItemDefinition->ItemType != EASItemType::Relic)
+    {
+        return false;
+    }
+    UASRelicDefinition* RelicDefinition = ItemDefinition->RelicDefinition;
+    if (!IsValid(RelicDefinition) || RelicDefinition->RelicId.IsNone())
+    {
+        OutError = NSLOCTEXT("ASRelic", "NoRelicData", "유물 정보가 설정되지 않은 아이템입니다.");
+        return false;
+    }
+
+    // 인벤토리는 PlayerController 에 있다. Controller → PlayerState 로 유물 컴포넌트를 찾는다.
+    UASRelicComponent* Relics = FindRelicComponent(Inventory->GetOwner());
+    if (!Relics)
+    {
+        OutError = NSLOCTEXT("ASRelic", "NoRelicComponent", "유물을 장착할 수 없는 상태입니다.");
+        return false;
+    }
+
+    const FGuid ItemId = Item->GetInstanceId();
+    if (Relics->IsRelicItemEquipped(ItemId))
+    {
+        return Relics->UnequipRelic(RelicDefinition->RelicId);
+    }
+    if (Relics->HasRelic(RelicDefinition->RelicId))
+    {
+        OutError = NSLOCTEXT("ASRelic", "AlreadyEquipped", "같은 유물을 이미 장착 중입니다.");
+        return false;
+    }
+
+    FString Error;
+    if (!Relics->EquipRelicInternal(RelicDefinition, ItemId, Error))
+    {
+        OutError = Error.Contains(TEXT("no free relic slots"))
+            ? FText::Format(NSLOCTEXT("ASRelic", "SlotsFull", "유물 슬롯이 가득 찼습니다. ({0}/{0}) 장착 중인 유물을 먼저 해제하세요."),
+                FText::AsNumber(Relics->GetSlotCount()))
+            : FText::FromString(Error);
+        return false;
+    }
+    Relics->BindSourceInventory(Inventory);
+    return true;
+}
+
+void UASRelicComponent::BindSourceInventory(UASInventoryComponent* Inventory)
+{
+    if (SourceInventory.Get() == Inventory)
+    {
+        return;
+    }
+    if (UASInventoryComponent* Old = SourceInventory.Get())
+    {
+        Old->OnInventoryChanged.RemoveDynamic(this, &UASRelicComponent::HandleSourceInventoryChanged);
+    }
+    SourceInventory = Inventory;
+    if (Inventory)
+    {
+        Inventory->OnInventoryChanged.AddUniqueDynamic(this, &UASRelicComponent::HandleSourceInventoryChanged);
+    }
+}
+
+void UASRelicComponent::HandleSourceInventoryChanged()
+{
+    const UASInventoryComponent* Inventory = SourceInventory.Get();
+    if (!Inventory || !HasServerAuthority())
+    {
+        return;
+    }
+    TArray<FName> ToUnequip;
+    for (const FASAppliedRelic& Applied : AppliedRelics)
+    {
+        if (Applied.SourceItemId.IsValid() && Applied.Definition && !Inventory->FindItemById(Applied.SourceItemId))
+        {
+            ToUnequip.Add(Applied.Definition->RelicId);
+        }
+    }
+    for (const FName& RelicId : ToUnequip)
+    {
+        RelicLog(FString::Printf(TEXT("유물 아이템이 인벤토리에서 빠짐 -> %s 자동 해제"), *RelicId.ToString()), FColor::Orange);
+        UnequipRelic(RelicId);
+    }
 }
 
 void UASRelicComponent::OnRep_EquippedRelics()

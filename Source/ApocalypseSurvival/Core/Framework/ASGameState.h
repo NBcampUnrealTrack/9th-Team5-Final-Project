@@ -5,6 +5,7 @@
 #include "Core/Framework/ASGameTypes.h"
 #include "ASGameState.generated.h"
 
+class AASPlayerState;
 class UASMapStateComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTeamRevivesChanged, int32, RemainingRevives);
 
@@ -35,6 +36,8 @@ public:
 	bool ConsumeTeamRevive();
 	
 	// 조회 (UI 등에서 사용)
+	void GetTeammatesInHudOrder(const APlayerState* LocalPlayerState, TArray<AASPlayerState*>& OutTeammates) const;
+
 	UFUNCTION(BlueprintPure, Category = "GameFlow")
 	EGamePhase GetCurrentPhase() const {return CurrentPhase;}
 

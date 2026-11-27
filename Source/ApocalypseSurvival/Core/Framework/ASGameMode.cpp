@@ -39,6 +39,7 @@
 #include "MapSystem/Vision/ASVisionSetupComponent.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
 
 AASGameMode::AASGameMode()
 {
@@ -47,6 +48,17 @@ AASGameMode::AASGameMode()
 	MapFlow = CreateDefaultSubobject<UASMapGameFlowComponent>(TEXT("MapFlow"));
 	VisionSetup = CreateDefaultSubobject<UASVisionSetupComponent>(TEXT("VisionSetup"));
 	ZoneEffects = CreateDefaultSubobject<UASZoneEffectComponent>(TEXT("ZoneEffects"));
+}
+
+void AASGameMode::HandleSeamlessTravelPlayer(AController*& C)
+{
+	Super::HandleSeamlessTravelPlayer(C);
+	const auto* Flow = GetGameInstance()->GetSubsystem<UASLoadingFlowSubsystem>();
+	if (auto* Player = C ? C->GetPlayerState<AASPlayerState>() : nullptr;
+		Player && Flow->IsAwaitingDestination(*GetWorld()))
+	{
+		Player->MarkLoadingTravelArrived(Flow->GetPreparationId());
+	}
 }
 
 bool AASGameMode::ReturnToLobby()

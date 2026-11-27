@@ -29,6 +29,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Auto Attach")
 	TArray<TSubclassOf<AActor>> AutoVisibilityTargetClasses;
 
+	/** 이 클래스와 자식 액터의 메시는 월드 안개를 받지 않는다(발사체·거미줄 등). 각 머신의 로컬 표시에만 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fog Exempt")
+	TArray<TSubclassOf<AActor>> FogExemptActorClasses;
+
+	/** 안개 제외 메시에 쓰는 커스텀 스텐실 값. 월드 안개 머티리얼의 FogExemptStencil 파라미터로 전달한다. 실루엣 스텐실(아군 1, 적 2)과 겹치면 안 된다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fog Exempt", meta = (ClampMin = "3", ClampMax = "255"))
+	int32 FogExemptStencilValue = 100;
+
 	/** 서버에서 이 애셋 태그 중 하나를 가진 어빌리티가 활성화되면 소유자의 수풀 은폐를 AttackRevealSeconds 동안 해제한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GAS")
 	FGameplayTagContainer AttackRevealAbilityTags;

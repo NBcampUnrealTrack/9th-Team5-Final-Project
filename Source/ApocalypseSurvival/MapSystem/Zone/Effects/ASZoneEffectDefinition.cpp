@@ -2,7 +2,7 @@
 
 #include "Core/Team/ASTeamTypes.h"
 #include "GameplayEffect.h"
-#include "MapSystem/Zone/Effects/ASZoneStaminaDrainCalculation.h"
+#include "MapSystem/Zone/Effects/ASZoneStaminaRegenCalculation.h"
 #include "NativeGameplayTags.h"
 #include "Templates/Tuple.h"
 
@@ -18,7 +18,7 @@ namespace ASZoneEffectDefinitionPrivate
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AttackPowerTag, "Data.Zone.AttackPowerMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(DamageReductionTag, "Data.Zone.DamageReduction");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(VisionRadiusTag, "Data.Zone.VisionRadiusMultiplier");
-	UE_DEFINE_GAMEPLAY_TAG_STATIC(StaminaDrainTag, "Data.Zone.StaminaDrain");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(StaminaRegenReductionTag, "Data.Zone.StaminaRegenReduction");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(PoisonDamageTag, "Data.Zone.PoisonDamage");
 
 	// GE가 SetByCaller로 읽는 값을 모은다. 이름(DataName)으로만 읽는 값은 행에서 넣을 수 없어 따로 모은다.
@@ -27,9 +27,9 @@ namespace ASZoneEffectDefinitionPrivate
 		if (Magnitude.GetMagnitudeCalculationType() == EGameplayEffectMagnitudeCalculation::CustomCalculationClass)
 		{
 			const UClass* CalculationClass = Magnitude.GetCustomMagnitudeCalculationClass().Get();
-			if (CalculationClass && CalculationClass->IsChildOf(UASZoneStaminaDrainCalculation::StaticClass()))
+			if (CalculationClass && CalculationClass->IsChildOf(UASZoneStaminaRegenCalculation::StaticClass()))
 			{
-				OutTags.Add(StaminaDrainTag);
+				OutTags.Add(StaminaRegenReductionTag);
 			}
 			return;
 		}
@@ -58,7 +58,7 @@ UASZoneEffectDefinition::UASZoneEffectDefinition()
 	Displays.Add(AttackPowerTag, { LOCTEXT("AttackPower", "공격력") });
 	Displays.Add(DamageReductionTag, { LOCTEXT("DamageTaken", "받는 피해"), true, true, false });
 	Displays.Add(VisionRadiusTag, { LOCTEXT("VisionRadius", "시야 반경") });
-	Displays.Add(StaminaDrainTag, { LOCTEXT("StaminaDrain", "스태미나"), false, false, true, true, LOCTEXT("PerSecond", "/초") });
+	Displays.Add(StaminaRegenReductionTag, { LOCTEXT("StaminaRegen", "스태미나 회복"), true, true, true });
 	Displays.Add(PoisonDamageTag, { LOCTEXT("PoisonDamage", "체력"), false, false, true, true, LOCTEXT("PerSecond", "/초") });
 }
 

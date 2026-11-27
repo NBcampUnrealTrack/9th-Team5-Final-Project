@@ -2,13 +2,15 @@
 
 #include "AbilitySystemComponent.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "GAS/ASAbilityTags.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 
-void UASTeamMemberViewModel::Refresh(AASPlayerState* InPlayerState)
+void UASTeamMemberViewModel::Refresh(AASPlayerState* InPlayerState, AASPlayerController* InLocalController)
 {
 	PlayerState = InPlayerState;
+	LocalController = InLocalController;
 	const UAbilitySystemComponent* ASC = InPlayerState ? InPlayerState->GetAbilitySystemComponent() : nullptr;
 	const bool bDead = ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead);
 	const bool bDowned = ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_Downed);
@@ -40,6 +42,21 @@ void UASTeamMemberViewModel::Refresh(AASPlayerState* InPlayerState)
 	if (!StatusText.EqualTo(NewStatus)) UE_MVVM_SET_PROPERTY_VALUE(StatusText, NewStatus);
 	UE_MVVM_SET_PROPERTY_VALUE(HealthPercent, MaxHealth > 0.0f ? Health / MaxHealth : 0.0f);
 	UE_MVVM_SET_PROPERTY_VALUE(StatusColor, NewColor);
+	UE_MVVM_SET_PROPERTY_VALUE(bCanFocusCamera, GetCameraFocusController() != nullptr);
+}
+
+AASPlayerController* UASTeamMemberViewModel::GetCameraFocusController() const
+{
+	AASPlayerController* Controller = LocalController.Get();
+	return Controller && Controller->CanFocusCameraOnPlayer(PlayerState.Get()) ? Controller : nullptr;
+}
+
+void UASTeamMemberViewModel::FocusCamera()
+{
+	if (AASPlayerController* Controller = LocalController.Get())
+	{
+		Controller->FocusCameraOnPlayer(PlayerState.Get());
+	}
 }
 
 void UASTeamStatusViewModel::Refresh(const AASGameState* State, const AASPlayerState* LocalPlayerState)
@@ -47,16 +64,17 @@ void UASTeamStatusViewModel::Refresh(const AASGameState* State, const AASPlayerS
 	TArray<TObjectPtr<UASTeamMemberViewModel>> NewMembers;
 	if (State && LocalPlayerState)
 	{
-		for (APlayerState* BaseState : State->PlayerArray)
+		AASPlayerController* LocalController = Cast<AASPlayerController>(LocalPlayerState->GetPlayerController());
+		TArray<AASPlayerState*> Teammates;
+		State->GetTeammatesInHudOrder(LocalPlayerState, Teammates);
+		for (AASPlayerState* MemberState : Teammates)
 		{
-			AASPlayerState* MemberState = Cast<AASPlayerState>(BaseState);
-			if (!IsValid(MemberState) || MemberState == LocalPlayerState || MemberState->IsInactive() || MemberState->IsOnlyASpectator()) continue;
 			const auto* Existing = Members.FindByPredicate([MemberState](const UASTeamMemberViewModel* Member)
 			{
 				return Member && Member->GetPlayerState() == MemberState;
 			});
 			UASTeamMemberViewModel* Member = Existing ? Existing->Get() : NewObject<UASTeamMemberViewModel>(this);
-			Member->Refresh(MemberState);
+			Member->Refresh(MemberState, LocalController);
 			NewMembers.Add(Member);
 		}
 	}

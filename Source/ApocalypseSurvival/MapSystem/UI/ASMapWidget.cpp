@@ -260,6 +260,18 @@ void UASMapWidget::SetVisibility(ESlateVisibility InVisibility)
 	Super::SetVisibility(InVisibility);
 }
 
+bool UASMapWidget::IsInsideExpandedMapContent(const FVector2D& Local) const
+{
+	FVector World;
+	if (!ExpandedLocalToWorld(Local, World))
+	{
+		return false;
+	}
+	// 구역 밖은 지도에서 투명하게 그려지므로 클릭을 월드로 넘긴다.
+	const UASMapWorldSubsystem* Subsystem = UASMapWorldSubsystem::Get(this);
+	return !Subsystem || Subsystem->IsInsidePlayArea(World);
+}
+
 bool UASMapWidget::ExpandedLocalToWorld(FVector2D Local, FVector& OutWorld) const
 {
 	return Mode == EASMapWidgetMode::Expanded && MapLocalToWorld(Local, OutWorld);
@@ -395,13 +407,18 @@ FReply UASMapWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const FPoin
 
 FReply UASMapWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// 확장 맵 위의 클릭이 이동·공격으로 전달되지 않게 한다.
 	if (Mode == EASMapWidgetMode::Expanded)
 	{
+		const FVector2D Local = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		if (!IsInsideExpandedMapContent(Local))
+		{
+			return FReply::Unhandled();
+		}
+
 		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !InMouseEvent.IsTouchEvent() && !InMouseEvent.IsAltDown())
 		{
 			const TSharedPtr<SWidget> SlateWidget = GetCachedWidget();
-			if (SlateWidget && MoveCameraToExpandedLocal(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())))
+			if (SlateWidget && MoveCameraToExpandedLocal(Local))
 			{
 				bDraggingCamera = true;
 				return FReply::Handled().CaptureMouse(SlateWidget.ToSharedRef());
@@ -423,14 +440,20 @@ FReply UASMapWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry,
 
 FReply UASMapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !InMouseEvent.IsTouchEvent())
+	const bool bLeftMouse = InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !InMouseEvent.IsTouchEvent();
+	if (bDraggingCamera && bLeftMouse)
 	{
-		if (bDraggingCamera)
+		bDraggingCamera = false;
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	if (Mode == EASMapWidgetMode::Expanded)
+	{
+		const FVector2D Local = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		if (!IsInsideExpandedMapContent(Local))
 		{
-			bDraggingCamera = false;
-			return FReply::Handled().ReleaseMouseCapture();
+			return FReply::Unhandled();
 		}
-		if (Mode == EASMapWidgetMode::Expanded)
+		if (bLeftMouse)
 		{
 			return FReply::Handled();
 		}
