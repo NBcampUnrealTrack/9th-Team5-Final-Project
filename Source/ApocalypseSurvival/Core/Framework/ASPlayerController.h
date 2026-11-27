@@ -28,6 +28,8 @@ class UASItemInteractionComponent;
 class AActor;
 class UASInGameMenuWidget;
 class UASSettingsWidget;
+class UMaterialInterface;
+class UDecalComponent;
 struct FInputActionValue;
 struct FASPrimaryAttackRequest;
 
@@ -282,6 +284,22 @@ private:
 
 	/** 경직·넉다운·속박처럼 전투 상태가 플레이어 조작을 막고 있는가. */
 	bool IsPawnCombatControlBlocked() const;
+	
+	/** 평타 몽타주가 재생 중이라 이동 입력을 받지 않는가. bLockMoveDuringAttack 이 꺼져 있으면 항상 false. */
+	bool IsMoveLockedByAttack() const;
+
+	/** true면 평타 몽타주가 도는 동안 우클릭 이동을 무시한다. (테스트용, 팀 논의 후 확정) */
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Attack")
+	bool bLockMoveDuringAttack = true;
+	
+	/** 평타 타격(발사)이 끝나 이동 입력으로 공격을 끊을 수 있는가. bLockMoveDuringAttack 이 꺼져 있으면 항상 false. */
+	bool IsAttackCancelableByMove() const;
+
+	/** 평캔. 본인 쪽 평타를 끝내고 서버에도 취소를 요청한다. */
+	void CancelPrimaryAttackForMove();
+
+	UFUNCTION(Server, Reliable)
+	void ServerCancelPrimaryAttackForMove();
 
 	/**
 	 * 커서가 뷰포트 가장자리에 있거나 방향키를 누르는 동안 카메라를 그 방향으로 민다.
@@ -408,4 +426,19 @@ private:
 
 	/** 공격 간격 중에 들어와 저장된 공격 요청이 있다. PlayerTick에서 가능해지면 실행한다. */
 	bool bHasBufferedPrimaryAttack = false;
+	
+	/** 선입력(공격 간격 중 A) 동안 보여 줄 평타 사거리 표시 머티리얼. GA_CharacterPrimaryAttack과 같은 MI_SkillIndicator_Range를 지정한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Indicator")
+	TObjectPtr<UMaterialInterface> BufferedAttackIndicatorMaterial;
+
+	/** 사거리 표시 데칼의 투영 깊이(반 크기). 바닥까지 닿을 만큼이면 된다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Indicator", meta = (ClampMin = "1.0", Units = "cm"))
+	float BufferedAttackIndicatorDepth = 200.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> BufferedAttackIndicator;
+
+	/** 선입력 무장 때 평타 사거리 원을 띄운다. 어빌리티가 아직 공격 중이라 조준(GA 인디케이터)에 못 들어갈 때 대신 보여 준다. */
+	void ShowBufferedAttackIndicator();
+	void HideBufferedAttackIndicator();
 };

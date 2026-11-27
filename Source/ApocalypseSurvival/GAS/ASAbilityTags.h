@@ -28,6 +28,18 @@ namespace ASGameplayTags
 
 	/** 테스트 치트의 무적. 회피·리스폰 보호와 별개로 추가/제거하며 부모 무적 판정에 포함된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable_Debug);
+	
+	/** 회피 중 무적. 회피 어빌리티가 실행되는 동안만 붙고, 부모 무적 판정에 포함된다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable_Dodge);
+	
+	/** 평타 몽타주가 재생 중. 본인 화면에서만 로컬로 붙고, 이동 입력 잠금에 쓴다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Attacking);
+	
+	/** 평타 타격(발사)이 끝나 이동 입력으로 공격을 끊을 수 있는 구간. 본인 화면에서만 로컬로 붙는다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_AttackCancelable);
+	
+	/** 평타 몽타주의 평캔 시작 시점 이벤트. 이 노티파이가 있으면 타격 시점 대신 여기서 평캔을 연다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Attack_CancelWindow);
 
 	/** 플레이어가 피격 경직 또는 넉다운으로 조작을 잠시 잃은 상태. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Staggered);

@@ -55,6 +55,8 @@
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "NavigationSystem.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Components/DecalComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "GAS/ASAbilityTags.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/UI/ViewModels/ASPlayerMenuTypes.h"
@@ -444,6 +446,7 @@ void AASPlayerController::OnAbilityInputPressed(const FGameplayTag InputTag)
 				if (CanBufferPrimaryAttack() && HasAttackMovePrimaryAttack())
 				{
 					AttackMoveComponent->ArmAttackMove();
+					ShowBufferedAttackIndicator();
 				}
 				return;
 			}
@@ -565,6 +568,78 @@ bool AASPlayerController::IsPawnCombatControlBlocked() const
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen));
 }
 
+bool AASPlayerController::IsMoveLockedByAttack() const
+{
+	if (!bLockMoveDuringAttack)
+	{
+		return false;
+	}
+
+	const UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
+	return AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Attacking);
+}
+
+bool AASPlayerController::IsAttackCancelableByMove() const
+{
+	if (!bLockMoveDuringAttack)
+	{
+		return false;
+	}
+
+	const UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
+	return AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_AttackCancelable);
+}
+
+namespace
+{
+	/** 지금 실행 중인 평타 어빌리티 인스턴스. 방향 공격(자식 클래스)도 포함한다. */
+	UASGameplayAbility_CharacterPrimaryAttack* FindActivePrimaryAttack(UAbilitySystemComponent* AbilitySystemComponent)
+	{
+		if (!AbilitySystemComponent)
+		{
+			return nullptr;
+		}
+
+		for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+		{
+			if (!Spec.IsActive())
+			{
+				continue;
+			}
+
+			UASGameplayAbility_CharacterPrimaryAttack* PrimaryAttack =
+				Cast<UASGameplayAbility_CharacterPrimaryAttack>(Spec.GetPrimaryInstance());
+			if (PrimaryAttack && PrimaryAttack->IsActive())
+			{
+				return PrimaryAttack;
+			}
+		}
+		return nullptr;
+	}
+}
+
+void AASPlayerController::CancelPrimaryAttackForMove()
+{
+	if (UASGameplayAbility_CharacterPrimaryAttack* PrimaryAttack = FindActivePrimaryAttack(GetPawnAbilitySystemComponent()))
+	{
+		PrimaryAttack->CancelForMove();
+	}
+
+	// 클라이언트는 자기 화면만 끝냈다. 서버 쪽 공격도 끝내야 다른 화면의 모션이 끊긴다.
+	if (!HasAuthority())
+	{
+		ServerCancelPrimaryAttackForMove();
+	}
+}
+
+void AASPlayerController::ServerCancelPrimaryAttackForMove_Implementation()
+{
+	if (UASGameplayAbility_CharacterPrimaryAttack* PrimaryAttack = FindActivePrimaryAttack(GetPawnAbilitySystemComponent()))
+	{
+		PrimaryAttack->CancelForMove();
+	}
+}
+
 UASAbilitySystemComponent* AASPlayerController::GetPawnAbilitySystemComponent() const
 {
 	return Cast<UASAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetPawn()));
@@ -622,6 +697,44 @@ bool AASPlayerController::HasAttackMovePrimaryAttack() const
 		}
 	}
 	return false;
+}
+
+void AASPlayerController::ShowBufferedAttackIndicator()
+{
+	HideBufferedAttackIndicator();
+
+	APawn* ControlledPawn = GetPawn();
+	const UASItemInstance* Weapon = InventoryComponent ? InventoryComponent->GetEquippedItem() : nullptr;
+	const UASItemDefinition* Definition = Weapon ? Weapon->GetItemDefinition() : nullptr;
+	if (!IsLocalController() || !IsValid(ControlledPawn) || !BufferedAttackIndicatorMaterial || !Definition)
+	{
+		return;
+	}
+
+	const float Range = AASPlayerCharacter::ResolveAttackRange(ControlledPawn, Definition);
+	if (Range <= 0.0f)
+	{
+		return;
+	}
+
+	// 데칼은 X축 방향으로 투영한다. 아래를 보게 돌리고 Y·Z 반 크기를 사거리로 둬서 사거리 원이 되게 한다.
+	BufferedAttackIndicator = UGameplayStatics::SpawnDecalAttached(
+		BufferedAttackIndicatorMaterial,
+		FVector(BufferedAttackIndicatorDepth, Range, Range),
+		ControlledPawn->GetRootComponent(),
+		NAME_None,
+		FVector::ZeroVector,
+		FRotator(-90.0f, 0.0f, 0.0f),
+		EAttachLocation::KeepRelativeOffset);
+}
+
+void AASPlayerController::HideBufferedAttackIndicator()
+{
+	if (IsValid(BufferedAttackIndicator))
+	{
+		BufferedAttackIndicator->DestroyComponent();
+	}
+	BufferedAttackIndicator = nullptr;
 }
 
 void AASPlayerController::CancelMovementForCommittedAbility()
@@ -947,6 +1060,11 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 		bHasBufferedPrimaryAttack = false;
 		TryActivatePrimaryAttack();
 	}
+	// 선입력 사거리 표시는 무장이 끝나면(좌클릭 확정·취소·공격 시작) 지운다.
+	if (BufferedAttackIndicator && !AttackMoveComponent->IsArmed())
+	{
+		HideBufferedAttackIndicator();
+	}
 	if (const ULocalPlayer* Local = GetLocalPlayer())
 		if (const auto* UI = Local->GetSubsystem<UASUIManagerSubsystem>(); UI && UI->HasOpenScreens()) return;
 	if (IsResultPhase())
@@ -1125,7 +1243,7 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick)
 	UWorld* World = GetWorld();
 	ACharacter* ControlledCharacter = GetCharacter();
 	if (!World || !IsLocalController() || !IsValid(ControlledCharacter) || bBossIntroInputBlocked || IsResultPhase()
-		|| IsPawnCombatControlBlocked())
+	|| IsPawnCombatControlBlocked() || IsMoveLockedByAttack())
 	{
 		return;
 	}
@@ -1326,7 +1444,7 @@ namespace ASPlayerControllerPrivate
 
 void AASPlayerController::RequestMoveTo(const FVector& Destination)
 {
-	if (bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked()) return;
+	if (bBossIntroInputBlocked || IsResultPhase() || IsPawnCombatControlBlocked() || IsMoveLockedByAttack()) return;
 	if (!IsValid(GetPawn()))
 	{
 		return;
@@ -1439,6 +1557,17 @@ void AASPlayerController::OnMoveStarted()
 		LogInputOutcome(TEXT("combat_control_blocked"));
 		return;
 	}
+	// 타격 전에는 이동을 받지 않는다(선입력만 버린다). 타격 후에는 공격 모션을 끊고 새 명령을 처리한다(평캔).
+	if (IsMoveLockedByAttack())
+	{
+		LogInputOutcome(TEXT("attack_move_locked"));
+		ClearBufferedPrimaryAttack();
+		return;
+	}
+	if (IsAttackCancelableByMove())
+	{
+		CancelPrimaryAttackForMove();
+	}
 
 	// MoveAction은 우클릭 기본 이동 전용이다. 조준 상태와 무관하게 항상 이동한다.
 	if (UASAbilitySystemComponent* AbilitySystemComponent = GetPawnAbilitySystemComponent();
@@ -1502,6 +1631,14 @@ void AASPlayerController::OnMoveHeld()
 	if (AttackMoveComponent->HasActiveCommand()) return;
 	if (IsPawnCombatControlBlocked() || bInteractionClickHeld
 		|| ItemInteractionComponent->HasPendingInteraction() || ItemInteractionComponent->IsLootOpen()) return;
+	if (IsMoveLockedByAttack()) return;
+	// 우클릭을 누르고 있으면 타격이 끝나는 순간 공격을 끊고 이어서 이동한다.
+	if (IsAttackCancelableByMove())
+	{
+		CancelPrimaryAttackForMove();
+		// 커서가 그대로여도 이동 명령을 다시 내리도록 직전 커서 기록을 지운다.
+		LastClickMoveCursor.Reset();
+	}
 	MoveTowardCursor(false);
 }
 

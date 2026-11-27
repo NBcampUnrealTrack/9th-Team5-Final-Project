@@ -68,7 +68,7 @@ public:
 	/** 본인 클라이언트에서 정한 회전을 서버에도 적용한다. 다른 화면에도 보이게 하려는 것 (짧은 클릭 회전용) */
 	UFUNCTION(Server, Unreliable)
 	void ServerTurnToYaw(float TargetYaw);
-
+	
 	/** 서버: 빙의되는 시점에는 PlayerState 가 이미 있다. 기본 어빌리티도 여기서 부여한다. */
 	virtual void PossessedBy(AController* NewController) override;
 
@@ -185,29 +185,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mass|Monster|Targeting")
 	UASMonsterTargetableComponent* GetMonsterTargetableComponent() const { return MonsterTargetableComponent; }
-
-	/** Listen-server debug visualization for the normal weapon attack. */
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastDrawWeaponAttackDebug(
-		FVector Start,
-		FVector End,
-		float Radius,
-		bool bIsMelee,
-		bool bHit);
 	
 	/** 현재 시야 반경(낮·밤 반영). 시야 정보가 없으면 -1 (모든 머신에서 같은 값) */
 	UFUNCTION(BlueprintPure, Category = "Vision")
 	float GetCurrentVisionRadius() const;
 
 	/**
-	 * 실제 기본 공격 사거리 = min(무기 사거리, 현재 시야).
 	 * 어택땅 탐색, 서버 검증, 공격 실행이 모두 이 값을 써야 서로 어긋나지 않는다.
 	 */
 	static float ResolveAttackRange(const AActor* Avatar, const UASItemDefinition* Definition);
-	
-	/** 근접 평타 부채꼴 판정 디버그 표시 (모든 머신) */
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastDrawMeleeConeDebug(FVector Origin, FVector Direction, float Radius, float AngleDegrees, bool bHit);
 
 	/** 서버가 확인한 근접 명중의 로컬 공격자 몽타주만 잠시 멈춘다. 게임플레이 시간에는 영향을 주지 않는다. */
 	UFUNCTION(NetMulticast, Unreliable)
