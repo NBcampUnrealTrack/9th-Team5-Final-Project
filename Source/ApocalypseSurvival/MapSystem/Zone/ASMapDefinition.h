@@ -7,6 +7,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "ASMapDefinition.generated.h"
 
+class UMaterialInterface;
 class UTexture2D;
 class UASMapSidePanelWidget;
 class UASPingWheelWidget;
@@ -90,6 +91,19 @@ public:
 	/** 월드 핑 표시. 비우면 네이티브 클래스를 쓴다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSoftClassPtr<UASPingWorldWidget> PingWorldWidgetClass;
+
+	/** 핑 아래 지면에 그리는 링 머티리얼. 비우면 그리지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSoftObjectPtr<UMaterialInterface> PingGroundMaterial = TSoftObjectPtr<UMaterialInterface>(
+		FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/MapSystem/Effects/M_PingGroundRing.M_PingGroundRing")));
+
+	/** 지면 링의 반지름. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI", meta = (ClampMin = "10", Units = "cm"))
+	float PingGroundRadius = 50.f;
+
+	/** 지면 링을 핑 위치보다 띄우는 높이. 풀이나 지형 굴곡에 묻히지 않게 한다. 화면 핑의 지면 점도 이 높이에 맞춘다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI", meta = (ClampMin = "0", Units = "cm"))
+	float PingGroundHeight = 20.f;
 
 	/** 인덱스 0은 위험도 1이다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Danger", meta = (EditFixedSize))

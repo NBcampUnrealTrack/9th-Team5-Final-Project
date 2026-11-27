@@ -8,6 +8,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Ping/ASPingSubsystem.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
 #include "SceneView.h"
@@ -69,6 +71,9 @@ int32 UASPingWorldWidget::NativePaint(const FPaintArgs& Args, const FGeometry& G
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 12);
 	const TSharedRef<FSlateFontMeasure> FontMeasure = Renderer->GetFontMeasureService();
 	static const FSlateRoundedBoxBrush PlateBrush(FLinearColor::White, 4.0f);
+	// 지면 점을 지면 링과 같은 높이에 투영해 링 중심과 맞춘다.
+	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
+	const FVector AnchorOffset(0.0, 0.0, Definition ? Definition->PingGroundHeight : 0.0);
 
 	for (const FASPingState& Ping : Pings)
 	{
@@ -80,9 +85,10 @@ int32 UASPingWorldWidget::NativePaint(const FPaintArgs& Args, const FGeometry& G
 
 		FLinearColor Color = UASPingSubsystem::GetTypeColor(Ping.Type) * Tint;
 		Color.A *= Fade;
-		const FVector4 Clip = ViewProjection.TransformFVector4(FVector4(Ping.Location, 1.0));
+		const FVector Anchor = Ping.Location + AnchorOffset;
+		const FVector4 Clip = ViewProjection.TransformFVector4(FVector4(Anchor, 1.0));
 		const FVector2D ClipOffset(Clip.X * ViewHalfSize.X, -Clip.Y * ViewHalfSize.Y);
-		const double ViewDepth = Projection.ViewRotationMatrix.TransformVector(Ping.Location - Projection.ViewOrigin).Z;
+		const double ViewDepth = Projection.ViewRotationMatrix.TransformVector(Anchor - Projection.ViewOrigin).Z;
 		const bool bOnScreen = ViewDepth > 0.0 && Clip.W > UE_SMALL_NUMBER
 			&& FMath::Abs(Clip.X) <= Clip.W && FMath::Abs(Clip.Y) <= Clip.W;
 		const FSlateBrush* Icon = PingIcons.Find(Ping.Type);
