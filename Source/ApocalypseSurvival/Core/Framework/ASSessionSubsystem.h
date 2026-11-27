@@ -109,6 +109,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Session|Travel")
 	bool HostTravelToMap(const FString& MapPath);
 	void SetLobbyOpen(bool bOpen);
+	void SetLobbyPlayerCount(int32 PlayerCount);
 	void SaveMatchCharacter(const FUniqueNetIdRepl& PlayerId, const UASCharacterDefinition* Definition);
 	const UASCharacterDefinition* FindMatchCharacter(const FUniqueNetIdRepl& PlayerId) const;
 	void ClearMatchCharacters();
@@ -138,6 +139,10 @@ private:
 	static FOnlineSessionSettings MakeSessionSettings(bool bSteam, int32 PublicConnections, const FString& RoomName, const FString& RoomCode, bool bRequiresPassword);
 	static void ConfigureSearch(FOnlineSessionSearch& Search, bool bSteam, int32 MaxResults);
 	static bool IsCompatibleSession(const FOnlineSessionSearchResult& Result);
+	static int32 ReadLobbyPlayerCount(const FOnlineSession& Session);
+	bool UpdateLobbyAdvertisement();
+	int32 HostedLobbyPlayerCount = 1;
+	bool bHostedLobbyOpen = true;
 	void JoinSessionResult(const FOnlineSessionSearchResult& SearchResult, const FString& Password);
 	void HandleSessionInviteAccepted(bool bWasSuccessful, int32 ControllerId, FUniqueNetIdPtr UserId, const FOnlineSessionSearchResult& InviteResult);
 	void ProcessPendingInvite(UWorld* World);

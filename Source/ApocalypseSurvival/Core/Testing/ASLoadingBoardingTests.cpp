@@ -7,8 +7,35 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/Loading/ASLoadingBoardingScene.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Core/UI/ViewModels/ASLoadingScreenViewModel.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLoadingPartyProgressTest, "ApocalypseSurvival.Loading.PartyProgress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASLoadingPartyProgressTest::RunTest(const FString& Parameters)
+{
+	auto* ViewModel = NewObject<UASLoadingScreenViewModel>();
+	FASLoadingStatus Status;
+	Status.Phase = EASLoadingPhase::Preparing;
+	Status.bInLoadingLevel = true;
+	FASLoadingMember Party[] = { { 1, TEXT("Host") }, { 2, TEXT("Guest") } };
+	Party[0].SetTravelStage(EASLoadingMemberStage::PreparingAssets, 42);
+	ViewModel->Update(Status, EASLoadingMemberStage::PreparingAssets, Party);
+	const auto& Members = ViewModel->Presentation.Members;
+	if (!TestEqual(TEXT("Each party member has a fill value"), Members.Num(), 2)) return false;
+	TestEqual(TEXT("A reported percentage sets the same proportion of the row"), Members[0].Progress, 0.42f);
+	TestEqual(TEXT("A player still entering starts empty"), Members[1].Progress, 0.0f);
+
+	Party[0].Progress = 60;
+	Party[1].SetTravelStage(EASLoadingMemberStage::Arrived, FASLoadingMember::ArrivedProgress);
+	ViewModel->Update(Status, EASLoadingMemberStage::PreparingAssets, Party);
+	TestEqual(TEXT("Progress updates even within the same stage"), Members[0].Progress, 0.6f);
+	TestEqual(TEXT("A destination arrival fills the entire row"), Members[1].Progress, 1.0f);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLoadingBoardingPartyTest, "ApocalypseSurvival.Loading.BoardingParty",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
