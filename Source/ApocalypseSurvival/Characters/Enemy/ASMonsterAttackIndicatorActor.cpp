@@ -419,7 +419,8 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
         Radius > KINDA_SMALL_NUMBER ? InnerRadius / Radius : 0.0f);
     if (ASFogMaterialBinding::SupportsFog(IndicatorMID))
     {
-        ASFogMaterialBinding::Register(*this, *IndicatorMID);
+        // 공격 예고는 안개 속에서도 표시한다.
+        ASFogMaterialBinding::Register(*this, *IndicatorMID, true);
     }
 }
 
