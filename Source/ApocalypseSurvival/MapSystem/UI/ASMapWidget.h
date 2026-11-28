@@ -15,6 +15,7 @@ class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
 class UASVisionWorldSubsystem;
 class UTexture2D;
+struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class EASMapWidgetMode : uint8
@@ -62,8 +63,9 @@ struct APOCALYPSESURVIVAL_API FASMapMarkerStyle
 
 /**
  * 최소 구성의 네이티브 맵. 공유 MapState에서 구역 위험도 색상과 위험도 배지가 붙은 라벨을 그린다.
- * 다음 낮 상승 예고 구역은 깜빡인다. 또한 로컬 안개 텍스처, 플레이어 방향 화살표 (로컬은 시야 방향, 아군은 링,
- * 사망 시 회색 사각형), 현재 보이는 적과 목표물 (시야 대상), 보이는 Mass 적과 루팅 상자, 캠프 재등장 링을 그린다.
+ * 다음 낮 상승 예고 구역은 깜빡인다. 플레이어는 링이 있는 원형 초상화(없으면 검은 원)로 표시한다.
+ * 로컬 시야 방향, 사망 마커, 로컬 안개 텍스처, 현재 보이는 적과 목표물 (시야 대상),
+ * 보이는 Mass 적과 루팅 상자, 캠프 재등장 링도 그린다.
  * 이 클래스로 Widget Blueprint를 만들고 크기를 지정한다. 자식 위젯은 필요하지 않다.
  * 미니맵은 마우스 휠로 확대·축소한다.
  */
@@ -223,6 +225,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor AllyColor = FLinearColor(0.2f, 0.8f, 1.0f, 1.0f);
 
+	/** 플레이어 초상화 지름(픽셀). 로컬과 아군이 같다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "4.0"))
+	float PortraitSize = 33.0f;
+
+	/** 0이면 링을 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float PortraitRingThickness = 2.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor LocalFacingConeColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.18f);
 
@@ -233,7 +243,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
 	float LocalFacingConeLength = 40.0f;
 
-	/** 0이면 아군 링을 그리지 않는다. */
+	/** 전파 방해 중인 아군의 잔상 링 두께. 0이면 기본 두께를 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
 	float AllyRingThickness = 1.5f;
 
@@ -332,6 +342,7 @@ public:
 
 protected:
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -440,7 +451,7 @@ private:
 	struct FPaintContext;
 	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
-		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
+		const FLinearColor& Color, int32 Layer) const;
 	void DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
@@ -472,4 +483,8 @@ private:
 	FSlateBrush CircleBrush;
 	FSlateBrush MapTextureBrush;
 	FSlateBrush FogBrush;
+
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UTexture2D>, FSlateBrush> PlayerPortraitBrushes;
+	TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> PlayerPortraitLoadHandles;
 };

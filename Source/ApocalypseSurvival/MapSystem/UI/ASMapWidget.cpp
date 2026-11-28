@@ -4,8 +4,12 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
+#include "Core/Framework/ASPlayerState.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
@@ -732,6 +736,21 @@ void UASMapWidget::NativeConstruct()
 	SetClipping(EWidgetClipping::ClipToBounds);
 }
 
+void UASMapWidget::NativeDestruct()
+{
+	for (const auto& Entry : PlayerPortraitLoadHandles)
+	{
+		if (Entry.Value)
+		{
+			Entry.Value->CancelHandle();
+		}
+	}
+	PlayerPortraitLoadHandles.Reset();
+	PlayerPortraitBrushes.Reset();
+
+	Super::NativeDestruct();
+}
+
 void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
@@ -780,6 +799,51 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (FogTexture)
 		{
 			FogBrush.ImageSize = FVector2D(FogTexture->GetSizeX(), FogTexture->GetSizeY());
+		}
+	}
+
+	const UWorld* World = GetWorld();
+	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+	if (!GameState)
+	{
+		return;
+	}
+
+	const auto InvalidatePaint = [this]()
+	{
+		if (const TSharedPtr<SWidget> SlateWidget = GetCachedWidget())
+		{
+			SlateWidget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	};
+
+	for (const APlayerState* PlayerState : GameState->PlayerArray)
+	{
+		const AASPlayerState* ASPlayerState = Cast<AASPlayerState>(PlayerState);
+		const UASCharacterDefinition* CharacterDefinition = ASPlayerState ? ASPlayerState->GetCharacterDefinition() : nullptr;
+		if (!CharacterDefinition || CharacterDefinition->Icon.IsNull())
+		{
+			continue;
+		}
+
+		if (UTexture2D* Portrait = CharacterDefinition->Icon.Get())
+		{
+			if (!PlayerPortraitBrushes.Contains(Portrait))
+			{
+				FSlateBrush& Brush = PlayerPortraitBrushes.Add(Portrait, CircleBrush);
+				Brush.SetResourceObject(Portrait);
+				Brush.ImageSize = FVector2D(Portrait->GetSizeX(), Portrait->GetSizeY());
+				InvalidatePaint();
+			}
+		}
+		else
+		{
+			const FSoftObjectPath& Path = CharacterDefinition->Icon.ToSoftObjectPath();
+			if (!PlayerPortraitLoadHandles.Contains(Path))
+			{
+				// 로드가 끝나면 다음 틱에서 브러시를 만들고 다시 그린다.
+				PlayerPortraitLoadHandles.Add(Path, UAssetManager::GetStreamableManager().RequestAsyncLoad(Path));
+			}
 		}
 	}
 }
@@ -1011,7 +1075,7 @@ struct UASMapWidget::FPaintContext
 };
 
 bool UASMapWidget::DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
-	const FLinearColor& Color, int32 Layer, float AngleRadians) const
+	const FLinearColor& Color, int32 Layer) const
 {
 	if (!Context.bCanDrawCustomVerts)
 	{
@@ -1035,15 +1099,7 @@ bool UASMapWidget::DrawIcon(const FPaintContext& Context, EASMapIconType Type, c
 	const FLinearColor Tint = (Style->bTintIcon ? Color : FLinearColor::White) * Context.ColorAndOpacityTint;
 	const auto DrawBrush = [&](const FPaintGeometry& DrawGeometry, int32 DrawLayer, const FLinearColor& DrawTint)
 	{
-		if (AngleRadians != 0.0f)
-		{
-			FSlateDrawElement::MakeRotatedBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None,
-				AngleRadians, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, DrawTint);
-		}
-		else
-		{
-			FSlateDrawElement::MakeBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None, DrawTint);
-		}
+		FSlateDrawElement::MakeBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None, DrawTint);
 	};
 	if (Style->bTintIcon && MarkerOutlineThickness > 0.0f)
 	{
@@ -2025,7 +2081,6 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 		}
 
 		const bool bLocal = Pawn == LocalPawn;
-		const float Size = bLocal ? MarkerSize * 1.6f : MarkerSize * 1.2f;
 		if (!bLocal && ASMapAbilityUtils::HasJammedTag(Pawn))
 		{
 			const UASMapViewModelSubsystem::FJammedAllyGhost* Ghost = ViewModelSubsystem
@@ -2038,6 +2093,7 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 			const double Pulse = 0.5 + 0.5 * FMath::Sin(Now * (2.0 * UE_DOUBLE_PI) * JammedAllyBlinkHz);
 			const float Alpha = FMath::Lerp(JammedAllyMinAlpha, 1.0f, static_cast<float>(Pulse));
 			const FLinearColor Color = AllyColor.CopyWithNewOpacity(AllyColor.A * Alpha) * Context.ColorAndOpacityTint;
+			const float Size = MarkerSize * 1.2f;
 			DrawRing(Context.Out, AllyLayer, Context.Geometry, Context.WorldToLocal(Ghost->Location),
 				Size * 0.75f + 2.0f, 1.0f, AllyRingThickness > 0.0f ? AllyRingThickness : 2.0f, Color);
 			continue;
@@ -2045,54 +2101,45 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 
 		const FVector2D Position = Context.WorldToLocal(Pawn->GetActorLocation());
 		const int32 MarkerLayer = bLocal ? LocalLayer : AllyLayer;
-		const EASMapIconType IconType = bLocal ? EASMapIconType::LocalPlayer : EASMapIconType::Ally;
-		const FLinearColor& Color = bLocal ? LocalPlayerColor : AllyColor;
-		if (!Context.bCanDrawCustomVerts)
+		if (bLocal && Context.bCanDrawCustomVerts
+			&& LocalFacingConeLength > 0.0f && LocalFacingConeAngle > 0.0f && LocalFacingConeColor.A > 0.0f)
 		{
-			DrawMarker(Context, IconType, Position, Size, Color, MarkerLayer);
-			continue;
-		}
-
-		FVector Forward = Pawn->GetActorForwardVector();
-		Forward.Z = 0.0;
-		FVector2D Direction = Context.WorldToLocal(Pawn->GetActorLocation() + Forward * 100.0) - Position;
-		if (!Direction.Normalize())
-		{
-			Direction = FVector2D(0.0, -1.0);
-		}
-		if (bLocal && LocalFacingConeLength > 0.0f && LocalFacingConeAngle > 0.0f && LocalFacingConeColor.A > 0.0f)
-		{
+			FVector Forward = Pawn->GetActorForwardVector();
+			Forward.Z = 0.0;
+			FVector2D Direction = Context.WorldToLocal(Pawn->GetActorLocation() + Forward * 100.0) - Position;
+			if (!Direction.Normalize())
+			{
+				Direction = FVector2D(0.0, -1.0);
+			}
 			const float HalfAngle = FMath::Min(LocalFacingConeAngle, 180.0f) * 0.5f;
 			DrawFacingCone(Context.Out, ConeLayer, Context.Geometry, Context.SolidResource, Position, Direction,
 				HalfAngle, LocalFacingConeLength, LocalFacingConeColor * Context.ColorAndOpacityTint);
 		}
-		if (!bLocal && AllyRingThickness > 0.0f)
+
+		const AASPlayerState* ASPlayerState = Pawn->GetPlayerState<AASPlayerState>();
+		const UASCharacterDefinition* CharacterDefinition = ASPlayerState ? ASPlayerState->GetCharacterDefinition() : nullptr;
+		UTexture2D* Portrait = CharacterDefinition ? CharacterDefinition->Icon.Get() : nullptr;
+		const FSlateBrush* PortraitBrush = Context.bCanDrawCustomVerts && Portrait ? PlayerPortraitBrushes.Find(Portrait) : nullptr;
+		FSlateBrush MarkerBrush = PortraitBrush ? *PortraitBrush : CircleBrush;
+		const float RingThickness = FMath::Max(PortraitRingThickness, 0.0f);
+		if (RingThickness > 0.0f)
 		{
-			DrawRing(Context.Out, MarkerLayer, Context.Geometry, Position, Size * 0.75f + 2.0f, 1.0f,
-				AllyRingThickness, Color * Context.ColorAndOpacityTint);
+			MarkerBrush.OutlineSettings.Width = RingThickness;
+			MarkerBrush.OutlineSettings.Color = (bLocal ? LocalPlayerColor : AllyColor) * Context.ColorAndOpacityTint;
 		}
 
-		// 플레이어 아이콘은 위쪽을 기준으로 회전한다.
-		const float AngleRadians = static_cast<float>(FMath::Atan2(Direction.X, -Direction.Y));
-		if (DrawIcon(Context, IconType, Position, Size, Color, MarkerLayer + 1, AngleRadians))
-		{
-			continue;
-		}
-
-		const FVector2D Side(-Direction.Y, Direction.X);
-		const FVector2D HalfLength = Direction * (Size * 0.5);
-		const FVector2D HalfWidth = Side * (Size * 0.4);
+		const float Diameter = FMath::Max(PortraitSize, 4.0f);
+		const FVector2D MarkerSizeWithRing(Diameter + 2.0f * RingThickness);
 		if (MarkerOutlineThickness > 0.0f)
 		{
-			const FVector2D OutlineLength = HalfLength + Direction * MarkerOutlineThickness;
-			const FVector2D OutlineWidth = HalfWidth + Side * MarkerOutlineThickness;
-			DrawTriangle(Context.Out, MarkerLayer, Context.Geometry, Context.SolidResource,
-				Position + OutlineLength, Position - OutlineLength + OutlineWidth, Position - OutlineLength - OutlineWidth,
-				MarkerOutlineColor * Context.ColorAndOpacityTint);
+			const FVector2D OutlineSize = MarkerSizeWithRing + FVector2D(2.0f * MarkerOutlineThickness);
+			DrawRect(Context.Out, MarkerLayer, Context.Geometry, &CircleBrush, Position - OutlineSize * 0.5,
+				OutlineSize, MarkerOutlineColor * Context.ColorAndOpacityTint);
 		}
-		DrawTriangle(Context.Out, MarkerLayer + 1, Context.Geometry, Context.SolidResource,
-			Position + HalfLength, Position - HalfLength + HalfWidth, Position - HalfLength - HalfWidth,
-			Color * Context.ColorAndOpacityTint);
+
+		const FLinearColor Fill = PortraitBrush ? FLinearColor::White : FLinearColor::Black;
+		DrawRect(Context.Out, MarkerLayer + 1, Context.Geometry, &MarkerBrush, Position - MarkerSizeWithRing * 0.5,
+			MarkerSizeWithRing, Fill * Context.ColorAndOpacityTint);
 	}
 }
 
