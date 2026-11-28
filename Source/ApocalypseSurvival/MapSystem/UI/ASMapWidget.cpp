@@ -1355,7 +1355,7 @@ int32 UASMapWidget::NativePaint(
 	}
 	if (bLocalJammed)
 	{
-		DrawJammingOverlay(Context, *World, JammingLayer, MinimapHeaderHeight);
+		DrawJammingOverlay(Context, *Subsystem, *World, JammingLayer, MinimapHeaderHeight);
 	}
 	DrawPings(Context, Layer);
 	if (DrawnPingCount > 0)
@@ -1369,14 +1369,53 @@ int32 UASMapWidget::NativePaint(
 	return Layer;
 }
 
-void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UWorld& World, int32 Layer, double MinimapHeaderHeight) const
+void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, const UWorld& World,
+	int32 Layer, double MinimapHeaderHeight) const
 {
 	using namespace ASMapWidgetPrivate;
 
 	const bool bExpanded = Mode == EASMapWidgetMode::Expanded;
 	const FVector2D Position = bExpanded ? Context.View.Position : FVector2D::ZeroVector;
 	const FVector2D Size = bExpanded ? Context.View.Size : FVector2D(Context.Geometry.GetLocalSize());
-	DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Position, Size, JamOverlayColor * Context.ColorAndOpacityTint);
+	const FLinearColor OverlayColor = JamOverlayColor * Context.ColorAndOpacityTint;
+	FBox2D ZoneBounds(ForceInit);
+	if (bExpanded)
+	{
+		TArray<FSlateVertex> Vertices;
+		TArray<SlateIndex> Indices;
+		const FColor VertexColor = OverlayColor.ToFColor(true);
+		for (const AASMapZone* Zone : Subsystem.GetZones())
+		{
+			for (const TArray<FVector2D>& Triangles : GetCachedZoneArea(Zone).WorldTriangles)
+			{
+				for (const FVector2D& Point : Triangles)
+				{
+					const FVector2D Local = Context.WorldToLocal(FVector(Point, 0.0));
+					ZoneBounds += Local;
+					if (Context.bCanDrawCustomVerts)
+					{
+						Indices.Add(static_cast<SlateIndex>(Vertices.Num()));
+						Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+							Context.Geometry.GetAccumulatedRenderTransform(), FVector2f(Local),
+							FVector2f(0.5f, 0.5f), VertexColor));
+					}
+				}
+			}
+		}
+		if (!ZoneBounds.bIsValid)
+		{
+			return;
+		}
+		if (!Vertices.IsEmpty())
+		{
+			FSlateDrawElement::MakeCustomVerts(Context.Out, Layer, Context.SolidResource,
+				Vertices, Indices, nullptr, 0, 0);
+		}
+	}
+	else
+	{
+		DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Position, Size, OverlayColor);
+	}
 
 	constexpr int32 MaxNoiseCount = 400;
 	const double NoiseCountForArea = Size.X * Size.Y * JamNoiseDensity / 10000.0;
@@ -1390,14 +1429,21 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UWorld
 		const double Y = Random.FRand() * Size.Y;
 		const double Width = FMath::Min<double>(Random.FRandRange(2.0f, 16.0f), Size.X - X);
 		const double Height = FMath::Min<double>(Random.FRandRange(1.0f, 3.0f), Size.Y - Y);
-		DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, Position + FVector2D(X, Y),
-			FVector2D(Width, Height), NoiseColor);
+		const FVector2D StreakPosition = Position + FVector2D(X, Y);
+		const FVector2D StreakSize(Width, Height);
+		// 입력 판정과 같은 페인트 뷰로 줄무늬 중심을 검사한다.
+		if (!bExpanded || IsInsideExpandedMapContent(StreakPosition + StreakSize * 0.5))
+		{
+			DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, StreakPosition, StreakSize, NoiseColor);
+		}
 	}
 
 	const FVector2D TextSize = Context.bCanDrawCustomVerts
 		? FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(JamLabelText, Context.Font))
 		: FVector2D(80.0, 12.0);
-	const FVector2D LabelCenter = Position + FVector2D(Size.X * 0.5, MinimapHeaderHeight + JamLabelTopPadding + TextSize.Y * 0.5);
+	const FVector2D LabelTop = bExpanded ? FVector2D(ZoneBounds.GetCenter().X, ZoneBounds.Min.Y)
+		: Position + FVector2D(Size.X * 0.5, MinimapHeaderHeight);
+	const FVector2D LabelCenter = LabelTop + FVector2D(0.0, JamLabelTopPadding + TextSize.Y * 0.5);
 	DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, JamLabelText, Context.Font, TextSize,
 		LabelCenter, JamLabelColor * Context.ColorAndOpacityTint);
 }

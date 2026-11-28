@@ -2,8 +2,10 @@
 
 #include "Components/CanvasPanelSlot.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "MapSystem/UI/ASMapZoneEventRowWidget.h"
 
 UASMapSidePanelWidget::UASMapSidePanelWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -34,6 +36,7 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderVisibility(); });
 		ViewModel->AddFieldValueChangedDelegate(FFields::GetMapSidePanelVisibility, VisibilityChanged);
 		ViewModel->AddFieldValueChangedDelegate(FFields::GetNightWaveVisibility, VisibilityChanged);
+		ViewModel->AddFieldValueChangedDelegate(FFields::GetZoneEventSectionVisibility, VisibilityChanged);
 		const FDelegate CountsChanged = FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderCounts(); });
 		ViewModel->AddFieldValueChangedDelegate(FFields::GetNightWaveRemaining, CountsChanged);
@@ -45,10 +48,16 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 		ViewModel->AddFieldValueChangedDelegate(FFields::KnownChestCount, MapStatusChanged);
 		ViewModel->AddFieldValueChangedDelegate(FFields::ToggleMapKeyText, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderToggleMapKey(); }));
+		ViewModel->AddFieldValueChangedDelegate(FFields::ZoneEventTitle, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventTitle(); }));
+		ViewModel->AddFieldValueChangedDelegate(FFields::ZoneEvents, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEvents(); }));
 	}
 	RenderCounts();
 	RenderMapStatus();
 	RenderToggleMapKey();
+	RenderZoneEventTitle();
+	RenderZoneEvents();
 	RenderVisibility();
 }
 
@@ -67,6 +76,8 @@ void UASMapSidePanelWidget::NativeConstruct()
 	RenderCounts();
 	RenderMapStatus();
 	RenderToggleMapKey();
+	RenderZoneEventTitle();
+	RenderZoneEvents();
 	RenderVisibility();
 }
 
@@ -83,6 +94,10 @@ void UASMapSidePanelWidget::RenderVisibility()
 	if (NightWaveBox)
 	{
 		NightWaveBox->SetVisibility(ViewModel ? ViewModel->GetNightWaveVisibility() : ESlateVisibility::Collapsed);
+	}
+	if (ZoneEventSection)
+	{
+		ZoneEventSection->SetVisibility(ViewModel ? ViewModel->GetZoneEventSectionVisibility() : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -127,6 +142,53 @@ void UASMapSidePanelWidget::RenderToggleMapKey()
 	if (ToggleMapKeyText && ViewModel)
 	{
 		ToggleMapKeyText->SetText(ViewModel->GetToggleMapKeyText());
+	}
+}
+
+void UASMapSidePanelWidget::RenderZoneEventTitle()
+{
+	if (ZoneEventTitleText)
+	{
+		ZoneEventTitleText->SetText(ViewModel ? ViewModel->GetZoneEventTitle() : FText::GetEmpty());
+	}
+}
+
+void UASMapSidePanelWidget::RenderZoneEvents()
+{
+	const TArray<FASZoneEventPanelEntry>* Entries = ViewModel ? &ViewModel->GetZoneEvents() : nullptr;
+	const int32 Count = Entries ? Entries->Num() : 0;
+	if (ZoneEventEmptyText)
+	{
+		ZoneEventEmptyText->SetVisibility(Count == 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (!ZoneEventList)
+	{
+		return;
+	}
+
+	// 초 단위 상태 갱신에는 기존 행을 그대로 쓴다.
+	if (ZoneEventList->GetChildrenCount() != Count)
+	{
+		ZoneEventList->ClearChildren();
+		if (ZoneEventRowClass)
+		{
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				UASMapZoneEventRowWidget* Row = CreateWidget<UASMapZoneEventRowWidget>(this, ZoneEventRowClass);
+				if (!Row)
+				{
+					break;
+				}
+				ZoneEventList->AddChildToVerticalBox(Row);
+			}
+		}
+	}
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		if (UASMapZoneEventRowWidget* Row = Cast<UASMapZoneEventRowWidget>(ZoneEventList->GetChildAt(Index)))
+		{
+			Row->SetEntry((*Entries)[Index]);
+		}
 	}
 }
 

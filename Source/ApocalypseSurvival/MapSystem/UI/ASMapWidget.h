@@ -455,7 +455,8 @@ private:
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
-	void DrawJammingOverlay(const FPaintContext& Context, const UWorld& World, int32 Layer, double MinimapHeaderHeight) const;
+	void DrawJammingOverlay(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, const UWorld& World,
+		int32 Layer, double MinimapHeaderHeight) const;
 	void DrawPings(const FPaintContext& Context, int32 Layer) const;
 	/** Layer부터 사망 마커, 시야 표시, 아군 마커를 그린다. 로컬 마커는 LocalPlayerBaseLayer 기준으로 그린다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, const UASMapViewModelSubsystem* ViewModelSubsystem,

@@ -114,6 +114,9 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 	FText DisplayName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event")
+	FText Description;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event")
 	TArray<FName> ZoneIds;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))

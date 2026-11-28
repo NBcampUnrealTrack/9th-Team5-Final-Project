@@ -21,8 +21,10 @@
 #include "Quests/ASQuestComponent.h"
 #include "MVVMGameSubsystem.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASRadiationGaugeViewModel.h"
 #include "MapSystem/UI/ASZoneHudViewModel.h"
@@ -304,6 +306,7 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 	RefreshJammedAllyGhosts(Pawn);
 	if (MapViewModel)
 	{
+		RefreshZoneEvents(Pawn);
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
 		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(Pawn));
 		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
@@ -438,6 +441,60 @@ void UASMapViewModelSubsystem::RefreshZoneHud()
 		HeldZoneId = NAME_None;
 	}
 	ZoneHudViewModel->SetInfo(Info);
+}
+
+void UASMapViewModelSubsystem::RefreshZoneEvents(const APawn* Pawn)
+{
+	const FName ZoneId = Pawn
+		? UASMapFunctionLibrary::FindZoneIdAtLocation(this, Pawn->GetActorLocation()) : NAME_None;
+	if (ZoneId.IsNone())
+	{
+		MapViewModel->SetZoneEvents(FText::GetEmpty(), {});
+		return;
+	}
+
+	const FASZoneHudInfo Info = UASMapFunctionLibrary::GetZoneHudInfo(this, ZoneId);
+	const FText Title = FText::Format(NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventTitle", "현재 구역 이벤트 · {0}"),
+		Info.bInZone ? Info.DisplayName : FText::FromName(ZoneId));
+
+	TArray<FASZoneEventPanelEntry> Entries;
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+	const UASMapDefinition* Definition = MapState ? MapState->GetMapDefinition() : nullptr;
+	if (Definition && Definition->ZoneEffectDefinition)
+	{
+		TArray<FASZoneEventStatus> Statuses;
+		if (const AGameStateBase* GameState = GetWorld()->GetGameState())
+		{
+			MapState->GetZoneEventStates(ZoneId, GameState->GetServerWorldTimeSeconds(), Statuses);
+		}
+
+		for (const FASZoneEventSettings& Event : Definition->ZoneEffectDefinition->Events)
+		{
+			if (!Event.ZoneIds.Contains(ZoneId))
+			{
+				continue;
+			}
+			FASZoneEventPanelEntry& Entry = Entries.AddDefaulted_GetRef();
+			Entry.Name = Event.DisplayName;
+			Entry.Description = Event.Description;
+			const FASZoneEventStatus* Status = Statuses.FindByPredicate(
+				[&Event](const FASZoneEventStatus& Candidate) { return Candidate.EventId == Event.EventId; });
+			if (Status && (Status->bActive || Status->bWarning))
+			{
+				Entry.State = Status->bActive ? EASZoneEventPanelState::Active : EASZoneEventPanelState::Warning;
+				Entry.Status = FText::Format(Status->bActive
+					? NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventActive", "진행 중 {0}초")
+					: NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventWarning", "곧 시작 {0}초"),
+					FMath::CeilToInt32(Status->SecondsLeft));
+			}
+			else
+			{
+				Entry.Status = NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventIdle", "대기");
+			}
+		}
+	}
+
+	MapViewModel->SetZoneEvents(Title, MoveTemp(Entries));
 }
 
 void UASMapViewModelSubsystem::RefreshRadiationGauge(const APawn* Pawn)

@@ -5,10 +5,12 @@
 #include "ASMapSidePanelWidget.generated.h"
 
 class UASMapViewModel;
+class UASMapZoneEventRowWidget;
 class UTextBlock;
+class UVerticalBox;
 class UWidget;
 
-/** 확장 맵 왼쪽 패널에 밤 웨이브 적 수, 팀 부활과 캠프·상자 현황, 단축키를 표시한다. */
+/** 확장 맵 왼쪽 패널에 밤 웨이브 적 수, 팀 부활과 캠프·상자 현황, 단축키, 구역 이벤트를 표시한다. */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASMapSidePanelWidget : public UUserWidget
 {
@@ -45,6 +47,21 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	UTextBlock* ChestText = nullptr;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> ZoneEventSection;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ZoneEventTitleText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> ZoneEventList;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ZoneEventEmptyText;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map Side Panel")
+	TSubclassOf<UASMapZoneEventRowWidget> ZoneEventRowClass;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map Side Panel")
 	FText CountFormat;
 
@@ -65,6 +82,8 @@ private:
 	void RenderCounts();
 	void RenderMapStatus();
 	void RenderToggleMapKey();
+	void RenderZoneEventTitle();
+	void RenderZoneEvents();
 	void RenderPanelPosition();
 
 	UPROPERTY(Transient)

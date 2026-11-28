@@ -79,6 +79,7 @@ protected:
 
 private:
 	void RefreshZoneHud();
+	void RefreshZoneEvents(const APawn* Pawn);
 	void RefreshRadiationGauge(const APawn* Pawn);
 	void RefreshJammedAllyGhosts(const APawn* LocalPawn);
 	FText ResolveToggleMapKeyText();
