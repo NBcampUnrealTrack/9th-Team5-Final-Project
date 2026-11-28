@@ -98,6 +98,19 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 		}
 	}
 
+	for (int32 Index = 0; Index < ZonePassages.Num(); ++Index)
+	{
+		const FASZonePassage& Passage = ZonePassages[Index];
+		if (Passage.ZoneA.IsNone() || Passage.ZoneB.IsNone() || Passage.ZoneA == Passage.ZoneB)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: ZonePassages[%d] needs two different zone IDs."), *AssetName, Index));
+		}
+		if (!FMath::IsFinite(Passage.Radius) || Passage.Radius <= 0.0f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: ZonePassages[%d].Radius must be finite and > 0."), *AssetName, Index));
+		}
+	}
+
 	return OutErrors.Num() == InitialErrorCount;
 }
 
