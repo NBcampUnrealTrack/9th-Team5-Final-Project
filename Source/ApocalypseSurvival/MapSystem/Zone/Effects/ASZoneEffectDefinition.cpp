@@ -65,8 +65,8 @@ UASZoneEffectDefinition::UASZoneEffectDefinition()
 	Displays.Add(DamageReductionTag, { LOCTEXT("DamageTaken", "받는 피해"), true, true, false });
 	Displays.Add(VisionRadiusTag, { LOCTEXT("VisionRadius", "시야 반경") });
 	Displays.Add(StaminaRegenReductionTag, { LOCTEXT("StaminaRegen", "스태미나 회복"), true, true, true });
-	Displays.Add(PoisonDamageTag, { LOCTEXT("PoisonDamage", "체력"), false, false, true, true, LOCTEXT("PerSecond", "/초") });
-	Displays.Add(RadiationGainTag, { LOCTEXT("Radiation", "방사능"), false, false, false, true, LOCTEXT("PerSecond", "/초") });
+	Displays.Add(PoisonDamageTag, { LOCTEXT("PoisonDamage", "체력 매초"), false, false, true, true });
+	Displays.Add(RadiationGainTag, { LOCTEXT("Radiation", "방사능 매초"), false, false, false, true });
 }
 
 bool FASZoneEffectRow::GetValueForLevel(int32 DangerLevel, float& OutValue) const
