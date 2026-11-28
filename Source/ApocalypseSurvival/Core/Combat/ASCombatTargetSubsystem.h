@@ -8,6 +8,7 @@
 #include "ASCombatTargetSubsystem.generated.h"
 
 class AActor;
+class ACharacter;
 
 /** 타겟 검색에 포함할 전투 백엔드 범위. */
 enum class EASCombatTargetDomain : uint8
@@ -154,6 +155,11 @@ public:
 	/** Query의 공간·생존·진영 규칙으로 Actor 후보만 찾는다. */
 	TArray<AActor*> FindActorTargets(const FASCombatTargetQuery& Query) const;
 
+	/** Finds the first Actor contact on a weapon sweep, including authored Physics Asset hit zones. */
+	AActor* FindFirstActorHitAlongSegment(const FASCombatTargetQuery& Query, FVector& OutImpactLocation) const;
+	void RegisterPhysicsAssetTarget(ACharacter& Character);
+	void UnregisterPhysicsAssetTarget(ACharacter& Character);
+
 	/** Segment 위의 Actor와 Mass 후보를 앞에서부터 정렬해 반환한다. 피해 적용은 호출자가 한다. */
 	void FindTargetsAlongSegment(const FASCombatTargetQuery& Query,
 		TArray<FASCombatTargetRef>& OutTargets) const;
@@ -227,7 +233,12 @@ public:
 		FASCombatTargetHitSet& InOutHitTargets, int32 MaxTargets = 1);
 
 private:
+	TArray<AActor*> FindActorTargetsInternal(const FASCombatTargetQuery& Query,
+		const FASCombatTargetQuery* HitZoneQuery, TMap<AActor*, FVector>& OutHitZones) const;
+	void FindPhysicsAssetHits(const FASCombatTargetQuery& Query, TMap<AActor*, FVector>& OutHits) const;
 	bool MatchesQueryShape(const FASCombatTargetQuery& Query, const FVector& Location, float HitRadius) const;
 	float GetQuerySortKey(const FASCombatTargetQuery& Query, const FVector& Location) const;
 	static float CalculateDamageMagnitude(TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs);
+
+	TSet<TWeakObjectPtr<AActor>> PhysicsAssetTargets;
 };

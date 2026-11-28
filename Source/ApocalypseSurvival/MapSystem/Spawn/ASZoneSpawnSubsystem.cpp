@@ -225,28 +225,22 @@ void UASZoneSpawnSubsystem::CarryOverExistingMonsters()
 	}
 	if (UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
 	{
-		int32 MassCount = Mass->SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior::NightAssault);
-		if (UMassEntitySubsystem* Entities = GetWorld()->GetSubsystem<UMassEntitySubsystem>())
+		// 캠프 몬스터도 밤부터 사망할 때까지 거리 제한 없이 추격한다.
+		const int32 MassCount = Mass->SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior::NightAssault);
+		// 캠프 몬스터는 밤에 죽을 때만 웨이브 집계에 추가한다.
+		int32 LivingCampMassCount = 0;
+		for (const FCamp& Camp : Camps)
 		{
-			FMassEntityManager& Manager = Entities->GetMutableEntityManager();
-			for (const FCamp& Camp : Camps)
+			for (const FPackMember& Member : Camp.Pack.Members)
 			{
-				for (const FPackMember& Member : Camp.Pack.Members)
+				if (Member.Entity.IsSet() && IsMemberAlive(Member))
 				{
-					if (!Member.Entity.IsSet() || !IsMemberAlive(Member))
-					{
-						continue;
-					}
-					if (FASMassMonsterBehaviorFragment* Behavior = Manager.GetFragmentDataPtr<FASMassMonsterBehaviorFragment>(Member.Entity))
-					{
-						Behavior->WorldBehavior = EASMassMonsterWorldBehavior::DayTerritory;
-						--MassCount;
-					}
+					++LivingCampMassCount;
 				}
 			}
 		}
 		// 전환이 거절되어 0이 반환된 경우에도 캠프 차감이 Actor 수를 깎지 않게 한다.
-		ExistingCount += FMath::Max(0, MassCount);
+		ExistingCount += FMath::Max(0, MassCount - LivingCampMassCount);
 	}
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
