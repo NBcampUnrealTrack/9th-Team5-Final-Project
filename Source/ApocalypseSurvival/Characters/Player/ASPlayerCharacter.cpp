@@ -225,7 +225,7 @@ void AASPlayerCharacter::PossessedBy(AController* NewController)
 		// 리스폰이면 PlayerState에 기록된 무기를 새 캐릭터에 다시 장착한다.
 		if (UASItemInstance* EquippedItem = ASPlayerState->GetEquippedItemRecord())
 		{
-			EquipmentComponent->EquipItem(EquippedItem);
+			EquipmentComponent->EquipItem(EquippedItem, true);
 		}
 	}
 }
@@ -1382,6 +1382,12 @@ void AASPlayerCharacter::EnterDowned()
 	FGameplayTagContainer SurvivingTags;
 	SurvivingTags.AddTag(ASGameplayTags::Ability_Behavior_SurvivesDeath);
 	ASC->CancelAbilities(nullptr, &SurvivingTags);
+	
+	// 교체 중이었으면 즉시 끝내 다운 자세가 보이게 한다
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->CancelWeaponSwap();
+	}
 
 	// 모든 머신에 복제되는 태그. 이 줄에서 서버의 HandleDownedTagChanged 가 바로 불린다.
 	ASC->AddLooseGameplayTag(ASGameplayTags::State_Downed, 1, EGameplayTagReplicationState::TagAndCountToAll);
@@ -2089,6 +2095,12 @@ void AASPlayerCharacter::StartDeath()
 	if (!HasAuthority() || !IsValid(ASC) || IsDead())
 	{
 		return;
+	}
+	
+	// 교체 중이었으면 즉시 끝내 사망 애니메이션이 보이게 한다
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->CancelWeaponSwap();
 	}
 
 	// 모든 머신에 복제되는 태그다. Minimal 방식은 Mixed 모드에서 본인 클라이언트가 받지 못해 쓰지 않는다.

@@ -36,6 +36,7 @@ UASSkillAbility::UASSkillAbility()
 
 	HitEventTag = ASGameplayTags::Event_Skill_Hit;
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_WeaponSwapping);
 }
 
 void UASSkillAbility::ActivateAbility(

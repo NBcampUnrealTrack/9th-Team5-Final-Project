@@ -75,6 +75,9 @@ namespace ASGameplayTags
 	/** 아이템 사용 연출 중. 평타를 막고 무기를 숨긴다. 머신마다 로컬로 붙는다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_UsingItem);
 	
+	/** 무기 교체 동작 중. 공격·스킬·회피·아이템 사용·교체·줍기를 막는다. 서버가 붙이고 모든 머신에 복제된다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_WeaponSwapping);
+	
 	/** 바닥 아이템을 주웠을 때 줍기 동작 GameplayCue. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Player_Pickup);
 	
