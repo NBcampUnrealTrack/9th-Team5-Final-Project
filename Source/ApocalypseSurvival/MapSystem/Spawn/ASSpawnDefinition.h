@@ -21,13 +21,23 @@ public:
 	float NightCircleRadius = 6000.0f;
 
 	/**
-	 * 밤 웨이브 인원 배율. i번째 값은 접속 인원 i+1명일 때 테이블 수량에 곱하는 값이다(위험도 배율과 함께 곱한다).
+	 * 밤 웨이브 인원 배율. i번째 값은 접속 인원 i+1명일 때 테이블 수량에 곱한다. 지점마다 위험도 배율과 겹침 가중치도 곱한다.
 	 * 인원이 표보다 많으면 마지막 값을 인원 비율로 늘리고, 비어 있으면 인원 수를 그대로 쓴다.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0"))
-	TArray<float> NightPlayerCountMultipliers = { 1.0f, 1.35f, 1.7f, 2.0f };
+	TArray<float> NightPlayerCountMultipliers = { 1.0f, 1.67f, 2.33f, 3.0f };
 
 	float GetNightPlayerMultiplier(int32 PlayerCount) const;
+
+	/**
+	 * 밤 웨이브 겹침 가중치. i번째 값은 생존 플레이어 i+1명의 원이 함께 덮는 스폰 지점의 몫에 곱한다.
+	 * 줄어든 몫은 다른 지점에 다시 나누지 않으므로 모여 있을수록 덜 나오고 흩어질수록 더 나온다.
+	 * 덮는 인원이 표보다 많으면 마지막 값을 쓰고, 비어 있으면 1이다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0"))
+	TArray<float> NightOverlapWeights = { 1.0f, 0.81f, 0.73f, 0.67f };
+
+	float GetNightOverlapWeight(int32 Coverage) const;
 
 	/** 테이블 형식과 값 범위를 검사한다. 오류가 없으면 true. */
 	bool ValidateDefinition(TArray<FString>& OutErrors) const;
