@@ -417,7 +417,9 @@ void UASHumanoidBossComboAbility::TickExecution()
 	}
 	if (Execution == EExecution::Break)
 	{
-		if (Elapsed >= Config.GuardBreak->GetPlayLength())
+		// 브레이크 몽타주의 블렌드 아웃 구간에 그로기 루프를 겹쳐 시작해, 기본 아이들 자세를 거치지 않고 바로 이어지게 한다.
+		const float Overlap = Config.StunLoop ? FMath::Max(Config.GuardBreak->BlendOut.GetBlendTime(), Config.StunLoop->BlendIn.GetBlendTime()) : 0.0f;
+		if (Elapsed >= FMath::Max(0.0f, Config.GuardBreak->GetPlayLength() - Overlap))
 		{
 			Execution = EExecution::Stun; StartTime = Now();
 			PlayPresentationMontage(Config.StunLoop);
@@ -528,7 +530,19 @@ void UASHumanoidBossComboAbility::StartGuard()
 	GuardEffect = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
 	DamageDelegate = ASC->GetGameplayAttributeValueChangeDelegate(UASHealthAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::OnGuardDamage);
 	SetGuardSpeed(false);
-	GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()->SetGuarding(true);
+	const float MaxHealth = ASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute());
+	const float Health = ASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
+	if (UASHumanoidBossPhaseComponent* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+	{
+		if (MaxHealth > 0.0f)
+		{
+			const float BreakFill = FMath::Max(0.0f, (Health - MaxHealth * Config.GuardBreakHealthFraction) / MaxHealth);
+			Phase->SetGuarding(true, BreakFill);		}
+		else
+		{
+			Phase->SetGuarding(true);
+		}
+	}
 	PlayPresentationMontage(Config.GuardBegin);
 	GetWorld()->GetTimerManager().SetTimer(ExecutionTimer, this, &ThisClass::TickExecution, 0.03f, true);
 }

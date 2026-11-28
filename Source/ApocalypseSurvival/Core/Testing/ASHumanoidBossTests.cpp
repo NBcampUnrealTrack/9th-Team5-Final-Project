@@ -341,7 +341,17 @@ bool FASHumanoidBossPhaseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Exactly 70 enables aggressive movement"), UASHumanoidBossPhaseComponent::DesiredStage(0.7f) == EASHumanoidBossStage::OneHandEnraged);
 	TestTrue(TEXT("Above 50 retains one hand"), UASHumanoidBossPhaseComponent::DesiredStage(0.5001f) == EASHumanoidBossStage::OneHandEnraged);
 	TestTrue(TEXT("Exactly 50 requests two hands"), UASHumanoidBossPhaseComponent::DesiredStage(0.5f) == EASHumanoidBossStage::TwoHand);
+	TestTrue(TEXT("Configured threshold changes the two-hand boundary"), UASHumanoidBossPhaseComponent::DesiredStage(0.55f, 0.6f) == EASHumanoidBossStage::TwoHand);
+	TestTrue(TEXT("Health above configured threshold remains one-handed"), UASHumanoidBossPhaseComponent::DesiredStage(0.6001f, 0.6f) == EASHumanoidBossStage::OneHandEnraged);
 	TestTrue(TEXT("A lethal hit does not request transition"), UASHumanoidBossPhaseComponent::DesiredStage(0) == EASHumanoidBossStage::Dead);
+	using FPhaseGate = UASHumanoidBossPhaseComponent;
+	TestEqual(TEXT("A hit crossing 50 percent only takes health down to 3000 of 6000"), FPhaseGate::ClampDamageForPhaseGate(1000.0f, 3500.0f, 6000.0f, 0.5f, 3.0f, EASHumanoidBossStage::OneHandEnraged), 500.0f);
+	TestEqual(TEXT("A one-shot hit is capped at the same floor"), FPhaseGate::ClampDamageForPhaseGate(9000.0f, 5000.0f, 6000.0f, 0.5f, 3.0f, EASHumanoidBossStage::OneHand), 2000.0f);
+	TestEqual(TEXT("Damage above the floor is untouched"), FPhaseGate::ClampDamageForPhaseGate(100.0f, 5000.0f, 6000.0f, 0.5f, 3.0f, EASHumanoidBossStage::OneHand), 100.0f);
+	TestEqual(TEXT("At the threshold before the transition starts a hit deals at most the chip damage"), FPhaseGate::ClampDamageForPhaseGate(500.0f, 3000.0f, 6000.0f, 0.5f, 3.0f, EASHumanoidBossStage::OneHandEnraged), 3.0f);
+	TestEqual(TEXT("During the transition montage a hit deals at most the chip damage"), FPhaseGate::ClampDamageForPhaseGate(500.0f, 3000.0f, 6000.0f, 0.5f, 3.0f, EASHumanoidBossStage::Transition), 3.0f);
+	TestEqual(TEXT("A hit smaller than the chip cap lands fully during the transition"), FPhaseGate::ClampDamageForPhaseGate(2.0f, 3000.0f, 6000.0f, 0.5f, 3.0f, EASHumanoidBossStage::Transition), 2.0f);
+	TestEqual(TEXT("Damage lands normally once two-handed"), FPhaseGate::ClampDamageForPhaseGate(50.0f, 2997.0f, 6000.0f, 0.5f, 3.0f, EASHumanoidBossStage::TwoHand), 50.0f);
 	auto* Instance = NewObject<UGameInstance>(GEngine);
 	Instance->InitializeStandalone(FName(TEXT("HumanoidPhaseTest")));
 	UWorld* World = Instance->GetWorld();
@@ -407,7 +417,7 @@ bool FASHumanoidBossPhaseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("One-hand patterns allowed initially"), Phase->AllowsPattern(One));
 	float ApproachRange = 0;
 	TestTrue(TEXT("An executable one-hand approach range exists"), Boss->GetCombatComponent()->TryGetAutonomousPatternApproachRange(ApproachRange));
-	TestTrue(TEXT("Two-hand guard cannot make phase one stop beyond its charge range"), ApproachRange <= 2500);
+	TestTrue(TEXT("Two-hand guard cannot make phase one stop beyond its charge range"), ApproachRange <= 3500);
 	TestFalse(TEXT("Two-hand patterns blocked initially"), Phase->AllowsPattern(Two));
 	ASC->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), MaxHealth * 0.7f);
 	Advance();
@@ -1019,14 +1029,14 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Both grips charge at twice the old speed"), Authored.MoveSpeed, 3600.0f);
 		TestEqual(TEXT("No extra launch delay consumes the action montage"), Authored.MovementStartDelay, 0.0f);
 		TestFalse(TEXT("Action cannot auto blend to idle"), Authored.ActionMontage->bEnableAutoBlendOut);
-		TestEqual(TEXT("Charge can start up to 25m"), Entry->MaxRange, 2500.0f);
-		for (const float Distance : {700.0f, 1400.0f, 2500.0f})
+		TestEqual(*FString::Printf(TEXT("%s charge can start up to 35m"), *Name.ToString()), Entry->MaxRange, 3500.0f);
+		for (const float Distance : {700.0f, 1400.0f, 3500.0f})
 		{
 			Player->SetActorLocation(FVector(Distance, 0, 100));
 			Player->GetCharacterMovement()->StopMovementImmediately();
 			if (auto* Charge = Start(Name, true, true))
 			{
-				TestTrue(TEXT("Travel is initial target distance plus exactly 3m"), FMath::IsNearlyEqual(Charge->GetResolvedChargeDistance(), Distance + 300));
+				TestEqual(TEXT("Travel is initial target distance plus exactly 7m"), Charge->GetResolvedChargeDistance(), Distance + 700.0f, 0.01f);
 				Player->SetActorLocation(FVector(Distance, 600, 100));
 				const FRotator InitialFacing = Charge->GetOwnerCharacter()->GetActorRotation();
 				auto* Owner = Charge->GetOwnerCharacter(); uint64 Frame = GFrameCounter;
@@ -1035,7 +1045,7 @@ bool FASHumanoidBossChargeTest::RunTest(const FString& Parameters)
 					TGuardValue<uint64> Counter(GFrameCounter, ++Frame); World->Tick(LEVELTICK_All, 0.02f);
 				}
 				TestTrue(TEXT("Charge capsule does not turn toward the dodging target"), Owner->GetActorRotation().Equals(InitialFacing, 0.1f));
-				TestTrue(TEXT("Dodged charge reaches snapshot endpoint"), FMath::IsNearlyEqual(static_cast<float>(Owner->GetActorLocation().X), Distance + 300, 2));
+				TestTrue(TEXT("Dodged charge reaches snapshot endpoint"), FMath::IsNearlyEqual(static_cast<float>(Owner->GetActorLocation().X), Distance + 700, 2));
 				TestFalse(TEXT("Dodged charge has no uppercut"), Charge->bUppercutStarted);
 				Cleanup(Charge);
 			}

@@ -134,6 +134,8 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 		? ControllerDefaults->GetDefaultNavigationFilterClass() : nullptr;
 	constexpr int32 AttemptsPerPlayer = 24;
 	const FVector ProjectionExtent(150.0, 150.0, 250.0);
+	// 스폰 실패 원인을 로그로 남기기 위한 집계다.
+	int32 NoNavData = 0, PlayerProjectFail = 0, CandidateProjectFail = 0, DistanceFail = 0, GroundFail = 0, EncroachFail = 0, PathFail = 0;
 
 	// Prefer the configured band for every player before allowing a closer spawn in a cramped area.
 	for (const float MinDistance : {PreferredMinDistance, MinSafeDistance})
@@ -144,6 +146,7 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 			const ANavigationData* NavData = NavSys->GetNavDataForProps(NavAgent, PlayerFloor);
 			if (!NavData)
 			{
+				++NoNavData;
 				continue;
 			}
 
@@ -151,6 +154,7 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 			FNavLocation PlayerNavLocation;
 			if (!NavSys->ProjectPointToNavigation(PlayerFloor, PlayerNavLocation, ProjectionExtent, NavData, Filter))
 			{
+				++PlayerProjectFail;
 				continue;
 			}
 
@@ -163,6 +167,7 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 				if (!NavSys->ProjectPointToNavigation(PlayerNavLocation.Location + Offset, Candidate,
 					ProjectionExtent, NavData, Filter))
 				{
+					++CandidateProjectFail;
 					continue;
 				}
 
@@ -174,6 +179,7 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 							< FMath::Square(MinDistance);
 					}))
 				{
+					++DistanceFail;
 					continue;
 				}
 
@@ -184,6 +190,14 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 					CandidateCenter - GroundProbeOffset, FQuat::Identity, Capsule->GetCollisionObjectType(),
 					SpawnCapsule, GroundQuery, GroundResponse) || !Movement->IsWalkable(GroundHit))
 				{
+					++GroundFail;
+					continue;
+				}
+				// 캡슐이 NavMesh 바닥보다 높은 곳(소품·바위 위)에 걸렸다면 그 후보는 버린다.
+				// 보스가 소품 위에 올라타거나 끼는 것을 막고, 바닥에만 스폰하게 한다.
+				if (FMath::Abs(GroundHit.Location.Z - CandidateCenter.Z) > BossSpawnGroundHeightTolerance)
+				{
+					++GroundFail;
 					continue;
 				}
 
@@ -191,6 +205,7 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 				const FRotator SpawnRotation(0.0, (Player->GetActorLocation() - SpawnLocation).Rotation().Yaw, 0.0);
 				if (World->EncroachingBlockingGeometry(BossDefaults, SpawnLocation, SpawnRotation))
 				{
+					++EncroachFail;
 					continue;
 				}
 
@@ -198,6 +213,7 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 				Query.SetNavAgentProperties(NavAgent).SetAllowPartialPaths(false);
 				if (!NavSys->TestPathSync(Query))
 				{
+					++PathFail;
 					continue;
 				}
 
@@ -213,8 +229,13 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 		}
 	}
 
-	UE_LOG(LogTemp, Verbose, TEXT("[Boss] No reachable spawn within %.0fcm of %d living players."),
-		MaxDistance, LivingPlayers.Num());
+	// 재시도는 1초마다 반복되므로 처음 몇 번만 원인을 경고로 남긴다.
+	if (++BossSpawnFailureCount <= 3)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Boss] No spawn within %.0f-%.0fcm of %d living players. NoNavData=%d PlayerProjectFail=%d CandidateProjectFail=%d DistanceFail=%d GroundFail=%d EncroachFail=%d PathFail=%d"),
+			MinSafeDistance, MaxDistance, LivingPlayers.Num(), NoNavData, PlayerProjectFail, CandidateProjectFail,
+			DistanceFail, GroundFail, EncroachFail, PathFail);
+	}
 	return nullptr;
 }
 
