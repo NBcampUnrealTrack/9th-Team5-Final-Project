@@ -20,6 +20,10 @@ namespace ASGameplayTags
 	//스킬 시전 중
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Casting);
 
+	//스킬이 커밋된 뒤 효과(Event.Skill.Hit)가 나가기 전까지 다른 스킬이 끊지 못하는 구간 (로컬 태그)
+	//직접 끝내는 스킬(bEndAbilityManually)은 끝날 때까지 유지. 이 구간에 누른 스킬은 선입력으로 받아 둠
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Skill_CastLock);
+
 	//일반 시전 조준 중 (좌클릭이 기본 공격 대신 조준 확정이 됨, 로컬 전용)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Targeting);
 

@@ -170,8 +170,17 @@ void UASSkillAbility::StartSkill(const FVector& AimDirection, const FVector& Tar
 	const bool bHasMontage = AnimMontage != nullptr;
 	const bool bWaitForHitEvent = bHasMontage && HitEventTag.IsValid();
 
+	//이 몽타주가 다른 스킬을 끊기 전에, 아직 효과를 못 낸 스킬이 있으면 효과부터 냄 (쿨타임만 돌고 안 나가는 문제 방지)
+	ResolveOtherSkillsBeforeCast();
+
 	bWaitingForHitEvent = bWaitForHitEvent;
 	bHitEventReceived = false;
+
+	//효과가 나갈 때까지(직접 끝내는 스킬은 끝날 때까지) 다른 스킬이 끊지 못하게 잠금
+	if (bWaitForHitEvent || bEndAbilityManually)
+	{
+		AcquireCastLock();
+	}
 
 	CachedAimDirection = AimDirection;
 	CachedTargetLocation = TargetLocation;
@@ -266,6 +275,9 @@ void UASSkillAbility::EndAbility(
 	bool bReplicatedEndAbility,
 	bool bWasCancelled)
 {
+	//정상 종료면 잠금 중 받아 둔 선입력을 이어서 발동, 끊긴 경우(경직·사망·회피 등)는 버림
+	ReleaseCastLock(!bWasCancelled);
+
 	bHasCachedAim = false;
 	bIsTargeting = false;
 	bIsWalkingToCast = false;
@@ -823,6 +835,12 @@ void UASSkillAbility::OnOtherAbilityFailed(const UGameplayAbility* FailedAbility
 		return;
 	}
 
+	//다른 스킬의 시전 잠금으로 막힌 입력은 그 스킬이 선입력으로 처리하므로 여기서 건드리지 않음
+	if (FailureTags.HasTagExact(ASGameplayTags::State_Skill_CastLock))
+	{
+		return;
+	}
+
 	//조준·이동 중인 이 스킬 때문에 막혔을 수 있으므로, 취소한 뒤 다음 틱에 그 스킬을 다시 발동
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
 	const FGameplayAbilitySpec* FailedSpec = ASC ? ASC->FindAbilitySpecFromClass(FailedAbility->GetClass()) : nullptr;
@@ -1062,6 +1080,12 @@ void UASSkillAbility::HandleHitEvent(FGameplayEventData Payload)
 	ASCombatDiagnostics::Record(this, TEXT("Skill.HitEvent"));
 	bHitEventReceived = true;
 	OnSkillEffect();
+
+	//효과가 나갔으니 후딜레이는 다음 스킬로 끊을 수 있음 (직접 끝내는 스킬은 끝날 때 해제)
+	if (!bEndAbilityManually)
+	{
+		ReleaseCastLock(true);
+	}
 }
 
 void UASSkillAbility::OnMontageCompleted()
@@ -1092,6 +1116,238 @@ void UASSkillAbility::FinishSkill(bool bWasCancelled)
 	bWaitingForHitEvent = false;
 
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bWasCancelled);
+}
+
+bool UASSkillAbility::CanActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags,
+	const FGameplayTagContainer* TargetTags,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return false;
+	}
+
+	//본인 키 입력으로 발동할 때만 검사 (패시브·자동 발동은 그대로)
+	//서버의 원격 플레이어는 검사하지 않음: 클라이언트가 이미 순서를 맞춰 보내고, 서버는 ResolveOtherSkillsBeforeCast로 처리
+	if (!ActorInfo || !ActorInfo->IsLocallyControlled())
+	{
+		return true;
+	}
+
+	const UAbilitySystemComponent* ASC = ActorInfo->AbilitySystemComponent.Get();
+	const FGameplayAbilitySpec* Spec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
+	if (Spec && Spec->InputPressed && ASC->HasMatchingGameplayTag(ASGameplayTags::State_Skill_CastLock))
+	{
+		if (OptionalRelevantTags)
+		{
+			OptionalRelevantTags->AddTag(ASGameplayTags::State_Skill_CastLock);
+		}
+		return false;
+	}
+
+	return true;
+}
+
+void UASSkillAbility::AcquireCastLock()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (bHoldingCastLock || !ASC)
+	{
+		return;
+	}
+
+	//로컬 태그 (복제 안 함). 서버·클라이언트가 각자 붙이고 뗌
+	ASC->AddLooseGameplayTag(ASGameplayTags::State_Skill_CastLock);
+	//이동을 막지 않는 스킬도 이 구간엔 기본 공격(State.Casting으로 막힘)이 끼어들어 몽타주를 끊지 못하게
+	ASC->AddLooseGameplayTag(ASGameplayTags::State_Casting);
+	bHoldingCastLock = true;
+	BufferedSkillHandle = FGameplayAbilitySpecHandle();
+	bBufferedConfirm = false;
+
+	//선입력은 키를 누른 본인 화면에서만 받음
+	if (IsLocallyControlled())
+	{
+		CastLockBlockedHandle = ASC->AbilityFailedCallbacks.AddUObject(this, &UASSkillAbility::OnSkillBlockedDuringCastLock);
+	}
+}
+
+void UASSkillAbility::ReleaseCastLock(bool bFireBufferedSkill)
+{
+	if (!bHoldingCastLock)
+	{
+		return;
+	}
+	bHoldingCastLock = false;
+
+	const FGameplayAbilitySpecHandle SkillToFire = BufferedSkillHandle;
+	const bool bConfirmAfterFire = bBufferedConfirm;
+	BufferedSkillHandle = FGameplayAbilitySpecHandle();
+	bBufferedConfirm = false;
+	ClearBufferTargeting();
+
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!ASC)
+	{
+		return;
+	}
+
+	ASC->RemoveLooseGameplayTag(ASGameplayTags::State_Skill_CastLock);
+	ASC->RemoveLooseGameplayTag(ASGameplayTags::State_Casting);
+	ASC->AbilityFailedCallbacks.Remove(CastLockBlockedHandle);
+	CastLockBlockedHandle.Reset();
+
+	//몽타주 노티파이 처리 중일 수 있으므로 다음 틱에 발동 (발동 조건은 그때 다시 검사됨)
+	const AActor* Avatar = GetAvatarActorFromActorInfo();
+	UWorld* World = Avatar ? Avatar->GetWorld() : nullptr;
+	if (bFireBufferedSkill && SkillToFire.IsValid() && World)
+	{
+		TWeakObjectPtr<UAbilitySystemComponent> WeakASC = ASC;
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(ASC, [WeakASC, SkillToFire, bConfirmAfterFire]()
+		{
+			UAbilitySystemComponent* BufferedASC = WeakASC.Get();
+			if (!BufferedASC || !BufferedASC->TryActivateAbility(SkillToFire))
+			{
+				return;
+			}
+
+			//일반 시전으로 조준에 들어갔고 잠금 중에 좌클릭도 눌렀으면 바로 확정 (현재 커서 위치로 시전)
+			if (bConfirmAfterFire && BufferedASC->HasMatchingGameplayTag(ASGameplayTags::State_Targeting))
+			{
+				BufferedASC->LocalInputConfirm();
+			}
+		}));
+	}
+}
+
+void UASSkillAbility::OnSkillBlockedDuringCastLock(const UGameplayAbility* FailedAbility, const FGameplayTagContainer& FailureTags)
+{
+	if (!bHoldingCastLock || !FailedAbility || !FailureTags.HasTagExact(ASGameplayTags::State_Skill_CastLock))
+	{
+		return;
+	}
+
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (const FGameplayAbilitySpec* FailedSpec = ASC ? ASC->FindAbilitySpecFromClass(FailedAbility->GetClass()) : nullptr)
+	{
+		//여러 개 눌렀으면 마지막 입력만 이어서 발동 (확정 클릭은 새 스킬 기준으로 다시 받음)
+		BufferedSkillHandle = FailedSpec->Handle;
+		bBufferedConfirm = false;
+		BeginBufferTargeting();
+	}
+}
+
+void UASSkillAbility::BeginBufferTargeting()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!ASC)
+	{
+		return;
+	}
+
+	//선입력이 생기면 조준 중으로 취급: ASC가 좌클릭을 기본 공격 대신 LocalInputConfirm으로 보냄
+	if (!bAddedBufferTargetingTag)
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_Targeting);
+		bAddedBufferTargetingTag = true;
+	}
+
+	//LocalInputConfirm/Cancel은 호출 후 구독을 비우므로 새 선입력마다 다시 구독
+	if (!bBoundBufferConfirm)
+	{
+		ASC->GenericLocalConfirmCallbacks.AddDynamic(this, &UASSkillAbility::OnBufferedSkillConfirm);
+		bBoundBufferConfirm = true;
+	}
+	if (!bBoundBufferCancel)
+	{
+		ASC->GenericLocalCancelCallbacks.AddDynamic(this, &UASSkillAbility::OnBufferedSkillCancel);
+		bBoundBufferCancel = true;
+	}
+}
+
+void UASSkillAbility::ClearBufferTargeting()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (ASC)
+	{
+		if (bAddedBufferTargetingTag)
+		{
+			ASC->RemoveLooseGameplayTag(ASGameplayTags::State_Targeting);
+		}
+		if (bBoundBufferConfirm)
+		{
+			ASC->GenericLocalConfirmCallbacks.RemoveDynamic(this, &UASSkillAbility::OnBufferedSkillConfirm);
+		}
+		if (bBoundBufferCancel)
+		{
+			ASC->GenericLocalCancelCallbacks.RemoveDynamic(this, &UASSkillAbility::OnBufferedSkillCancel);
+		}
+	}
+
+	bAddedBufferTargetingTag = false;
+	bBoundBufferConfirm = false;
+	bBoundBufferCancel = false;
+}
+
+void UASSkillAbility::OnBufferedSkillConfirm()
+{
+	//LocalInputConfirm은 호출 후 구독을 비우므로 표시만 정리
+	bBoundBufferConfirm = false;
+
+	if (bHoldingCastLock && BufferedSkillHandle.IsValid())
+	{
+		bBufferedConfirm = true;
+	}
+}
+
+void UASSkillAbility::OnBufferedSkillCancel()
+{
+	//우클릭 이동·A·상호작용 등으로 취소하면 받아 둔 선입력도 버림
+	bBoundBufferCancel = false;
+	BufferedSkillHandle = FGameplayAbilitySpecHandle();
+	bBufferedConfirm = false;
+	ClearBufferTargeting();
+}
+
+void UASSkillAbility::ResolveOtherSkillsBeforeCast()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!ASC)
+	{
+		return;
+	}
+
+	//효과를 내는 중 목록이 바뀔 수 있어서 먼저 모아 둠
+	TArray<UASSkillAbility*> LockedSkills;
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+	{
+		UASSkillAbility* Skill = Spec.IsActive() ? Cast<UASSkillAbility>(Spec.GetPrimaryInstance()) : nullptr;
+		if (Skill && Skill != this && Skill->bHoldingCastLock)
+		{
+			LockedSkills.Add(Skill);
+		}
+	}
+
+	for (UASSkillAbility* Skill : LockedSkills)
+	{
+		Skill->ResolvePendingHitBeforeInterrupt();
+	}
+}
+
+void UASSkillAbility::ResolvePendingHitBeforeInterrupt()
+{
+	//이미 커밋(쿨타임·비용 차감)했는데 노티파이 전에 끊기게 됐으면 효과를 지금 냄
+	if (IsActive() && bWaitingForHitEvent && !bHitEventReceived)
+	{
+		ASCombatDiagnostics::Record(this, TEXT("Skill.HitResolvedBeforeInterrupt"));
+		bHitEventReceived = true;
+		OnSkillEffect();
+	}
+
+	//곧 새 스킬 몽타주에 끊기므로 잠금만 풀고 선입력은 버림
+	ReleaseCastLock(false);
 }
 
 const FASSkillStatsRow* UASSkillAbility::FindSkillStats() const
