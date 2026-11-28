@@ -535,6 +535,10 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	// NativePaint가 const이므로 브러시 리소스를 여기서 할당한다.
 	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
 	UTexture2D* MapTexture = Definition ? Definition->MapTexture.Get() : nullptr;
+	if (Mode == EASMapWidgetMode::Minimap && Definition && Definition->MinimapTexture)
+	{
+		MapTexture = Definition->MinimapTexture.Get();
+	}
 	if (MapTextureBrush.GetResourceObject() != MapTexture)
 	{
 		MapTextureBrush.SetResourceObject(MapTexture);

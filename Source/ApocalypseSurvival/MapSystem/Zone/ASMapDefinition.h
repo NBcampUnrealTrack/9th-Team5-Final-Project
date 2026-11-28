@@ -76,6 +76,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
 	TObjectPtr<UTexture2D> MapTexture;
 
+	/** 미니맵에서만 MapTexture 대신 쓰는 선택적 이미지(갈 수 있는 곳만 밝게 그린 그림 등). MapTexture와 같은 영역·방향이어야 한다. 비우면 MapTexture를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+	TObjectPtr<UTexture2D> MinimapTexture;
+
 	/** 미니맵 아래 구역 효과 HUD. 비우면 네이티브 클래스를 쓴다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSoftClassPtr<UASZoneEffectHudWidget> ZoneHudWidgetClass;
