@@ -36,7 +36,9 @@
 #include "GameFramework/PlayerState.h"
 #include "Components/CapsuleComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "InputKeyEventArgs.h"
@@ -1199,6 +1201,34 @@ namespace ASPlayerControllerPrivate
 		const FVector Extent = Component->Bounds.BoxExtent;
 		return Extent.X >= GroundMinHalfSize && Extent.Y >= GroundMinHalfSize;
 	}
+
+	// 1(기본): 커서 광선이 바닥으로 표시된 면에 닿으면 거기서 멈춘다. 0: 큰 충돌체에서만 멈추는 예전 규칙만 쓴다(비교 검사, 문제 시 되돌리기).
+	TAutoConsoleVariable<int32> CVarCursorStopAtMarkedGround(
+		TEXT("as.Cursor.StopAtMarkedGround"), 1,
+		TEXT("1: the cursor ray stops at marked ground (landscape, surfaces that block the TelegraphGround channel). 0: only at ground-sized colliders."));
+
+	/**
+	 * 바닥으로 표시된 면인가: 랜드스케이프, 또는 바닥 채널(TelegraphGround)을 막는 면(WalkableGround 프리셋)의 윗면.
+	 * 지붕과 벽은 표시가 없으므로 지금처럼 지나친다. 예고선의 바닥 메시 목록(GroundMeshPackagePrefixes)은 쓰지 않는다:
+	 * 그 목록에는 2층 바닥으로도 쓰인 메시가 있어, 거기서 멈추면 건물 위를 찍었을 때 땅으로 내려가지 못한다.
+	 * 이 규칙이 없으면 랜드스케이프 조각이 50 m 보다 작은 맵(Map_Ruins3: 약 46 m)에서 광선이 땅을 뚫고 내려가
+	 * 땅 밑에 묻힌 충돌체나, 다리·단 위 바닥 아래의 땅을 가리킨다(조준점과 클릭 지점이 화면의 커서에서 밀린다).
+	 */
+	bool IsMarkedGround(const FHitResult& Hit)
+	{
+		const UPrimitiveComponent* Component = Hit.GetComponent();
+		if (!Component)
+		{
+			return false;
+		}
+		// 랜드스케이프는 가파른 면도 땅이다(뚫고 내려가지 않는다).
+		if (Component->IsA<ULandscapeHeightfieldCollisionComponent>())
+		{
+			return true;
+		}
+		return Hit.ImpactNormal.Z > 0.5
+			&& Component->GetCollisionResponseToChannel(FASMonsterIndicatorGroundProjection::GroundTraceChannel) == ECR_Block;
+	}
 }
 
 /**
@@ -1206,16 +1236,25 @@ namespace ASPlayerControllerPrivate
  * Visit 가 true 를 돌려주거나 가릴 수 없는 땅에 닿으면 탐색을 멈춘다.
  */
 bool AASPlayerController::ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit,
-	TOptional<double> GroundMoveFloorMaxZ) const
+	TOptional<double> GroundMoveFloorMaxZ, const bool bPassMarkedGround) const
 {
-	const UWorld* World = GetWorld();
 	FVector Origin;
 	FVector Direction;
-	if (!World || !DeprojectMousePositionToWorld(Origin, Direction))
+	return DeprojectMousePositionToWorld(Origin, Direction)
+		&& ForEachRayHit(Origin, Direction, Visit, GroundMoveFloorMaxZ, bPassMarkedGround);
+}
+
+bool AASPlayerController::ForEachRayHit(const FVector& Origin, const FVector& Direction,
+	TFunctionRef<bool(const FHitResult&)> Visit, TOptional<double> GroundMoveFloorMaxZ, const bool bPassMarkedGround) const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
 	{
 		return false;
 	}
 
+	const bool bStopAtMarkedGround = !bPassMarkedGround
+		&& ASPlayerControllerPrivate::CVarCursorStopAtMarkedGround.GetValueOnGameThread() != 0;
 	const FVector End = Origin + Direction * HitResultTraceDistance;
 	FCollisionQueryParams Params(FName(TEXT("ASCursorTrace")), true);
 	for (int32 Index = 0; Index < ASPlayerControllerPrivate::MaxCursorHits; ++Index)
@@ -1233,7 +1272,8 @@ bool AASPlayerController::ForEachCursorHit(TFunctionRef<bool(const FHitResult&)>
 		// A large roof can occlude ground. Ground movement has already tested the hit for a walkable surface.
 		const bool bStopAtLargeHit = !GroundMoveFloorMaxZ.IsSet()
 			|| (Hit.ImpactNormal.Z > 0.5 && Hit.ImpactPoint.Z <= GroundMoveFloorMaxZ.GetValue());
-		if (!HitComponent || (bStopAtLargeHit && ASPlayerControllerPrivate::IsGroundSized(HitComponent)))
+		if (!HitComponent || (bStopAtLargeHit && ASPlayerControllerPrivate::IsGroundSized(HitComponent))
+			|| (bStopAtMarkedGround && ASPlayerControllerPrivate::IsMarkedGround(Hit)))
 		{
 			return false;
 		}
@@ -1244,7 +1284,7 @@ bool AASPlayerController::ForEachCursorHit(TFunctionRef<bool(const FHitResult&)>
 
 bool AASPlayerController::GetCursorWorldLocation(FVector& OutLocation) const
 {
-	// 커서가 놓인 자리의 땅. 광선이 지나는 건물, 지붕, 소품은 모두 지나치고 가장 안쪽에 닿은 곳을 쓴다.
+	// 커서가 놓인 자리의 땅. 광선이 지나는 건물, 지붕, 소품은 모두 지나치고 땅(바닥 표시가 된 면, 큰 지면)에 닿은 곳을 쓴다.
 	// 그래서 조준점과 스킬 표시가 화면의 커서 바로 아래 땅에 놓인다(건물 벽을 찍어도 벽 높이만큼 밀리지 않는다).
 	bool bHit = false;
 	ForEachCursorHit([&](const FHitResult& Hit)
@@ -1254,6 +1294,54 @@ bool AASPlayerController::GetCursorWorldLocation(FVector& OutLocation) const
 		return false;
 	});
 	return bHit;
+}
+
+bool AASPlayerController::GetGroundLocationOnRay(const FVector& Origin, const FVector& Direction, FVector& OutLocation,
+	const bool bPassMarkedGround) const
+{
+	bool bHit = false;
+	ForEachRayHit(Origin, Direction.GetSafeNormal(), [&](const FHitResult& Hit)
+	{
+		OutLocation = Hit.Location;
+		bHit = true;
+		return false;
+	}, {}, bPassMarkedGround);
+	return bHit;
+}
+
+/**
+ * 클릭 지점을 우클릭 이동의 목적지로 바꾼다. Click 은 바닥 표시에서 멈춘 지점이다.
+ * 그 면이 걸을 수 없는 곳(들어갈 수 없는 건물의 단 위 바닥, 가파른 비탈)이고 걷는 땅과 높이 차가 크면 ResolveGoal 이
+ * 근처의 걸을 수 있는 곳을 찾지 못한다(수직 범위가 좁다). 그때는 광선이 가장 안쪽에 닿은 곳(GetInnermost: 표시된 바닥에서
+ * 멈추지 않는 예전 판정)으로 한 번 더 찾는다. 그래서 건물 위를 찍으면 전과 같이 그 건물에서 가장 가까운 걸을 수 있는 곳으로 간다.
+ */
+bool AASPlayerController::ResolveMoveGoal(const ACharacter& MovingCharacter, const FVector& Click,
+	TFunctionRef<bool(FVector&)> GetInnermost, ASClickMove::FGoal& OutGoal) const
+{
+	if (ASClickMove::ResolveGoal(MovingCharacter, *this, Click, OutGoal))
+	{
+		return true;
+	}
+	FVector Innermost;
+	return GetInnermost(Innermost) && !Innermost.Equals(Click, 1.0)
+		&& ASClickMove::ResolveGoal(MovingCharacter, *this, Innermost, OutGoal);
+}
+
+bool AASPlayerController::DebugResolveMoveOnRay(const FVector& Origin, const FVector& Direction, FVector& OutClick,
+	FVector& OutGoal) const
+{
+	const ACharacter* ControlledCharacter = GetCharacter();
+	ASClickMove::FGoal Goal;
+	if (!ControlledCharacter || !GetGroundLocationOnRay(Origin, Direction, OutClick)
+		|| !ResolveMoveGoal(*ControlledCharacter, OutClick, [&](FVector& Innermost)
+		{
+			return GetGroundLocationOnRay(Origin, Direction, Innermost, true);
+		}, Goal))
+	{
+		return false;
+	}
+	OutGoal = Goal.Location;
+	return true;
 }
 
 /**
@@ -1332,7 +1420,17 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick)
 
 	ASClickMove::FGoal Goal;
 	if (!PathFollowingComponent->IsPathFollowingAllowed()
-		|| !ASClickMove::ResolveGoal(*ControlledCharacter, *this, Cursor, Goal))
+		|| !ResolveMoveGoal(*ControlledCharacter, Cursor, [this](FVector& Innermost)
+		{
+			bool bHit = false;
+			ForEachCursorHit([&](const FHitResult& Hit)
+			{
+				Innermost = Hit.Location;
+				bHit = true;
+				return false;
+			}, {}, true);
+			return bHit;
+		}, Goal))
 	{
 		return;
 	}
