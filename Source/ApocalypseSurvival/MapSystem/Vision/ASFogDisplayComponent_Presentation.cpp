@@ -2,6 +2,7 @@
 
 // UASFogDisplayComponent 구현: 로컬 표시 확정과 A 채널 페이드, 텍스처 업로드, 월드 안개 머티리얼과 포스트 프로세스.
 
+#include "Containers/ArrayView.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -29,6 +30,52 @@ namespace
 	const FName StormSandParameterName(TEXT("StormFogSand"));
 	const FName StormColorParameterName(TEXT("StormFogColor"));
 	const FName StormHazeParameterName(TEXT("StormFogHaze"));
+	const FName EventDarknessParameterName(TEXT("EventDarkness"));
+	const FName EventVignetteParameterName(TEXT("EventVignette"));
+	constexpr float EventScreenInterpSpeed = 12.0f;
+
+	struct FFlickerWindow
+	{
+		double Min;
+		double Max;
+	};
+
+	// 경고·종료는 남은 시간, 시작 직후는 경과 시간 기준이다.
+	constexpr FFlickerWindow WarningFlickerWindows[] = { { 2.5, 2.6 }, { 1.38, 1.5 }, { 0.8, 0.9 }, { 0.25, 0.45 } };
+	constexpr FFlickerWindow StartFlickerWindows[] = { { 0.35, 0.43 } };
+	constexpr FFlickerWindow EndFlickerWindows[] = { { 1.1, 1.2 }, { 0.45, 0.6 } };
+
+	bool IsInFlickerWindow(double Seconds, TArrayView<const FFlickerWindow> Windows)
+	{
+		for (const FFlickerWindow& Window : Windows)
+		{
+			if (Seconds >= Window.Min && Seconds <= Window.Max)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	static float ComputeEventScreenFactor(const FASZoneEventSettings& Event, const FASZoneEventStatus& Status)
+	{
+		if (!Event.bScreenFlicker)
+		{
+			return Status.bActive ? 1.0f : 0.0f;
+		}
+		if (Status.bWarning)
+		{
+			return IsInFlickerWindow(Status.SecondsLeft, WarningFlickerWindows) ? 1.0f : 0.0f;
+		}
+		if (Status.bActive)
+		{
+			const double Elapsed = Event.DurationSeconds - Status.SecondsLeft;
+			const bool bLightsOn = IsInFlickerWindow(Elapsed, StartFlickerWindows)
+				|| IsInFlickerWindow(Status.SecondsLeft, EndFlickerWindows);
+			return bLightsOn ? 0.0f : 1.0f;
+		}
+		return 0.0f;
+	}
 }
 
 // 로컬 G/R은 매 UpdateLocalMask에서 목표값으로 확정하므로 A 채널만 페이드한다.
@@ -317,9 +364,9 @@ void UASFogDisplayComponent::UploadTexture(const TArray<FIntRect>& DirtyRegions)
 		});
 }
 
-const FASZoneEventSettings* UASFogDisplayComponent::GetStormFogTarget(float& OutAlpha) const
+const UASZoneEffectDefinition* UASFogDisplayComponent::GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const
 {
-	OutAlpha = 0.0f;
+	OutStatuses.Reset();
 	const UWorld* World = GetWorld();
 	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
 	if (!GameState || GameState->GetCurrentPhase() == EGamePhase::Ready)
@@ -358,8 +405,20 @@ const FASZoneEventSettings* UASFogDisplayComponent::GetStormFogTarget(float& Out
 		return nullptr;
 	}
 
+	MapState->GetZoneEventStates(ZoneId, GameState->GetServerWorldTimeSeconds(), OutStatuses);
+	return Definition;
+}
+
+const FASZoneEventSettings* UASFogDisplayComponent::GetStormFogTarget(float& OutAlpha) const
+{
+	OutAlpha = 0.0f;
 	TArray<FASZoneEventStatus> Statuses;
-	MapState->GetZoneEventStates(ZoneId, GameState->GetServerWorldTimeSeconds(), Statuses);
+	const UASZoneEffectDefinition* Definition = GetViewZoneEventStatuses(Statuses);
+	if (!Definition)
+	{
+		return nullptr;
+	}
+
 	for (const FASZoneEventStatus& Status : Statuses)
 	{
 		const FASZoneEventSettings* Event = Definition->FindEvent(Status.EventId);
@@ -416,6 +475,48 @@ void UASFogDisplayComponent::ApplyStormFogParameters()
 	}
 }
 
+void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
+{
+	float TargetDarkness = 0.0f;
+	float TargetVignette = 0.0f;
+	TArray<FASZoneEventStatus> Statuses;
+	if (const UASZoneEffectDefinition* Definition = GetViewZoneEventStatuses(Statuses))
+	{
+		for (const FASZoneEventStatus& Status : Statuses)
+		{
+			const FASZoneEventSettings* Event = Definition->FindEvent(Status.EventId);
+			if (Event && (Event->ScreenDarkness > 0.0f || Event->ScreenVignette > 0.0f))
+			{
+				// UpdateStormFog가 먼저 밤 정도를 갱신한다.
+				const float Factor = ComputeEventScreenFactor(*Event, Status)
+					* FMath::Lerp(1.0f, Event->ScreenNightScale, StormNightAlpha);
+				TargetDarkness = Event->ScreenDarkness * Factor;
+				TargetVignette = Event->ScreenVignette * Factor;
+				break;
+			}
+		}
+	}
+
+	const float NewDarkness = FMath::FInterpConstantTo(EventDarkness, TargetDarkness, DeltaTime, EventScreenInterpSpeed);
+	const float NewVignette = FMath::FInterpConstantTo(EventVignette, TargetVignette, DeltaTime, EventScreenInterpSpeed);
+	if (NewDarkness != EventDarkness || NewVignette != EventVignette)
+	{
+		EventDarkness = NewDarkness;
+		EventVignette = NewVignette;
+		ApplyEventScreenParameters();
+	}
+}
+
+void UASFogDisplayComponent::ApplyEventScreenParameters()
+{
+	if (!WorldFogMaterial)
+	{
+		return;
+	}
+	WorldFogMaterial->SetScalarParameterValue(EventDarknessParameterName, EventDarkness);
+	WorldFogMaterial->SetScalarParameterValue(EventVignetteParameterName, EventVignette);
+}
+
 void UASFogDisplayComponent::UpdateWorldFog()
 {
 	UMaterialInterface* FogMaterial = VisionDefinition ? VisionDefinition->WorldFogMaterial.Get() : nullptr;
@@ -429,6 +530,7 @@ void UASFogDisplayComponent::UpdateWorldFog()
 	{
 		WorldFogMaterial = UMaterialInstanceDynamic::Create(FogMaterial, GetOwner());
 		ApplyStormFogParameters();
+		ApplyEventScreenParameters();
 		if (WorldFogVolume)
 		{
 			WorldFogVolume->Settings.WeightedBlendables.Array.Reset();

@@ -11,7 +11,9 @@ class UASVisionSourceComponent;
 class UASVisionWorldSubsystem;
 class UMaterialInstanceDynamic;
 class UTexture2D;
+class UASZoneEffectDefinition;
 struct FASZoneEventSettings;
+struct FASZoneEventStatus;
 
 /** FogTexture를 다른 렌더링 시스템에 바인딩할 때 필요한 월드별 상태다. */
 struct FASFogMaterialState
@@ -107,9 +109,12 @@ private:
 	bool HasLocalPlayer() const;
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
+	const UASZoneEffectDefinition* GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const;
 	const FASZoneEventSettings* GetStormFogTarget(float& OutAlpha) const;
 	void ApplyStormFogParameters();
 	void UpdateStormFog(float DeltaTime);
+	void ApplyEventScreenParameters();
+	void UpdateEventScreen(float DeltaTime);
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
 	void UploadLogicalChanges();
@@ -192,6 +197,8 @@ private:
 	float DisplayedFogHaze = 0.0f;
 	float StormAlpha = 0.0f;
 	float StormNightAlpha = 0.0f;
+	float EventDarkness = 0.0f;
+	float EventVignette = 0.0f;
 	bool bMaskDirty = true;
 	/** 첫 RasterizeTeamSources 전에는 VisibleCells가 모두 0이므로 표현 컬링에 사용하면 안 된다. */
 	bool bHasLocalVisionMask = false;

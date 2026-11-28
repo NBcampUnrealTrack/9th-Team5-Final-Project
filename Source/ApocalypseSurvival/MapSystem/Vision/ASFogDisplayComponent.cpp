@@ -119,6 +119,7 @@ void UASFogDisplayComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	}
 
 	UpdateStormFog(DeltaTime);
+	UpdateEventScreen(DeltaTime);
 
 	const FASVisionSettings& Settings = VisionDefinition->Settings;
 	const float LocalDisplayUpdateHz = Settings.GetLocalDisplayUpdateHz();

@@ -468,6 +468,18 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 		{
 			OutErrors.Add(EventPath + TEXT(".FogHaze must be finite and between 0 and 1."));
 		}
+		if (!IsValidFogValue(Event.ScreenDarkness))
+		{
+			OutErrors.Add(EventPath + TEXT(".ScreenDarkness must be finite and between 0 and 1."));
+		}
+		if (!IsValidFogValue(Event.ScreenVignette))
+		{
+			OutErrors.Add(EventPath + TEXT(".ScreenVignette must be finite and between 0 and 1."));
+		}
+		if (!IsValidFogValue(Event.ScreenNightScale))
+		{
+			OutErrors.Add(EventPath + TEXT(".ScreenNightScale must be finite and between 0 and 1."));
+		}
 	}
 	return OutErrors.Num() == InitialErrorCount;
 }

@@ -101,7 +101,7 @@ struct APOCALYPSESURVIVAL_API FASZoneEffectRow : public FTableRowBase
 
 using FASZoneEffectGroup = TArray<const FASZoneEffectRow*>;
 
-/** 구역 이벤트의 예약 시간과 안개 설정. */
+/** 구역 이벤트의 예약 시간과 안개·화면 설정. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 {
@@ -140,6 +140,22 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Fog", meta = (ClampMin = "0", ClampMax = "1"))
 	float FogHaze = 0.18f;
+
+	/** 진행 중 화면 전체를 어둡게 하는 정도. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenDarkness = 0.0f;
+
+	/** 시야 중심에서 가장자리로 갈수록 더 어둡게 하는 정도. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenVignette = 0.0f;
+
+	/** 밤에 화면 어둡기와 비네트에 곱하는 배율. 밤 화면은 이미 어두우므로 1보다 작게 둔다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenNightScale = 1.0f;
+
+	/** 경고 중 깜빡이고, 시작·종료 때 전등이 깜빡이듯 전환한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen")
+	bool bScreenFlicker = false;
 };
 
 /** 방사능 감소율과 피폭 피해 설정. */
