@@ -10,6 +10,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
@@ -18,6 +19,7 @@
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -32,7 +34,11 @@ namespace
 	const FName StormHazeParameterName(TEXT("StormFogHaze"));
 	const FName EventDarknessParameterName(TEXT("EventDarkness"));
 	const FName EventVignetteParameterName(TEXT("EventVignette"));
+	const FName RadiationAmountParameterName(TEXT("RadiationAmount"));
+	const FName RadiationPulseParameterName(TEXT("RadiationPulse"));
 	constexpr float EventScreenInterpSpeed = 12.0f;
+	constexpr float RadiationAmountInterpSpeed = 1.5f;
+	constexpr float RadiationPulseHz = 1.2f;
 
 	struct FFlickerWindow
 	{
@@ -517,6 +523,35 @@ void UASFogDisplayComponent::ApplyEventScreenParameters()
 	WorldFogMaterial->SetScalarParameterValue(EventVignetteParameterName, EventVignette);
 }
 
+void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
+{
+	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
+	float Radiation = 0.0f;
+	const bool bHasRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation);
+	const float TargetAmount = bHasRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;
+	const float NewAmount = FMath::FInterpConstantTo(RadiationAmount, TargetAmount, DeltaTime, RadiationAmountInterpSpeed);
+	const float NewPulse = ASMapAbilityUtils::HasIrradiatedTag(Pawn)
+		? static_cast<float>(0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * RadiationPulseHz))
+		: 0.0f;
+
+	if (NewAmount != RadiationAmount || NewPulse != RadiationPulse)
+	{
+		RadiationAmount = NewAmount;
+		RadiationPulse = NewPulse;
+		ApplyRadiationScreenParameters();
+	}
+}
+
+void UASFogDisplayComponent::ApplyRadiationScreenParameters()
+{
+	if (!WorldFogMaterial)
+	{
+		return;
+	}
+	WorldFogMaterial->SetScalarParameterValue(RadiationAmountParameterName, RadiationAmount);
+	WorldFogMaterial->SetScalarParameterValue(RadiationPulseParameterName, RadiationPulse);
+}
+
 void UASFogDisplayComponent::UpdateWorldFog()
 {
 	UMaterialInterface* FogMaterial = VisionDefinition ? VisionDefinition->WorldFogMaterial.Get() : nullptr;
@@ -531,6 +566,7 @@ void UASFogDisplayComponent::UpdateWorldFog()
 		WorldFogMaterial = UMaterialInstanceDynamic::Create(FogMaterial, GetOwner());
 		ApplyStormFogParameters();
 		ApplyEventScreenParameters();
+		ApplyRadiationScreenParameters();
 		if (WorldFogVolume)
 		{
 			WorldFogVolume->Settings.WeightedBlendables.Array.Reset();

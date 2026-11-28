@@ -11,8 +11,18 @@ void UASRadiationGaugeViewModel::SetRadiation(float Value, bool bInDamaging)
 	const bool bRadiationChanged = Radiation != Rounded;
 	const bool bDamagingChanged = bDamaging != bInDamaging;
 	const ESlateVisibility OldVisibility = GetGaugeVisibility();
+	const EASRadiationGaugeState OldState = GetGaugeState();
+	const EASRadiationTrend OldTrend = Trend;
 
-	// 알림에서 두 값이 모두 최신 상태로 읽히도록 먼저 갱신한다.
+	// 알림 전에 이전 수치와 비교하고 모든 값을 갱신한다.
+	if (Rounded == 0.0f)
+	{
+		Trend = EASRadiationTrend::Steady;
+	}
+	else if (bRadiationChanged)
+	{
+		Trend = Rounded > Radiation ? EASRadiationTrend::Rising : EASRadiationTrend::Falling;
+	}
 	Radiation = Rounded;
 	bDamaging = bInDamaging;
 
@@ -24,6 +34,14 @@ void UASRadiationGaugeViewModel::SetRadiation(float Value, bool bInDamaging)
 	if (bDamagingChanged)
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(bDamaging);
+	}
+	if (OldState != GetGaugeState())
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetGaugeState);
+	}
+	if (OldTrend != Trend)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Trend);
 	}
 	if (OldVisibility != GetGaugeVisibility())
 	{
@@ -39,4 +57,17 @@ float UASRadiationGaugeViewModel::GetRadiationPercent() const
 ESlateVisibility UASRadiationGaugeViewModel::GetGaugeVisibility() const
 {
 	return Radiation > 0.0f || bDamaging ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+}
+
+EASRadiationGaugeState UASRadiationGaugeViewModel::GetGaugeState() const
+{
+	if (bDamaging)
+	{
+		return EASRadiationGaugeState::Damaging;
+	}
+	if (Radiation >= WarningRadiation)
+	{
+		return EASRadiationGaugeState::Warning;
+	}
+	return Radiation >= HighRadiation ? EASRadiationGaugeState::High : EASRadiationGaugeState::Normal;
 }

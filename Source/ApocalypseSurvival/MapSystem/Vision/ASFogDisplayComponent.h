@@ -115,6 +115,8 @@ private:
 	void UpdateStormFog(float DeltaTime);
 	void ApplyEventScreenParameters();
 	void UpdateEventScreen(float DeltaTime);
+	void ApplyRadiationScreenParameters();
+	void UpdateRadiationScreen(float DeltaTime);
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
 	void UploadLogicalChanges();
@@ -199,6 +201,8 @@ private:
 	float StormNightAlpha = 0.0f;
 	float EventDarkness = 0.0f;
 	float EventVignette = 0.0f;
+	float RadiationAmount = 0.0f;
+	float RadiationPulse = 0.0f;
 	bool bMaskDirty = true;
 	/** 첫 RasterizeTeamSources 전에는 VisibleCells가 모두 0이므로 표현 컬링에 사용하면 안 된다. */
 	bool bHasLocalVisionMask = false;
