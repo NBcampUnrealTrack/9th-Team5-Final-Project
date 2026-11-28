@@ -31,7 +31,7 @@ struct APOCALYPSESURVIVAL_API FASDangerLevelSettings
 	float NightSpawnMultiplier = 1.0f;
 };
 
-/** 이웃한 두 구역 사이를 걸어서 오갈 수 있는 곳. 맵 위젯은 이 원 안에서 두 구역의 경계선을 비운다. */
+/** 이웃한 두 구역 사이를 걸어서 오갈 수 있는 곳. 맵 위젯은 이 원 안에서 두 구역이 맞닿은 경계를 실선 대신 둥근 점으로 그린다. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZonePassage
 {
@@ -47,7 +47,7 @@ struct APOCALYPSESURVIVAL_API FASZonePassage
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Passage", meta = (Units = "cm"))
 	FVector2D Center = FVector2D::ZeroVector;
 
-	/** 이 반지름 안에 든 두 구역의 경계선을 그리지 않는다. */
+	/** 이 반지름 안에 든 두 구역 공유 경계를 점으로 그린다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Passage", meta = (ClampMin = "0", Units = "cm"))
 	float Radius = 0.0f;
 };
@@ -101,7 +101,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
 	TObjectPtr<UTexture2D> MinimapTexture;
 
-	/** 구역 사이 통로. 맵 위젯이 이 자리의 구역 경계선을 비워 오갈 수 있는 곳을 보여 준다. */
+	/** 구역 사이 통로. 맵 위젯이 이 자리의 구역 경계선을 둥근 점으로 그려 오갈 수 있는 곳을 보여 준다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
 	TArray<FASZonePassage> ZonePassages;
 

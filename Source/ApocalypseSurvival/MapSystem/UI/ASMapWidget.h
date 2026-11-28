@@ -89,12 +89,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map|Test")
 	int32 GetDrawnPingCountForTest() const { return DrawnPingCount; }
 
-	/** 마지막 그리기에서 찍은 통로 점 수와 로컬 지름. */
+	/** 마지막 그리기에서 찍은 통로 점 수. */
 	UFUNCTION(BlueprintPure, Category = "Map|Test")
 	int32 GetDrawnPassageDotCountForTest() const { return DrawnPassageDotCount; }
-
-	UFUNCTION(BlueprintPure, Category = "Map|Test")
-	float GetDrawnPassageDotSizeForTest() const { return DrawnPassageDotSize; }
 
 	/** 월드 위치를 현재 확장 맵의 위젯 로컬 좌표로 변환한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
@@ -376,7 +373,6 @@ private:
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
 	mutable int32 DrawnPassageDotCount = 0;
-	mutable float DrawnPassageDotSize = 0.0f;
 	bool bDraggingCamera = false;
 
 	bool MoveCameraToExpandedLocal(FVector2D Local);
