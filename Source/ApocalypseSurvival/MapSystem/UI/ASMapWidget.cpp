@@ -1474,7 +1474,8 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 			FLinearColor Border = bRisePending ? PendingRiseColor : DangerColor;
 			// 예고 경계선은 이웃 구역 경계선을 덮도록 불투명도를 유지하고 굵기로 깜빡인다.
 			Border.A = ZoneBorderOpacity;
-			const float BorderThickness = bRisePending ? ZoneBorderThickness * FMath::Lerp(1.5f, 2.5f, Pulse) : ZoneBorderThickness;
+			// 기본 굵기 기준으로 조금만 부풀려 통로 틈과 지도를 가리지 않게 한다.
+			const float BorderThickness = bRisePending ? ZoneBorderThickness * FMath::Lerp(1.0f, 1.5f, Pulse) : ZoneBorderThickness;
 			const int32 SegmentLayer = bRisePending ? BorderLayer + 1 : BorderLayer;
 			for (const TArray<FVector2D>& Chain : Area.WorldBorderChains)
 			{
