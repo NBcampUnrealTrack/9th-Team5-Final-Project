@@ -44,6 +44,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "NavigationSystem.h"
+#include "Blueprint/UserWidget.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "EngineUtils.h"
@@ -275,6 +276,13 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
+	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	// 사망·리스폰으로 캐릭터가 사라지면 화면에 남은 효과도 같이 치운다.
+	if (HitVignetteWidget)
+	{
+		HitVignetteWidget->RemoveFromParent();
+		HitVignetteWidget = nullptr;
+	}
 	
 	// 외형이 아직 로드 중이면 취소한다. 이미 적용됐으면 메시는 컴포넌트가 붙잡고 있어서 핸들만 놓아도 된다.
 	if (VisualMeshLoadHandle.IsValid())
@@ -693,6 +701,53 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	}
 	
 	OnHitReact(Damage);
+	// 붉은 가장자리 효과는 맞은 본인 화면에만 띄운다.
+	if (IsLocallyControlled())
+	{
+		PlayLocalHitVignette();
+	}
+}
+
+void AASPlayerCharacter::PlayLocalHitVignette()
+{
+	APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	if (!HitVignetteWidgetClass || !PlayerController || !PlayerController->IsLocalController())
+	{
+		return;
+	}
+
+	// 처음 맞을 때 한 번 만들어 두고 이후에는 투명도만 바꾼다. HUD보다 아래에 그린다.
+	if (!HitVignetteWidget)
+	{
+		HitVignetteWidget = CreateWidget<UUserWidget>(PlayerController, HitVignetteWidgetClass);
+		if (!HitVignetteWidget)
+		{
+			return;
+		}
+		HitVignetteWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+		HitVignetteWidget->AddToViewport(-1);
+	}
+
+	HitVignetteStartTime = GetWorld()->GetTimeSeconds();
+	HitVignetteWidget->SetRenderOpacity(1.0f);
+	GetWorldTimerManager().SetTimer(HitVignetteTimerHandle, this, &AASPlayerCharacter::TickHitVignetteFade, 0.016f, true);
+}
+
+void AASPlayerCharacter::TickHitVignetteFade()
+{
+	if (!HitVignetteWidget)
+	{
+		GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+		return;
+	}
+
+	const float Alpha = static_cast<float>(GetWorld()->GetTimeSeconds() - HitVignetteStartTime)
+		/ FMath::Max(0.05f, HitVignetteDuration);
+	HitVignetteWidget->SetRenderOpacity(FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f));
+	if (Alpha >= 1.0f)
+	{
+		GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	}
 }
 
 bool AASPlayerCharacter::TryConsumeHitReactCooldown(float HitStrength)
