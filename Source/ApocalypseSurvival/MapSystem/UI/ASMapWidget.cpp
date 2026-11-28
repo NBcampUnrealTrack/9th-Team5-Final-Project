@@ -44,6 +44,147 @@ namespace ASMapWidgetPrivate
 	// MinimapViewRadius / MinimapZoomRadii의 ClampMin과 일치해야 한다.
 	constexpr float MinMinimapViewRadius = 500.0f;
 
+	/** 경계선을 통로 원 밖(OutOutside)과 안(OutInside) 구간으로 나눈다. 선이 원 경계를 넘을 때마다 새 선을 시작한다. */
+	void SplitBorderChains(const TArray<TArray<FVector2D>>& Chains, const TArray<const FASZonePassage*>& Passages,
+		TArray<TArray<FVector2D>>& OutOutside, TArray<TArray<FVector2D>>& OutInside)
+	{
+		OutOutside.Reset();
+		OutInside.Reset();
+		const auto Flush = [](TArray<FVector2D>& Current, TArray<TArray<FVector2D>>& Out)
+		{
+			if (Current.Num() >= 2)
+			{
+				Out.Add(Current);
+			}
+			Current.Reset();
+		};
+
+		for (const TArray<FVector2D>& Chain : Chains)
+		{
+			TArray<FVector2D> Outside;
+			TArray<FVector2D> Inside;
+			for (int32 Index = 0; Index + 1 < Chain.Num(); ++Index)
+			{
+				const FVector2D Start = Chain[Index];
+				const FVector2D Delta = Chain[Index + 1] - Start;
+				const double LengthSquared = Delta.SizeSquared();
+
+				// 선분 위 매개변수 [0,1]에서 원 안에 드는 구간들을 겹치지 않게 합친다.
+				TArray<FVector2D, TInlineAllocator<4>> Cuts;
+				if (LengthSquared > UE_SMALL_NUMBER)
+				{
+					for (const FASZonePassage* Passage : Passages)
+					{
+						const FVector2D Offset = Start - Passage->Center;
+						const double B = 2.0 * FVector2D::DotProduct(Offset, Delta);
+						const double C = Offset.SizeSquared() - FMath::Square(static_cast<double>(Passage->Radius));
+						const double Discriminant = B * B - 4.0 * LengthSquared * C;
+						if (Discriminant <= 0.0)
+						{
+							continue;
+						}
+						const double Root = FMath::Sqrt(Discriminant);
+						const double Enter = FMath::Max(0.0, (-B - Root) / (2.0 * LengthSquared));
+						const double Exit = FMath::Min(1.0, (-B + Root) / (2.0 * LengthSquared));
+						if (Enter < Exit)
+						{
+							Cuts.Add(FVector2D(Enter, Exit));
+						}
+					}
+					Cuts.Sort([](const FVector2D& Left, const FVector2D& Right) { return Left.X < Right.X; });
+					for (int32 CutIndex = 1; CutIndex < Cuts.Num();)
+					{
+						if (Cuts[CutIndex].X <= Cuts[CutIndex - 1].Y)
+						{
+							Cuts[CutIndex - 1].Y = FMath::Max(Cuts[CutIndex - 1].Y, Cuts[CutIndex].Y);
+							Cuts.RemoveAt(CutIndex);
+						}
+						else
+						{
+							++CutIndex;
+						}
+					}
+				}
+
+				// 원 안 구간이 선분 시작에서 이어지지 않으면 앞 선분에서 이어 온 안쪽 선을 끝낸다.
+				if (Cuts.IsEmpty() || Cuts[0].X > 0.0)
+				{
+					Flush(Inside, OutInside);
+				}
+				double Drawn = 0.0;
+				for (const FVector2D& Cut : Cuts)
+				{
+					if (Cut.X > Drawn)
+					{
+						if (Outside.IsEmpty())
+						{
+							Outside.Add(Start + Delta * Drawn);
+						}
+						Outside.Add(Start + Delta * Cut.X);
+					}
+					Flush(Outside, OutOutside);
+					if (Inside.IsEmpty())
+					{
+						Inside.Add(Start + Delta * Cut.X);
+					}
+					Inside.Add(Start + Delta * Cut.Y);
+					if (Cut.Y < 1.0)
+					{
+						Flush(Inside, OutInside);
+					}
+					Drawn = Cut.Y;
+				}
+				if (Drawn < 1.0)
+				{
+					if (Outside.IsEmpty())
+					{
+						Outside.Add(Start + Delta * Drawn);
+					}
+					Outside.Add(Chain[Index + 1]);
+				}
+			}
+			Flush(Outside, OutOutside);
+			Flush(Inside, OutInside);
+		}
+	}
+
+	/** 선마다 길이를 Spacing에 가장 가까운 간격으로 나눠, 각 칸 가운데에 점을 놓는다(입력과 같은 좌표계). */
+	TArray<FVector2D> MakeDots(const TArray<TArray<FVector2D>>& Chains, double Spacing)
+	{
+		TArray<FVector2D> Dots;
+		Spacing = FMath::Max(Spacing, 1.0);
+		for (const TArray<FVector2D>& Chain : Chains)
+		{
+			double Length = 0.0;
+			for (int32 Index = 0; Index + 1 < Chain.Num(); ++Index)
+			{
+				Length += FVector2D::Distance(Chain[Index], Chain[Index + 1]);
+			}
+			if (Length <= UE_KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+
+			const int32 Count = FMath::Max(1, FMath::RoundToInt(Length / Spacing));
+			const double Step = Length / Count;
+			double Next = Step * 0.5;
+			double Walked = 0.0;
+			for (int32 Index = 0; Index + 1 < Chain.Num(); ++Index)
+			{
+				const FVector2D From = Chain[Index];
+				const FVector2D To = Chain[Index + 1];
+				const double SegmentLength = FVector2D::Distance(From, To);
+				while (SegmentLength > UE_KINDA_SMALL_NUMBER && Next <= Walked + SegmentLength)
+				{
+					Dots.Add(From + (To - From) * ((Next - Walked) / SegmentLength));
+					Next += Step;
+				}
+				Walked += SegmentLength;
+			}
+		}
+		return Dots;
+	}
+
 	bool StepMinimapZoom(const TArray<float>& Radii, float& ViewRadius, bool bZoomIn)
 	{
 		float NextRadius = ViewRadius;
@@ -734,6 +875,28 @@ UASMapWidget::FZoneAreaCache& UASMapWidget::GetCachedZoneArea(const AASMapZone* 
 				}
 			}
 		}
+
+		// 이웃 구역으로 걸어서 넘어갈 수 있는 곳은 경계선을 비운다.
+		if (const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this))
+		{
+			TArray<const FASZonePassage*> Passages;
+			for (const FASZonePassage& Passage : Definition->ZonePassages)
+			{
+				if (Passage.Radius > 0.0f && (Passage.ZoneA == Zone->GetZoneId() || Passage.ZoneB == Zone->GetZoneId()))
+				{
+					Passages.Add(&Passage);
+				}
+			}
+			if (!Passages.IsEmpty())
+			{
+				// 통로 자리는 실선 대신 점선으로 그려 넘어갈 수 있는 경계임을 보여 준다.
+				TArray<TArray<FVector2D>> Solid;
+				TArray<TArray<FVector2D>> PassageChains;
+				ASMapWidgetPrivate::SplitBorderChains(Cache.WorldBorderChains, Passages, Solid, PassageChains);
+				Cache.WorldBorderChains = MoveTemp(Solid);
+				Cache.WorldPassageChains = MoveTemp(PassageChains);
+			}
+		}
 	}
 	return Cache;
 }
@@ -1250,6 +1413,7 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 {
 	using namespace ASMapWidgetPrivate;
 
+	DrawnPassageDotCount = 0;
 	const TArray<AASMapZone*>& Zones = Subsystem.GetZones();
 	for (auto It = ZoneAreaCache.CreateIterator(); It; ++It)
 	{
@@ -1322,6 +1486,32 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 				}
 				FSlateDrawElement::MakeLines(Context.Out, SegmentLayer, Context.Geometry.ToPaintGeometry(), Points,
 					ESlateDrawEffect::None, Border * Context.ColorAndOpacityTint, true, BorderThickness);
+			}
+			// 통로 자리는 둥근 점으로 잇는다. 선 굵기는 화면 픽셀이므로 위젯 배율로 나눠 로컬 지름을 맞춘다.
+			const float LayoutScale = FMath::Max(Context.Geometry.GetAccumulatedLayoutTransform().GetScale(), UE_KINDA_SMALL_NUMBER);
+			const FVector2D DotSize(BorderThickness * PassageDotScale / LayoutScale);
+			DrawnPassageDotSize = static_cast<float>(DotSize.X);
+			if (DotSize.X > 0.0)
+			{
+				// 점 간격은 화면 기준(지름의 배수)이라 확장 맵과 확대한 미니맵에서 같은 밀도로 보인다.
+				TArray<TArray<FVector2D>> LocalChains;
+				LocalChains.Reserve(Area.WorldPassageChains.Num());
+				for (const TArray<FVector2D>& Chain : Area.WorldPassageChains)
+				{
+					TArray<FVector2D>& Local = LocalChains.AddDefaulted_GetRef();
+					Local.Reserve(Chain.Num());
+					for (const FVector2D& Point : Chain)
+					{
+						Local.Add(Context.WorldToLocal(FVector(Point, 0.0)));
+					}
+				}
+				const TArray<FVector2D> Dots = MakeDots(LocalChains, DotSize.X * PassageDotSpacing);
+				DrawnPassageDotCount += Dots.Num();
+				for (const FVector2D& Dot : Dots)
+				{
+					DrawRect(Context.Out, SegmentLayer, Context.Geometry, &CircleBrush, Dot - DotSize * 0.5, DotSize,
+						Border * Context.ColorAndOpacityTint);
+				}
 			}
 		}
 

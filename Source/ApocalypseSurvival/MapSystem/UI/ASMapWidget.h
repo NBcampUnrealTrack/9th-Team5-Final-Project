@@ -89,6 +89,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map|Test")
 	int32 GetDrawnPingCountForTest() const { return DrawnPingCount; }
 
+	/** 마지막 그리기에서 찍은 통로 점 수와 로컬 지름. */
+	UFUNCTION(BlueprintPure, Category = "Map|Test")
+	int32 GetDrawnPassageDotCountForTest() const { return DrawnPassageDotCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Map|Test")
+	float GetDrawnPassageDotSizeForTest() const { return DrawnPassageDotSize; }
+
 	/** 월드 위치를 현재 확장 맵의 위젯 로컬 좌표로 변환한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
 	bool WorldToExpandedLocal(const FVector& World, FVector2D& OutLocal) const;
@@ -176,6 +183,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ZoneBorderOpacity = 0.9f;
+
+	/** 구역 통로(맵 정의 ZonePassages) 자리에 찍는 둥근 점의 지름. 구역 경계선 굵기에 곱하며 0이면 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float PassageDotScale = 1.0f;
+
+	/** 통로 점 중심 사이 간격(점 지름의 배수, 화면 기준). 2이면 점 사이 빈칸이 점 지름과 같다. 통로 길이를 이 값에 가장 가깝게 나눠 고르게 놓는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "1.0"))
+	float PassageDotSpacing = 2.2f;
 
 	/** 다음 낮에 위험도가 오를 구역의 경계선 색. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
@@ -360,6 +375,8 @@ private:
 	mutable FVector2D PaintedLocalSize = FVector2D::ZeroVector;
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
+	mutable int32 DrawnPassageDotCount = 0;
+	mutable float DrawnPassageDotSize = 0.0f;
 	bool bDraggingCamera = false;
 
 	bool MoveCameraToExpandedLocal(FVector2D Local);
@@ -372,6 +389,8 @@ private:
 		TArray<FVector2D> WorldBorderSegments;
 		/** 이어지는 경계 구간을 묶은 선. 닫힌 선은 시작점을 잇도록 둘째 점을 끝에 한 번 더 담는다. */
 		TArray<TArray<FVector2D>> WorldBorderChains;
+		/** 통로 원 안에 든 경계선 조각(월드 XY). 그릴 때 화면 간격으로 점을 놓는다. */
+		TArray<TArray<FVector2D>> WorldPassageChains;
 		int32 DangerLevel = INDEX_NONE;
 		bool bRisePending = false;
 		bool bUseLabelPlate = false;
