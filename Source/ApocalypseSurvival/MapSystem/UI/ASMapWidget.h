@@ -324,10 +324,54 @@ public:
 
 	/** 100x100 픽셀당 그리는 잡음 개수. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0"))
-	float JamNoiseDensity = 6.0f;
+	float JamNoiseDensity = 16.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
 	float JamNoiseFrameSeconds = 0.08f;
+
+	/** 위에서 아래로 흐르는 띠 개수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0"))
+	int32 JamBandCount = 2;
+
+	/** 흐르는 띠 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamBandColor = FLinearColor(0.85f, 0.9f, 0.95f, 0.12f);
+
+	/** 잡음 영역 높이에 대한 띠 높이 비율. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float JamBandHeightRatio = 0.08f;
+
+	/** 띠가 한 바퀴 도는 시간. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
+	float JamBandPeriodSeconds = 2.4f;
+
+	/** 신호 끊김 주기의 평균을 계산할 때 쓰는 하한. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
+	float JamDropoutMinInterval = 3.5f;
+
+	/** 신호 끊김 주기의 평균을 계산할 때 쓰는 상한. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
+	float JamDropoutMaxInterval = 6.5f;
+
+	/** 신호가 한 번 끊겨 있는 시간. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", Units = "s"))
+	float JamDropoutSeconds = 0.35f;
+
+	/** 신호가 끊겼을 때 지도에 덮는 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamDropoutColor = FLinearColor(0.01f, 0.012f, 0.015f, 0.92f);
+
+	/** 신호가 끊겼을 때 표시하는 문구. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FText JamDropoutLabelText;
+
+	/** 경고 중 잡음이 한 번 보이는 시간. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", Units = "s"))
+	float JamWarningBurstSeconds = 0.18f;
+
+	/** 경고 중 잡음이 반복되는 주기. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
+	float JamWarningBurstInterval = 1.1f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
 	FText JamLabelText;
@@ -418,6 +462,7 @@ private:
 	mutable int32 DrawnPingCount = 0;
 	mutable int32 DrawnPassageDotCount = 0;
 	mutable bool bPaintedLocalJammed = false;
+	mutable bool bPaintedJamWarning = false;
 	mutable bool bPaintedJammedAllies = false;
 	bool bDraggingCamera = false;
 
@@ -472,7 +517,7 @@ private:
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawJammingOverlay(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, const UWorld& World,
-		int32 Layer, double MinimapHeaderHeight) const;
+		int32 Layer, double MinimapHeaderHeight, bool bWarningPreview) const;
 	void DrawPings(const FPaintContext& Context, int32 Layer) const;
 	/** Layer부터 사망 마커, 시야 표시, 아군 마커를 그린다. 로컬 마커는 LocalPlayerBaseLayer 기준으로 그린다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, const UASMapViewModelSubsystem* ViewModelSubsystem,

@@ -203,6 +203,7 @@ private:
 	float EventVignette = 0.0f;
 	float EventRain = 0.0f;
 	float EventDust = 0.0f;
+	float EventGlitch = 0.0f;
 	bool bEventScreenFlicker = false;
 	float RadiationAmount = 0.0f;
 	float RadiationPulse = 0.0f;

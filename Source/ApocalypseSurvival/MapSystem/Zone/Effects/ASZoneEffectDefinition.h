@@ -161,6 +161,10 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
 	float ScreenDust = 0.0f;
 
+	/** 진행 중 화면에 넣는 전파 잡음(주사선·지지직) 세기. 0보다 크면 지도도 경고 중에 잡음을 미리 보인다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenGlitch = 0.0f;
+
 	/** 경고 중 깜빡이고, 시작·종료 때 전등이 깜빡이듯 전환한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen")
 	bool bScreenFlicker = false;

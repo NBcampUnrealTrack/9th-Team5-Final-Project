@@ -488,6 +488,10 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 		{
 			OutErrors.Add(EventPath + TEXT(".ScreenDust must be finite and between 0 and 1."));
 		}
+		if (!IsValidFogValue(Event.ScreenGlitch))
+		{
+			OutErrors.Add(EventPath + TEXT(".ScreenGlitch must be finite and between 0 and 1."));
+		}
 	}
 	return OutErrors.Num() == InitialErrorCount;
 }

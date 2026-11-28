@@ -306,9 +306,9 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 	RefreshJammedAllyGhosts(Pawn);
 	if (MapViewModel)
 	{
-		RefreshZoneEvents(Pawn);
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
 		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(Pawn));
+		RefreshZoneEvents(Pawn);
 		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
 			GameState ? GameState->GetWaveSpawnedCount() : 0,
 			GameState ? GameState->GetWaveKilledCount() : 0);
@@ -449,6 +449,7 @@ void UASMapViewModelSubsystem::RefreshZoneEvents(const APawn* Pawn)
 		? UASMapFunctionLibrary::FindZoneIdAtLocation(this, Pawn->GetActorLocation()) : NAME_None;
 	if (ZoneId.IsNone())
 	{
+		MapViewModel->SetLocalJamWarning(false);
 		MapViewModel->SetZoneEvents(FText::GetEmpty(), {});
 		return;
 	}
@@ -458,9 +459,11 @@ void UASMapViewModelSubsystem::RefreshZoneEvents(const APawn* Pawn)
 		Info.bInZone ? Info.DisplayName : FText::FromName(ZoneId));
 
 	TArray<FASZoneEventPanelEntry> Entries;
+	bool bLocalJamWarning = false;
 	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 	const UASMapDefinition* Definition = MapState ? MapState->GetMapDefinition() : nullptr;
-	if (Definition && Definition->ZoneEffectDefinition)
+	const UASZoneEffectDefinition* ZoneEffects = Definition ? Definition->ZoneEffectDefinition.Get() : nullptr;
+	if (ZoneEffects)
 	{
 		TArray<FASZoneEventStatus> Statuses;
 		if (const AGameStateBase* GameState = GetWorld()->GetGameState())
@@ -468,7 +471,13 @@ void UASMapViewModelSubsystem::RefreshZoneEvents(const APawn* Pawn)
 			MapState->GetZoneEventStates(ZoneId, GameState->GetServerWorldTimeSeconds(), Statuses);
 		}
 
-		for (const FASZoneEventSettings& Event : Definition->ZoneEffectDefinition->Events)
+		bLocalJamWarning = Statuses.ContainsByPredicate([ZoneEffects](const FASZoneEventStatus& Status)
+		{
+			const FASZoneEventSettings* Event = Status.bWarning ? ZoneEffects->FindEvent(Status.EventId) : nullptr;
+			return Event && Event->ScreenGlitch > 0.0f;
+		});
+
+		for (const FASZoneEventSettings& Event : ZoneEffects->Events)
 		{
 			if (!Event.ZoneIds.Contains(ZoneId))
 			{
@@ -494,6 +503,7 @@ void UASMapViewModelSubsystem::RefreshZoneEvents(const APawn* Pawn)
 		}
 	}
 
+	MapViewModel->SetLocalJamWarning(bLocalJamWarning);
 	MapViewModel->SetZoneEvents(Title, MoveTemp(Entries));
 }
 

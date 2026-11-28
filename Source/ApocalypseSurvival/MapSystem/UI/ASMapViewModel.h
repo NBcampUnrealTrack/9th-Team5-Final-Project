@@ -65,6 +65,9 @@ public:
 	bool IsLocalJammed() const { return bLocalJammed; }
 	void SetLocalJammed(bool bJammed);
 
+	bool IsLocalJamWarning() const { return bLocalJamWarning; }
+	void SetLocalJamWarning(bool bWarning);
+
 	bool IsNightWaveActive() const { return bNightWaveActive; }
 	int32 GetNightWaveSpawned() const { return NightWaveSpawned; }
 	int32 GetNightWaveKilled() const { return NightWaveKilled; }
@@ -107,6 +110,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsLocalJammed", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	bool bLocalJammed = false;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsLocalJamWarning", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	bool bLocalJamWarning = false;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsNightWaveActive", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	bool bNightWaveActive = false;
