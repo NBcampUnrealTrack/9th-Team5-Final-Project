@@ -6,6 +6,7 @@
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Items/Loot/ASLootChest.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -35,14 +36,14 @@ void UASDroppedItemOutlineSubsystem::RegisterMesh(UStaticMeshComponent& Mesh)
 	if (OutlineMaterial && GetWorld()->GetNetMode() != NM_DedicatedServer)
 	{
 		Mesh.SetCustomDepthStencilValue(DroppedItemStencil);
-		DroppedMeshes.Add(&Mesh);
+		LootMeshes.Add(&Mesh);
 		RefreshCountdown = 0.0f;
 	}
 }
 
 void UASDroppedItemOutlineSubsystem::UnregisterMesh(UStaticMeshComponent& Mesh)
 {
-	if (DroppedMeshes.Remove(&Mesh) > 0)
+	if (LootMeshes.Remove(&Mesh) > 0)
 	{
 		Mesh.SetRenderCustomDepth(false);
 		RefreshCountdown = 0.0f;
@@ -57,7 +58,7 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
-	if (DroppedMeshes.IsEmpty())
+	if (LootMeshes.IsEmpty())
 	{
 		if (IsValid(OutlineVolume))
 		{
@@ -78,7 +79,7 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 	const AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
 	const FVector Focus = Camera ? Camera->GetFocusLocation() : (ViewTarget ? ViewTarget->GetActorLocation() : FVector::ZeroVector);
 	bool bAnyOutlined = false;
-	for (auto It = DroppedMeshes.CreateIterator(); It; ++It)
+	for (auto It = LootMeshes.CreateIterator(); It; ++It)
 	{
 		UStaticMeshComponent* Mesh = It->Get();
 		if (!IsValid(Mesh))
@@ -86,8 +87,10 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 			It.RemoveCurrent();
 			continue;
 		}
-		const bool bOutline = ViewTarget && Mesh->IsVisible() && Mesh->GetStaticMesh()
+		const bool bInRange = ViewTarget && Mesh->IsVisible() && Mesh->GetStaticMesh()
 			&& FVector::DistSquared2D(Mesh->GetComponentLocation(), Focus) <= FMath::Square(OutlineRange);
+		const AASLootChest* Chest = bInRange ? Cast<AASLootChest>(Mesh->GetOwner()) : nullptr;
+		const bool bOutline = bInRange && (!Chest || Chest->HasRemainingLoot());
 		if (Mesh->bRenderCustomDepth != bOutline)
 		{
 			Mesh->SetRenderCustomDepth(bOutline);

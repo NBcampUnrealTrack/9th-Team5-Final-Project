@@ -8,7 +8,7 @@ class APostProcessVolume;
 class UMaterialInterface;
 class UStaticMeshComponent;
 
-/** Manages the local post-process outline for visible dropped item meshes. */
+/** Manages the local post-process outline for visible world loot. */
 UCLASS()
 class UASDroppedItemOutlineSubsystem : public UTickableWorldSubsystem
 {
@@ -30,6 +30,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<APostProcessVolume> OutlineVolume;
 
-	TSet<TWeakObjectPtr<UStaticMeshComponent>> DroppedMeshes;
+	TSet<TWeakObjectPtr<UStaticMeshComponent>> LootMeshes;
 	float RefreshCountdown = 0.0f;
 };
