@@ -117,7 +117,7 @@ FVector UASMonsterDropSubsystem::FindDropLocation(const FVector& Origin, const i
 	if (World->LineTraceSingleByChannel(GroundHit, Location + FVector(0.0f, 0.0f, 250.0f),
 		Location - FVector(0.0f, 0.0f, 1000.0f), ECC_Visibility, QueryParams))
 	{
-		Location = GroundHit.ImpactPoint + FVector(0.0f, 0.0f, 30.0f);
+		Location = GroundHit.ImpactPoint + FVector(0, 0, AASDroppedItem::GroundAnchorHeight);
 	}
 	return Location;
 }

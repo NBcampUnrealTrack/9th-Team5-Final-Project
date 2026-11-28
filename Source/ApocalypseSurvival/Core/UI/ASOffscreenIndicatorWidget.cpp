@@ -38,6 +38,8 @@ void UASOffscreenIndicatorWidget::NativeTick(const FGeometry& MyGeometry, float 
 		{
 			CanvasSlot->SetAnchors(FAnchors(0.0f, 0.0f));
 			CanvasSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			// 슬롯 기본 크기에 갇혀 이름이 잘리지 않도록 엔트리 위젯의 자체 크기를 쓴다.
+			CanvasSlot->SetAutoSize(true);
 		}
 		EntryPool.Add(EntryWidget);
 	}

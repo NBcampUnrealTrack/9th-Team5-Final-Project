@@ -9,6 +9,7 @@
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "Core/Combat/ASCombatEvents.h"
 #include "Modules/ASModuleComponent.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 #include "Relics/ASRelicComponent.h"
 
 namespace
@@ -104,6 +105,10 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 		if (AActor* Owner = Data.Target.GetOwnerActor())
 			if (UASModuleComponent* Modules = Owner->FindComponentByClass<UASModuleComponent>())
 				Data.EvaluatedData.Magnitude = -Modules->AbsorbDamage(-Data.EvaluatedData.Magnitude);
+		// 인간형 보스는 전환 지점(기본 50%) 아래로 한 번에 깎이지 않고, 전환 연출이 끝날 때까지 피해를 받지 않는다.
+		if (AActor* Owner = Data.Target.GetOwnerActor())
+			if (const UASHumanoidBossPhaseComponent* Phase = Owner->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+				Data.EvaluatedData.Magnitude = -Phase->ClampIncomingDamage(-Data.EvaluatedData.Magnitude, GetHealth(), GetMaxHealth());
 	}
 
 	return true;

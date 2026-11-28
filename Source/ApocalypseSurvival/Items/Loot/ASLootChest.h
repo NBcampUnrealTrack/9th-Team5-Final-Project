@@ -43,6 +43,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Loot|Relic")
 	bool HasUnclaimedRelicReward() const;
 
+	bool HasRemainingLoot() const;
+
 	/** Server-only. Sets (or clears with nullptr) the relic offered by this chest. Used by preset spawning. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot|Relic")
 	void SetRelicReward(UASRelicDefinition* InRelic);
@@ -109,7 +111,6 @@ protected:
 
 private:
 	bool IsWithinInteractionRange(const AActor* Interactor) const;
-	bool HasRemainingLoot() const;
 	void ApplyLootRarityAppearance();
 	void UpdateEmptyDespawnTimer();
 	void DespawnIfStillEmpty();

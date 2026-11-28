@@ -16,6 +16,7 @@
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASClickMoveGoal.h"
 #include "Core/Framework/ASClickMovePathFollowingComponent.h"
+#include "Core/Framework/ASMoveCursorIndicator.h"
 #include "Core/Framework/ASBossEncounter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Input/ASInputConfig.h"
@@ -56,7 +57,7 @@
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "NavigationSystem.h"
-#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Components/DecalComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "GAS/ASAbilityTags.h"
@@ -1343,10 +1344,10 @@ void AASPlayerController::MoveTowardCursor(bool bInitialClick)
 		return;
 	}
 
-	if (PathFollowingComponent->RequestClickMove(Goal).IsValid() && bInitialClick && IsValid(MoveCursorFX))
+	if (PathFollowingComponent->RequestClickMove(Goal).IsValid() && bInitialClick)
 	{
 		// 표시는 실제로 가는 곳에 띄운다(벽을 찍었으면 벽 앞).
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MoveCursorFX, Goal.Location);
+		AASMoveCursorIndicator::Spawn(*this, Goal.Location, MoveCursorFX);
 	}
 }
 

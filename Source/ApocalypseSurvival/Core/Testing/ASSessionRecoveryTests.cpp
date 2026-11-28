@@ -10,7 +10,9 @@
 #include "Core/Settings/ASFrontendSettings.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
+#include "Engine/PendingNetGame.h"
 #include "Engine/World.h"
+#include "IpNetDriver.h"
 #include "TimerManager.h"
 #include "Online/OnlineSessionNames.h"
 #include "OnlineSessionSettings.h"
@@ -114,8 +116,11 @@ bool FASJoinCancellationTest::RunTest(const FString& Parameters)
 	Sessions->HandleJoinTimeout();
 	TestFalse(TEXT("Timeout ends the join attempt"), Sessions->bJoiningSession);
 	TestTrue(TEXT("Timeout clears queued ClientTravel"), Context->TravelURL.IsEmpty());
-	TestTrue(TEXT("Timeout preserves an explanation for the menu"), Sessions->ReturnToMenuMessage.ToString().Contains(TEXT("30")));
-	Instance->GetTimerManager().ClearTimer(Sessions->ReturnToMenuTimer);
+	TestTrue(TEXT("Timeout preserves an explanation for the lobby"), Sessions->ReturnToMenuMessage.ToString().Contains(TEXT("30")));
+	TestTrue(TEXT("A connection timeout returns to the private lobby"), Sessions->IsReturningToPrivateLobby());
+	Instance->GetTimerManager().Tick(0.01f);
+	TestEqual(TEXT("Timeout schedules the private lobby map"), Context->TravelURL,
+		GetDefault<UASFrontendSettings>()->PrivateLobbyMap.ToSoftObjectPath().GetLongPackageName());
 	Instance->Shutdown();
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
@@ -129,8 +134,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASPrivateLobbyReturnTest,
 bool FASPrivateLobbyReturnTest::RunTest(const FString& Parameters)
 {
 	const FString LobbyMap = GetDefault<UASFrontendSettings>()->PrivateLobbyMap.ToSoftObjectPath().GetLongPackageName();
-	enum class ELeaveScenario { InGame, HostDisconnected, Matchmaking };
-	for (const ELeaveScenario Scenario : {ELeaveScenario::InGame, ELeaveScenario::HostDisconnected, ELeaveScenario::Matchmaking})
+	enum class ELeaveScenario { InGame, HostDisconnected, PendingConnectionFailed, JoinTravelFailed, Matchmaking };
+	for (const ELeaveScenario Scenario : {ELeaveScenario::InGame, ELeaveScenario::HostDisconnected,
+		ELeaveScenario::PendingConnectionFailed, ELeaveScenario::JoinTravelFailed, ELeaveScenario::Matchmaking})
 	{
 		UASGameInstance* Instance = NewObject<UASGameInstance>(GEngine);
 		Instance->InitializeStandalone();
@@ -151,12 +157,39 @@ bool FASPrivateLobbyReturnTest::RunTest(const FString& Parameters)
 				World->NextURL = TEXT("127.0.0.1");
 				World->NextTravelType = TRAVEL_Absolute;
 				TestEqual(TEXT("Client world mode"), World->GetNetMode(), NM_Client);
+				GEngine->SetClientTravel(World, TEXT("?closed"), TRAVEL_Absolute);
 				Sessions->HandleNetworkFailure(World, nullptr, ENetworkFailure::ConnectionLost, FString());
+				TestTrue(TEXT("Recovery clears an already queued default-map travel"), Context->TravelURL.IsEmpty());
 				if (UOnlineSession* Online = Instance->GetOnlineSession(); TestNotNull(TEXT("Engine online session"), Online))
 				{
 					Online->HandleDisconnect(World, nullptr);
 					TestTrue(TEXT("The engine must not queue default map travel during recovery"), Context->TravelURL.IsEmpty());
 				}
+			}
+			else if (Scenario == ELeaveScenario::PendingConnectionFailed)
+			{
+				Sessions->bJoiningSession = true;
+				Sessions->bJoinTravelPending = true;
+				Context->PendingNetGame = NewObject<UPendingNetGame>(GEngine);
+				auto* PendingDriver = NewObject<UIpNetDriver>(Context->PendingNetGame);
+				PendingDriver->NetDriverName = NAME_PendingNetDriver;
+				Context->PendingNetGame->NetDriver = PendingDriver;
+				Sessions->HandleNetworkFailure(nullptr, PendingDriver, ENetworkFailure::PendingConnectionFailure, TEXT("Host closed the connection"));
+				TestTrue(TEXT("The pending driver identifies the joining instance"), Sessions->IsReturningToPrivateLobby());
+				TestFalse(TEXT("The failed join is cleared"), Sessions->bJoiningSession || Sessions->bJoinTravelPending);
+				TestNotNull(TEXT("The engine can still resolve its pending driver within the failure callback"), Context->PendingNetGame.Get());
+				if (UOnlineSession* Online = Instance->GetOnlineSession(); TestNotNull(TEXT("Engine online session"), Online))
+				{
+					Online->HandleDisconnect(World, PendingDriver);
+					TestTrue(TEXT("The engine leaves travel to lobby recovery"), Context->TravelURL.IsEmpty());
+				}
+			}
+			else if (Scenario == ELeaveScenario::JoinTravelFailed)
+			{
+				Sessions->bJoiningSession = true;
+				Sessions->bJoinTravelPending = true;
+				Sessions->HandleTravelFailure(World, ETravelFailure::ClientTravelFailure, TEXT("Could not load the host map"));
+				TestTrue(TEXT("Failed join travel recovers to the private lobby"), Sessions->IsReturningToPrivateLobby());
 			}
 			else if (Scenario == ELeaveScenario::Matchmaking)
 			{
@@ -166,6 +199,7 @@ bool FASPrivateLobbyReturnTest::RunTest(const FString& Parameters)
 			else Sessions->LeaveRoomForPrivateLobby();
 
 			Instance->GetTimerManager().Tick(0.01f);
+			TestNull(TEXT("No pending connection survives recovery"), Context->PendingNetGame.Get());
 			TestEqual(TEXT("Cleanup queues travel to the private lobby"), Context->TravelURL, LobbyMap);
 			TestEqual(TEXT("Leaving the matchmaking room requests the browser after travel"),
 				Sessions->bReopenMatchmaking, Scenario == ELeaveScenario::Matchmaking);

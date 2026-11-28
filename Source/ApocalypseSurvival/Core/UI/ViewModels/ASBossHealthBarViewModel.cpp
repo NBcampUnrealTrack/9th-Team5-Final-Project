@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 
 void UASBossHealthBarViewModel::BindBoss(AASMonsterCharacter* InBoss)
@@ -11,6 +12,12 @@ void UASBossHealthBarViewModel::BindBoss(AASMonsterCharacter* InBoss)
 	if (!IsValid(InBoss)) return;
 
 	Boss = InBoss;
+	if (UASHumanoidBossPhaseComponent* Phase = InBoss->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+	{
+		HumanoidBossPhase = Phase;
+		UE_MVVM_SET_PROPERTY_VALUE(PhaseMarkerFill, Phase->GetTwoHandHealthThreshold());
+		UE_MVVM_SET_PROPERTY_VALUE(bShowPhaseMarker, true);
+	}
 	InBoss->OnMonsterDisplayNameChanged.AddUniqueDynamic(this, &ThisClass::HandleDisplayNameChanged);
 	HandleDisplayNameChanged(InBoss->GetMonsterDisplayName());
 
@@ -33,6 +40,10 @@ void UASBossHealthBarViewModel::UnbindBoss()
 	SampledMaxHealth = 0.0f;
 	SnapHealthFill(0.0f);
 	UE_MVVM_SET_PROPERTY_VALUE(BossName, FText::GetEmpty());
+	UE_MVVM_SET_PROPERTY_VALUE(PhaseMarkerFill, 0.0f);
+	UE_MVVM_SET_PROPERTY_VALUE(bShowPhaseMarker, false);
+	HumanoidBossPhase.Reset();
+	RefreshGuardBand();
 }
 
 bool UASBossHealthBarViewModel::IsBoundTo(const AASMonsterCharacter* InBoss) const
@@ -62,6 +73,7 @@ void UASBossHealthBarViewModel::SetDamageTrailTiming(float HoldSeconds, float Ca
 
 void UASBossHealthBarViewModel::Advance(double DeltaSeconds)
 {
+	RefreshGuardBand();
 	if (!bCombatActive) return;
 
 	const bool bWasTrailing = bTrailActive;
@@ -155,6 +167,31 @@ void UASBossHealthBarViewModel::RefreshCombatHealth(bool bAnimateDamage)
 	}
 	bTrailActive = true;
 	UE_MVVM_SET_PROPERTY_VALUE(HealthFill, NewFill);
+	RefreshGuardBand();
+}
+
+bool UASBossHealthBarViewModel::ComputeGuardBand(bool bGuarding, float BreakFill, float HealthFill, float& OutStart, float& OutEnd)
+{
+	OutStart = 0.0f;
+	OutEnd = 0.0f;
+	if (!bGuarding || !FMath::IsFinite(BreakFill) || !FMath::IsFinite(HealthFill)) return false;
+	const float Start = BreakFill;
+	const float End = HealthFill;
+	if (End <= Start) return false;
+	OutStart = Start;
+	OutEnd = End;
+	return true;
+}
+
+void UASBossHealthBarViewModel::RefreshGuardBand()
+{
+	float Start = 0.0f;
+	float End = 0.0f;
+	const UASHumanoidBossPhaseComponent* Phase = HumanoidBossPhase.Get();
+	const bool bShow = Phase && ComputeGuardBand(Phase->IsGuarding(), Phase->GetGuardBreakHealthFill(), HealthFill, Start, End);
+	UE_MVVM_SET_PROPERTY_VALUE(GuardBandStart, bShow ? Start : 0.0f);
+	UE_MVVM_SET_PROPERTY_VALUE(GuardBandEnd, bShow ? End : 0.0f);
+	UE_MVVM_SET_PROPERTY_VALUE(bShowGuardBand, bShow);
 }
 
 void UASBossHealthBarViewModel::SnapHealthFill(float InFill)
@@ -162,4 +199,5 @@ void UASBossHealthBarViewModel::SnapHealthFill(float InFill)
 	bTrailActive = false;
 	UE_MVVM_SET_PROPERTY_VALUE(HealthFill, InFill);
 	UE_MVVM_SET_PROPERTY_VALUE(DamageTrailFill, InFill);
+	RefreshGuardBand();
 }

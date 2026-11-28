@@ -12,6 +12,7 @@
 #include "Items/Loot/ASLootSettings.h"
 #include "Items/Loot/ASDroppedItem.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Core/Rendering/ASDroppedItemOutlineSubsystem.h"
 #include "Relics/ASRelicComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -287,6 +288,14 @@ void AASLootChest::BeginPlay()
 		return;
 	}
 
+	if (!IsActorBeingDestroyed() && IsValid(ChestMesh))
+	{
+		if (UASDroppedItemOutlineSubsystem* Outline = GetWorld()->GetSubsystem<UASDroppedItemOutlineSubsystem>())
+		{
+			Outline->RegisterMesh(*ChestMesh);
+		}
+	}
+
 	if (HasAuthority() && IsValid(LootInventory))
 	{
 		LootInventory->OnInventoryChanged.AddUniqueDynamic(this, &AASLootChest::HandleLootInventoryChanged);
@@ -299,6 +308,11 @@ void AASLootChest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	AppearanceAssetRequest.Reset();
 	if (GetWorld())
 	{
+		if (UASDroppedItemOutlineSubsystem* Outline = GetWorld()->GetSubsystem<UASDroppedItemOutlineSubsystem>();
+			Outline && IsValid(ChestMesh))
+		{
+			Outline->UnregisterMesh(*ChestMesh);
+		}
 		GetWorld()->GetTimerManager().ClearTimer(EmptyDespawnTimerHandle);
 	}
 	if (IsValid(LootInventory))
@@ -421,7 +435,7 @@ AASDroppedItem* AASLootChest::DropLoot(APawn* Interactor, const FGuid InstanceId
 	Query.AddIgnoredActor(this);
 	Query.AddIgnoredActor(Interactor);
 	if (GetWorld()->LineTraceSingleByChannel(Ground, Location + FVector(0,0,100), Location - FVector(0,0,300), ECC_Visibility, Query))
-		Location = Ground.ImpactPoint + FVector(0,0,30);
+		Location = Ground.ImpactPoint + FVector(0, 0, AASDroppedItem::GroundAnchorHeight);
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AASDroppedItem* Dropped = GetWorld()->SpawnActor<AASDroppedItem>(Location, FRotator::ZeroRotator, Spawn);
