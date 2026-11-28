@@ -3,6 +3,7 @@
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -243,12 +244,23 @@ FVector AASSkillRangeIndicatorActor::ResolveTargetLocation(const AActor* InCaste
 	//바닥 높이에 맞춤 (몬스터·캐릭터에 걸리지 않게 지형만 검사)
 	if (const UWorld* World = InCaster->GetWorld())
 	{
+		//1) 걷는 바닥으로 표시된 면(랜드스케이프, WalkableGround 프리셋) 우선: 지붕·소품·땅에 묻힌 충돌체를 건너뜀
+		//   겹친 바닥(다리 위·아래 등)은 원하는 위치(커서가 닿은 땅) 높이 바로 아래 면을 고름
+		constexpr float IndicatorMarkedGroundSlack = 50.0f;
+		const FVector GroundSample(Result.X, Result.Y, DesiredLocation.Z + IndicatorMarkedGroundSlack);
+		FHitResult MarkedGround;
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(ASSkillIndicatorGround), false, InCaster);
 		const FVector Start = Result + FVector(0.0f, 0.0f, 500.0f);
 		const FVector End = Result - FVector(0.0f, 0.0f, 1000.0f);
 
-		if (World->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		if (FASMonsterIndicatorGroundProjection::FindTelegraphGround(*InCaster, GroundSample, MarkedGround,
+			500.0f, 1000.0f + IndicatorMarkedGroundSlack))
+		{
+			Result.Z = MarkedGround.ImpactPoint.Z;
+		}
+		//2) 표시된 바닥이 없는 맵·위치는 기존처럼 처음 닿은 WorldStatic
+		else if (World->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
 		{
 			Result.Z = Hit.ImpactPoint.Z;
 		}

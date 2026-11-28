@@ -17,8 +17,10 @@ protected:
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> ContinueButton;
  UPROPERTY(BlueprintReadOnly,meta=(BindWidget)) TObjectPtr<UButton> CloseButton;
 private:
+ void RefreshContinueVisibility();
  UFUNCTION() void Continue();
  UFUNCTION() void Close();
  TWeakObjectPtr<UASQuestDialogueComponent> Dialogue;
  UPROPERTY(Transient) TObjectPtr<UASQuestDialogueViewModel> ViewModel;
+ FDelegateHandle ContinueLabelChanged;
 };
