@@ -43,6 +43,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Spawn")
 	void SettleCampDeaths();
 
+	/** 직전 호출 이후 구역별 낮 캠프 정리 비율(0~1, 그 기간에 구역에 있던 캠프 기준)을 반환하고 집계를 비운다. 위험도 추첨 직전에 부른다. */
+	TMap<FName, float> ConsumeCampClearRatios();
+
 protected:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Deinitialize() override;
@@ -79,6 +82,10 @@ private:
 		float RespawnSeconds = 0.0f;
 		double SpawnAt = 0.0;
 		bool bDataWarningLogged = false;
+		/** 밤 시작에 살아 있어 구역을 떠나 추격한 캠프. 다시 생성될 때까지 위험도 하강 집계에서 뺀다. */
+		bool bChasedAtNight = false;
+		/** 직전 위험도 추첨 이후 낮에 정리한 캠프. 재등장이나 배치 실패와 관계없이 분모에 넣는다. */
+		bool bWipedSinceDraw = false;
 	};
 
 	struct FCandidate
@@ -163,4 +170,5 @@ private:
 	TMap<TWeakObjectPtr<AASMapZone>, TMap<int32, double>> WavePointAccumulators;
 	FSpawnPack WavePack;
 	TArray<FCamp> Camps;
+	TMap<FName, int32> ZoneCampWipes;
 };

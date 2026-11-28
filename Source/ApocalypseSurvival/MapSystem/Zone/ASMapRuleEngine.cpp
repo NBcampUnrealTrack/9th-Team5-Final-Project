@@ -26,104 +26,98 @@ void FASMapRuleEngine::ResetMatch(int32 InMatchSeed, FASMapStateSnapshot& State)
 	}
 }
 
+bool FASMapRuleEngine::WillDrawDanger(const FASMapPhaseContext& Context) const
+{
+	if (ProcessedPhaseKeys.Contains(Context.GetPhaseKey()))
+	{
+		return false;
+	}
+	if (Context.DayPhase == EASDayPhase::Night)
+	{
+		return Context.Day >= 1;
+	}
+	if (Context.DayPhase != EASDayPhase::Day || Context.Day < 2)
+	{
+		return false;
+	}
+
+	FASMapPhaseContext PreviousNight;
+	PreviousNight.Day = Context.Day - 1;
+	PreviousNight.DayPhase = EASDayPhase::Night;
+	return !ProcessedPhaseKeys.Contains(PreviousNight.GetPhaseKey());
+}
+
 bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers)
+	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios)
 {
 	const FName PhaseKey = Context.GetPhaseKey();
 	if (ProcessedPhaseKeys.Contains(PhaseKey))
 	{
 		return false;
 	}
+
+	const bool bDraw = WillDrawDanger(Context);
 	ProcessedPhaseKeys.Add(PhaseKey);
 	State.CurrentPhase = Context;
 
-	const bool bPreRoll = Context.DayPhase == EASDayPhase::Night && Context.Day >= 1;
-	const bool bDayRise = Context.DayPhase == EASDayPhase::Day && Context.Day >= 2;
-	if (!bPreRoll && !bDayRise)
+	if (bDraw)
 	{
-		return true;
+		DrawDangerChanges(State, PhaseKey, Rule, ZonesWithPlayers, ZoneClearRatios, Context.DayPhase == EASDayPhase::Night);
 	}
-
-	bool bApplyPending = false;
-	if (bDayRise)
+	else if (Context.DayPhase == EASDayPhase::Day && Context.Day >= 2)
 	{
-		FASMapPhaseContext PreviousNight;
-		PreviousNight.Day = Context.Day - 1;
-		PreviousNight.DayPhase = EASDayPhase::Night;
-		bApplyPending = ProcessedPhaseKeys.Contains(PreviousNight.GetPhaseKey());
-	}
-	for (FASZoneRuntimeState& Zone : State.Zones)
-	{
-		if (bApplyPending && Zone.bDangerRisePending)
+		for (FASZoneRuntimeState& Zone : State.Zones)
 		{
-			Zone.DangerLevel = FMath::Min(Zone.DangerLevel + 1, ASMap::MaxDangerLevel);
+			const int32 Delta = Zone.GetPendingDangerDelta();
+			if (Delta != 0)
+			{
+				Zone.DangerLevel = FMath::Clamp(Zone.DangerLevel + Delta, ASMap::MinDangerLevel, ASMap::MaxDangerLevel);
+			}
+			Zone.bDangerRisePending = false;
+			Zone.bDangerDropPending = false;
 		}
-		Zone.bDangerRisePending = false;
-	}
-
-	if (!bApplyPending)
-	{
-		DrawDangerRises(State, PhaseKey, Rule, ZonesWithPlayers, [bPreRoll](FASZoneRuntimeState& Zone)
-		{
-			if (bPreRoll)
-			{
-				Zone.bDangerRisePending = true;
-			}
-			else
-			{
-				++Zone.DangerLevel;
-			}
-		});
 	}
 	return true;
 }
 
-void FASMapRuleEngine::DrawDangerRises(FASMapStateSnapshot& State, FName PhaseKey, const FASZoneDangerScheduleRow& Rule,
-	const TSet<FName>& ZonesWithPlayers, TFunctionRef<void(FASZoneRuntimeState&)> OnSelected) const
+void FASMapRuleEngine::DrawDangerChanges(FASMapStateSnapshot& State, FName PhaseKey, const FASZoneDangerScheduleRow& Rule,
+	const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios, bool bPreRoll) const
 {
-	const int32 Quota = Rule.MaxRaisedZonesDay;
-	if (Quota <= 0)
-	{
-		return;
-	}
-
-	TArray<FASZoneRuntimeState*> EligibleZones;
-	for (const FASZoneConfig& Config : Zones)
-	{
-		FASZoneRuntimeState* ZoneState = State.Zones.FindByPredicate([&Config](const FASZoneRuntimeState& Zone)
-		{
-			return Zone.ZoneId == Config.ZoneId;
-		});
-		if (!ZoneState || ZoneState->DangerLevel >= ASMap::MaxDangerLevel)
-		{
-			continue;
-		}
-		EligibleZones.Add(ZoneState);
-	}
-
-	int32 RaisedZoneCount = 0;
 	// FName 내부 인덱스 대신 문자열 CRC를 사용해 같은 매치와 스텝을 재현한다.
 	const FString StepString = PhaseKey.ToString().ToLower();
 	const uint32 StepHash = FCrc::StrCrc32(*StepString);
 	const uint32 Seed = FCrc::MemCrc32(&MatchSeed, sizeof(MatchSeed), StepHash);
 	FRandomStream Stream(static_cast<int32>(Seed));
 
-	// ZoneId 순에서 시작해 같은 스트림으로 Fisher-Yates 셔플 후 확률을 추첨한다.
-	for (int32 Index = EligibleZones.Num() - 1; Index > 0; --Index)
+	for (FASZoneRuntimeState& Zone : State.Zones)
 	{
-		EligibleZones.Swap(Index, Stream.RandRange(0, Index));
-	}
-	for (FASZoneRuntimeState* Zone : EligibleZones)
-	{
-		const float Chance = ZonesWithPlayers.Contains(Zone->ZoneId) ? Rule.PlayerZoneChance : Rule.BaseChance;
-		if (Stream.FRand() < Chance)
+		const double ClearRatio = ZoneClearRatios.FindRef(Zone.ZoneId);
+		const double RiseMultiplier = ZonesWithPlayers.Contains(Zone.ZoneId) ? Rule.PlayerZoneRiseMultiplier : 1.0;
+		const double RiseWeight = Zone.DangerLevel < ASMap::MaxDangerLevel
+			? Rule.RiseWeight * RiseMultiplier * (1.0 - ClearRatio) : 0.0;
+		const double DropWeight = Zone.DangerLevel > ASMap::MinDangerLevel ? Rule.MaxDropWeight * ClearRatio : 0.0;
+		const double RiseAndStayWeight = RiseWeight + Rule.StayWeight;
+		const double TotalWeight = RiseAndStayWeight + DropWeight;
+		const double Roll = Stream.FRand() * TotalWeight;
+
+		int32 Delta = 0;
+		if (TotalWeight > 0.0)
 		{
-			OnSelected(*Zone);
-			++RaisedZoneCount;
-			if (RaisedZoneCount == Quota)
+			if (Roll < RiseWeight)
 			{
-				break;
+				Delta = 1;
 			}
+			else if (Roll >= RiseAndStayWeight)
+			{
+				Delta = -1;
+			}
+		}
+
+		Zone.bDangerRisePending = bPreRoll && Delta > 0;
+		Zone.bDangerDropPending = bPreRoll && Delta < 0;
+		if (!bPreRoll)
+		{
+			Zone.DangerLevel += Delta;
 		}
 	}
 }

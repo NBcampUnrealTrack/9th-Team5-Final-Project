@@ -1657,24 +1657,26 @@ double UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMa
 	{
 		const FASZoneRuntimeState* State = MapState.GetSnapshot().FindZone(Info.ZoneId);
 		const int32 Danger = Info.DangerLevel;
-		const bool bRisePending = State && State->bDangerRisePending;
-		const int32 NextDanger = FMath::Min(Danger + 1, ASMap::MaxDangerLevel);
-		const FText Badge = bRisePending
+		const int32 PendingDelta = State ? State->GetPendingDangerDelta() : 0;
+		const bool bPending = PendingDelta != 0;
+		const int32 NextDanger = FMath::Clamp(Danger + PendingDelta, ASMap::MinDangerLevel, ASMap::MaxDangerLevel);
+		const FText Badge = bPending
 			? FText::Format(LOCTEXT("ZoneBadgePending", "{0}→{1}"), FText::AsNumber(Danger), FText::AsNumber(NextDanger))
 			: FText::AsNumber(Danger);
 		const FVector2D BadgeTextSize = Measure(Badge);
 		const FVector2D BadgeSize(BadgeTextSize.X + 8.0, Height - 4.0);
 		const FVector2D BadgePos(X, 2.0);
-		FLinearColor BadgeColor = bRisePending
+		FLinearColor BadgeColor = bPending
 			? FMath::Lerp(Context.Definition.GetDangerColor(Danger), Context.Definition.GetDangerColor(NextDanger),
 				GetPendingPulse(Context.bCanDrawCustomVerts))
 			: Context.Definition.GetDangerColor(Danger);
 		BadgeColor.A = 1.0f;
-		if (bRisePending)
+		if (bPending)
 		{
-			// 다음 낮 상승 예고는 구역 테두리와 같은 색으로 배지를 두른다.
+			// 다음 낮 예고는 구역 테두리와 같은 색으로 배지를 두른다.
+			const FLinearColor PendingColor = PendingDelta > 0 ? PendingRiseColor : PendingDropColor;
 			DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, BadgePos - FVector2D(1.5, 1.5),
-				BadgeSize + FVector2D(3.0, 3.0), PendingRiseColor * Context.ColorAndOpacityTint);
+				BadgeSize + FVector2D(3.0, 3.0), PendingColor * Context.ColorAndOpacityTint);
 		}
 		DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, BadgePos, BadgeSize, BadgeColor * Context.ColorAndOpacityTint);
 		const FLinearColor BadgeTextColor = BadgeColor.GetLuminance() > 0.5f ? FLinearColor(0.05f, 0.05f, 0.05f, 1.0f) : FLinearColor::White;
@@ -1709,17 +1711,18 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 	{
 		const FASZoneRuntimeState* State = Snapshot.FindZone(Zone->GetZoneId());
 		const int32 Danger = State ? State->DangerLevel : ASMap::MinDangerLevel;
-		const bool bRisePending = State && State->bDangerRisePending;
-		const int32 NextDanger = FMath::Min(Danger + 1, ASMap::MaxDangerLevel);
+		const int32 PendingDelta = State ? State->GetPendingDangerDelta() : 0;
+		const bool bPending = PendingDelta != 0;
+		const int32 NextDanger = FMath::Clamp(Danger + PendingDelta, ASMap::MinDangerLevel, ASMap::MaxDangerLevel);
 		const FLinearColor DangerColor = Context.Definition.GetDangerColor(Danger);
-		const FLinearColor ZoneColor = bRisePending
+		const FLinearColor ZoneColor = bPending
 			? FMath::Lerp(DangerColor, Context.Definition.GetDangerColor(NextDanger), Pulse)
 			: DangerColor;
 
 		FZoneAreaCache& Area = GetCachedZoneArea(Zone);
 		FLinearColor Fill = ZoneColor;
 		const float Opacity = GetZoneFillOpacity(Danger);
-		Fill.A = bRisePending ? FMath::Lerp(Opacity, GetZoneFillOpacity(NextDanger), Pulse) : Opacity;
+		Fill.A = bPending ? FMath::Lerp(Opacity, GetZoneFillOpacity(NextDanger), Pulse) : Opacity;
 		Fill *= Context.ColorAndOpacityTint;
 		if (Context.bCanDrawCustomVerts && Fill.A > 0.0f)
 		{
@@ -1750,12 +1753,13 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 
 		if (ZoneBorderThickness > 0.0f && ZoneBorderOpacity > 0.0f)
 		{
-			FLinearColor Border = bRisePending ? PendingRiseColor : DangerColor;
+			const FLinearColor PendingColor = PendingDelta > 0 ? PendingRiseColor : PendingDropColor;
+			FLinearColor Border = bPending ? PendingColor : DangerColor;
 			// 예고 경계선은 이웃 구역 경계선을 덮도록 불투명도를 유지하고 굵기로 깜빡인다.
 			Border.A = ZoneBorderOpacity;
 			// 기본 굵기 기준으로 조금만 부풀려 통로 점과 지도를 가리지 않게 한다.
-			const float BorderThickness = bRisePending ? ZoneBorderThickness * FMath::Lerp(1.0f, 1.5f, Pulse) : ZoneBorderThickness;
-			const int32 SegmentLayer = bRisePending ? BorderLayer + 1 : BorderLayer;
+			const float BorderThickness = bPending ? ZoneBorderThickness * FMath::Lerp(1.0f, 1.5f, Pulse) : ZoneBorderThickness;
+			const int32 SegmentLayer = bPending ? BorderLayer + 1 : BorderLayer;
 			for (const TArray<FVector2D>& Chain : Area.WorldBorderChains)
 			{
 				TArray<FVector2f> Points;
@@ -1800,25 +1804,25 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 		{
 			const FVector2D Center = Context.WorldToLocal(Zone->GetZoneCenter());
 			const FText DisplayName = Zone->GetDisplayName();
-			const bool bLabelChanged = Area.DangerLevel != Danger || Area.bRisePending != bRisePending
+			const bool bLabelChanged = Area.DangerLevel != Danger || Area.PendingDelta != PendingDelta
 				|| Area.bUseLabelPlate != bUseLabelPlate || !Area.DisplayName.EqualTo(DisplayName);
 			if (bLabelChanged)
 			{
 				Area.DangerLevel = Danger;
-				Area.bRisePending = bRisePending;
+				Area.PendingDelta = PendingDelta;
 				Area.bUseLabelPlate = bUseLabelPlate;
 				Area.DisplayName = DisplayName;
 				const FText DangerText = FText::AsNumber(Danger);
 				if (bUseLabelPlate)
 				{
 					Area.Label = DisplayName;
-					Area.BadgeText = bRisePending
+					Area.BadgeText = bPending
 						? FText::Format(LOCTEXT("ZoneBadgePending", "{0}→{1}"), DangerText, FText::AsNumber(NextDanger))
 						: DangerText;
 				}
 				else
 				{
-					Area.Label = bRisePending
+					Area.Label = bPending
 						? FText::Format(LOCTEXT("ZoneLabelPending", "{0} [{1}→{2}]"), DisplayName, DangerText, FText::AsNumber(NextDanger))
 						: FText::Format(LOCTEXT("ZoneLabel", "{0} [{1}]"), DisplayName, DangerText);
 				}

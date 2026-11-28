@@ -5,7 +5,8 @@
 #include "ASZoneDangerSchedule.generated.h"
 
 /**
- * N일차 규칙은 N-1일차 밤 시작에 그때의 생존 플레이어 위치로 추첨하고 N일차 낮 시작에 적용한다.
+ * N일차 규칙은 N-1일차 밤 시작에 생존 플레이어와 캠프 정리 비율에 따른 가중치로 위험도 상승·유지·하강을 추첨한다.
+ * 추첨 결과는 N일차 낮 시작에 적용한다.
  * 직전 밤을 처리하지 않았다면 낮 시작에 추첨해 적용한다.
  */
 USTRUCT(BlueprintType)
@@ -17,15 +18,19 @@ struct APOCALYPSESURVIVAL_API FASZoneDangerScheduleRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "1"))
 	int32 Day = 1;
 
-	/** 밤 시작 추첨에서 뽑을 최대 구역 수. */
+	/** 위험도 상승 기본 가중치. 캠프 정리 비율이 높을수록 줄어든다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
-	int32 MaxRaisedZonesDay = 1;
+	float RiseWeight = 0.8f;
 
-	/** 밤 시작 추첨 시점에 생존 플레이어가 없는 구역의 위험도 증가 확률. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0", ClampMax = "1"))
-	float BaseChance = 0.6f;
+	/** 위험도 유지 가중치. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
+	float StayWeight = 0.15f;
 
-	/** 밤 시작 추첨 시점에 생존 플레이어가 있는 구역의 위험도 증가 확률. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0", ClampMax = "1"))
-	float PlayerZoneChance = 0.8f;
+	/** 캠프를 모두 정리했을 때의 하강 가중치. 캠프 정리 비율에 비례한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
+	float MaxDropWeight = 0.7f;
+
+	/** 생존 플레이어가 있는 구역의 상승 가중치 배율. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger Schedule", meta = (ClampMin = "0"))
+	float PlayerZoneRiseMultiplier = 1.5f;
 };
