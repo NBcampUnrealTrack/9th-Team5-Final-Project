@@ -457,6 +457,7 @@ private:
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawCameraView(const FPaintContext& Context, const APlayerController& Controller, int32 Layer) const;
+	/** 아래에서부터 상호작용 대상, 일반 적, 목표물, 정예 적 순으로 그린다. */
 	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem,
 		int32 Layer, bool bLocalJammed) const;
 	/** 보스는 팀 시야와 상관없이 다른 적 마커 위에 그린다. */

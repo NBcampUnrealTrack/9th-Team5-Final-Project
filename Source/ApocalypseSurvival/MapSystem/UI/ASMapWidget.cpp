@@ -49,6 +49,33 @@ namespace ASMapWidgetPrivate
 	// MinimapViewRadius / MinimapZoomRadii의 ClampMin과 일치해야 한다.
 	constexpr float MinMinimapViewRadius = 500.0f;
 
+	enum class EVisibilityMarkerRank : int32
+	{
+		Interactable,
+		Enemy,
+		Objective,
+		Elite,
+		Count
+	};
+
+	constexpr int32 VisibilityMarkerLayersPerType = 2;
+	constexpr int32 VisibilityMarkerLayerCount = VisibilityMarkerLayersPerType * static_cast<int32>(EVisibilityMarkerRank::Count);
+
+	EVisibilityMarkerRank GetVisibilityMarkerRank(EASMapMarkerType MarkerType)
+	{
+		switch (MarkerType)
+		{
+		case EASMapMarkerType::Interactable:
+			return EVisibilityMarkerRank::Interactable;
+		case EASMapMarkerType::Objective:
+			return EVisibilityMarkerRank::Objective;
+		case EASMapMarkerType::Elite:
+			return EVisibilityMarkerRank::Elite;
+		default:
+			return EVisibilityMarkerRank::Enemy;
+		}
+	}
+
 	/** 한 구역 경계선에 적용할 통로 원. 건너편 구역 외곽선과 맞닿은 구간만 자른다. */
 	struct FPassageCut
 	{
@@ -1367,7 +1394,7 @@ int32 UASMapWidget::NativePaint(
 		DrawCameraView(Context, *Controller, LabelLayer + 3); // 이름표 글자 위에 그린다.
 	}
 
-	// 4. 캠프, 상자, 시야 대상, Mass 적, 퀘스트, 플레이어 순으로 테두리와 채우기를 올린다.
+	// 4. 캠프, 상자, Mass 적, 시야 대상, 보스, 퀘스트, 플레이어 순으로 그린다.
 	UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
 	const UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
 	const bool bLocalJammed = ViewModel && ViewModel->IsLocalJammed();
@@ -1383,13 +1410,13 @@ int32 UASMapWidget::NativePaint(
 		Layer += 3;
 		DrawLocationMarkers(Context, MarkerData.LootChestMarkerLocations, EASMapIconType::LootChest, InteractableColor, Layer);
 		Layer += 2;
-	}
-	DrawVisibilityMarkers(Context, *VisionSubsystem, Layer, bLocalJammed);
-	Layer += 2;
-	if (!bLocalJammed)
-	{
 		DrawLocationMarkers(Context, MarkerData.MassEnemyMarkerLocations, EASMapIconType::MassEnemy, EnemyColor, Layer);
 		Layer += 2;
+	}
+	DrawVisibilityMarkers(Context, *VisionSubsystem, Layer, bLocalJammed);
+	Layer += VisibilityMarkerLayerCount;
+	if (!bLocalJammed)
+	{
 		DrawBossMarkers(Context, *VisionSubsystem, Layer);
 		Layer += 2;
 	}
@@ -1919,6 +1946,8 @@ void UASMapWidget::DrawCameraView(const FPaintContext& Context, const APlayerCon
 void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem,
 	int32 Layer, bool bLocalJammed) const
 {
+	using namespace ASMapWidgetPrivate;
+
 	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
 	for (const UASVisibilityComponent* Target : VisionSubsystem.GetVisibilityTargets())
 	{
@@ -1940,7 +1969,9 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 
 		EASMapIconType IconType;
 		const FLinearColor Color = GetMarkerColor(static_cast<uint8>(MarkerType), IconType);
-		DrawMarker(Context, IconType, Context.WorldToLocal(Owner->GetActorLocation()), MarkerSize, Color, Layer);
+		const int32 Rank = static_cast<int32>(GetVisibilityMarkerRank(MarkerType));
+		DrawMarker(Context, IconType, Context.WorldToLocal(Owner->GetActorLocation()), MarkerSize, Color,
+			Layer + VisibilityMarkerLayersPerType * Rank);
 	}
 }
 
