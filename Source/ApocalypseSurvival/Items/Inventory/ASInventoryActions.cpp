@@ -11,6 +11,7 @@
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Loot/ASDroppedItem.h"
 #include "Items/Use/ASItemUseComponent.h"
+#include "Relics/ASRelicComponent.h"
 
 AASDroppedItem* UASInventoryComponent::DropSlot(const int32 SlotIndex, const FGuid ExpectedItem, APawn* Avatar)
 {
@@ -38,7 +39,7 @@ AASDroppedItem* UASInventoryComponent::DropSlotInternal(const int32 SlotIndex, c
 	Query.AddIgnoredActor(Avatar);
 	if (GetWorld()->LineTraceSingleByChannel(Ground, Location + FVector(0, 0, 100),
 		Location - FVector(0, 0, 300), ECC_Visibility, Query))
-		Location = Ground.ImpactPoint + FVector(0, 0, 30);
+		Location = Ground.ImpactPoint + FVector(0, 0, AASDroppedItem::GroundAnchorHeight);
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AASDroppedItem* Dropped = GetWorld()->SpawnActor<AASDroppedItem>(Location, FRotator::ZeroRotator, Spawn);
@@ -154,6 +155,11 @@ bool UASInventoryComponent::UseItem(const FGuid InstanceId, APawn* Avatar)
 	if (!HasInventoryAuthority()) return false;
 	if (UASItemInstance* Item = FindItemById(InstanceId); Item && Item->GetItemDefinition()->ItemType == EASItemType::Bag)
 		return Item == GetEquippedBag() ? UnequipBag(Avatar) : EquipBag(InstanceId, Avatar);
+	if (UASItemInstance* Item = FindItemById(InstanceId); Item && Item->GetItemDefinition()->ItemType == EASItemType::Relic)
+	{
+		FText Error;
+		return Avatar == GetInventoryAvatar() && UASRelicComponent::ToggleRelicItem(this, Item, Error);
+	}
 	bool bQueued = false;
 	if (!PrepareItemAction(InstanceId, Avatar, false, bQueued)) return false;
 	if (bQueued) return true;

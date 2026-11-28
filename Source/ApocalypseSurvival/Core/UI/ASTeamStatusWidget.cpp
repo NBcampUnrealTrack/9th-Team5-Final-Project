@@ -1,5 +1,6 @@
 #include "Core/UI/ASTeamStatusWidget.h"
 
+#include "Components/Button.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -25,6 +26,7 @@ void UASTeamMemberWidget::SetViewModel(UASTeamMemberViewModel* Model)
 		ViewModel->AddFieldValueChangedDelegate(FFields::HealthPercent, Changed);
 		ViewModel->AddFieldValueChangedDelegate(FFields::StatusText, Changed);
 		ViewModel->AddFieldValueChangedDelegate(FFields::StatusColor, Changed);
+		ViewModel->AddFieldValueChangedDelegate(FFields::bCanFocusCamera, Changed);
 	}
 	RefreshView();
 }
@@ -32,18 +34,30 @@ void UASTeamMemberWidget::SetViewModel(UASTeamMemberViewModel* Model)
 void UASTeamMemberWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	SetVisibility(ESlateVisibility::HitTestInvisible);
+	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (FocusButton) FocusButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleFocusClicked);
 	SetViewModel(ViewModel);
 }
 
 void UASTeamMemberWidget::NativeDestruct()
 {
+	if (FocusButton) FocusButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleFocusClicked);
 	if (ViewModel) ViewModel->RemoveAllFieldValueChangedDelegates(this);
 	Super::NativeDestruct();
 }
 
+void UASTeamMemberWidget::HandleFocusClicked()
+{
+	if (ViewModel) ViewModel->FocusCamera();
+}
+
 void UASTeamMemberWidget::RefreshView()
 {
+	if (FocusButton)
+	{
+		FocusButton->SetVisibility(ViewModel && ViewModel->CanFocusCamera()
+			? ESlateVisibility::Visible : ESlateVisibility::HitTestInvisible);
+	}
 	if (!ViewModel) return;
 	if (PlayerNameText) PlayerNameText->SetText(ViewModel->GetPlayerNameText());
 	if (HealthText) HealthText->SetText(ViewModel->GetHealthText());
@@ -84,7 +98,7 @@ void UASTeamStatusWidget::RefreshRoster()
 	const UWorld* World = GetWorld();
 	if (ViewModel) ViewModel->Refresh(World ? World->GetGameState<AASGameState>() : nullptr,
 		Player ? Player->GetPlayerState<AASPlayerState>() : nullptr);
-	SetVisibility(ViewModel && !ViewModel->GetMembers().IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	SetVisibility(ViewModel && !ViewModel->GetMembers().IsEmpty() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void UASTeamStatusWidget::RebuildRows()

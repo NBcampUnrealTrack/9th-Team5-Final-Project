@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Loading/ASLoadingMember.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -18,8 +19,10 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FString DestinationMap;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FGuid TravelId;
-	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") float PreparationTimeout = 120.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading", meta=(DisplayName="Preload Retry Interval"))
+	float PreparationTimeout = 120.f;
 	UPROPERTY(Replicated) TArray<TObjectPtr<const UASCharacterDefinition>> BoardingParty;
+	UPROPERTY(Replicated) TArray<FASLoadingMember> LoadingParty;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") bool bPreparationFailed = false;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Loading") FText FailureMessage;
 };
@@ -36,15 +39,17 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 private:
 	FGuid LocalTravelId;
-	bool bReportedReady = false;
+	EASLoadingMemberStage ReportedStage = EASLoadingMemberStage::Entering;
+	uint8 ReportedProgress = 0;
+	double NextProgressReportAt = 0.0;
 	bool bReportedFailure = false;
 	UPROPERTY(Transient) TObjectPtr<AASLoadingBoardingScene> BoardingScene;
 	double BoardingWaitStartedAt = 0.0;
 	double BoardingPlaybackStartedAt = 0.0;
 	bool bBoardingFinished = false;
-	bool TickBoardingPresentation(const AASLoadingLevelGameState& State, UASLoadingFlowSubsystem& Flow);
+	void TickBoardingPresentation(const AASLoadingLevelGameState& State, UASLoadingFlowSubsystem& Flow);
 	void StopBoardingPresentation();
-	UFUNCTION(Server, Reliable) void ServerReportPreparation(FGuid TravelId, bool bReady, bool bFailed);
+	UFUNCTION(Server, Reliable) void ServerReportPreparation(FGuid TravelId, EASLoadingMemberStage Stage, uint8 Progress, bool bFailed);
 	UFUNCTION() void HandlePreparationFailed(FText Error);
 };
 
@@ -56,7 +61,7 @@ public:
 	AASLoadingLevelGameMode();
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual void Logout(AController* Exiting) override;
-	void RecordPreparation(AASLoadingLevelPlayerController* Player, FGuid TravelId, bool bReady, bool bFailed);
+	void RecordPreparation(AASLoadingLevelPlayerController* Player, FGuid TravelId, EASLoadingMemberStage Stage, uint8 Progress, bool bFailed);
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -64,7 +69,6 @@ private:
 	FTimerHandle PreparationTimer;
 	TSet<TWeakObjectPtr<AASLoadingLevelPlayerController>> PreparedPlayers;
 	int32 ExpectedPlayerCount = 1;
-	double PreparationStartedAt = 0;
 	bool bFinished = false;
 	void PollPreparation();
 	void AbortPreparation(const FText& Message);

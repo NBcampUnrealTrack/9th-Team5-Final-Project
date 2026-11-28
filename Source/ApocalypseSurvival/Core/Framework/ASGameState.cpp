@@ -1,4 +1,5 @@
 ﻿#include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerState.h"
 #include "Net/UnrealNetwork.h"
 #include "Core/Rewards/ASRunRewardComponent.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
@@ -104,6 +105,17 @@ bool AASGameState::ConsumeTeamRevive()
 void AASGameState::OnRep_TeamRevivesRemaining()
 {
 	OnTeamRevivesChanged.Broadcast(TeamRevivesRemaining);
+}
+
+void AASGameState::GetTeammatesInHudOrder(const APlayerState* LocalPlayerState, TArray<AASPlayerState*>& OutTeammates) const
+{
+	OutTeammates.Reset();
+	for (APlayerState* BaseState : PlayerArray)
+	{
+		AASPlayerState* MemberState = Cast<AASPlayerState>(BaseState);
+		if (!IsValid(MemberState) || MemberState == LocalPlayerState || MemberState->IsInactive() || MemberState->IsOnlyASpectator()) continue;
+		OutTeammates.Add(MemberState);
+	}
 }
 
 float AASGameState::GetPhaseRemainingTime() const

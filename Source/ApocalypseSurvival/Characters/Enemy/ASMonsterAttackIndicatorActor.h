@@ -41,6 +41,8 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+    static UMaterialInterface* GetDefaultShapeMaterial(EASMonsterAttackIndicatorShape InShape);
+
     /** FinishSpawning 전에 서버가 한 번 호출한다. */
     void InitializeIndicator(EASMonsterAttackIndicatorShape InShape, float InRadius, float InLength, float InWidth,
         float InDuration, float InAngleDegrees = 0.0f, float InInnerRadius = 0.0f);
@@ -84,29 +86,13 @@ public:
     float GetInnerRadius() const { return InnerRadius; }
 
 protected:
-    /** All monster indicators use this border thickness in world centimetres. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "1.0"))
-    float WorldBorderWidth = 18.0f;
-
-    /** Anti-aliasing softness expressed in world centimetres, not UV scale. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "0.1"))
-    float WorldEdgeSoftness = 3.0f;
-
-    /** Ground decal projection depth in world centimetres. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Style", meta = (ClampMin = "1.0"))
-    float ProjectionDepth = 8.0f;
-
     /** Height above the actor used to begin the floor-only projection trace. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Ground Projection", meta = (ClampMin = "0.0", Units = "cm"))
     float GroundTraceStartHeight = 500.0f;
 
-    /** Distance searched below the actor for a WorldStatic floor. */
+    /** Distance searched below the actor for a telegraph floor. */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Ground Projection", meta = (ClampMin = "1.0", Units = "cm"))
     float GroundTraceDepth = 3000.0f;
-
-    /** Only this much of the decal projection volume is allowed above the floor. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Ground Projection", meta = (ClampMin = "0.0", Units = "cm"))
-    float GroundSurfaceAllowance = 2.0f;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Indicator|Material")
     TObjectPtr<UMaterialInterface> CircleMaterial;
@@ -142,7 +128,6 @@ private:
     void TryShowIndicatorVisual();
     void HideIndicatorVisual();
     void UpdateCommonIndicatorProgress(float Progress);
-    void ApplyCommonIndicatorMaterialParameters();
     float GetMaterialReferenceExtent() const;
     float GetSynchronizedWorldTime() const;
 

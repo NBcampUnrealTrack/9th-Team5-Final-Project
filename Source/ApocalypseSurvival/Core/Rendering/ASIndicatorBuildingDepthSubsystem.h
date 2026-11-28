@@ -9,7 +9,7 @@ class UPrimitiveComponent;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 
-/** Supplies building depth to ground telegraphs without modifying the character stencil buffer. */
+/** Supplies environment occluder depth to ground telegraphs without modifying the character stencil buffer. */
 UCLASS()
 class UASIndicatorBuildingDepthSubsystem : public UTickableWorldSubsystem
 {

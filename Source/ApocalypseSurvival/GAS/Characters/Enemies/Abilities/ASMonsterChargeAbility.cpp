@@ -5,12 +5,130 @@
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Player/ASPlayerCharacter.h"
+#include "CollisionQueryParams.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Components/CapsuleComponent.h"
 #include "TimerManager.h"
+
+namespace
+{
+	FVector GetChargeStepDestination(const ACharacter& Character, const FVector& Start, const FVector& Delta)
+	{
+		FVector Destination = Start + Delta;
+		const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+		const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+		if (Movement && Capsule && Movement->IsMovingOnGround() && Movement->CurrentFloor.IsWalkableFloor())
+		{
+			// Sample only within walking step height of the current path, so a floor above a wall cannot lift the charge.
+			const float ProbeHeight = Movement->MaxStepHeight + UCharacterMovementComponent::MAX_FLOOR_DIST;
+			const FVector Probe = Destination + FVector::UpVector * ProbeHeight;
+			FFindFloorResult Floor;
+			Movement->ComputeFloorDist(Probe, ProbeHeight * 2.0f, ProbeHeight * 2.0f,
+				Floor, Capsule->GetScaledCapsuleRadius());
+			if (Floor.IsWalkableFloor() && !Cast<APawn>(Floor.HitResult.GetActor()))
+			{
+				Destination.Z = Probe.Z - Floor.GetDistanceToFloor() + UCharacterMovementComponent::MIN_FLOOR_DIST;
+			}
+		}
+		return Destination;
+	}
+
+	bool FindChargeBlocker(const ACharacter& Character, const FVector& Start, const FVector& End,
+		FHitResult& OutHit, bool bSweepCapsule, const AActor* Target = nullptr)
+	{
+		const UWorld* World = Character.GetWorld();
+		const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+		const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+		if (!World || !Capsule || !Movement || Start.Equals(End))
+		{
+			return false;
+		}
+
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(MonsterChargeWall), false, &Character);
+		if (Target)
+		{
+			Params.AddIgnoredActor(Target);
+		}
+		FCollisionObjectQueryParams PotentialBlockers(FCollisionObjectQueryParams::AllObjects);
+		PotentialBlockers.RemoveObjectTypesToQuery(ECC_Pawn);
+		TArray<FHitResult> Hits;
+		const float CapsuleRadius = Capsule->GetScaledCapsuleRadius();
+		const float CapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+		if (bSweepCapsule)
+		{
+			// Lift the probe slightly so a touching floor does not report a penetrating hit.
+			const FVector Lift = FVector::UpVector * 2.0;
+			const FCollisionShape Shape = FCollisionShape::MakeCapsule(
+				CapsuleRadius, FMath::Max(CapsuleRadius, CapsuleHalfHeight - 2.0f));
+			World->SweepMultiByObjectType(Hits, Start + Lift, End + Lift, FQuat::Identity, PotentialBlockers, Shape, Params);
+		}
+		else
+		{
+			World->LineTraceMultiByObjectType(Hits, Start, End, PotentialBlockers, Params);
+		}
+
+		double HighestStep = Start.Z - CapsuleHalfHeight;
+		const bool bCanUseSteps = bSweepCapsule && Movement->IsMovingOnGround()
+			&& Movement->CurrentFloor.IsWalkableFloor() && Movement->MaxStepHeight > 0.0f;
+		if (bCanUseSteps)
+		{
+			HighestStep += Movement->MaxStepHeight;
+		}
+
+		const auto IsWalkableFloorContact = [Movement](FHitResult Hit)
+		{
+			// A sweep starting in the current floor can report an upward depenetration.
+			if (Hit.bStartPenetrating && Hit.GetComponent() == Movement->CurrentFloor.HitResult.GetComponent())
+			{
+				Hit.bStartPenetrating = false;
+			}
+			return Movement->IsWalkable(Hit);
+		};
+		TOptional<TArray<FHitResult>> HitsAboveSteps;
+		for (const FHitResult& Hit : Hits)
+		{
+			const UPrimitiveComponent* Surface = Hit.GetComponent();
+			if (!Surface || Surface->GetCollisionResponseToChannel(Capsule->GetCollisionObjectType()) != ECR_Block
+				|| Capsule->GetCollisionResponseToChannel(Surface->GetCollisionObjectType()) != ECR_Block
+				|| IsWalkableFloorContact(Hit))
+			{
+				continue;
+			}
+
+			if (bCanUseSteps && Hit.ImpactPoint.Z <= HighestStep && Movement->CanStepUp(Hit))
+			{
+				// A tall wall can give a low first contact. Confirm clearance above step height
+				// before letting the walking solver attempt this step.
+				if (!HitsAboveSteps.IsSet())
+				{
+					const float RaisedHalfHeight = FMath::Max(CapsuleRadius,
+						CapsuleHalfHeight - Movement->MaxStepHeight * 0.5f);
+					const FVector Lift = FVector::UpVector
+						* (Movement->MaxStepHeight + RaisedHalfHeight - CapsuleHalfHeight + 2.0f);
+					const FCollisionShape Shape = FCollisionShape::MakeCapsule(CapsuleRadius, RaisedHalfHeight);
+					World->SweepMultiByObjectType(HitsAboveSteps.Emplace(), Start + Lift, End + Lift,
+						FQuat::Identity, PotentialBlockers, Shape, Params);
+				}
+				const bool bSurfaceContinuesAboveStep = HitsAboveSteps->ContainsByPredicate(
+					[Surface, &IsWalkableFloorContact](const FHitResult& UpperHit)
+					{
+						return UpperHit.GetComponent() == Surface && !IsWalkableFloorContact(UpperHit);
+					});
+				if (!bSurfaceContinuesAboveStep)
+				{
+					continue;
+				}
+			}
+
+			OutHit = Hit;
+			return true;
+		}
+		return false;
+	}
+}
 
 UASMonsterChargeAbility::UASMonsterChargeAbility()
 {
@@ -79,6 +197,8 @@ void UASMonsterChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	Character->SetActorRotation(ChargeDirection.Rotation());
 	Character->GetCharacterMovement()->StopMovementImmediately();
 	ChargeElapsedTime = 0.0f;
+	ChargeStartLocation = Character->GetActorLocation();
+	WallDamageLimit.Reset();
 	ResolvedChargeDistance = FMath::Max(0.0f, ChargeDistance);
 	if (bUseTargetDistance)
 	{
@@ -94,7 +214,28 @@ void UASMonsterChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 				TargetDistance - FMath::Max(0.0f, TargetStopDistance), MinimumDistance, ResolvedChargeDistance);
 		}
 	}
+	ChargeSpeed = ResolvedChargeDistance / FMath::Max(0.01f, ChargeDuration);
+	if (bStopOnBlockingHit && ResolvedChargeDistance > 0.0f)
+	{
+		// Predict along short ground-following steps, matching the path the moving capsule checks.
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt(ResolvedChargeDistance / 50.0f), 1, 64);
+		const float StepDistance = ResolvedChargeDistance / Steps;
+		FVector Start = ChargeStartLocation;
+		for (int32 Step = 0; Step < Steps; ++Step)
+		{
+			const FVector End = GetChargeStepDestination(*Character, Start, ChargeDirection * StepDistance);
+			FHitResult WallHit;
+			if (FindChargeBlocker(*Character, Start, End, WallHit, true))
+			{
+				ResolvedChargeDistance = StepDistance * (Step + WallHit.Time);
+				SetWallDamageLimit(WallHit, ResolvedChargeDistance);
+				break;
+			}
+			Start = End;
+		}
+	}
 	HitTargets.Reset();
+	HitMassTargets.Reset();
 
 	if (WindupDuration > 0.0f)
 	{
@@ -120,8 +261,11 @@ void UASMonsterChargeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 	DestroyChargeIndicator();
 	EndChargePawnCollisionIgnore();
 	HitTargets.Reset();
+	HitMassTargets.Reset();
 	ChargeElapsedTime = 0.0f;
+	ChargeSpeed = 0.0f;
 	ResolvedChargeDistance = 0.0f;
+	WallDamageLimit.Reset();
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicatedEndAbility, bWasCancelled);
 }
@@ -185,16 +329,44 @@ void UASMonsterChargeAbility::TickCharge()
 	const float TickInterval = FMath::Max(0.005f, MovementTickInterval);
 	const float RemainingTime = FMath::Max(0.0f, SafeDuration - ChargeElapsedTime);
 	const float StepTime = FMath::Min(TickInterval, RemainingTime);
-	const float Speed = ResolvedChargeDistance / SafeDuration;
+	const FVector Start = Character->GetActorLocation();
+	const float TraveledDistance = FVector::DotProduct(Start - ChargeStartLocation, ChargeDirection);
+	const float RemainingDistance = FMath::Max(0.0f, ResolvedChargeDistance - TraveledDistance);
+	const float StepDistance = bStopOnBlockingHit
+		? FMath::Min(ChargeSpeed * StepTime, RemainingDistance)
+		: ChargeSpeed * StepTime;
+	FVector NextLocation = Start + ChargeDirection * StepDistance;
+	if (bStopOnBlockingHit && StepDistance > UE_KINDA_SMALL_NUMBER)
+	{
+		NextLocation = GetChargeStepDestination(*Character, Start, ChargeDirection * StepDistance);
+	}
+	FHitResult WallHit;
+	const bool bReachedWall = bStopOnBlockingHit
+		&& FindChargeBlocker(*Character, Start, NextLocation, WallHit, true);
+	if (bReachedWall)
+	{
+		NextLocation = FMath::Lerp(Start, NextLocation, WallHit.Time);
+		SetWallDamageLimit(WallHit, TraveledDistance + StepDistance * WallHit.Time);
+	}
 
 	FHitResult SweepHit;
-	const FVector NextLocation = Character->GetActorLocation() + ChargeDirection * Speed * StepTime;
-	const bool bMoved = Character->SetActorLocation(NextLocation, true, &SweepHit, ETeleportType::None);
+	Character->SetActorLocation(NextLocation, true, &SweepHit, ETeleportType::None);
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	if (bStopOnBlockingHit && !bReachedWall && SweepHit.IsValidBlockingHit()
+		&& Movement->IsMovingOnGround() && Movement->CanStepUp(SweepHit))
+	{
+		// The capsule can meet the edge of a small step before its center reaches the raised floor.
+		const FVector Remaining = ChargeDirection * StepDistance * (1.0f - SweepHit.Time);
+		Movement->StepUp(Movement->GetGravityDirection(), Remaining, SweepHit);
+	}
 	ChargeElapsedTime += StepTime;
 
 	ApplyChargeHitDamage();
 
-	if (ChargeElapsedTime >= SafeDuration || (!bMoved && bStopOnBlockingHit))
+	const float StepProgress = FVector::DotProduct(Character->GetActorLocation() - Start, ChargeDirection);
+	if (ChargeElapsedTime >= SafeDuration || (bStopOnBlockingHit
+		&& (bReachedWall || StepProgress <= UE_KINDA_SMALL_NUMBER
+			|| TraveledDistance + StepProgress >= ResolvedChargeDistance - UE_KINDA_SMALL_NUMBER)))
 	{
 		EndChargeMovement();
 		HandleChargeMovementFinished();
@@ -222,6 +394,15 @@ void UASMonsterChargeAbility::FinishCharge(bool bWasCancelled)
 	FinishComboStep(bWasCancelled);
 }
 
+void UASMonsterChargeAbility::SetWallDamageLimit(const FHitResult& WallHit, const float DistanceBeforeWall)
+{
+	const float WallDistance = FMath::Max(0.0,
+		FVector::DotProduct(WallHit.ImpactPoint - ChargeStartLocation, ChargeDirection));
+	const float ReachableDistance = DistanceBeforeWall + FMath::Max(1.0f, HitRadius);
+	const float OriginalLimit = ChargeSpeed * FMath::Max(0.01f, ChargeDuration);
+	WallDamageLimit = FMath::Min3(WallDamageLimit.Get(OriginalLimit), WallDistance, ReachableDistance);
+}
+
 void UASMonsterChargeAbility::ApplyChargeHitDamage()
 {
 	ACharacter* Character = GetOwnerCharacter();
@@ -247,16 +428,28 @@ void UASMonsterChargeAbility::ApplyChargeHitDamage()
 		ImpactContext.Preset = ImpactPreset;
 		ImpactContext.HitLocation = Character->GetActorLocation();
 		ImpactContext.HitDirection = ChargeDirection;
-		if (!Query.bCanHitPlayers)
+		if (!Query.bCanHitPlayers && !bStopOnBlockingHit)
 		{
 			CombatTargets->ResolveAndApply(Query, MakeArrayView(&DamageSpec, 1), ImpactContext, &HitTargets);
 			return;
 		}
 
+		const auto IsBlockedByWall = [&](const FVector& TargetLocation, const AActor* Target)
+		{
+			if (!bStopOnBlockingHit)
+			{
+				return false;
+			}
+			const double TargetDistance = FVector::DotProduct(TargetLocation - ChargeStartLocation, ChargeDirection);
+			FHitResult Hit;
+			return (WallDamageLimit.IsSet() && TargetDistance > WallDamageLimit.GetValue())
+				|| FindChargeBlocker(*Character, Query.SearchOrigin, TargetLocation, Hit, false, Target);
+		};
+
 		Query.Domain = EASCombatTargetDomain::ActorOnly;
 		for (AActor* Target : CombatTargets->FindActorTargets(Query))
 		{
-			if (!IsValid(Target) || HitTargets.ContainsActor(Target))
+			if (!IsValid(Target) || HitTargets.ContainsActor(Target) || IsBlockedByWall(Target->GetActorLocation(), Target))
 			{
 				continue;
 			}
@@ -266,6 +459,25 @@ void UASMonsterChargeAbility::ApplyChargeHitDamage()
 			if (bEffectsApplied || bKnockbackApplied)
 			{
 				HitTargets.AddActor(Target);
+			}
+		}
+
+		if (!Query.bCanHitPlayers)
+		{
+			Query.Domain = EASCombatTargetDomain::MassOnly;
+			Query.Shape = EASCombatTargetShape::Segment;
+			Query.EndLocation = Query.SearchOrigin;
+			TArray<FASCombatTargetRef> MassTargets;
+			CombatTargets->FindTargetsAlongSegment(Query, MassTargets);
+			for (const FASCombatTargetRef& Target : MassTargets)
+			{
+				const uint64 TargetId = Target.GetMassTargetId();
+				if (!HitMassTargets.Contains(TargetId) && !IsBlockedByWall(Target.GetLocation(), nullptr)
+					&& CombatTargets->ApplyEffectSpecsToTarget(Target, MakeArrayView(&DamageSpec, 1),
+						Character, ImpactContext).HasAnyHit())
+				{
+					HitMassTargets.Add(TargetId);
+				}
 			}
 		}
 	}
@@ -280,8 +492,12 @@ void UASMonsterChargeAbility::SpawnChargeIndicator()
 		return;
 	}
 
-	const FVector IndicatorLocation = Character->GetActorLocation()
-		+ ChargeDirection * (ResolvedChargeDistance * 0.5f);
+	const float IndicatorDistance = WallDamageLimit.Get(ResolvedChargeDistance);
+	if (WallDamageLimit.IsSet() && IndicatorDistance <= UE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	const FVector IndicatorLocation = ChargeStartLocation + ChargeDirection * (IndicatorDistance * 0.5f);
 	const FTransform SpawnTransform(ChargeDirection.Rotation(), IndicatorLocation);
 	AASMonsterAttackIndicatorActor* Indicator = World->SpawnActorDeferred<AASMonsterAttackIndicatorActor>(
 		IndicatorClass, SpawnTransform, Character, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -290,7 +506,7 @@ void UASMonsterChargeAbility::SpawnChargeIndicator()
 		return;
 	}
 
-	Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Rectangle, 0.0f, ResolvedChargeDistance,
+	Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Rectangle, 0.0f, IndicatorDistance,
 		IndicatorWidth, WindupDuration);
 	Indicator->FinishSpawning(SpawnTransform);
 	ActiveIndicator = Indicator;

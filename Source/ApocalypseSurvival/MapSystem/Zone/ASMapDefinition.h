@@ -7,6 +7,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "ASMapDefinition.generated.h"
 
+class UMaterialInterface;
 class UTexture2D;
 class UASMapSidePanelWidget;
 class UASPingWheelWidget;
@@ -28,6 +29,27 @@ struct APOCALYPSESURVIVAL_API FASDangerLevelSettings
 	/** 밤 웨이브 지점별 몫에 곱한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger", meta = (ClampMin = "0"))
 	float NightSpawnMultiplier = 1.0f;
+};
+
+/** 이웃한 두 구역 사이를 걸어서 오갈 수 있는 곳. 맵 위젯은 이 원 안에서 두 구역이 맞닿은 경계를 실선 대신 둥근 점으로 그린다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZonePassage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Passage")
+	FName ZoneA;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Passage")
+	FName ZoneB;
+
+	/** 통로 가운데(월드 XY). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Passage", meta = (Units = "cm"))
+	FVector2D Center = FVector2D::ZeroVector;
+
+	/** 이 반지름 안에 든 두 구역 공유 경계를 점으로 그린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Passage", meta = (ClampMin = "0", Units = "cm"))
+	float Radius = 0.0f;
 };
 
 /** 맵 공통 규칙과 표시 리소스. 구역별 데이터는 레벨 액터에 둔다. */
@@ -75,6 +97,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
 	TObjectPtr<UTexture2D> MapTexture;
 
+	/** 미니맵에서만 MapTexture 대신 쓰는 선택적 이미지(갈 수 있는 곳만 밝게 그린 그림 등). MapTexture와 같은 영역·방향이어야 한다. 비우면 MapTexture를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+	TObjectPtr<UTexture2D> MinimapTexture;
+
+	/** 구역 사이 통로. 맵 위젯이 이 자리의 구역 경계선을 둥근 점으로 그려 오갈 수 있는 곳을 보여 준다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+	TArray<FASZonePassage> ZonePassages;
+
 	/** 미니맵 아래 구역 효과 HUD. 비우면 네이티브 클래스를 쓴다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSoftClassPtr<UASZoneEffectHudWidget> ZoneHudWidgetClass;
@@ -90,6 +120,19 @@ public:
 	/** 월드 핑 표시. 비우면 네이티브 클래스를 쓴다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSoftClassPtr<UASPingWorldWidget> PingWorldWidgetClass;
+
+	/** 핑 아래 지면에 그리는 링 머티리얼. 비우면 그리지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSoftObjectPtr<UMaterialInterface> PingGroundMaterial = TSoftObjectPtr<UMaterialInterface>(
+		FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/MapSystem/Effects/M_PingGroundRing.M_PingGroundRing")));
+
+	/** 지면 링의 반지름. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI", meta = (ClampMin = "10", Units = "cm"))
+	float PingGroundRadius = 50.f;
+
+	/** 지면 링을 핑 위치보다 띄우는 높이. 풀이나 지형 굴곡에 묻히지 않게 한다. 화면 핑의 지면 점도 이 높이에 맞춘다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI", meta = (ClampMin = "0", Units = "cm"))
+	float PingGroundHeight = 20.f;
 
 	/** 인덱스 0은 위험도 1이다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Danger", meta = (EditFixedSize))

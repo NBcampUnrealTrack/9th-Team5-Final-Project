@@ -299,7 +299,7 @@ void UASBossSpiderChargeAbility::TickChargeMovement()
 bool UASBossSpiderChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End)
 {
     FHitResult WallHit;
-    if (ActiveConfig.WallImpactRecoveryTime > 0.0f && FindWorldWall(Monster, Start, End, WallHit))
+    if (FindChargeBlocker(Monster, Start, End, WallHit))
     {
         const float StepDistance = FVector::Dist(Start, End);
         const float SafeFraction = FMath::Max(0.0f, WallHit.Time - 1.0f / FMath::Max(1.0f, StepDistance));
@@ -520,37 +520,46 @@ bool UASBossSpiderChargeAbility::ResolveTravelDistance(const FASBossSpiderCharge
 bool UASBossSpiderChargeAbility::ApplyInitialBlockerSweep(const FASBossSpiderChargeConfig& Config,
     AASMonsterCharacter& Monster)
 {
-    UWorld* World = Monster.GetWorld();
-    UCapsuleComponent* Capsule = Monster.GetCapsuleComponent();
-    if (!World || !Capsule)
+    FHitResult Hit;
+    const FVector End = ChargeStartLocation + LockedChargeDirection * ResolvedTravelDistance;
+    if (FindChargeBlocker(Monster, ChargeStartLocation, End, Hit))
+    {
+        const float ClippedDistance = FMath::Max(0.0f, ResolvedTravelDistance * Hit.Time - 1.0f);
+        UE_LOG(LogTemp, Display, TEXT("[Charge] 출발 검사에서 거리 단축: Boss=%s Blocker=%s 거리 %.0f -> %.0f"),
+            *Monster.GetName(), *GetNameSafe(Hit.GetComponent()), ResolvedTravelDistance, ClippedDistance);
+        ResolvedTravelDistance = ClippedDistance;
+        bBlockedByWall = true;
+    }
+    return ResolvedTravelDistance > FMath::Max(0.0f, Config.CompletionTolerance);
+}
+
+bool UASBossSpiderChargeAbility::FindChargeBlocker(const AASMonsterCharacter& Monster, const FVector& Start,
+    const FVector& End, FHitResult& OutHit) const
+{
+    const UWorld* World = Monster.GetWorld();
+    const UCapsuleComponent* Capsule = Monster.GetCapsuleComponent();
+    if (!World || !Capsule || Start.Equals(End))
     {
         return false;
     }
 
-    FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(BossSpiderChargeBlocker), false, &Monster);
-    QueryParams.AddIgnoredActor(&Monster);
-
-    FHitResult Hit;
-    const FVector EndLocation = ChargeStartLocation + LockedChargeDirection * ResolvedTravelDistance;
-    const FCollisionShape Shape = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(),
-        Capsule->GetScaledCapsuleHalfHeight());
-    if (World->SweepSingleByChannel(Hit, ChargeStartLocation, EndLocation, FQuat::Identity,
-        Config.BlockerTraceChannel, Shape, QueryParams))
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(BossSpiderChargeBlocker), false, &Monster);
+    const FCollisionShape Shape = FCollisionShape::MakeCapsule(
+        Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
+    const bool bHitChannelBlocker = World->SweepSingleByChannel(
+        OutHit, Start, End, FQuat::Identity, ActiveConfig.BlockerTraceChannel, Shape, Query);
+    FHitResult Wall;
+    if (FindWorldWall(Monster, Start, End, Wall) && (!bHitChannelBlocker || Wall.Time < OutHit.Time))
     {
-        UE_LOG(LogTemp, Display, TEXT("[Charge] 출발 검사에서 거리 단축: Boss=%s Blocker=%s 거리 %.0f -> %.0f"), *Monster.GetName(),
-            *GetNameSafe(Hit.GetComponent()), ResolvedTravelDistance, ResolvedTravelDistance * FMath::Clamp(Hit.Time, 0.0f, 1.0f));
-        ResolvedTravelDistance *= FMath::Clamp(Hit.Time, 0.0f, 1.0f);
-        // 벽 후딜 연장(WallImpactRecoveryTime)은 0이면 효과가 없으므로 항상 표시해 두어도 거미 보스 동작은 같다.
-        bBlockedByWall = true;
+        OutHit = Wall;
+        return true;
     }
+    return bHitChannelBlocker;
+}
 
-    const FVector ClippedEnd = ChargeStartLocation + LockedChargeDirection * ResolvedTravelDistance;
-    if (Config.WallImpactRecoveryTime > 0.0f && FindWorldWall(Monster, ChargeStartLocation, ClippedEnd, Hit))
-    {
-        ResolvedTravelDistance = FMath::Max(0.0f, ResolvedTravelDistance * Hit.Time - 1.0f);
-        bBlockedByWall = true;
-    }
-    return ResolvedTravelDistance > FMath::Max(0.0f, Config.CompletionTolerance);
+bool UASBossSpiderChargeAbility::IsBeyondBlockedCharge(const FVector& Point) const
+{
+    return bBlockedByWall && FVector::DotProduct(Point - ChargeStartLocation, LockedChargeDirection) > ResolvedTravelDistance;
 }
 
 bool UASBossSpiderChargeAbility::FindWorldWall(const AASMonsterCharacter& Monster, const FVector& Start,
@@ -559,19 +568,32 @@ bool UASBossSpiderChargeAbility::FindWorldWall(const AASMonsterCharacter& Monste
     const UWorld* World = Monster.GetWorld();
     const UCapsuleComponent* Capsule = Monster.GetCapsuleComponent();
     const UCharacterMovementComponent* Movement = Monster.GetCharacterMovement();
-    if (!World || !Capsule || !Movement || Start.Equals(End))
+    if (ActiveConfig.WallImpactRecoveryTime <= 0.0f || !World || !Capsule || !Movement || Start.Equals(End))
     {
         return false;
     }
 
     const float Radius = Capsule->GetScaledCapsuleRadius();
-    const float HalfHeight = FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - 5.0f);
-    const FVector Lift(0.0f, 0.0f, 6.0f);
+    const float CapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+    const float StepClearance = Movement->MaxStepHeight + 2.0f;
+    const float HalfHeight = FMath::Max(Radius, CapsuleHalfHeight - StepClearance * 0.5f);
+    const FVector Lift = FVector::UpVector * (StepClearance - CapsuleHalfHeight + HalfHeight);
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(ArmoredSpiderChargeWall), false, &Monster);
     const FCollisionObjectQueryParams Objects(ECC_WorldStatic);
-    return World->SweepSingleByObjectType(OutHit, Start + Lift, End + Lift, FQuat::Identity, Objects,
-        FCollisionShape::MakeCapsule(Radius, HalfHeight), Query)
-        && !Movement->IsWalkable(OutHit);
+    TArray<FHitResult> Hits;
+    World->SweepMultiByObjectType(Hits, Start + Lift, End + Lift, FQuat::Identity, Objects,
+        FCollisionShape::MakeCapsule(Radius, HalfHeight), Query);
+    if (const FHitResult* Wall = Hits.FindByPredicate([Movement](const FHitResult& Hit)
+        {
+            return Hit.bStartPenetrating
+                ? Hit.ImpactNormal.Z < Movement->GetWalkableFloorZ()
+                : !Movement->IsWalkable(Hit);
+        }))
+    {
+        OutHit = *Wall;
+        return true;
+    }
+    return false;
 }
 
 void UASBossSpiderChargeAbility::ResolveEndOverlap(const FASBossSpiderChargeConfig& Config,
@@ -749,16 +771,23 @@ void UASBossSpiderChargeAbility::ApplyChargeDamage(const FASBossSpiderChargeConf
     const FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ArmoredSpiderChargeHit), false, &Monster);
     for (AActor* HitActor : CombatTargets->FindActorTargets(Query))
     {
-        if (!IsValid(HitActor) || HitTargets.ContainsActor(HitActor))
+        if (!IsValid(HitActor) || HitTargets.ContainsActor(HitActor) || IsBeyondBlockedCharge(HitActor->GetActorLocation()))
         {
             continue;
         }
 
-        FHitResult Obstruction;
-        if (bCheckWallObstruction && World->LineTraceSingleByObjectType(Obstruction, Query.SearchOrigin,
-            HitActor->GetActorLocation(), Walls, TraceParams))
+        if (bCheckWallObstruction)
         {
-            continue;
+            TArray<FHitResult> Obstructions;
+            World->LineTraceMultiByObjectType(Obstructions, Query.SearchOrigin, HitActor->GetActorLocation(), Walls, TraceParams);
+            const UCharacterMovementComponent* Movement = Monster.GetCharacterMovement();
+            if (Obstructions.ContainsByPredicate([Movement](const FHitResult& Hit)
+                {
+                    return !Movement || !Movement->IsWalkable(Hit);
+                }))
+            {
+                continue;
+            }
         }
 
         const bool bEffectsApplied = UASCombatTargetSubsystem::ApplyEffectSpecsToActor(

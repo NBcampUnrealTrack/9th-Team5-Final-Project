@@ -14,6 +14,7 @@ float UASItemDefinition::GetEffectMagnitude(const FGameplayTag Tag, const float 
 #include "Items/GAS/ASGrenadeUseAbility.h"
 #include "Items/GAS/ASBarricadeUseAbility.h"
 #include "Items/Data/ASItemTags.h"
+#include "Relics/Data/ASRelicDefinition.h"
 
 EDataValidationResult UASItemDefinition::IsDataValid(FDataValidationContext& Context) const
 {
@@ -27,6 +28,11 @@ EDataValidationResult UASItemDefinition::IsDataValid(FDataValidationContext& Con
 	if (ItemId.IsNone()) Error(TEXT("ItemId must be set."));
 	if (!IsValidLootRarity(Rarity)) Error(TEXT("Rarity must be Uncommon, Rare, Epic, or Legendary."));
 	if (MaxStackSize < 1) Error(TEXT("MaxStackSize must be positive."));
+	if (ItemType == EASItemType::Relic)
+	{
+		if (MaxStackSize != 1) Error(TEXT("Relic items must have MaxStackSize=1."));
+		if (!IsValid(RelicDefinition) || RelicDefinition->RelicId.IsNone()) Error(TEXT("Relic items require a RelicDefinition with a RelicId."));
+	}
 	if (ItemType == EASItemType::Bag)
 	{
 		if (MaxStackSize != 1) Error(TEXT("Bags must have MaxStackSize=1."));

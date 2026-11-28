@@ -11,6 +11,7 @@ class APlayerController;
 class AASLootChest;
 class UASQuestComponent;
 class UASItemInstance;
+class UASRelicComponent;
 
 USTRUCT(BlueprintType)
 struct FASInventoryPresentation
@@ -70,5 +71,6 @@ private:
 	TWeakObjectPtr<APlayerController> Player;
 	TWeakObjectPtr<UASItemInteractionComponent> Interaction;
 	TWeakObjectPtr<UASQuestComponent> Quests;
+	TWeakObjectPtr<UASRelicComponent> Relics;
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<UASItemSlotViewModel>> SlotModels;
 };

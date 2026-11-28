@@ -6,9 +6,95 @@
 #include "Characters/Player/Data/ASCharacterRoster.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/Framework/ASGameInstance.h"
 #include "Core/Loading/ASLoadingBoardingScene.h"
+#include "Core/Loading/ASLoadingDefinition.h"
+#include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Core/UI/ViewModels/ASLoadingScreenViewModel.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLoadingRetryTest, "ApocalypseSurvival.Loading.RetryAfterInterval",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASLoadingRetryTest::RunTest(const FString& Parameters)
+{
+	auto* Instance = NewObject<UASGameInstance>(GEngine);
+	Instance->InitializeStandalone(FName(TEXT("LoadingRetryTest")));
+	UWorld* World = Instance->GetWorld();
+	auto* Flow = Instance->GetSubsystem<UASLoadingFlowSubsystem>();
+	Instance->LoadingDefinition = NewObject<UASLoadingDefinition>(Instance);
+	Instance->LoadingDefinition->LoadingMap = World;
+	Flow->BeginLoading(FText::GetEmpty(), 120.0f, false);
+	Flow->bPreparingInLoadingLevel = true;
+	Flow->StartedAt -= 121.0;
+	Flow->NextPreloadRetryAt = Flow->StartedAt + Flow->PreloadRetryInterval;
+
+	const FString MapPath = TEXT("/Game/ApocalypseSurvival/Maps/Loading_Proto");
+	Flow->PreloadedDestination = MapPath;
+	Flow->PreloadTask = Flow->BeginTask(FText::FromString(TEXT("Loading test map")), Flow);
+	Flow->PreloadStartedAt = Flow->StartedAt;
+	Flow->PendingPreloads = 2;
+	Flow->PreloadedMapObjects.Emplace(World);
+	Flow->HandleMapPackagePreloaded(NAME_None, nullptr, EAsyncLoadingResult::Failed,
+		Flow->PreloadGeneration, false, MapPath);
+	TestEqual(TEXT("The failed request is queued separately from in-flight work"), Flow->PendingPreloads, 1);
+	const double RetryAt = Flow->NextPreloadRetryAt;
+	Flow->RetryFailedPreloads(RetryAt - 0.5);
+	TestEqual(TEXT("The failed request waits for the retry interval"), Flow->FailedReadAheadPackages.Num(), 1);
+	Flow->Tick(0.0f);
+	TestEqual(TEXT("Passing 120 seconds keeps the preparation screen active"), Flow->GetStatus().Phase, EASLoadingPhase::Preparing);
+	TestEqual(TEXT("Only the failed request is restarted"), Flow->PendingPreloads, 2);
+	TestTrue(TEXT("The successful map and preparation task survive the retry"),
+		Flow->PreloadedMapObjects.Num() == 1 && Flow->Tasks.Contains(Flow->PreloadTask));
+	TestTrue(TEXT("A further failure is eligible for another retry interval"), Flow->NextPreloadRetryAt >= RetryAt + 120.0);
+	const FString MissingMap = TEXT("/Game/ApocalypseSurvival/Maps/LoadingRetryTest_Missing");
+	Flow->QueueMapPackage(MissingMap, false);
+	const double SecondRetryAt = Flow->NextPreloadRetryAt;
+	Flow->RetryFailedPreloads(SecondRetryAt);
+	TestTrue(TEXT("An unavailable package remains queued after a subsequent attempt"),
+		Flow->FailedReadAheadPackages.Contains(MissingMap) && Flow->NextPreloadRetryAt >= SecondRetryAt + 120.0);
+
+	Flow->CancelLoading();
+	TestTrue(TEXT("Cancellation clears retries and invalidates pending requests"),
+		Flow->FailedReadAheadPackages.IsEmpty() && Flow->PendingPreloads == 0);
+	Flow->bAwaitingMatchStart = true;
+	Flow->AwaitDestination = MapPath;
+	Flow->AwaitStartedAt = FPlatformTime::Seconds() - 121.0;
+	Flow->TickAwaitMatchStart(FPlatformTime::Seconds());
+	TestTrue(TEXT("A destination still loading after 120 seconds keeps its overlay"), Flow->bAwaitingMatchStart);
+
+	Instance->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLoadingPartyProgressTest, "ApocalypseSurvival.Loading.PartyProgress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASLoadingPartyProgressTest::RunTest(const FString& Parameters)
+{
+	auto* ViewModel = NewObject<UASLoadingScreenViewModel>();
+	FASLoadingStatus Status;
+	Status.Phase = EASLoadingPhase::Preparing;
+	Status.bInLoadingLevel = true;
+	FASLoadingMember Party[] = { { 1, TEXT("Host") }, { 2, TEXT("Guest") } };
+	Party[0].SetTravelStage(EASLoadingMemberStage::PreparingAssets, 42);
+	ViewModel->Update(Status, EASLoadingMemberStage::PreparingAssets, Party);
+	const auto& Members = ViewModel->Presentation.Members;
+	if (!TestEqual(TEXT("Each party member has a fill value"), Members.Num(), 2)) return false;
+	TestEqual(TEXT("A reported percentage sets the same proportion of the row"), Members[0].Progress, 0.42f);
+	TestEqual(TEXT("A player still entering starts empty"), Members[1].Progress, 0.0f);
+
+	Party[0].Progress = 60;
+	Party[1].SetTravelStage(EASLoadingMemberStage::Arrived, FASLoadingMember::ArrivedProgress);
+	ViewModel->Update(Status, EASLoadingMemberStage::PreparingAssets, Party);
+	TestEqual(TEXT("Progress updates even within the same stage"), Members[0].Progress, 0.6f);
+	TestEqual(TEXT("A destination arrival fills the entire row"), Members[1].Progress, 1.0f);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASLoadingBoardingPartyTest, "ApocalypseSurvival.Loading.BoardingParty",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

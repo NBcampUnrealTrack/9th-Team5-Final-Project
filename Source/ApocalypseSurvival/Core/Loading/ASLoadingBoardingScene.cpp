@@ -78,12 +78,43 @@ AASLoadingBoardingScene::AASLoadingBoardingScene()
 	Camera->SetFieldOfView(72.f);
 	Camera->bConstrainAspectRatio = true;
 	Camera->AspectRatio = 16.f / 9.f;
-	Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
-	Camera->PostProcessSettings.AutoExposureMethod = AEM_Manual;
-	Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
-	Camera->PostProcessSettings.AutoExposureBias = 4.5f;
-	Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-	Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+	FPostProcessSettings& PostProcess = Camera->PostProcessSettings;
+	PostProcess.bOverride_AutoExposureMethod = true;
+	PostProcess.AutoExposureMethod = AEM_Manual;
+	PostProcess.bOverride_AutoExposureBias = true;
+	PostProcess.AutoExposureBias = 4.5f;
+	PostProcess.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	PostProcess.AutoExposureApplyPhysicalCameraExposure = false;
+
+	PostProcess.bOverride_DepthOfFieldEnabled = true;
+	PostProcess.DepthOfFieldEnabled = true;
+	PostProcess.bOverride_DepthOfFieldSensorWidth = true;
+	PostProcess.DepthOfFieldSensorWidth = 36.f;
+	PostProcess.bOverride_DepthOfFieldFocalDistance = true;
+	PostProcess.bOverride_DepthOfFieldFstop = true;
+	PostProcess.bOverride_MotionBlurAmount = true;
+	PostProcess.bOverride_MotionBlurMax = true;
+	PostProcess.MotionBlurMax = 1.65f;
+	PostProcess.bOverride_MotionBlurTargetFPS = true;
+	PostProcess.MotionBlurTargetFPS = 60;
+
+	// Separate cool shadows from warm highlights while keeping the fuselage's midtone detail.
+	PostProcess.bOverride_ColorSaturation = true;
+	PostProcess.ColorSaturation = FVector4(1.0, 1.0, 1.0, .86);
+	PostProcess.bOverride_ColorContrast = true;
+	PostProcess.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.10);
+	PostProcess.bOverride_ColorGainShadows = true;
+	PostProcess.ColorGainShadows = FVector4(.86, .98, 1.15, 1.0);
+	PostProcess.bOverride_ColorGammaMidtones = true;
+	PostProcess.ColorGammaMidtones = FVector4(1.05, 1.04, 1.02, 1.0);
+	PostProcess.bOverride_ColorGainHighlights = true;
+	PostProcess.ColorGainHighlights = FVector4(1.07, 1.025, .94, 1.0);
+	PostProcess.bOverride_BloomIntensity = true;
+	PostProcess.BloomIntensity = .40f;
+	PostProcess.bOverride_BloomThreshold = true;
+	PostProcess.BloomThreshold = 1.25f;
+	PostProcess.bOverride_VignetteIntensity = true;
+	PostProcess.VignetteIntensity = .46f;
 
 	AircraftRoot = CreateDefaultSubobject<USceneComponent>(TEXT("AircraftRoot"));
 	AircraftRoot->SetupAttachment(RootComponent);
@@ -358,8 +389,21 @@ bool AASLoadingBoardingScene::UpdateCameraAndAircraft(double Elapsed, const FVec
 		FMath::Clamp((Elapsed - CameraRiseStart) / (CameraRiseEnd - CameraRiseStart), 0.0, 1.0));
 	const FVector CameraPosition = FMath::Lerp(ShoulderPosition, SkyCameraPosition, CameraBlend);
 	const FVector CameraLookAt = FMath::Lerp(ShoulderLookAt, SkyLookAt + DepartureTravel * .48, CameraBlend);
-	Camera->SetRelativeLocationAndRotation(CameraPosition, (CameraLookAt - CameraPosition).Rotation());
+	const FVector CameraDirection = (CameraLookAt - CameraPosition).GetSafeNormal();
+	Camera->SetRelativeLocationAndRotation(CameraPosition, CameraDirection.Rotation());
 	Camera->SetFieldOfView(FMath::Lerp(72.f, 61.f, static_cast<float>(CameraBlend)));
+
+	// Follow the cast's depth during the approach, then pull focus to the moving cabin.
+	const FVector CastFocus = FollowPosition + Forward * (bGroupBoarding ? 95.0 : 0.0) + FVector::UpVector * 130.0;
+	const FVector CabinFocus = AircraftRoot->GetRelativeTransform().TransformPosition(Cabin + FVector::UpVector * 100.0);
+	const FVector FocusTarget = FMath::Lerp(CastFocus, CabinFocus, CameraBlend);
+	FPostProcessSettings& PostProcess = Camera->PostProcessSettings;
+	PostProcess.DepthOfFieldFocalDistance = static_cast<float>(FMath::Max(100.0, FVector::DotProduct(FocusTarget - CameraPosition, CameraDirection)));
+	PostProcess.DepthOfFieldFstop = FMath::Lerp(bGroupBoarding ? 3.2f : 2.3f, 4.0f, static_cast<float>(CameraBlend));
+	const double RiseBlur = 4.0 * CameraBlend * (1.0 - CameraBlend);
+	const double TakeoffBlur = FMath::SmoothStep(0.0, 1.0, LiftAlpha) * (1.0 - FMath::SmoothStep(0.0, 1.0, FlightAlpha));
+	PostProcess.MotionBlurAmount = FMath::Lerp(.08f, .38f, static_cast<float>(FMath::Max(RiseBlur, TakeoffBlur)));
+
 	UpdateRotorAudio((DepartureDuration - TakeoffTime) * DepartureTimeScale);
 	return TakeoffTime >= DepartureDuration;
 }

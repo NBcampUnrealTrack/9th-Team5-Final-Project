@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Core/Loading/ASLoadingMember.h"
 #include "Items/Data/ASItemAssetLoading.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
@@ -73,24 +74,38 @@ public:
 	void AbortForTravelFailure();
 	static FString NormalizeMapName(const FString& MapName);
 	bool IsLoadingLevelMap(const FString& MapName) const;
-	void BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float TimeoutSeconds, bool bHasBoardingScene);
+	bool IsAwaitingDestination(const UWorld& World) const;
+	FGuid GetPreparationId() const { return PreparationId; }
+	void BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float RetryIntervalSeconds, bool bHasBoardingScene);
 	void FinishBoardingPresentation();
 	void ReportLoadingLevelFailure(const FText& Error);
 	const FString& GetPendingDestination() const { return PendingDestination; }
 	FGuid GetPendingTravelId() const { return PendingTravelId; }
 	int32 GetExpectedPlayers() const { return ExpectedPlayers; }
+	EASLoadingMemberStage GetLocalStage() const { return LocalStage; }
+	uint8 GetLocalProgress() const { return LocalProgress; }
+	const TArray<FASLoadingMember>& GetExpectedParty() const { return ExpectedParty; }
 	const TArray<TObjectPtr<const UASCharacterDefinition>>& GetPendingBoardingParty() const { return PendingBoardingParty; }
 	const TArray<const UMassEntityConfigAsset*>* GetPreparedMassConfigs(const UWorld& World) const;
 private:
+	friend class FASLoadingRetryTest;
 	bool StartLoadingLevelTravel(const FString& DestinationMap, bool bBoarding);
-	void BeginLoading(FText Title, float TimeoutSeconds, bool bWaitForPSO);
+	void BeginLoading(FText Title, float RetryIntervalSeconds, bool bWaitForPSO);
 	struct FTask { FText Label; TWeakObjectPtr<UObject> Owner; };
 	TMap<FGuid, FTask> Tasks;
+	TArray<FGuid> TaskOrder;
 	FASLoadingStatus Status;
+	EASLoadingMemberStage LocalStage = EASLoadingMemberStage::Entering;
+	uint8 LocalProgress = 0;
+	int32 CompletedTasks = 0;
+	int32 PeakPendingPSOs = 0;
+	TArray<FASLoadingMember> ExpectedParty;
+	TArray<FASLoadingMember> LoadingParty;
 	FTSTicker::FDelegateHandle TickHandle;
 	double StartedAt = 0;
 	double ReadySince = 0;
-	float Timeout = 120.f;
+	float PreloadRetryInterval = 120.f;
+	double NextPreloadRetryAt = 0;
 	bool bActive = false;
 	bool bWaitForPSO = true;
 	bool bPreparingInLoadingLevel = false;
@@ -106,23 +121,31 @@ private:
 	bool Tick(float DeltaSeconds);
 	void Fail(const FText& Error);
 	void Publish();
+	void UpdatePreparationStatus();
+	void UpdateLocalProgress(double Now);
 
 	// Destination read-ahead: the map and its always-loaded sublevels are loaded asynchronously as one
 	// preparation task, so the disk read happens before the "all players ready" barrier.
 	void BeginDestinationPreload();
+	void QueueMapPackage(const FString& PackagePath, bool bPersistentMap);
 	void HandleMapPackagePreloaded(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result,
-		int32 Generation, bool bPersistentMap);
-	void FinishDestinationPreload(const TCHAR* Reason);
+		int32 Generation, bool bPersistentMap, FString PackagePath);
+	void FinishDestinationPreload();
 	void ReleaseDestinationPreload();
+	void RetryFailedPreloads(double Now);
 	FGuid PreloadTask;
 	int32 PreloadGeneration = 0;
 	int32 PendingPreloads = 0;
+	int32 ReadAheadSublevels = INDEX_NONE;
+	float PersistentMapProgress = 0.0f;
+	double NextMapProgressPollAt = 0.0;
 	int32 PreloadWorldChangesLeft = 0;
 	double PreloadStartedAt = 0;
+	double ReleaseReadAheadAt = 0;
 	FString PreloadedDestination;
 	/** Keeps the read-ahead worlds alive across the transition world's garbage collection. */
 	TArray<TStrongObjectPtr<UWorld>> PreloadedMapObjects;
-	FString FailedReadAheadPackage;
+	TMap<FString, bool> FailedReadAheadPackages;
 
 	void StartGrenadePreload();
 	/** Keeps grenade dependencies resident across seamless travel and throughout the match. */
@@ -138,6 +161,7 @@ private:
 	TWeakObjectPtr<UWorld> PreparedMonsterWorld;
 	int32 MonsterPreloadWorldChangesLeft = 0;
 	bool bMonsterDestination = false;
+	bool bMonsterPreloadFailed = false;
 
 	// Screen kept up in the destination until the server starts the match.
 	void TickAwaitMatchStart(double Now);

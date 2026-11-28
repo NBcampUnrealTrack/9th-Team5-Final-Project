@@ -101,6 +101,8 @@ class APOCALYPSESURVIVAL_API AASDroppedItem : public AActor, public IASInteracta
 	GENERATED_BODY()
 public:
 	AASDroppedItem();
+	/** Height of the shared interaction and effect origin above a traced drop surface. */
+	static constexpr float GroundAnchorHeight = 30.0f;
 	UASInventoryComponent* GetLootInventory() const { return DroppedInventory; }
 	UASItemInstance* GetDroppedItem() const;
 	int32 Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory);
@@ -121,6 +123,7 @@ protected:
 private:
 	/** Server placement shared by inventory, chest and monster drops, including late mesh loads. */
 	void SeparateFromNearbyDrops();
+	void RefineGroundHeight(const FVector2D& MeshExtent);
 	void FinishInitialNameReveal();
 	float GetDropFootprintRadius() const;
 	/** Minimum centre-to-centre distance. Larger meshes also reserve their actual footprint. */

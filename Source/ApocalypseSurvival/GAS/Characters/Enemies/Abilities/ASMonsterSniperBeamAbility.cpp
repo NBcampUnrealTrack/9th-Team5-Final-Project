@@ -283,12 +283,23 @@ void UASMonsterSniperBeamAbility::UpdateTrackingAim()
 		LockedDirection = DesiredDirection;
 		Avatar->SetActorRotation(LockedDirection.Rotation());
 	}
-	LockedStartLocation = GetMuzzleLocation();
+	RefreshBeamPath();
+}
+
+void UASMonsterSniperBeamAbility::RefreshBeamPath()
+{
+	if (!IsActive())
+	{
+		return;
+	}
+
+	LockedStartLocation = bAimLocked && PoisonCharge.IsValid()
+		? PoisonCharge->GetActorLocation() : GetMuzzleLocation();
 	LockedLength = GetBlockedBeamLength(LockedStartLocation, LockedDirection);
 
 	if (AASMonsterBeamTelegraphActor* ActiveTelegraph = Telegraph.Get())
 	{
-		ActiveTelegraph->UpdateTrackingTransform(LockedStartLocation, LockedDirection, LockedLength);
+		ActiveTelegraph->UpdateBeamTransform(LockedStartLocation, LockedDirection, LockedLength);
 	}
 }
 
@@ -304,7 +315,8 @@ void UASMonsterSniperBeamAbility::LockAim()
 	bAimLocked = true;
 	if (ACharacter* Character = GetOwnerCharacter())
 	{
-		Character->GetWorldTimerManager().ClearTimer(TrackingTimerHandle);
+		Character->GetWorldTimerManager().SetTimer(TrackingTimerHandle,
+			this, &ThisClass::RefreshBeamPath, FMath::Max(0.01f, TrackingUpdateInterval), true);
 	}
 
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
@@ -343,9 +355,12 @@ void UASMonsterSniperBeamAbility::FireBeam()
 	}
 	if (!IsActive()) return;
 	bBeamFired = true;
-	// 방향은 고정하되 시작점은 현재 입 위치를 사용한다. 벽 길이도 발사 순간 다시 제한한다.
-	LockedStartLocation = PoisonCharge.IsValid() ? PoisonCharge->GetActorLocation() : GetMuzzleLocation();
-	LockedLength = GetBlockedBeamLength(LockedStartLocation, LockedDirection);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TrackingTimerHandle);
+	}
+	// Use the final muzzle position and blocker length for both damage and firing feedback.
+	RefreshBeamPath();
 	if (bUsePatternConfig)
 	{
 		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
@@ -412,14 +427,27 @@ void UASMonsterSniperBeamAbility::FireBeam()
 					FGameplayEffectSpecHandle Status = MakeOutgoingGameplayEffectSpec(ActiveConfig.OnHitStatusEffectClass, GetAbilityLevel());
 					if (Status.IsValid()) Effects.Add(Status);
 				}
-				CombatTargets->ResolveAndApply(Query, MakeArrayView(Effects), ImpactContext);
+				if (LockedLength < ActiveConfig.BeamLength)
+				{
+					for (AActor* Target : CombatTargets->FindActorTargets(Query))
+					{
+						// Target capsules can overlap the box from beyond its wall-clipped end.
+						if (FVector::DotProduct(Target->GetActorLocation() - LockedStartLocation, LockedDirection) <= LockedLength)
+						{
+							UASCombatTargetSubsystem::ApplyEffectSpecsToActor(MakeArrayView(Effects), Target, ImpactContext);
+						}
+					}
+				}
+				else
+				{
+					CombatTargets->ResolveAndApply(Query, MakeArrayView(Effects), ImpactContext);
+				}
 			}
 		}
 	}
 
 	if (AASMonsterBeamTelegraphActor* ActiveTelegraph = Telegraph.Get())
 	{
-		ActiveTelegraph->UpdateFiringTransform(LockedStartLocation, LockedDirection, LockedLength);
 		ActiveTelegraph->NotifyBeamFired(ActiveConfig.BeamVFX, ActiveConfig.BeamDisplayDuration);
 	}
 
@@ -503,16 +531,24 @@ float UASMonsterSniperBeamAbility::GetBlockedBeamLength(const FVector& Start, co
 		return 0.0f;
 	}
 
-	FHitResult Hit;
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(EliteBSniperBeam), false, Avatar);
-	// Trace channel(ECC_WorldStatic)은 Pawn이 해당 채널을 Block으로 응답하면 플레이어 캡슐에도
-	// 멈출 수 있다. 이 Trace는 빔 길이를 자를 "실제 벽"만 찾아야 하므로 Object Type을 한정한다.
-	FCollisionObjectQueryParams ObjectQuery;
-	ObjectQuery.AddObjectTypesToQuery(ECC_WorldStatic);
-	const FVector End = Start + Direction.GetSafeNormal2D() * ActiveConfig.BeamLength;
-	if (World->LineTraceSingleByObjectType(Hit, Start, End, ObjectQuery, QueryParams))
+	const FVector Forward = Direction.GetSafeNormal2D();
+	const FVector End = Start + Forward * ActiveConfig.BeamLength;
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(EliteBSniperBeam), false, Avatar);
+	const FCollisionObjectQueryParams WorldGeometry(ECC_WorldStatic);
+	// Stop the entire damage lane at the first wall across its width.
+	const FCollisionShape BeamSlice = FCollisionShape::MakeBox(FVector(1.0, ActiveConfig.BeamWidth * 0.5, 1.0));
+	TArray<FHitResult> Hits;
+	World->SweepMultiByObjectType(Hits, Start, End, Forward.ToOrientationQuat(), WorldGeometry, BeamSlice, Query);
+	const ACharacter* Character = Cast<ACharacter>(Avatar);
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	for (const FHitResult& Hit : Hits)
 	{
-		return FMath::Max(1.0f, FVector::Dist2D(Start, Hit.ImpactPoint));
+		const bool bWalkable = Movement && (Hit.bStartPenetrating
+			? Hit.ImpactNormal.Z >= Movement->GetWalkableFloorZ() : Movement->IsWalkable(Hit));
+		if (!bWalkable)
+		{
+			return FMath::Max(1.0f, ActiveConfig.BeamLength * Hit.Time);
+		}
 	}
 
 	return ActiveConfig.BeamLength;

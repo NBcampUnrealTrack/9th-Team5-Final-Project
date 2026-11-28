@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetComponent.h"
+#include "Core/Rendering/ASDroppedItemOutlineSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -21,6 +22,7 @@
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Math/RotationMatrix.h"
 #include "Net/UnrealNetwork.h"
 #include "Rendering/DrawElements.h"
 #include "TimerManager.h"
@@ -29,6 +31,20 @@
 namespace
 {
 constexpr float InitialNameRevealSeconds = 3.0f;
+constexpr double MinimumMeshGroundClearance = 10.0;
+constexpr double ThinMeshGroundClearance = 15.0;
+const FRotator DropMeshFacing(0.0, -90.0, 0.0);
+
+FQuat GetWeaponRestRotation(const FVector& Size)
+{
+	// Put the thinnest axis upright and keep the weapon's long axis across the screen.
+	const FVector Axes[] = {FVector::ForwardVector, FVector::RightVector, FVector::UpVector};
+	const int32 Up = Size.Z <= FMath::Min(Size.X, Size.Y) ? 2 : (Size.X <= Size.Y ? 0 : 1);
+	const int32 FirstHorizontal = (Up + 1) % 3;
+	const int32 SecondHorizontal = (Up + 2) % 3;
+	const int32 Length = Size[FirstHorizontal] >= Size[SecondHorizontal] ? FirstHorizontal : SecondHorizontal;
+	return FRotationMatrix::MakeFromXZ(Axes[Length], Axes[Up]).ToQuat().Inverse();
+}
 }
 
 void UASDroppedItemNameComponent::SetRaised(const bool bRaised)
@@ -223,7 +239,7 @@ AASDroppedItem::AASDroppedItem()
 	ItemMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ItemMesh"));
 	ItemMesh->SetupAttachment(InteractionCollision);
 	// The fixed top-down camera looks along X; place the mesh's long X axis across the screen.
-	ItemMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+	ItemMesh->SetRelativeRotation(DropMeshFacing);
 	ItemMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
 	ItemMesh->SetRelativeScale3D(FVector(0.2f));
 	ItemMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -258,6 +274,10 @@ void AASDroppedItem::BeginPlay()
 	}
 	// Server contents arrive after spawning; initial replicated contents may already exist on clients.
 	if (!HasAuthority() || GetDroppedItem()) HandleInventoryChanged();
+	if (UASDroppedItemOutlineSubsystem* Outline = GetWorld()->GetSubsystem<UASDroppedItemOutlineSubsystem>())
+	{
+		Outline->RegisterMesh(*ItemMesh);
+	}
 }
 
 void AASDroppedItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -268,6 +288,10 @@ void AASDroppedItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 void AASDroppedItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UASDroppedItemOutlineSubsystem* Outline = GetWorld()->GetSubsystem<UASDroppedItemOutlineSubsystem>())
+	{
+		Outline->UnregisterMesh(*ItemMesh);
+	}
 	GetWorldTimerManager().ClearTimer(InitialNameRevealTimer);
 	MeshAssetRequest.Reset();
 	DroppedInventory->OnInventoryChanged.RemoveDynamic(this, &ThisClass::HandleInventoryChanged);
@@ -399,7 +423,7 @@ void AASDroppedItem::SeparateFromNearbyDrops()
 			if (!World->LineTraceSingleByObjectType(Ground, Candidate + FVector(0, 0, 100),
 				Candidate - FVector(0, 0, 300), GroundObjects, Query)
 				|| Ground.ImpactNormal.Z < 0.65f) continue;
-			Candidate = Ground.ImpactPoint + FVector(0, 0, 30);
+			Candidate = Ground.ImpactPoint + FVector(0, 0, GroundAnchorHeight);
 			if (FMath::Abs(Candidate.Z - Origin.Z) > 100.0f || !IsFree(Candidate)) continue;
 			FHitResult Obstacle;
 			if (World->LineTraceSingleByObjectType(Obstacle, Origin + FVector(0, 0, 20),
@@ -411,6 +435,50 @@ void AASDroppedItem::SeparateFromNearbyDrops()
 	}
 	// Keep the item rather than lose its contents if the surrounding map has no usable ground.
 	UE_LOG(LogTemp, Warning, TEXT("[DroppedItem] No free ground within %.0f cm of %s."), DropSearchRadius, *Origin.ToString());
+}
+
+void AASDroppedItem::RefineGroundHeight(const FVector2D& MeshExtent)
+{
+	UWorld* World = GetWorld();
+	if (!HasAuthority() || !World) return;
+
+	const FTransform DropTransform = GetActorTransform();
+	const FVector Origin = DropTransform.GetLocation();
+	const FVector ExpectedFloor = Origin - FVector(0.0, 0.0, GroundAnchorHeight);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(DroppedItemSurface), true, this);
+	const FCollisionObjectQueryParams GroundObjects(ECC_WorldStatic);
+	FHitResult Center;
+	if (!World->LineTraceSingleByObjectType(Center, ExpectedFloor + FVector(0, 0, 45),
+		ExpectedFloor - FVector(0, 0, 45), GroundObjects, Query) || Center.ImpactNormal.Z < 0.65)
+	{
+		return;
+	}
+
+	// Correct for local bumps under the mesh. Limit the probe height so a nearby ledge cannot pull the drop up a floor.
+	constexpr double MaxSurfaceRise = 12.0;
+	const FVector2D SamplePoints[] = {
+		{-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}
+	};
+	double GroundZ = Center.ImpactPoint.Z;
+	for (const FVector2D& Point : SamplePoints)
+	{
+		const FVector Offset = DropTransform.TransformVector(
+			FVector(Point.X * MeshExtent.X * 0.8, Point.Y * MeshExtent.Y * 0.8, 0.0));
+		const FVector Probe(Center.ImpactPoint.X + Offset.X, Center.ImpactPoint.Y + Offset.Y, Center.ImpactPoint.Z);
+		FHitResult Surface;
+		if (World->LineTraceSingleByObjectType(Surface, Probe + FVector(0, 0, MaxSurfaceRise), Probe,
+			GroundObjects, Query) && Surface.ImpactNormal.Z >= 0.65)
+		{
+			GroundZ = FMath::Max(GroundZ, Surface.ImpactPoint.Z);
+		}
+	}
+
+	const double AnchorZ = GroundZ + GroundAnchorHeight;
+	if (!FMath::IsNearlyEqual(AnchorZ, Origin.Z, 0.05))
+	{
+		SetActorLocation(FVector(Origin.X, Origin.Y, AnchorZ));
+		ForceNetUpdate();
+	}
 }
 
 void AASDroppedItem::HandleInventoryChanged()
@@ -439,13 +507,30 @@ void AASDroppedItem::HandleInventoryChanged()
 	MeshAssetRequest.Request(Definition->WorldMesh.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this,
 		[this] { if (!IsActorBeingDestroyed()) HandleInventoryChanged(); }));
 	UStaticMesh* WorldMesh = Definition->WorldMesh.Get();
-	ItemMesh->SetVisibility(WorldMesh || Definition->WorldMesh.IsNull());
 	if (WorldMesh)
 	{
 		ItemMesh->SetStaticMesh(WorldMesh);
 		ItemMesh->SetRelativeScale3D(FVector(2.0f));
 	}
-	SeparateFromNearbyDrops();
+	const bool bMeshReady = WorldMesh || Definition->WorldMesh.IsNull();
+	if (const UStaticMesh* Mesh = bMeshReady ? ItemMesh->GetStaticMesh() : nullptr)
+	{
+		const FBox MeshBounds = Mesh->GetBoundingBox();
+		FQuat Rotation = DropMeshFacing.Quaternion();
+		if (WorldMesh && Definition->ItemType == EASItemType::Weapon)
+		{
+			Rotation = Rotation * GetWeaponRestRotation(MeshBounds.GetSize());
+		}
+		const FBox Bounds = MeshBounds.TransformBy(FTransform(Rotation, FVector::ZeroVector, ItemMesh->GetRelativeScale3D()));
+		const FVector Center = Bounds.GetCenter();
+		// Keep the entire mesh clear of terrain detail, with extra height for the thinnest drops.
+		const double Clearance = FMath::GetMappedRangeValueClamped(FVector2D(2.0, 8.0),
+			FVector2D(ThinMeshGroundClearance, MinimumMeshGroundClearance), Bounds.GetSize().Z);
+		ItemMesh->SetRelativeLocationAndRotation(FVector(-Center.X, -Center.Y, Clearance - GroundAnchorHeight - Bounds.Min.Z), Rotation);
+		SeparateFromNearbyDrops();
+		RefineGroundHeight(FVector2D(Bounds.GetExtent()));
+	}
+	ItemMesh->SetVisibility(bMeshReady);
 	if (UASDroppedItemNameWidget* Label = Cast<UASDroppedItemNameWidget>(NameLabel->GetUserWidgetObject()))
 	{
 		Label->SetItem(this);

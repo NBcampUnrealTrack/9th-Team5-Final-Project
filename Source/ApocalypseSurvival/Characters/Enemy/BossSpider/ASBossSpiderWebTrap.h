@@ -8,6 +8,10 @@
 
 class AASMonsterCharacter;
 class AASPlayerCharacter;
+class UASMonsterGroundFieldMeshComponent;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class USceneComponent;
 
 /** 서버가 복제하는 거미줄 장판의 명시적 생명주기다. */
@@ -23,7 +27,7 @@ enum class EASBossSpiderWebTrapState : uint8
 
 /**
  * 보스 스파이더의 서버 권한 거미줄 장판. 충돌 Component나 BP Overlap 이벤트에 의존하지 않는다.
- * BP 자식은 복제된 State와 수치로 Decal, SFX, VFX만 표현한다.
+ * BP 자식은 복제된 State와 수치로 장판의 재질과 연출을 설정한다.
  */
 UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API AASBossSpiderWebTrap : public AActor
@@ -35,6 +39,7 @@ public:
 
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void PostRepNotifies() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     /** Deferred Spawn 중 서버 Ability가 한 번 호출한다. */
@@ -89,11 +94,24 @@ private:
 	void RegisterBossCaptureState();
 	void ReleaseBossCaptureState();
     void SetTrapState(EASBossSpiderWebTrapState NewState);
+    void RefreshGroundFieldVisual();
     bool IsPlayerEligible(const AASPlayerCharacter& Player) const;
     double GetWorldTimeSeconds() const;
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<USceneComponent> SceneRoot;
+
+    UPROPERTY(VisibleAnywhere, Category = "Components")
+    TObjectPtr<UASMonsterGroundFieldMeshComponent> GroundFieldMesh;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Boss Spider|Web Trap|Cosmetic")
+    TObjectPtr<UMaterialInterface> GroundFieldMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> GroundFieldMID;
+
+    TWeakObjectPtr<UDecalComponent> WebGroundDecal;
+    TWeakObjectPtr<UMaterialInterface> AppliedDecalMaterial;
 
     UPROPERTY(ReplicatedUsing = OnRep_TrapState)
     EASBossSpiderWebTrapState TrapState = EASBossSpiderWebTrapState::Arming;

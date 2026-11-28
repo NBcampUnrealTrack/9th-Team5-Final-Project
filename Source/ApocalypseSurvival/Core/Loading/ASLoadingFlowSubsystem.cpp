@@ -9,6 +9,7 @@
 #include "Misc/PackageName.h"
 #include "ShaderPipelineCache.h"
 #include "Core/Loading/ASLoadingDefinition.h"
+#include "Core/Loading/ASLoadingLevel.h"
 #include "Core/Framework/ASGameInstance.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASPlayerState.h"
@@ -18,12 +19,6 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/LevelStreaming.h"
 #include "UObject/Package.h"
-
-namespace
-{
-	// Read-ahead may use at most this share of the preparation timeout; the rest loads during travel instead of failing.
-	constexpr double PreloadBudgetRatio = 0.6;
-}
 
 void UASLoadingFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -38,6 +33,7 @@ void UASLoadingFlowSubsystem::Deinitialize()
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	FWorldDelegates::OnGameInstanceWorldChanged.RemoveAll(this);
 	Tasks.Empty();
+	TaskOrder.Reset();
 	bActive = false;
 	bAwaitingMatchStart = false;
 	ReleaseDestinationPreload();
@@ -61,19 +57,26 @@ FString UASLoadingFlowSubsystem::NormalizeMapName(const FString& MapName)
 	return Package;
 }
 
-void UASLoadingFlowSubsystem::BeginLoading(FText Title, float TimeoutSeconds, bool bInWaitForPSO)
+void UASLoadingFlowSubsystem::BeginLoading(FText Title, float RetryIntervalSeconds, bool bInWaitForPSO)
 {
 	check(IsInGameThread());
 	if (!GetWorld() || !IsLoadingLevelMap(GetWorld()->GetOutermost()->GetName())) return;
 	if (bActive) return;
 	Tasks.Empty();
+	TaskOrder.Reset();
+	LoadingParty.Reset();
+	LocalStage = EASLoadingMemberStage::Entering;
+	LocalProgress = 0;
+	CompletedTasks = 0;
+	PeakPendingPSOs = 0;
 	Status = {};
 	Status.Phase = EASLoadingPhase::Preparing;
 	Status.Title = Title.IsEmpty() ? NSLOCTEXT("ASLoading", "Title", "Loading") : Title;
 	bActive = true;
 	bWaitForPSO = bInWaitForPSO;
-	Timeout = FMath::IsFinite(TimeoutSeconds) ? FMath::Max(1.f, TimeoutSeconds) : 120.f;
+	PreloadRetryInterval = FMath::IsFinite(RetryIntervalSeconds) ? FMath::Max(1.f, RetryIntervalSeconds) : 120.f;
 	StartedAt = FPlatformTime::Seconds();
+	NextPreloadRetryAt = StartedAt + PreloadRetryInterval;
 	ReadySince = 0;
 	Publish();
 }
@@ -128,6 +131,7 @@ bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& Destination
 	PendingDestination = Target;
 	PendingTravelId = FGuid::NewGuid();
 	ExpectedPlayers = 0;
+	ExpectedParty.Reset();
 	PendingBoardingParty.Reset();
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -136,6 +140,7 @@ bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& Destination
 		++ExpectedPlayers;
 		if (bBoarding)
 		{
+			ExpectedParty.Add({ Player->PlayerState->GetPlayerId(), Player->PlayerState->GetPlayerName() });
 			const AASPlayerState* PlayerState = Player->GetPlayerState<AASPlayerState>();
 			if (PlayerState && PlayerState->GetCharacterDefinition()) PendingBoardingParty.Add(PlayerState->GetCharacterDefinition());
 		}
@@ -152,6 +157,7 @@ bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& Destination
 		PendingDestination.Empty();
 		PendingTravelId.Invalidate();
 		ExpectedPlayers = 0;
+		ExpectedParty.Reset();
 		PendingBoardingParty.Reset();
 		return false;
 	}
@@ -159,7 +165,7 @@ bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& Destination
 	return true;
 }
 
-void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float TimeoutSeconds,
+void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& DestinationMap, FGuid TravelId, float RetryIntervalSeconds,
 	bool bHasBoardingScene)
 {
 	if (bPreparingInLoadingLevel && PreparationId == TravelId) return;
@@ -167,7 +173,7 @@ void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& Destin
 	// Feature preparation starts only after entering the actual loading world.
 	bActive = false;
 	bBoardingPresentationPending = bHasBoardingScene;
-	BeginLoading(NSLOCTEXT("ASLoading", "LevelTitle", "Preparing game"), TimeoutSeconds, true);
+	BeginLoading(NSLOCTEXT("ASLoading", "LevelTitle", "Preparing game"), RetryIntervalSeconds, true);
 	bPreparingInLoadingLevel = true;
 	bPreparationReported = false;
 	PreparationDestination = NormalizeMapName(DestinationMap);
@@ -203,7 +209,6 @@ void UASLoadingFlowSubsystem::BeginDestinationPreload()
 {
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
-	if (PreparationDestination.IsEmpty() || !FPackageName::DoesPackageExist(PreparationDestination)) return;
 	PreloadTask = BeginTask(NSLOCTEXT("ASLoading", "PreloadMap", "Loading map..."), this);
 	if (!PreloadTask.IsValid()) return;
 	MonsterPreloadTask = BeginTask(NSLOCTEXT("ASLoading", "PreloadMonsters", "Preparing monsters..."), this);
@@ -211,17 +216,27 @@ void UASLoadingFlowSubsystem::BeginDestinationPreload()
 	bMonsterDestination = Definition && PreparationDestination == Definition->DefaultGameMap.ToSoftObjectPath().GetLongPackageName();
 	PreloadedDestination = PreparationDestination;
 	PreloadStartedAt = FPlatformTime::Seconds();
-	PendingPreloads = 1;
 	// Loading world -> transition world -> destination: hold the references for at most these two switches.
 	PreloadWorldChangesLeft = 2;
-	const int32 Generation = ++PreloadGeneration;
 	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Reading ahead %s"), *PreloadedDestination);
-	LoadPackageAsync(PreloadedDestination,
-		FLoadPackageAsyncDelegate::CreateUObject(this, &ThisClass::HandleMapPackagePreloaded, Generation, true));
+	QueueMapPackage(PreloadedDestination, true);
 }
 
-void UASLoadingFlowSubsystem::HandleMapPackagePreloaded(const FName& PackageName, UPackage* Package,
-	EAsyncLoadingResult::Type Result, int32 Generation, bool bPersistentMap)
+void UASLoadingFlowSubsystem::QueueMapPackage(const FString& PackagePath, bool bPersistentMap)
+{
+	if (!FPackageName::DoesPackageExist(PackagePath))
+	{
+		FailedReadAheadPackages.Add(PackagePath, bPersistentMap);
+		UE_LOG(LogTemp, Warning, TEXT("[LoadingLevel] Map package unavailable: %s"), *PackagePath);
+		return;
+	}
+	++PendingPreloads;
+	LoadPackageAsync(PackagePath, FLoadPackageAsyncDelegate::CreateUObject(this, &ThisClass::HandleMapPackagePreloaded,
+		PreloadGeneration, bPersistentMap, PackagePath));
+}
+
+void UASLoadingFlowSubsystem::HandleMapPackagePreloaded(const FName&, UPackage* Package,
+	EAsyncLoadingResult::Type Result, int32 Generation, bool bPersistentMap, FString PackagePath)
 {
 	// A cancelled or superseded read-ahead must not touch the current one.
 	if (Generation != PreloadGeneration) return;
@@ -238,40 +253,41 @@ void UASLoadingFlowSubsystem::HandleMapPackagePreloaded(const FName& PackageName
 				CompleteTask(MonsterPreloadTask);
 				MonsterPreloadTask.Invalidate();
 			}
+			TSet<FString> Sublevels;
 			for (const ULevelStreaming* Streaming : LoadedWorld->GetStreamingLevels())
 			{
 				if (!Streaming || !Streaming->ShouldBeAlwaysLoaded()) continue;
 				const FString SubLevel = Streaming->GetWorldAssetPackageName();
-				if (SubLevel.IsEmpty() || !FPackageName::DoesPackageExist(SubLevel))
+				if (SubLevel.IsEmpty())
 				{
-					FailedReadAheadPackage = SubLevel.IsEmpty() ? PackageName.ToString() : SubLevel;
-					continue;
+					Fail(NSLOCTEXT("ASLoading", "InvalidSubLevel", "The destination has an invalid always-loaded sublevel."));
+					return;
 				}
-				++PendingPreloads;
-				LoadPackageAsync(SubLevel,
-					FLoadPackageAsyncDelegate::CreateUObject(this, &ThisClass::HandleMapPackagePreloaded, Generation, false));
+				Sublevels.Add(SubLevel);
 			}
+			ReadAheadSublevels = Sublevels.Num();
+			for (const FString& SubLevel : Sublevels) QueueMapPackage(SubLevel, false);
 		}
 	}
 	else
 	{
-		FailedReadAheadPackage = PackageName.ToString();
-		UE_LOG(LogTemp, Warning, TEXT("[LoadingLevel] Could not read ahead %s"), *PackageName.ToString());
+		FailedReadAheadPackages.Add(PackagePath, bPersistentMap);
+		UE_LOG(LogTemp, Warning, TEXT("[LoadingLevel] Could not read ahead %s"), *PackagePath);
 	}
-	if (PendingPreloads <= 0)
+	if (PendingPreloads == 0 && FailedReadAheadPackages.IsEmpty())
 	{
+		FinishDestinationPreload();
 		StartMonsterPreload();
-		FinishDestinationPreload(TEXT("done"));
 	}
 }
 
-void UASLoadingFlowSubsystem::FinishDestinationPreload(const TCHAR* Reason)
+void UASLoadingFlowSubsystem::FinishDestinationPreload()
 {
 	if (!PreloadTask.IsValid()) return;
 	const FGuid Task = PreloadTask;
 	PreloadTask.Invalidate();
-	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Read-ahead finished (%s): %d map packages in %.1fs"),
-		Reason, PreloadedMapObjects.Num(), FPlatformTime::Seconds() - PreloadStartedAt);
+	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Read-ahead finished (done): %d map packages in %.1fs"),
+		PreloadedMapObjects.Num(), FPlatformTime::Seconds() - PreloadStartedAt);
 	CompleteTask(Task);
 }
 
@@ -279,11 +295,39 @@ void UASLoadingFlowSubsystem::ReleaseDestinationPreload()
 {
 	++PreloadGeneration;
 	PendingPreloads = 0;
+	ReadAheadSublevels = INDEX_NONE;
+	PersistentMapProgress = 0.0f;
+	NextMapProgressPollAt = 0.0;
 	PreloadWorldChangesLeft = 0;
+	ReleaseReadAheadAt = 0;
 	PreloadTask.Invalidate();
 	PreloadedDestination.Empty();
 	PreloadedMapObjects.Reset();
-	FailedReadAheadPackage.Reset();
+	FailedReadAheadPackages.Reset();
+}
+
+void UASLoadingFlowSubsystem::RetryFailedPreloads(double Now)
+{
+	const bool bRetryMap = !FailedReadAheadPackages.IsEmpty();
+	if (Now < NextPreloadRetryAt || (!bRetryMap && !bMonsterPreloadFailed)) return;
+	NextPreloadRetryAt = Now + PreloadRetryInterval;
+
+	if (bRetryMap)
+	{
+		TMap<FString, bool> Packages = MoveTemp(FailedReadAheadPackages);
+		FailedReadAheadPackages.Reset();
+		for (const auto& Package : Packages)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Retrying map package %s"), *Package.Key);
+			QueueMapPackage(Package.Key, Package.Value);
+		}
+		return;
+	}
+
+	bMonsterPreloadFailed = false;
+	MonsterPreload.Reset();
+	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Retrying monster preload for %s"), *PreparationDestination);
+	StartMonsterPreload();
 }
 
 void UASLoadingFlowSubsystem::StartMonsterPreload()
@@ -295,12 +339,6 @@ void UASLoadingFlowSubsystem::StartMonsterPreload()
 		MonsterPreloadTask.Invalidate();
 		return;
 	}
-	if (!FailedReadAheadPackage.IsEmpty() || PreloadedMapObjects.IsEmpty())
-	{
-		HandleMonsterPreloadFinished(FailedReadAheadPackage.IsEmpty() ? PreloadedDestination : FailedReadAheadPackage, PreparationId);
-		return;
-	}
-
 	TArray<UWorld*> Worlds;
 	Worlds.Reserve(PreloadedMapObjects.Num());
 	for (const TStrongObjectPtr<UWorld>& World : PreloadedMapObjects) Worlds.Add(World.Get());
@@ -315,14 +353,14 @@ void UASLoadingFlowSubsystem::StartMonsterPreload()
 void UASLoadingFlowSubsystem::HandleMonsterPreloadFinished(const FString& FailedAsset, FGuid TravelId)
 {
 	if (TravelId != PreparationId || !MonsterPreloadTask.IsValid()) return;
-	const FGuid Task = MonsterPreloadTask;
-	MonsterPreloadTask.Invalidate();
 	if (!FailedAsset.IsEmpty())
 	{
-		UE_LOG(LogTemp, Error, TEXT("[MonsterPreload] %s: failed to resolve %s"), *PreparationDestination, *FailedAsset);
-		FailTask(Task, NSLOCTEXT("ASLoading", "MonsterAssetLoadFailed", "Could not prepare a required monster asset."));
+		bMonsterPreloadFailed = true;
+		UE_LOG(LogTemp, Warning, TEXT("[MonsterPreload] %s: queued retry after failing to resolve %s"), *PreparationDestination, *FailedAsset);
 		return;
 	}
+	const FGuid Task = MonsterPreloadTask;
+	MonsterPreloadTask.Invalidate();
 	UE_LOG(LogTemp, Log, TEXT("[MonsterPreload] Ready for %s (%d asset paths, %d Mass configs, %d materials, %d Niagara systems)"),
 		*MonsterPreloadDestination, MonsterPreload->GetAssetCount(), MonsterPreload->GetMassConfigs().Num(),
 		MonsterPreload->GetMaterialCount(), MonsterPreload->GetNiagaraSystemCount());
@@ -336,6 +374,7 @@ void UASLoadingFlowSubsystem::ReleaseMonsterPreload()
 	PreparedMonsterWorld.Reset();
 	MonsterPreloadWorldChangesLeft = 0;
 	bMonsterDestination = false;
+	bMonsterPreloadFailed = false;
 	MonsterPreload.Reset();
 }
 
@@ -344,6 +383,11 @@ const TArray<const UMassEntityConfigAsset*>* UASLoadingFlowSubsystem::GetPrepare
 	return MonsterPreload && MonsterPreload->IsReady()
 		&& NormalizeMapName(World.GetOutermost()->GetName()) == MonsterPreloadDestination
 		? &MonsterPreload->GetMassConfigs() : nullptr;
+}
+
+bool UASLoadingFlowSubsystem::IsAwaitingDestination(const UWorld& World) const
+{
+	return bAwaitingMatchStart && NormalizeMapName(World.GetOutermost()->GetName()) == AwaitDestination;
 }
 
 void UASLoadingFlowSubsystem::ReportLoadingLevelFailure(const FText& Error)
@@ -379,14 +423,18 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 	}
 	if (!OldWorld || !IsLoadingLevelMap(OldWorld->GetOutermost()->GetName())) return;
 	const bool bCompleted = bPreparingInLoadingLevel && bPreparationReported && Tasks.IsEmpty();
+	if (bCompleted && !PreloadedDestination.IsEmpty())
+		ReleaseReadAheadAt = FPlatformTime::Seconds() + PreloadRetryInterval + 30.0;
 	bActive = false;
 	bPreparingInLoadingLevel = false;
 	bPreparationReported = false;
 	Tasks.Empty();
+	TaskOrder.Reset();
 	Status.bInLoadingLevel = false;
 	PendingDestination.Empty();
 	PendingTravelId.Invalidate();
 	ExpectedPlayers = 0;
+	ExpectedParty.Reset();
 	PendingBoardingParty.Reset();
 	bBoardingPresentationPending = false;
 	if (bCompleted && !IsRunningDedicatedServer())
@@ -397,8 +445,10 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 		AwaitDestination = PreparationDestination;
 		AwaitStartedAt = FPlatformTime::Seconds();
 		MatchStartSeenAt = 0;
-		Status.Phase = EASLoadingPhase::WaitingForPlayers;
-		Status.Message = NSLOCTEXT("ASLoading", "WaitingPlayers", "Waiting for all players...");
+		Status.Phase = EASLoadingPhase::Traveling;
+		Status.Message = FText::GetEmpty();
+		for (FASLoadingMember& Member : LoadingParty)
+			Member.SetTravelStage(EASLoadingMemberStage::Traveling, FASLoadingMember::TravelingProgress);
 		Publish();
 		UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Left loading world; screen stays until the match starts in %s"), *AwaitDestination);
 		return;
@@ -419,23 +469,14 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
 {
 	const UWorld* World = GetWorld();
-	const bool bPersonalLobby = AASPrivateLobbyGameMode::IsPrivateLobby(World);
+	const bool bInDestination = World && !World->IsInSeamlessTravel() && IsAwaitingDestination(*World);
+	const bool bPersonalLobby = bInDestination && AASPrivateLobbyGameMode::IsPrivateLobby(World);
 	const auto* Definition = GetLoadingDefinition() ? GetLoadingDefinition() : GetDefault<UASLoadingDefinition>();
-	if (Now - AwaitStartedAt > Timeout)
-	{
-		if (bPersonalLobby)
-		{
-			bAwaitingMatchStart = false;
-			Fail(NSLOCTEXT("ASLoading", "LobbyAppearanceTimeout", "캐릭터 준비 시간이 초과되었습니다. 메인메뉴로 돌아가 다시 시도해 주세요."));
-			return;
-		}
-		EndAwaitMatchStart(TEXT("timed out waiting for the match to start"));
-		return;
-	}
 	// The transition world carries the loading level's game state; only the destination's state counts.
-	if (!World || World->IsInSeamlessTravel() || NormalizeMapName(World->GetOutermost()->GetName()) != AwaitDestination) return;
+	if (!bInDestination) return;
 	if (bPersonalLobby)
 	{
+		Status.Phase = EASLoadingPhase::Preparing;
 		Status.Title = NSLOCTEXT("ASLoading", "PersonalLobby", "로비 준비 중");
 		Status.Message = NSLOCTEXT("ASLoading", "LobbyAppearance", "캐릭터를 준비하고 있습니다.");
 		Status.PendingPSOs = FShaderPipelineCache::NumPrecompilesRemaining();
@@ -450,11 +491,37 @@ void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
 		return;
 	}
 	const AGameStateBase* GameState = World->GetGameState();
-	if (!GameState || !GameState->HasMatchStarted()) return;
+	if (GameState && !LoadingParty.IsEmpty())
+	{
+		for (const APlayerState* PlayerState : GameState->PlayerArray)
+		{
+			const auto* Player = Cast<AASPlayerState>(PlayerState);
+			if (!Player || Player->GetArrivedLoadingTravelId() != PreparationId) continue;
+			if (FASLoadingMember* Member = LoadingParty.FindByPredicate([Player](const FASLoadingMember& Entry)
+				{ return Entry.PlayerId == Player->GetPlayerId(); }))
+			{
+				Member->SetTravelStage(EASLoadingMemberStage::Arrived, FASLoadingMember::ArrivedProgress);
+			}
+		}
+	}
+	if (!GameState || !GameState->HasMatchStarted())
+	{
+		Status.Phase = EASLoadingPhase::WaitingForPlayers;
+		Status.Message = NSLOCTEXT("ASLoading", "WaitForMatch", "Waiting for the match to start.");
+		Publish();
+		return;
+	}
 	if (MatchStartSeenAt == 0) MatchStartSeenAt = Now;
 	const APlayerController* LocalPlayer = GetGameInstance()->GetFirstLocalPlayerController();
 	if ((LocalPlayer && LocalPlayer->GetPawn()) || Now - MatchStartSeenAt >= FMath::Max(0.f, Definition->MatchPawnWaitSeconds))
 		EndAwaitMatchStart(TEXT("match started"));
+	else
+	{
+		Status.Phase = EASLoadingPhase::Preparing;
+		Status.Title = NSLOCTEXT("ASLoading", "WaitForPawn", "플레이어 캐릭터 준비 중");
+		Status.Message = FText::GetEmpty();
+		Publish();
+	}
 }
 
 void UASLoadingFlowSubsystem::EndAwaitMatchStart(const TCHAR* Reason)
@@ -477,6 +544,7 @@ FGuid UASLoadingFlowSubsystem::BeginTask(FText Label, UObject* Owner)
 		|| !IsLoadingLevelMap(GetWorld()->GetOutermost()->GetName())) return {};
 	const FGuid Id = FGuid::NewGuid();
 	Tasks.Add(Id, { Label, Owner ? Owner : this });
+	TaskOrder.Add(Id);
 	ReadySince = 0;
 	bPreparationReported = false;
 	return Id;
@@ -485,7 +553,11 @@ FGuid UASLoadingFlowSubsystem::BeginTask(FText Label, UObject* Owner)
 void UASLoadingFlowSubsystem::CompleteTask(FGuid TaskId)
 {
 	check(IsInGameThread());
-	Tasks.Remove(TaskId);
+	if (Tasks.Remove(TaskId) > 0)
+	{
+		TaskOrder.Remove(TaskId);
+		++CompletedTasks;
+	}
 }
 
 void UASLoadingFlowSubsystem::FailTask(FGuid TaskId, FText Error)
@@ -501,6 +573,7 @@ void UASLoadingFlowSubsystem::Fail(const FText& Error)
 	Status.Phase = EASLoadingPhase::Failed;
 	Status.Message = Error;
 	Tasks.Empty();
+	TaskOrder.Reset();
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
 	GrenadePreload.Reset();
@@ -516,6 +589,7 @@ void UASLoadingFlowSubsystem::CancelLoading()
 	bAwaitingMatchStart = false;
 	AwaitDestination.Empty();
 	Tasks.Empty();
+	TaskOrder.Reset();
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
 	GrenadePreload.Reset();
@@ -527,6 +601,8 @@ void UASLoadingFlowSubsystem::CancelLoading()
 	PendingDestination.Empty();
 	PendingTravelId.Invalidate();
 	ExpectedPlayers = 0;
+	ExpectedParty.Reset();
+	LoadingParty.Reset();
 	PendingBoardingParty.Reset();
 	bBoardingPresentationPending = false;
 	Status.bInLoadingLevel = false;
@@ -550,15 +626,89 @@ void UASLoadingFlowSubsystem::ReturnToMainMenu()
 void UASLoadingFlowSubsystem::Publish()
 {
 	Status.PendingTasks = Tasks.Num();
-	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->UpdateLoadingStatus(Status, bBoardingPresentationPending);
+	if (const auto* State = Status.bInLoadingLevel && GetWorld() ? GetWorld()->GetGameState<AASLoadingLevelGameState>() : nullptr;
+		State && State->TravelId == PreparationId)
+	{
+		LoadingParty = State->LoadingParty;
+		if (Status.Phase == EASLoadingPhase::Traveling)
+		{
+			for (FASLoadingMember& Member : LoadingParty)
+				Member.SetTravelStage(EASLoadingMemberStage::Traveling, FASLoadingMember::TravelingProgress);
+		}
+	}
+	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->UpdateLoadingStatus(
+		Status, LocalStage, bBoardingPresentationPending, LoadingParty);
 	OnStatusChanged.Broadcast(Status);
+}
+
+void UASLoadingFlowSubsystem::UpdatePreparationStatus()
+{
+	Status.Phase = EASLoadingPhase::Preparing;
+	if (bPreparationReported)
+	{
+		LocalStage = EASLoadingMemberStage::Ready;
+		Status.Phase = EASLoadingPhase::WaitingForPlayers;
+		Status.Message = NSLOCTEXT("ASLoading", "WaitingPlayers", "Waiting for all players...");
+	}
+	else if (PreloadTask.IsValid())
+	{
+		LocalStage = EASLoadingMemberStage::ReadingMap;
+		Status.Message = NSLOCTEXT("ASLoading", "PreloadMap", "Loading map...");
+	}
+	else if (!TaskOrder.IsEmpty())
+	{
+		LocalStage = EASLoadingMemberStage::PreparingAssets;
+		Status.Message = Tasks.FindChecked(TaskOrder[0]).Label;
+	}
+	else if (Status.PendingPSOs > 0)
+	{
+		LocalStage = EASLoadingMemberStage::PreparingRendering;
+		Status.Message = NSLOCTEXT("ASLoading", "Rendering", "Preparing rendering...");
+	}
+	else
+	{
+		LocalStage = EASLoadingMemberStage::Finishing;
+		Status.Message = FText::GetEmpty();
+	}
+}
+
+void UASLoadingFlowSubsystem::UpdateLocalProgress(double Now)
+{
+	// Count completed preparation tasks and submitted PSOs. Map I/O also reports partial progress.
+	// Reserve the final portion for readiness and the server-confirmed destination arrival.
+	float MapFraction = 0.0f;
+	if (PreloadTask.IsValid())
+	{
+		if (ReadAheadSublevels == INDEX_NONE)
+		{
+			if (Now >= NextMapProgressPollAt)
+			{
+				const float PackagePercent = GetAsyncLoadPercentage(FName(*PreloadedDestination));
+				PersistentMapProgress = FMath::Max(PersistentMapProgress, FMath::Clamp(PackagePercent / 100.0f, 0.0f, 1.0f));
+				NextMapProgressPollAt = Now + 0.25;
+			}
+			MapFraction = 0.5f * PersistentMapProgress;
+		}
+		else if (ReadAheadSublevels > 0)
+		{
+			MapFraction = 0.5f + 0.5f * (ReadAheadSublevels - PendingPreloads - FailedReadAheadPackages.Num()) / ReadAheadSublevels;
+		}
+	}
+	PeakPendingPSOs = FMath::Max(PeakPendingPSOs, Status.PendingPSOs);
+	const float RenderingFraction = PeakPendingPSOs > 0
+		? 1.0f - static_cast<float>(Status.PendingPSOs) / PeakPendingPSOs
+		: (Tasks.IsEmpty() ? 1.0f : 0.0f);
+	const int32 TotalUnits = CompletedTasks + Tasks.Num() + 1;
+	const int32 Maximum = FASLoadingMember::ReadyProgress - 1;
+	const int32 Percent = FMath::RoundToInt(Maximum * (CompletedTasks + MapFraction + RenderingFraction) / TotalUnits);
+	LocalProgress = static_cast<uint8>(FMath::Clamp(Percent, static_cast<int32>(LocalProgress), Maximum));
 }
 
 bool UASLoadingFlowSubsystem::Tick(float DeltaSeconds)
 {
 	const double Now = FPlatformTime::Seconds();
 	// Last resort: never keep read-ahead worlds referenced if the travel that should consume them never happens.
-	if (!PreloadedDestination.IsEmpty() && !bActive && Now - PreloadStartedAt > Timeout + 30.0) ReleaseDestinationPreload();
+	if (ReleaseReadAheadAt > 0 && Now >= ReleaseReadAheadAt) ReleaseDestinationPreload();
 	if (bAwaitingMatchStart)
 	{
 		TickAwaitMatchStart(Now);
@@ -567,14 +717,14 @@ bool UASLoadingFlowSubsystem::Tick(float DeltaSeconds)
 	if (!bActive) return true;
 	const UWorld* LoadingWorld = GetWorld();
 	if (!LoadingWorld || !IsLoadingLevelMap(LoadingWorld->GetOutermost()->GetName())) return true;
-	if (Now - StartedAt > Timeout)
+	if (bPreparationReported && LoadingWorld->IsInSeamlessTravel())
 	{
-		Fail(NSLOCTEXT("ASLoading", "Timeout", "Loading timed out. Return to the menu and try again."));
+		Status.Phase = EASLoadingPhase::Traveling;
+		Status.Message = FText::GetEmpty();
+		Publish();
 		return true;
 	}
-	// A slow disk must not turn the read-ahead into a timeout failure; whatever is left loads during travel.
-	if (PreloadTask.IsValid() && Now - PreloadStartedAt > Timeout * PreloadBudgetRatio)
-		FinishDestinationPreload(TEXT("time budget reached"));
+	RetryFailedPreloads(Now);
 	if (const TSharedPtr<FASMonsterPreloadRequest> Request = MonsterPreload)
 	{
 		Request->TickPresentation(*LoadingWorld);
@@ -589,28 +739,16 @@ bool UASLoadingFlowSubsystem::Tick(float DeltaSeconds)
 		}
 	}
 	Status.PendingPSOs = bWaitForPSO && !IsRunningDedicatedServer() ? FShaderPipelineCache::NumPrecompilesRemaining() : 0;
-	Status.Phase = EASLoadingPhase::Preparing;
-	Status.Message = !Tasks.IsEmpty() ? Tasks.CreateConstIterator().Value().Label
-		: NSLOCTEXT("ASLoading", "Rendering", "Preparing rendering...");
 	const bool bReady = Tasks.IsEmpty() && Status.PendingPSOs == 0;
-	if (!bReady) { ReadySince = 0; bPreparationReported = false; }
+	if (!bReady) ReadySince = 0;
 	else if (ReadySince == 0) ReadySince = Now;
 	// Keep the overlay through a short quiet interval for component registration and PSO submission.
 	const auto* Definition = GetLoadingDefinition() ? GetLoadingDefinition() : GetDefault<UASLoadingDefinition>();
-	if (bReady && Now - ReadySince >= FMath::Max(0.f, Definition->ReadyQuietSeconds))
-	{
-		if (bPreparingInLoadingLevel)
-		{
-			bPreparationReported = Now - StartedAt >= FMath::Max(0.f, Definition->MinimumPreparationSeconds);
-			if (bPreparationReported)
-			{
-				Status.Phase = EASLoadingPhase::WaitingForPlayers;
-				Status.Message = NSLOCTEXT("ASLoading", "WaitingPlayers", "Waiting for all players...");
-			}
-			Publish();
-			return true;
-		}
-	}
-	else Publish();
+	bPreparationReported = bReady
+		&& Now - ReadySince >= FMath::Max(0.f, Definition->ReadyQuietSeconds)
+		&& Now - StartedAt >= FMath::Max(0.f, Definition->MinimumPreparationSeconds);
+	UpdatePreparationStatus();
+	if (!LoadingParty.IsEmpty()) UpdateLocalProgress(Now);
+	Publish();
 	return true;
 }

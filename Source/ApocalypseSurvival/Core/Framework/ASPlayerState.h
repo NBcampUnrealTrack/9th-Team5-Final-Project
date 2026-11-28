@@ -49,6 +49,8 @@ public:
 	virtual void CopyProperties(APlayerState* PlayerState) override;
 	bool IsTeamBeingRevived() const { return bTeamBeingRevived; }
 	void SetTeamBeingRevived(bool bNewBeingRevived);
+	FGuid GetArrivedLoadingTravelId() const { return ArrivedLoadingTravelId; }
+	void MarkLoadingTravelArrived(FGuid TravelId);
 
 	// 서버 전용. 이 플레이어의 캐릭터 선택을 받았는가 (선택 없음을 받은 것도 포함)
 	bool HasReceivedCharacterSelection() const { return bCharacterSelectionReceived; }
@@ -118,6 +120,8 @@ private:
 	// PlayerState remains relevant even when a distant teammate's Pawn does not.
 	UPROPERTY(Replicated)
 	bool bTeamBeingRevived = false;
+	UPROPERTY(Replicated)
+	FGuid ArrivedLoadingTravelId;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASQuestComponent> QuestComponent;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|Dialogue", meta = (AllowPrivateAccess = "true"))
