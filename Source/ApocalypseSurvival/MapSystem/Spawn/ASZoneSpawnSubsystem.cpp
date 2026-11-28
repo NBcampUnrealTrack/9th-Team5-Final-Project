@@ -321,13 +321,18 @@ void UASZoneSpawnSubsystem::SpawnWaveTick()
 	if (MapWorld)
 	{
 		const TArray<FVector> Players = GetLivingPlayerLocations();
+		// 밤 시작 뒤 죽거나 나간 인원은 모든 지점을 덮는다고 봐서, 사망만으로 흩어짐 증가가 생기지 않게 한다.
+		const int32 AbsentPlayers = FMath::Max(0, WavePlayerCount - Players.Num());
 		for (AASMapZone* Zone : MapWorld->GetZones())
 		{
 			const TArray<FTransform> Points = Zone->GetSpawnTransforms();
-			for (int32 PointIndex : ASSpawnRules::CollectNightCandidatePoints(Points, Players,
-				SpawnDefinition->NightCircleRadius, [this](const FVector& Location) { return IsSeen(Location); }))
+			TArray<int32> Coverage;
+			const TArray<int32> PointIndices = ASSpawnRules::CollectNightCandidatePoints(Points, Players,
+				SpawnDefinition->NightCircleRadius, [this](const FVector& Location) { return IsSeen(Location); }, &Coverage);
+			for (int32 Index = 0; Index < PointIndices.Num(); ++Index)
 			{
-				Candidates.Add({ Zone, PointIndex, Points[PointIndex] });
+				const int32 PointIndex = PointIndices[Index];
+				Candidates.Add({ Zone, PointIndex, Points[PointIndex], Coverage[Index] + AbsentPlayers });
 			}
 		}
 	}
@@ -422,7 +427,7 @@ void UASZoneSpawnSubsystem::FinishWaveTick(int32 FailedUnits, bool bRetryTick)
 
 TArray<int32> UASZoneSpawnSubsystem::ComputeWaveQuotas(const TArray<FCandidate>& Candidates, TArray<FCandidate>& QuotaCandidates)
 {
-	// 총량은 후보 변경과 무관하게 보존하고, 지점별 몫은 배치 순서에만 쓴다.
+	// 전체 후보 수로 몫을 나누고, 겹침으로 줄어든 몫은 다른 지점에 나누지 않는다.
 	TArray<double> Accumulators;
 	for (const FCandidate& Candidate : Candidates)
 	{
@@ -433,7 +438,7 @@ TArray<int32> UASZoneSpawnSubsystem::ComputeWaveQuotas(const TArray<FCandidate>&
 		}
 		double& Accumulator = WavePointAccumulators.FindOrAdd(Candidate.Zone).FindOrAdd(Candidate.PointIndex);
 		const double Quota = ASSpawnRules::GetNightPointQuota(WaveUnits.Num(), SpawnDefinition->GetNightPlayerMultiplier(WavePlayerCount), Candidates.Num(),
-			WaveReleaseCount, MapDefinition->GetNightSpawnMultiplier(Danger)) * WavePendingRounds;
+			WaveReleaseCount, MapDefinition->GetNightSpawnMultiplier(Danger), SpawnDefinition->GetNightOverlapWeight(Candidate.Coverage)) * WavePendingRounds;
 		Accumulator += Quota;
 		WaveQuotaRemaining += Quota;
 		QuotaCandidates.Add(Candidate);

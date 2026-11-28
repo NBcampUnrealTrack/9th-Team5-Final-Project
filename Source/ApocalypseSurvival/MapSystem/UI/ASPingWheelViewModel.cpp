@@ -8,10 +8,29 @@ void UASPingWheelViewModel::ShowAt(FVector2D InPressScreenPosition, EASPingType 
 	}
 	UE_MVVM_SET_PROPERTY_VALUE(PressScreenPosition, InPressScreenPosition);
 	UE_MVVM_SET_PROPERTY_VALUE(SelectedType, InSelectedType);
-	UE_MVVM_SET_PROPERTY_VALUE(bWheelVisible, true);
+	if (UE_MVVM_SET_PROPERTY_VALUE(bWheelVisible, true))
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetJammedLabelVisibility);
+	}
 }
 
 void UASPingWheelViewModel::Hide()
 {
-	UE_MVVM_SET_PROPERTY_VALUE(bWheelVisible, false);
+	if (UE_MVVM_SET_PROPERTY_VALUE(bWheelVisible, false))
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetJammedLabelVisibility);
+	}
+}
+
+void UASPingWheelViewModel::SetJammed(bool bInJammed)
+{
+	if (UE_MVVM_SET_PROPERTY_VALUE(bJammed, bInJammed))
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetJammedLabelVisibility);
+	}
+}
+
+ESlateVisibility UASPingWheelViewModel::GetJammedLabelVisibility() const
+{
+	return bJammed && bWheelVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
 }

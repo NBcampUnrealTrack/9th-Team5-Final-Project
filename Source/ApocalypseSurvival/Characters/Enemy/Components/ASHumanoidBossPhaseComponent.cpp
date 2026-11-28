@@ -50,9 +50,31 @@ UASHumanoidBossPhaseComponent::UASHumanoidBossPhaseComponent()
 
 EASHumanoidBossStage UASHumanoidBossPhaseComponent::DesiredStage(float HealthPercent)
 {
+	return DesiredStage(HealthPercent, 0.5f);
+}
+
+EASHumanoidBossStage UASHumanoidBossPhaseComponent::DesiredStage(float HealthPercent, float TwoHandHealthThreshold)
+{
 	if (HealthPercent <= 0.0f) return EASHumanoidBossStage::Dead;
-	if (HealthPercent <= 0.5f) return EASHumanoidBossStage::TwoHand;
+	if (HealthPercent <= TwoHandHealthThreshold) return EASHumanoidBossStage::TwoHand;
 	return HealthPercent <= 0.7f ? EASHumanoidBossStage::OneHandEnraged : EASHumanoidBossStage::OneHand;
+}
+
+float UASHumanoidBossPhaseComponent::ClampDamageForPhaseGate(float Damage, float Health, float MaxHealth, float TwoHandThreshold, float ChipDamage, EASHumanoidBossStage Stage)
+{
+	if (Damage <= 0.0f) return Damage;
+	const float Chip = FMath::Max(0.0f, ChipDamage);
+	if (Stage == EASHumanoidBossStage::Transition) return FMath::Min(Damage, Chip);
+	if (Stage != EASHumanoidBossStage::OneHand && Stage != EASHumanoidBossStage::OneHandEnraged) return Damage;
+	// 전환 지점까지 남은 체력만큼은 그대로 들어가고, 이미 지점에 닿았다면(전환이 아직 시작되기 전 포함) 최소 피해만 들어간다.
+	const float Room = Health - MaxHealth * TwoHandThreshold;
+	return Room > 0.0f ? FMath::Min(Damage, Room) : FMath::Min(Damage, Chip);
+}
+
+float UASHumanoidBossPhaseComponent::ClampIncomingDamage(float Damage, float Health, float MaxHealth) const
+{
+	if (!bProtectUntilPhaseChange || MaxHealth <= 0.0f) return Damage;
+	return ClampDamageForPhaseGate(Damage, Health, MaxHealth, TwoHandHealthThreshold, TransitionChipDamage, State.Stage);
 }
 
 float UASHumanoidBossPhaseComponent::ServerTime() const
@@ -66,6 +88,7 @@ void UASHumanoidBossPhaseComponent::GetLifetimeReplicatedProps(TArray<FLifetimeP
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UASHumanoidBossPhaseComponent, State);
 	DOREPLIFETIME(UASHumanoidBossPhaseComponent, bGuarding);
+	DOREPLIFETIME(UASHumanoidBossPhaseComponent, GuardBreakHealthFill);
 }
 
 void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -106,7 +129,7 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 		if (!TransitionMontage || ServerTime() - State.StartServerTime >= TransitionMontage->GetPlayLength() - State.StartOffset) SetStage(EASHumanoidBossStage::TwoHand);
 		return;
 	}
-	const auto Desired = DesiredStage(Monster->GetCombatComponent()->GetHealthPercent());
+	const auto Desired = DesiredStage(Monster->GetCombatComponent()->GetHealthPercent(), TwoHandHealthThreshold);
 	if (State.Stage == EASHumanoidBossStage::TwoHand) return;
 	if (Desired == EASHumanoidBossStage::TwoHand)
 	{
@@ -226,7 +249,7 @@ bool UASHumanoidBossPhaseComponent::AllowsPattern(const FASMonsterPatternEntry& 
 {
 	if (bRecoveryTurning || State.Stage == EASHumanoidBossStage::Transition || State.Stage == EASHumanoidBossStage::Dead) return false;
 	const auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
-	if (!IsTwoHanded() && Monster && Monster->GetCombatComponent()->GetHealthPercent() <= 0.5f) return false;
+	if (!IsTwoHanded() && Monster && Monster->GetCombatComponent()->GetHealthPercent() <= TwoHandHealthThreshold) return false;
 	if (const auto* Leap = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>())
 		return !IsTwoHanded() && Leap->RequiredPhase == 1;
 	if (const auto* Charge = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>())
@@ -285,7 +308,19 @@ void UASHumanoidBossPhaseComponent::OnPlayerDamageContact(AActor* Instigator, AA
 void UASHumanoidBossPhaseComponent::SetGuarding(bool bValue)
 {
 	if (!GetOwner()->HasAuthority()) return;
-	bGuarding = bValue; GetOwner()->ForceNetUpdate();
+	bGuarding = bValue;
+	GuardBreakHealthFill = 0.0f;
+	GetOwner()->ForceNetUpdate();
+}
+
+void UASHumanoidBossPhaseComponent::SetGuarding(bool bValue, float InGuardBreakHealthFill)
+{
+	if (!GetOwner()->HasAuthority()) return;
+	bGuarding = bValue;
+	GuardBreakHealthFill = bValue && FMath::IsFinite(InGuardBreakHealthFill)
+		? FMath::Max(InGuardBreakHealthFill, 0.0f)
+		: 0.0f;
+	GetOwner()->ForceNetUpdate();
 }
 
 void UASHumanoidBossPhaseComponent::StopForAttackWindup()

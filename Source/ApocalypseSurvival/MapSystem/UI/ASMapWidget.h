@@ -11,9 +11,11 @@ class AASMapZone;
 class APlayerController;
 class UASMapDefinition;
 class UASMapStateComponent;
+class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
 class UASVisionWorldSubsystem;
 class UTexture2D;
+struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class EASMapWidgetMode : uint8
@@ -61,8 +63,9 @@ struct APOCALYPSESURVIVAL_API FASMapMarkerStyle
 
 /**
  * 최소 구성의 네이티브 맵. 공유 MapState에서 구역 위험도 색상과 위험도 배지가 붙은 라벨을 그린다.
- * 다음 낮 상승 예고 구역은 깜빡인다. 또한 로컬 안개 텍스처, 플레이어 방향 화살표 (로컬은 시야 방향, 아군은 링,
- * 사망 시 회색 사각형), 현재 보이는 적과 목표물 (시야 대상), 보이는 Mass 적과 루팅 상자, 캠프 재등장 링을 그린다.
+ * 다음 낮 상승 예고 구역은 깜빡인다. 플레이어는 링이 있는 원형 초상화(없으면 검은 원)로 표시한다.
+ * 로컬 시야 방향, 사망 마커, 로컬 안개 텍스처, 현재 보이는 적과 목표물 (시야 대상),
+ * 보이는 Mass 적과 루팅 상자, 캠프 재등장 링도 그린다.
  * 이 클래스로 Widget Blueprint를 만들고 크기를 지정한다. 자식 위젯은 필요하지 않다.
  * 미니맵은 마우스 휠로 확대·축소한다.
  */
@@ -88,6 +91,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Map|Test")
 	int32 GetDrawnPingCountForTest() const { return DrawnPingCount; }
+
+	/** 마지막 그리기에서 찍은 통로 점 수. */
+	UFUNCTION(BlueprintPure, Category = "Map|Test")
+	int32 GetDrawnPassageDotCountForTest() const { return DrawnPassageDotCount; }
 
 	/** 월드 위치를 현재 확장 맵의 위젯 로컬 좌표로 변환한다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
@@ -177,6 +184,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ZoneBorderOpacity = 0.9f;
 
+	/** 구역 통로(맵 정의 ZonePassages) 자리에 찍는 둥근 점의 지름. 구역 경계선 굵기에 곱하며 0이면 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float PassageDotScale = 1.0f;
+
+	/** 통로 점 중심 사이 간격(점 지름의 배수, 화면 기준). 2이면 점 사이 빈칸이 점 지름과 같다. 통로 길이를 이 값에 가장 가깝게 나눠 고르게 놓는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "1.0"))
+	float PassageDotSpacing = 2.2f;
+
 	/** 다음 낮에 위험도가 오를 구역의 경계선 색. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor PendingRiseColor = FLinearColor(1.0f, 0.8f, 0.1f, 1.0f);
@@ -210,6 +225,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor AllyColor = FLinearColor(0.2f, 0.8f, 1.0f, 1.0f);
 
+	/** 플레이어 초상화 지름(픽셀). 로컬과 아군이 같다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "4.0"))
+	float PortraitSize = 33.0f;
+
+	/** 0이면 링을 그리지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float PortraitRingThickness = 2.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor LocalFacingConeColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.18f);
 
@@ -220,7 +243,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
 	float LocalFacingConeLength = 40.0f;
 
-	/** 0이면 아군 링을 그리지 않는다. */
+	/** 전파 방해 중인 아군의 잔상 링 두께. 0이면 기본 두께를 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
 	float AllyRingThickness = 1.5f;
 
@@ -289,8 +312,37 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FSlateFontInfo LabelFont;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamOverlayColor = FLinearColor(0.02f, 0.025f, 0.03f, 0.45f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamNoiseColor = FLinearColor(0.8f, 0.8f, 0.8f, 0.35f);
+
+	/** 100x100 픽셀당 그리는 잡음 개수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0"))
+	float JamNoiseDensity = 6.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
+	float JamNoiseFrameSeconds = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FText JamLabelText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamLabelColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0"))
+	float JamLabelTopPadding = 4.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", Units = "Hz"))
+	float JammedAllyBlinkHz = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float JammedAllyMinAlpha = 0.15f;
+
 protected:
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -360,6 +412,9 @@ private:
 	mutable FVector2D PaintedLocalSize = FVector2D::ZeroVector;
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
+	mutable int32 DrawnPassageDotCount = 0;
+	mutable bool bPaintedLocalJammed = false;
+	mutable bool bPaintedJammedAllies = false;
 	bool bDraggingCamera = false;
 
 	bool MoveCameraToExpandedLocal(FVector2D Local);
@@ -372,6 +427,8 @@ private:
 		TArray<FVector2D> WorldBorderSegments;
 		/** 이어지는 경계 구간을 묶은 선. 닫힌 선은 시작점을 잇도록 둘째 점을 끝에 한 번 더 담는다. */
 		TArray<TArray<FVector2D>> WorldBorderChains;
+		/** 통로 원 안에 든 경계선 조각(월드 XY). 그릴 때 화면 간격으로 점을 놓는다. */
+		TArray<TArray<FVector2D>> WorldPassageChains;
 		int32 DangerLevel = INDEX_NONE;
 		bool bRisePending = false;
 		bool bUseLabelPlate = false;
@@ -394,13 +451,15 @@ private:
 	struct FPaintContext;
 	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
-		const FLinearColor& Color, int32 Layer, float AngleRadians = 0.0f) const;
+		const FLinearColor& Color, int32 Layer) const;
 	void DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawCameraView(const FPaintContext& Context, const APlayerController& Controller, int32 Layer) const;
-	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
+	/** 아래에서부터 상호작용 대상, 일반 적, 목표물, 정예 적 순으로 그린다. */
+	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem,
+		int32 Layer, bool bLocalJammed) const;
 	/** 보스는 팀 시야와 상관없이 다른 적 마커 위에 그린다. */
 	void DrawBossMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, EASMapIconType Type,
@@ -408,11 +467,14 @@ private:
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
+	void DrawJammingOverlay(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, const UWorld& World,
+		int32 Layer, double MinimapHeaderHeight) const;
 	void DrawPings(const FPaintContext& Context, int32 Layer) const;
-	/** Layer부터 사망 마커, 시야 표시, 아군 마커, 로컬 마커를 그린다. */
-	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
-	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓴다. */
-	void DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const;
+	/** Layer부터 사망 마커, 시야 표시, 아군 마커를 그린다. 로컬 마커는 LocalPlayerBaseLayer 기준으로 그린다. */
+	void DrawPlayers(const FPaintContext& Context, const UWorld& World, const UASMapViewModelSubsystem* ViewModelSubsystem,
+		int32 Layer, int32 LocalPlayerBaseLayer) const;
+	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓰고 높이를 반환한다. */
+	double DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const;
 	/** 예고 구역 깜빡임 값(0~1). 밤 마지막 구간이 아니면 0.5로 고정한다. */
 	float GetPendingPulse(bool bCanDrawCustomVerts) const;
 
@@ -422,4 +484,8 @@ private:
 	FSlateBrush CircleBrush;
 	FSlateBrush MapTextureBrush;
 	FSlateBrush FogBrush;
+
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UTexture2D>, FSlateBrush> PlayerPortraitBrushes;
+	TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> PlayerPortraitLoadHandles;
 };

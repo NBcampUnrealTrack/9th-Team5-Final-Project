@@ -15,6 +15,7 @@ class UASCharacterDefinition;
 class UASCharacterRoster;
 class UNiagaraSystem;
 class USoundBase;
+class UUserWidget;
 struct FOnAttributeChangeData;
 class UInputAction;
 class UInputMappingContext;
@@ -381,6 +382,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitReact", meta = (ClampMin = "0.0", Units = "s"))
 	float HitReactCooldown = 0.15f;
 	
+	/** 맞은 본인 화면 가장자리에 띄우는 붉은 효과 위젯. 비워 두면 효과 없음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TSubclassOf<UUserWidget> HitVignetteWidgetClass;
+
+	/** 붉은 효과가 완전히 사라질 때까지 걸리는 시간 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.05", Units = "s"))
+	float HitVignetteDuration = 0.4f;
+	
 	// 레벨업 순간 호출 (서버, 클라 모두). 화면 문구 같은 보이는 것은 BP에서 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Progression")
 	void OnLevelUp(int32 NewLevel);
@@ -420,6 +429,16 @@ private:
 
 	FDelegateHandle HitReactHealthHandle;
 	double LastHitReactTime = -1.0;
+	
+	/** 본인 화면에 피격 가장자리 효과를 켠다 (로컬 플레이어 전용) */
+	void PlayLocalHitVignette();
+	/** 피격 가장자리 효과를 서서히 투명하게 만든다 */
+	void TickHitVignetteFade();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> HitVignetteWidget;
+	FTimerHandle HitVignetteTimerHandle;
+	double HitVignetteStartTime = 0.0;
 
 	/** 사망 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. */
 	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);

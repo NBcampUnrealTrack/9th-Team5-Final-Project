@@ -310,8 +310,8 @@ bool AASLoadingBoardingScene::UpdateBoarding(double Elapsed)
 		const FTransform MeshOffset = Defaults->GetMesh()->GetRelativeTransform();
 		const float HalfHeight = Defaults->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 		const double WalkStart = FirstStep + Index * StepDelay;
-		const double Duration = bGroupBoarding ? GroupApproachDuration : WalkDuration;
-		const double Progress = FMath::Clamp((BoardingTime - WalkStart) / Duration, 0.0, 1.0);
+		const double MoveDuration = bGroupBoarding ? GroupApproachDuration : WalkDuration;
+		const double Progress = FMath::Clamp((BoardingTime - WalkStart) / MoveDuration, 0.0, 1.0);
 		FVector Position, Direction;
 		if (bGroupBoarding)
 		{

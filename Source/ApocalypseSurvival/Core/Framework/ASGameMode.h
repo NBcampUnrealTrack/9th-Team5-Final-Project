@@ -237,6 +237,8 @@ protected:
 	TObjectPtr<UDataTable> LootDaySpawnScheduleDataTable;
 	
 	// 단계 진행
+	/** Ready가 끝난 뒤 첫 단계. 보통 1일차 낮이고, 보스 테스트 맵은 설정한 보스 날짜의 밤이다. */
+	void BeginFirstPhase();
 	void StartDay(int32 Day);
 	void StartNight();
 	void TrySpawnNightBoss();

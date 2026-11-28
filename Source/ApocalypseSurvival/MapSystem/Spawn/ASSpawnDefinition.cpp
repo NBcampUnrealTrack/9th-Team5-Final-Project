@@ -25,6 +25,19 @@ float UASSpawnDefinition::GetNightPlayerMultiplier(int32 PlayerCount) const
 	return NightPlayerCountMultipliers.Last() * PlayerCount / NightPlayerCountMultipliers.Num();
 }
 
+float UASSpawnDefinition::GetNightOverlapWeight(int32 Coverage) const
+{
+	if (Coverage <= 0)
+	{
+		return 0.0f;
+	}
+	if (NightOverlapWeights.IsEmpty())
+	{
+		return 1.0f;
+	}
+	return Coverage <= NightOverlapWeights.Num() ? NightOverlapWeights[Coverage - 1] : NightOverlapWeights.Last();
+}
+
 bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 {
 	const int32 InitialErrorCount = OutErrors.Num();
@@ -42,6 +55,10 @@ bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 	for (int32 Index = 0; Index < NightPlayerCountMultipliers.Num(); ++Index)
 	{
 		CheckNonNegative(NightPlayerCountMultipliers[Index], FString::Printf(TEXT("%s: NightPlayerCountMultipliers[%d]"), *AssetName, Index));
+	}
+	for (int32 Index = 0; Index < NightOverlapWeights.Num(); ++Index)
+	{
+		CheckNonNegative(NightOverlapWeights[Index], FString::Printf(TEXT("%s: NightOverlapWeights[%d]"), *AssetName, Index));
 	}
 
 	const bool bValidTable = NightWaveTable && NightWaveTable->GetRowStruct() == FASZoneNightWaveRow::StaticStruct();

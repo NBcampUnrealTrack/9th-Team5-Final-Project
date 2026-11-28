@@ -33,6 +33,7 @@ class UMaterialInterface;
 class UDecalComponent;
 struct FInputActionValue;
 struct FASPrimaryAttackRequest;
+namespace ASClickMove { struct FGoal; }
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLocalPawnChangedSignature, APawn*, NewPawn);
 DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberBatchSignature, const TArray<FASDamageNumberEntry>&);
@@ -89,7 +90,20 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	bool GetCursorWorldLocation(FVector& OutLocation) const;
-	
+
+	/**
+	 * 커서 대신 광선 하나(Origin 에서 Direction 쪽)가 닿는 땅을 GetCursorWorldLocation 과 같은 규칙으로 찾는다.
+	 * 커서가 없는 자리(자동 검사 등)에서 같은 판정을 쓰기 위한 것이다. 닿은 곳이 없으면 false.
+	 * bPassMarkedGround: 바닥 표시가 된 면에서 멈추지 않고 가장 안쪽에 닿은 곳을 돌려준다(예전 판정).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	bool GetGroundLocationOnRay(const FVector& Origin, const FVector& Direction, FVector& OutLocation,
+		bool bPassMarkedGround = false) const;
+
+	/** 자동 검사용: 광선 하나를 우클릭 이동으로 처리했을 때의 클릭 지점과 실제로 걸어갈 곳. 우클릭 이동과 같은 판정을 쓴다. */
+	UFUNCTION(BlueprintCallable, Category = "Input|Debug")
+	bool DebugResolveMoveOnRay(const FVector& Origin, const FVector& Direction, FVector& OutClick, FVector& OutGoal) const;
+
 	/** 커서가 바닥을 맞히지 못했을 때(맵 밖 등) 캐릭터 높이의 수평면에 커서를 투영한 위치 */
 	bool GetCursorPlaneLocation(FVector& OutLocation) const;
 
@@ -254,7 +268,12 @@ private:
 	void OnMoveCompleted();
 	void OnStop();
 	void MoveTowardCursor(bool bInitialClick);
-	bool ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit, TOptional<double> GroundMoveFloorMaxZ = {}) const;
+	bool ForEachCursorHit(TFunctionRef<bool(const FHitResult&)> Visit, TOptional<double> GroundMoveFloorMaxZ = {},
+		bool bPassMarkedGround = false) const;
+	bool ForEachRayHit(const FVector& Origin, const FVector& Direction, TFunctionRef<bool(const FHitResult&)> Visit,
+		TOptional<double> GroundMoveFloorMaxZ = {}, bool bPassMarkedGround = false) const;
+	bool ResolveMoveGoal(const ACharacter& MovingCharacter, const FVector& Click, TFunctionRef<bool(FVector&)> GetInnermost,
+		ASClickMove::FGoal& OutGoal) const;
 	void OnCameraLockToggled();
 	void OnCameraCenterStarted();
 	void OnCameraCenterCompleted();
@@ -390,7 +409,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0.0", Units = "s"))
 	float HeldMoveInterval = 0.1f;
 
-	/** 클릭한 위치에 로컬로만 생성하는 표시 이펙트. */
+	/** 이동 클릭 표시의 원형 Niagara 이펙트. 비우면 기본 지면 링을 사용한다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UNiagaraSystem> MoveCursorFX;
 

@@ -50,8 +50,8 @@ public:
 	/** 월드에 남아 있는 모든 상자의 위치. UI가 주기적으로 읽는다. */
 	const TArray<FASLootChestMarkerState>& GetLootChestMarkers() const { return LootChestMarkers; }
 
-	/** 경고 또는 진행 중이면 true. 남은 시간은 해당 구간의 종료까지다. */
-	bool GetSandstormState(FName ZoneId, double ServerTime, bool& bWarning, bool& bActive, double& SecondsLeft) const;
+	/** 구역에서 경고 또는 진행 중인 이벤트를 일정 순서로 반환한다. */
+	void GetZoneEventStates(FName ZoneId, double ServerTime, TArray<FASZoneEventStatus>& Out) const;
 
 	/** 모든 플레이어에게 공유하는 핑 목록. UI는 핑 서브시스템에서 만료를 걸러 읽는다. */
 	const TArray<FASPingState>& GetPings() const { return Pings; }
@@ -68,8 +68,8 @@ public:
 	/** 상자 상태를 교체한다. 서버 전용(구역 상자 스폰이 기록). */
 	void ServerWriteLootChestMarkers(const TArray<FASLootChestMarkerState>& NewLootChestMarkers);
 
-	/** 모래폭풍 일정을 교체한다. 서버 전용(구역 효과 컴포넌트가 기록). */
-	void ServerWriteSandstorms(const TArray<FASZoneSandstormState>& NewSandstorms);
+	/** 구역 이벤트 일정을 교체한다. 서버 전용(구역 효과 컴포넌트가 기록). */
+	void ServerWriteZoneEvents(const TArray<FASZoneEventState>& NewZoneEvents);
 
 	/** 핑 목록을 교체한다. 서버 전용. */
 	void ServerWritePings(const TArray<FASPingState>& NewPings);
@@ -104,7 +104,7 @@ private:
 	TArray<FASLootChestMarkerState> LootChestMarkers;
 
 	UPROPERTY(Replicated)
-	TArray<FASZoneSandstormState> Sandstorms;
+	TArray<FASZoneEventState> ZoneEvents;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Pings)
 	TArray<FASPingState> Pings;

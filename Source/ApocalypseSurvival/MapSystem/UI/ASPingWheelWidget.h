@@ -7,6 +7,7 @@
 class UASPingWheelOptionWidget;
 class UASPingWheelViewModel;
 class UImage;
+class UTextBlock;
 
 /** Alt 드래그 시작점을 중심으로 네 방향의 핑 종류를 표시한다. */
 UCLASS()
@@ -52,12 +53,19 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> CancelMark;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> JammedLabel;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ping")
 	float HighlightOpacity = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ping", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float JammedOptionOpacity = 0.35f;
 
 private:
 	void RenderVisibility();
 	void RenderSelection();
+	void RenderJammedLabel();
 	void UpdateWheelPosition(const FGeometry& Geometry);
 
 	UPROPERTY(Transient)

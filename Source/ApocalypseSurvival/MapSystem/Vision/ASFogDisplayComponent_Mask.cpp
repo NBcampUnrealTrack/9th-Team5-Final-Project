@@ -3,6 +3,7 @@
 // UASFogDisplayComponent 구현: 시야 소스 래스터, 알파 계산과 흐림, Mass 거리 버퍼, 격자·타일 보조 함수.
 
 #include "Engine/World.h"
+#include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASFogMask.h"
@@ -19,8 +20,9 @@ FIntRect UASFogDisplayComponent::RasterizeTeamSources(const UASVisionWorldSubsys
 	{
 		for (const UASVisionSourceComponent* Source : Subsystem.GetVisionSources())
 		{
+			// 전파 방해 중인 팀원은 위치가 드러나지 않게 시야를 공유하지 않는다.
 			if (Source == Context.LocalSource || Source->GetTeamId() != Context.LocalTeam
-				|| !Source->IsProvidingVision())
+				|| !Source->IsProvidingVision() || ASMapAbilityUtils::HasJammedTag(Source->GetOwner()))
 			{
 				continue;
 			}

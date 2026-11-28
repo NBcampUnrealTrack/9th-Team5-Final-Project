@@ -44,6 +44,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "NavigationSystem.h"
+#include "Blueprint/UserWidget.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "EngineUtils.h"
@@ -224,7 +225,7 @@ void AASPlayerCharacter::PossessedBy(AController* NewController)
 		// 리스폰이면 PlayerState에 기록된 무기를 새 캐릭터에 다시 장착한다.
 		if (UASItemInstance* EquippedItem = ASPlayerState->GetEquippedItemRecord())
 		{
-			EquipmentComponent->EquipItem(EquippedItem);
+			EquipmentComponent->EquipItem(EquippedItem, true);
 		}
 	}
 }
@@ -275,6 +276,13 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
+	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	// 사망·리스폰으로 캐릭터가 사라지면 화면에 남은 효과도 같이 치운다.
+	if (HitVignetteWidget)
+	{
+		HitVignetteWidget->RemoveFromParent();
+		HitVignetteWidget = nullptr;
+	}
 	
 	// 외형이 아직 로드 중이면 취소한다. 이미 적용됐으면 메시는 컴포넌트가 붙잡고 있어서 핸들만 놓아도 된다.
 	if (VisualMeshLoadHandle.IsValid())
@@ -693,6 +701,53 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	}
 	
 	OnHitReact(Damage);
+	// 붉은 가장자리 효과는 맞은 본인 화면에만 띄운다.
+	if (IsLocallyControlled())
+	{
+		PlayLocalHitVignette();
+	}
+}
+
+void AASPlayerCharacter::PlayLocalHitVignette()
+{
+	APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	if (!HitVignetteWidgetClass || !PlayerController || !PlayerController->IsLocalController())
+	{
+		return;
+	}
+
+	// 처음 맞을 때 한 번 만들어 두고 이후에는 투명도만 바꾼다. HUD보다 아래에 그린다.
+	if (!HitVignetteWidget)
+	{
+		HitVignetteWidget = CreateWidget<UUserWidget>(PlayerController, HitVignetteWidgetClass);
+		if (!HitVignetteWidget)
+		{
+			return;
+		}
+		HitVignetteWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+		HitVignetteWidget->AddToViewport(-1);
+	}
+
+	HitVignetteStartTime = GetWorld()->GetTimeSeconds();
+	HitVignetteWidget->SetRenderOpacity(1.0f);
+	GetWorldTimerManager().SetTimer(HitVignetteTimerHandle, this, &AASPlayerCharacter::TickHitVignetteFade, 0.016f, true);
+}
+
+void AASPlayerCharacter::TickHitVignetteFade()
+{
+	if (!HitVignetteWidget)
+	{
+		GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+		return;
+	}
+
+	const float Alpha = static_cast<float>(GetWorld()->GetTimeSeconds() - HitVignetteStartTime)
+		/ FMath::Max(0.05f, HitVignetteDuration);
+	HitVignetteWidget->SetRenderOpacity(FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f));
+	if (Alpha >= 1.0f)
+	{
+		GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	}
 }
 
 bool AASPlayerCharacter::TryConsumeHitReactCooldown(float HitStrength)
@@ -1327,6 +1382,12 @@ void AASPlayerCharacter::EnterDowned()
 	FGameplayTagContainer SurvivingTags;
 	SurvivingTags.AddTag(ASGameplayTags::Ability_Behavior_SurvivesDeath);
 	ASC->CancelAbilities(nullptr, &SurvivingTags);
+	
+	// 교체 중이었으면 즉시 끝내 다운 자세가 보이게 한다
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->CancelWeaponSwap();
+	}
 
 	// 모든 머신에 복제되는 태그. 이 줄에서 서버의 HandleDownedTagChanged 가 바로 불린다.
 	ASC->AddLooseGameplayTag(ASGameplayTags::State_Downed, 1, EGameplayTagReplicationState::TagAndCountToAll);
@@ -2034,6 +2095,12 @@ void AASPlayerCharacter::StartDeath()
 	if (!HasAuthority() || !IsValid(ASC) || IsDead())
 	{
 		return;
+	}
+	
+	// 교체 중이었으면 즉시 끝내 사망 애니메이션이 보이게 한다
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->CancelWeaponSwap();
 	}
 
 	// 모든 머신에 복제되는 태그다. Minimal 방식은 Mixed 모드에서 본인 클라이언트가 받지 못해 쓰지 않는다.

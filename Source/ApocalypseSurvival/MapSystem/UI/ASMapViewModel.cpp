@@ -1,5 +1,7 @@
 #include "MapSystem/UI/ASMapViewModel.h"
 
+#include "Algo/Compare.h"
+
 const FName UASMapViewModel::GlobalName(TEXT("Map"));
 
 void UASMapViewModel::SetExpandedMapOpen(bool bOpen)
@@ -39,6 +41,11 @@ void UASMapViewModel::SetToggleMapKeyText(const FText& InText)
 	}
 }
 
+void UASMapViewModel::SetLocalJammed(bool bJammed)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(bLocalJammed, bJammed);
+}
+
 void UASMapViewModel::SetNightWave(bool bActive, int32 Spawned, int32 Killed)
 {
 	const bool bSpawnedChanged = UE_MVVM_SET_PROPERTY_VALUE(NightWaveSpawned, Spawned);
@@ -69,4 +76,42 @@ void UASMapViewModel::SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int
 	UE_MVVM_SET_PROPERTY_VALUE(DiscoveredCampCount, DiscoveredCamps);
 	UE_MVVM_SET_PROPERTY_VALUE(RespawningCampCount, RespawningCamps);
 	UE_MVVM_SET_PROPERTY_VALUE(KnownChestCount, KnownChests);
+}
+
+void UASMapViewModel::SetZoneEvents(const FText& InTitle, TArray<FASZoneEventPanelEntry> InEvents)
+{
+	const bool bVisibilityChanged = ZoneEventTitle.IsEmpty() != InTitle.IsEmpty();
+	const bool bTitleChanged = !ZoneEventTitle.EqualTo(InTitle);
+	const bool bEventsChanged = !Algo::Compare(ZoneEvents, InEvents,
+		[](const FASZoneEventPanelEntry& A, const FASZoneEventPanelEntry& B)
+		{
+			return A.State == B.State && A.Name.EqualTo(B.Name) && A.Status.EqualTo(B.Status);
+		});
+
+	if (bTitleChanged)
+	{
+		ZoneEventTitle = InTitle;
+	}
+	if (bEventsChanged)
+	{
+		ZoneEvents = MoveTemp(InEvents);
+	}
+
+	if (bTitleChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ZoneEventTitle);
+	}
+	if (bEventsChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ZoneEvents);
+	}
+	if (bVisibilityChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetZoneEventSectionVisibility);
+	}
+}
+
+ESlateVisibility UASMapViewModel::GetZoneEventSectionVisibility() const
+{
+	return ZoneEventTitle.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible;
 }

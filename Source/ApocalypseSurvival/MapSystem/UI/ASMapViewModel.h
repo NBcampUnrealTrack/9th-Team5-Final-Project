@@ -5,6 +5,32 @@
 #include "MVVMViewModelBase.h"
 #include "ASMapViewModel.generated.h"
 
+UENUM(BlueprintType)
+enum class EASZoneEventPanelState : uint8
+{
+	Idle,
+	Warning,
+	Active
+};
+
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneEventPanelEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FText Name;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FText Description;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FText Status;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	EASZoneEventPanelState State = EASZoneEventPanelState::Idle;
+};
+
 /**
  * 전역 뷰모델 컬렉션에 "Map"으로 등록되는 로컬 맵 UI 상태.
  * 확장 맵의 Visibility를 GetExpandedMapVisibility에 바인딩한다.
@@ -36,6 +62,9 @@ public:
 	const FText& GetToggleMapKeyText() const { return ToggleMapKeyText; }
 	void SetToggleMapKeyText(const FText& InText);
 
+	bool IsLocalJammed() const { return bLocalJammed; }
+	void SetLocalJammed(bool bJammed);
+
 	bool IsNightWaveActive() const { return bNightWaveActive; }
 	int32 GetNightWaveSpawned() const { return NightWaveSpawned; }
 	int32 GetNightWaveKilled() const { return NightWaveKilled; }
@@ -53,7 +82,20 @@ public:
 	int32 GetKnownChestCount() const { return KnownChestCount; }
 	void SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int32 RespawningCamps, int32 KnownChests);
 
+	const FText& GetZoneEventTitle() const { return ZoneEventTitle; }
+	const TArray<FASZoneEventPanelEntry>& GetZoneEvents() const { return ZoneEvents; }
+	void SetZoneEvents(const FText& InTitle, TArray<FASZoneEventPanelEntry> InEvents);
+
+	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
+	ESlateVisibility GetZoneEventSectionVisibility() const;
+
 private:
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	FText ZoneEventTitle;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	TArray<FASZoneEventPanelEntry> ZoneEvents;
+
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "IsExpandedMapOpen", Setter = "SetExpandedMapOpen", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	bool bExpandedMapOpen = false;
 
@@ -62,6 +104,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	FText ToggleMapKeyText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsLocalJammed", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	bool bLocalJammed = false;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsNightWaveActive", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	bool bNightWaveActive = false;

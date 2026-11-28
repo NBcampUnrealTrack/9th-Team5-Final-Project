@@ -17,6 +17,7 @@
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Settings/ASTestMapSettings.h"
 #include "Items/Loot/ASLootDaySpawnSubsystem.h"
 #include "Items/Loot/ASLootChest.h"
 #include "Items/Inventory/ASInventoryComponent.h"
@@ -237,9 +238,29 @@ void AASGameMode::HandleMatchHasStarted()
 	GS->SetPhase(EGamePhase::Ready, ReadyDuration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] Ready (%.0f초)"), ReadyDuration);
 	
-	// Ready가 끝나면 1일차 시작
-	FTimerDelegate StartDelegate = FTimerDelegate::CreateUObject(this, &AASGameMode::StartDay, 1);
+	// Ready가 끝나면 1일차 시작 (보스 테스트 맵은 설정한 보스 날짜의 밤으로 바로 시작)
+	FTimerDelegate StartDelegate = FTimerDelegate::CreateUObject(this, &AASGameMode::BeginFirstPhase);
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, StartDelegate, ReadyDuration, false);
+}
+
+void AASGameMode::BeginFirstPhase()
+{
+	int32 BossDay = 0;
+	const UWorld* World = GetWorld();
+	const FName MapName(*UWorld::RemovePIEPrefix(World ? World->GetMapName() : FString()));
+	const UASTestMapSettings* TestMaps = GetDefault<UASTestMapSettings>();
+	if (!TestMaps->FindBossNightStartDay(MapName, BossDay) || !IsBossDay(BossDay) || !GetASGameState())
+	{
+		StartDay(1);
+		return;
+	}
+
+	// 낮 스폰 없이 보스 밤만 쓰되, 스폰·등장 연출·체력바는 일반 밤 보스 경로(TrySpawnNightBoss)를 그대로 쓴다.
+	UE_LOG(LogTemp, Log, TEXT("[GameMode] 테스트 맵 %s: %d일차 밤(보스)으로 시작"), *MapName.ToString(), BossDay);
+	if (TestMaps->bPauseDayNightTimerOnBossNightMaps) bDebugDayNightTimerPaused = true;
+	if (auto* Rewards = GetASGameState()->FindComponentByClass<UASRunRewardComponent>()) Rewards->StartRun();
+	StartDay(BossDay);
+	StartNight();
 }
 
 void AASGameMode::StartDay(int32 Day)

@@ -46,6 +46,9 @@ public:
 	bool IsWaveSpawnFinished() const {return SpawnedWaveMonsterCount >= TotalWaveMonsterCount;}
 
 private:
+	/** 밤 보스 스폰 실패 로그를 몇 번 남겼는지 센다(재시도마다 로그가 쌓이지 않게). */
+	int32 BossSpawnFailureCount = 0;
+
 	void SpawnDayUnits(int32 Day, UDataTable* DaySpawnDataTable, UDataTable* MonsterSpawnGroupDataTable);
 	int32 SpawnDayGroup(const FASDayMonsterGroupSelectionEntry& GroupSelection, UDataTable* MonsterSpawnGroupDataTable,
 		const AASMonsterSpawnPoint& SpawnPoint);
@@ -75,6 +78,10 @@ private:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Spawn|Boss", meta = (ClampMin = "0.0", Units = "cm"))
 	float BossSpawnMaxDistance = 2000.0f;
+
+	/** 보스 캡슐이 NavMesh 바닥에서 이 높이 이상 벗어난 곳(소품·바위 위)에 걸리면 그 후보 위치를 쓰지 않는다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Spawn|Boss", meta = (ClampMin = "0.0", Units = "cm"))
+	float BossSpawnGroundHeightTolerance = 30.0f;
 
 	/** 플레이어와 충분히 떨어진 곳에 만들 밤 웨이브 후보 위치 설정. */
 	UPROPERTY(Config, EditAnywhere, Category = "Spawn|Wave", meta = (ClampMin = "0.0", Units = "cm"))
