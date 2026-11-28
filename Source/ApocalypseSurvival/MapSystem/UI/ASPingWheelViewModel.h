@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Components/SlateWrapperTypes.h"
 #include "MVVMViewModelBase.h"
 #include "MapSystem/Ping/ASPingTypes.h"
 #include "ASPingWheelViewModel.generated.h"
@@ -21,9 +22,18 @@ public:
 	void ShowAt(FVector2D InPressScreenPosition, EASPingType InSelectedType);
 	void Hide();
 
+	bool IsJammed() const { return bJammed; }
+	void SetJammed(bool bInJammed);
+
+	UFUNCTION(BlueprintPure, FieldNotify, Category = "Ping")
+	ESlateVisibility GetJammedLabelVisibility() const;
+
 private:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsWheelVisible", Category = "Ping", meta = (AllowPrivateAccess = "true"))
 	bool bWheelVisible = false;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsJammed", Category = "Ping", meta = (AllowPrivateAccess = "true"))
+	bool bJammed = false;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "Ping", meta = (AllowPrivateAccess = "true"))
 	EASPingType SelectedType = EASPingType::Default;

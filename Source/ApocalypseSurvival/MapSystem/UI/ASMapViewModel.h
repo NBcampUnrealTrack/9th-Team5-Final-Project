@@ -36,6 +36,9 @@ public:
 	const FText& GetToggleMapKeyText() const { return ToggleMapKeyText; }
 	void SetToggleMapKeyText(const FText& InText);
 
+	bool IsLocalJammed() const { return bLocalJammed; }
+	void SetLocalJammed(bool bJammed);
+
 	bool IsNightWaveActive() const { return bNightWaveActive; }
 	int32 GetNightWaveSpawned() const { return NightWaveSpawned; }
 	int32 GetNightWaveKilled() const { return NightWaveKilled; }
@@ -62,6 +65,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	FText ToggleMapKeyText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsLocalJammed", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	bool bLocalJammed = false;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsNightWaveActive", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	bool bNightWaveActive = false;

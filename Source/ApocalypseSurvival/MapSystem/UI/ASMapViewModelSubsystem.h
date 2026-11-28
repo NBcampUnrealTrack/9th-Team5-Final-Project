@@ -5,7 +5,9 @@
 #include "ASMapViewModelSubsystem.generated.h"
 
 class AASFogOfWarManager;
+class APawn;
 class UASMapViewModel;
+class UASRadiationGaugeViewModel;
 class UASZoneHudViewModel;
 class UInputAction;
 
@@ -13,7 +15,7 @@ class UInputAction;
  * 이 월드의 로컬 플레이어용 맵 뷰모델을 소유하고 최신 상태로 유지한다.
  *
  * 월드 플레이가 시작되면 MVVM 전역 뷰모델 컬렉션에
- * 추가된다 ("ZoneHud", "Map"). 위젯은 Creation Type = Global Viewmodel
+ * 추가된다 ("ZoneHud", "RadiationGauge", "Map"). 위젯은 Creation Type = Global Viewmodel
  * Collection으로 선택한다. 컬렉션은 게임 인스턴스마다 하나이므로
  * 게임 인스턴스당 로컬 플레이어 한 명을 전제로 한다 (분할 화면 없음).
  */
@@ -47,6 +49,14 @@ public:
 	/** 요청할 때만 수집하며, 0.1초 동안 모든 맵 위젯이 같은 결과를 읽는다. */
 	const FMarkerData& GetMarkerData();
 
+	struct FJammedAllyGhost
+	{
+		FVector Location = FVector::ZeroVector;
+		double LastRefreshTime = -1.0;
+	};
+
+	const TMap<TWeakObjectPtr<const APawn>, FJammedAllyGhost>& GetJammedAllyGhosts() const { return JammedAllyGhosts; }
+
 	static UASMapViewModelSubsystem* Get(const UObject* WorldContextObject);
 
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
@@ -59,6 +69,9 @@ public:
 	UASZoneHudViewModel* GetZoneHudViewModel() const { return ZoneHudViewModel; }
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
+	UASRadiationGaugeViewModel* GetRadiationGaugeViewModel() const { return RadiationGaugeViewModel; }
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	UASMapViewModel* GetMapViewModel() const { return MapViewModel; }
 
 protected:
@@ -66,6 +79,8 @@ protected:
 
 private:
 	void RefreshZoneHud();
+	void RefreshRadiationGauge(const APawn* Pawn);
+	void RefreshJammedAllyGhosts(const APawn* LocalPawn);
 	FText ResolveToggleMapKeyText();
 	void UnregisterViewModels();
 	/** 로컬 팀 시야에 들어온 캠프와 상자를 발견 목록에 넣는다(Tick, 0.1초 간격). */
@@ -76,6 +91,7 @@ private:
 
 	FMarkerData MarkerData;
 	double LastMarkerRefreshTime = -1.0;
+	TMap<TWeakObjectPtr<const APawn>, FJammedAllyGhost> JammedAllyGhosts;
 
 	/** 이 클라이언트가 발견한 (구역, CampId). 새 매치(MatchId 변경)에서 비운다. */
 	TSet<TPair<FName, int32>> DiscoveredCamps;
@@ -90,6 +106,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASZoneHudViewModel> ZoneHudViewModel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASRadiationGaugeViewModel> RadiationGaugeViewModel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASMapViewModel> MapViewModel;

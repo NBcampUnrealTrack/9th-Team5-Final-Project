@@ -2,6 +2,7 @@
 
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
+#include "Components/TextBlock.h"
 #include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/UI/ASPingWheelOptionWidget.h"
 #include "MapSystem/UI/ASPingWheelViewModel.h"
@@ -26,11 +27,16 @@ void UASPingWheelWidget::SetViewModel(UASPingWheelViewModel* InViewModel)
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderVisibility(); }));
 		ViewModel->AddFieldValueChangedDelegate(FFields::SelectedType, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderSelection(); }));
+		ViewModel->AddFieldValueChangedDelegate(FFields::bJammed, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderSelection(); }));
+		ViewModel->AddFieldValueChangedDelegate(FFields::GetJammedLabelVisibility, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderJammedLabel(); }));
 		ViewModel->AddFieldValueChangedDelegate(FFields::PressScreenPosition, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { UpdateWheelPosition(GetTickSpaceGeometry()); }));
 	}
 	RenderSelection();
 	RenderVisibility();
+	RenderJammedLabel();
 }
 
 void UASPingWheelWidget::NativeConstruct()
@@ -40,6 +46,7 @@ void UASPingWheelWidget::NativeConstruct()
 	// 옵션의 PreConstruct에서 적용한 미선택 스타일 위에 현재 선택을 반영한다.
 	RenderSelection();
 	RenderVisibility();
+	RenderJammedLabel();
 }
 
 void UASPingWheelWidget::NativeDestruct()
@@ -74,19 +81,27 @@ void UASPingWheelWidget::RenderSelection()
 	}
 
 	const EASPingType SelectedType = ViewModel ? ViewModel->GetSelectedType() : EASPingType::Default;
-	DangerOption->SetSelected(SelectedType == EASPingType::Danger);
-	OnMyWayOption->SetSelected(SelectedType == EASPingType::OnMyWay);
-	HelpOption->SetSelected(SelectedType == EASPingType::Help);
-	EnemyOption->SetSelected(SelectedType == EASPingType::Enemy);
+	const bool bJammed = ViewModel && ViewModel->IsJammed();
+	const float OptionOpacity = bJammed ? JammedOptionOpacity : 1.0f;
+	const auto RenderOption = [SelectedType, bJammed, OptionOpacity](UASPingWheelOptionWidget* Option, EASPingType Type)
+	{
+		Option->SetSelected(!bJammed && SelectedType == Type);
+		Option->SetRenderOpacity(OptionOpacity);
+	};
 
-	const auto RenderHighlight = [this, SelectedType](UImage* Highlight, EASPingType Type)
+	RenderOption(DangerOption, EASPingType::Danger);
+	RenderOption(OnMyWayOption, EASPingType::OnMyWay);
+	RenderOption(HelpOption, EASPingType::Help);
+	RenderOption(EnemyOption, EASPingType::Enemy);
+
+	const auto RenderHighlight = [this, SelectedType, bJammed](UImage* Highlight, EASPingType Type)
 	{
 		if (!Highlight)
 		{
 			return;
 		}
 
-		const bool bSelected = SelectedType == Type;
+		const bool bSelected = !bJammed && SelectedType == Type;
 		if (bSelected)
 		{
 			FLinearColor TypeColor = UASPingSubsystem::GetTypeColor(Type);
@@ -105,6 +120,14 @@ void UASPingWheelWidget::RenderSelection()
 	{
 		CancelMark->SetVisibility(SelectedType == EASPingType::Default
 			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UASPingWheelWidget::RenderJammedLabel()
+{
+	if (JammedLabel)
+	{
+		JammedLabel->SetVisibility(ViewModel ? ViewModel->GetJammedLabelVisibility() : ESlateVisibility::Collapsed);
 	}
 }
 

@@ -6,9 +6,16 @@
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
 #include "MapSystem/Zone/ASMapTypes.h"
+#include "NativeGameplayTags.h"
 #include "ASZoneEffectDefinition.generated.h"
 
 class UGameplayEffect;
+
+namespace ASZoneEffectTags
+{
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(RadiationGainTag);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(RadiationDamageTag);
+}
 
 /** 구역 효과를 적용할 대상. */
 UENUM(BlueprintType)
@@ -28,11 +35,11 @@ enum class EASZoneEffectPhase : uint8
 	Night
 };
 
-/** 서버와 HUD가 구역 효과를 판정할 때 사용하는 게임 단계와 모래폭풍 상태. */
+/** 서버와 HUD가 구역 효과를 판정할 때 사용하는 게임 단계와 진행 중인 구역 이벤트. */
 struct FASZoneEffectContext
 {
 	EGamePhase Phase = EGamePhase::Ready;
-	bool bSandstorm = false;
+	TArray<FName, TInlineAllocator<2>> ActiveEvents;
 };
 
 static_assert(ASMap::MaxDangerLevel == 5 && ASMap::MinDangerLevel == 1,
@@ -58,8 +65,9 @@ struct APOCALYPSESURVIVAL_API FASZoneEffectRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Effect")
 	EASZoneEffectPhase Phase = EASZoneEffectPhase::Any;
 
+	/** 지정한 이벤트가 현재 구역에서 진행 중일 때만 적용한다. None이면 이벤트 조건이 없다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Effect")
-	bool bOnlyDuringSandstorm = false;
+	FName RequiredEvent;
 
 	/** SetByCaller 태그. 그룹의 유일한 행이면 비워서 수치 없이 GE만 적용할 수 있다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Effect", meta = (Categories = "Data"))
@@ -88,31 +96,64 @@ struct APOCALYPSESURVIVAL_API FASZoneEffectRow : public FTableRowBase
 	/** 범위를 벗어나거나 유한하지 않은 값이면 false를 반환한다. */
 	bool GetValueForLevel(int32 DangerLevel, float& OutValue) const;
 
-	bool MatchesPhaseAndSandstorm(const FASZoneEffectContext& Context) const;
+	bool MatchesConditions(const FASZoneEffectContext& Context) const;
 };
 
 using FASZoneEffectGroup = TArray<const FASZoneEffectRow*>;
 
-/** 서버가 지정된 구역마다 모래폭풍을 예약하는 간격과 지속 시간. */
+/** 구역 이벤트의 예약 시간과 안개 설정. */
 USTRUCT(BlueprintType)
-struct APOCALYPSESURVIVAL_API FASZoneSandstormSettings
+struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sandstorm")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event")
+	FName EventId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event")
 	TArray<FName> ZoneIds;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sandstorm", meta = (Units = "s"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))
 	float MinIntervalSeconds = 90.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sandstorm", meta = (Units = "s"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))
 	float MaxIntervalSeconds = 150.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sandstorm", meta = (Units = "s"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))
 	float DurationSeconds = 20.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sandstorm", meta = (Units = "s"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))
 	float WarningSeconds = 5.0f;
+
+	/** 진행 중 안개 강도. 경고 중에는 절반만 적용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Fog", meta = (ClampMin = "0", ClampMax = "1"))
+	float FogAlpha = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Fog")
+	FLinearColor FogColor = FLinearColor(0.42f, 0.27f, 0.12f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Fog", meta = (ClampMin = "0", ClampMax = "1"))
+	float FogHaze = 0.18f;
+};
+
+/** 방사능 감소율과 피폭 피해 설정. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneRadiationSettings
+{
+	GENERATED_BODY()
+
+	/** 방사능을 받지 않을 때 초당 줄어드는 양. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Radiation", meta = (ClampMin = "0"))
+	float DecayPerSecond = 4.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Radiation")
+	TSubclassOf<UGameplayEffect> DamageEffect;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Radiation", meta = (ClampMin = "0"))
+	float DamagePerTick = 3.0f;
 };
 
 /** 구역 효과 HUD에 수치 태그를 보여 주는 방법. */
@@ -179,21 +220,28 @@ public:
 	float UpdateInterval = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules")
-	FASZoneSandstormSettings Sandstorm;
+	TArray<FASZoneEventSettings> Events;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules")
+	FASZoneRadiationSettings Radiation;
 
 	/** 구역 효과 HUD가 수치 태그를 보여 주는 방법. 설정에 없는 태그는 마지막 이름과 배율로 보여 준다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display", meta = (Categories = "Data"))
 	TMap<FGameplayTag, FASZoneEffectDisplay> Displays;
 
+	const FASZoneEventSettings* FindEvent(FName EventId) const;
+
 	/** 정확한 대상 행이 있으면 그 행만, 없으면 All 행을 GE별로 모은다. 기본 그룹의 ZoneId는 None이다. */
 	bool FindRows(FName ZoneId, EASZoneEffectTarget Target, TArray<FASZoneEffectGroup>& OutGroups) const;
 
-	/** 현재 단계와 모래폭풍 상태에 맞는 기본·구역 효과를 태그별로 합산한다. */
+	/** 현재 단계와 구역 이벤트에 맞는 기본·구역 효과를 태그별로 합산한다. */
 	void BuildDisplayLines(FName ZoneId, int32 DangerLevel, EASZoneEffectTarget Target,
 		const FASZoneEffectContext& Context, TArray<FASZoneEffectDisplayLine>& OutLines) const;
 
 	/** 플레이어/몬스터 외의 팀은 All 그룹만 사용한다. */
 	static EASZoneEffectTarget GetTargetForTeam(uint8 TeamId);
+
+	bool UsesRadiation() const;
 
 	bool ValidateDefinition(TArray<FString>& OutErrors) const;
 

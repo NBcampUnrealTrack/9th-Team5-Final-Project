@@ -38,8 +38,9 @@ public:
 	void DumpState() const;
 
 #if !UE_BUILD_SHIPPING
-	/** 서버의 현재 일정에서 지정한 구역의 모래폭풍을 즉시 시작하거나 교체한다. */
-	bool StartDebugSandstorm(FName ZoneId, float WarningSeconds, TOptional<float> DurationSeconds);
+	/** 서버의 현재 일정에서 지정한 구역 이벤트를 시작하거나 교체한다. */
+	bool StartDebugZoneEvent(FName EventId, FName ZoneId, float WarningSeconds, TOptional<float> DurationSeconds);
+	void SetDebugRadiation(float Value);
 #endif
 
 protected:
@@ -47,6 +48,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	friend class FASZoneEventScheduleTest;
+
 	/** 기본 효과는 ZoneId가 NAME_None이다. */
 	struct FEffectSlotKey
 	{
@@ -77,11 +80,21 @@ private:
 		TMap<FEffectSlotKey, FEffectSlot> Slots;
 	};
 
+	struct FRadiationState
+	{
+		TWeakObjectPtr<const APawn> Pawn;
+		FActiveGameplayEffectHandle DamageHandle;
+	};
+
 	void UpdateEffects();
+	void EnsureRadiationAttributeSet(UAbilitySystemComponent* ASC);
+	void UpdateRadiation(UAbilitySystemComponent* ASC, FRadiationState& RadiationState, bool bGaining, float Elapsed);
+	static void RemoveRadiationDamage(UAbilitySystemComponent* ASC, FRadiationState& RadiationState);
+	static void ResetRadiation(UAbilitySystemComponent* ASC, FRadiationState& RadiationState);
 	void BindMapState(UASMapStateComponent* NewMapState);
 	void WarnUnknownZoneRows();
-	void UpdateSandstorms(UASMapStateComponent& State, double ServerTime);
-	void ResetSandstorms();
+	void UpdateZoneEvents(UASMapStateComponent& State, double ServerTime);
+	void ResetZoneEvents();
 	FActiveGameplayEffectHandle ApplyEffect(UAbilitySystemComponent* ASC,
 		const FASZoneEffectGroup& Rows, int32 DangerLevel);
 	void SyncSlot(UAbilitySystemComponent* ASC, FEffectSlot& Slot,
@@ -98,11 +111,14 @@ private:
 	void HandleMatchReset();
 
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FEntry> Entries;
+	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FRadiationState> RadiationStates;
+	TOptional<double> LastRadiationUpdateTime;
 	TWeakObjectPtr<UASMapStateComponent> MapState;
-	TArray<FASZoneSandstormState> Sandstorms;
-	FRandomStream SandstormRandom;
-	int32 SandstormMatchId = INDEX_NONE;
+	TArray<FASZoneEventState> ZoneEvents;
+	FRandomStream ZoneEventRandom;
+	int32 ZoneEventMatchId = INDEX_NONE;
 	FTimerHandle UpdateTimer;
+	bool bUsesRadiation = false;
 	bool bRunning = false;
 	bool bUpdating = false;
 	bool bCheckedZoneRows = false;

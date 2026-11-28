@@ -11,6 +11,7 @@ class AASMapZone;
 class APlayerController;
 class UASMapDefinition;
 class UASMapStateComponent;
+class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
 class UASVisionWorldSubsystem;
 class UTexture2D;
@@ -301,6 +302,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FSlateFontInfo LabelFont;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamOverlayColor = FLinearColor(0.02f, 0.025f, 0.03f, 0.45f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamNoiseColor = FLinearColor(0.8f, 0.8f, 0.8f, 0.35f);
+
+	/** 100x100 픽셀당 그리는 잡음 개수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0"))
+	float JamNoiseDensity = 6.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
+	float JamNoiseFrameSeconds = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FText JamLabelText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
+	FLinearColor JamLabelColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0"))
+	float JamLabelTopPadding = 4.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", Units = "Hz"))
+	float JammedAllyBlinkHz = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float JammedAllyMinAlpha = 0.15f;
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -373,6 +402,8 @@ private:
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
 	mutable int32 DrawnPassageDotCount = 0;
+	mutable bool bPaintedLocalJammed = false;
+	mutable bool bPaintedJammedAllies = false;
 	bool bDraggingCamera = false;
 
 	bool MoveCameraToExpandedLocal(FVector2D Local);
@@ -415,7 +446,8 @@ private:
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
 		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawCameraView(const FPaintContext& Context, const APlayerController& Controller, int32 Layer) const;
-	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
+	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem,
+		int32 Layer, bool bLocalJammed) const;
 	/** 보스는 팀 시야와 상관없이 다른 적 마커 위에 그린다. */
 	void DrawBossMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem, int32 Layer) const;
 	void DrawLocationMarkers(const FPaintContext& Context, const TArray<FVector>& Locations, EASMapIconType Type,
@@ -423,11 +455,13 @@ private:
 	/** Layer부터 테두리, 채우기, 재등장 링과 글자를 그린다. */
 	void DrawCampMarkers(const FPaintContext& Context, int32 Layer) const;
 	void DrawQuestMarkers(const FPaintContext& Context, int32 Layer) const;
+	void DrawJammingOverlay(const FPaintContext& Context, const UWorld& World, int32 Layer, double MinimapHeaderHeight) const;
 	void DrawPings(const FPaintContext& Context, int32 Layer) const;
-	/** Layer부터 사망 마커, 시야 표시, 아군 마커, 로컬 마커를 그린다. */
-	void DrawPlayers(const FPaintContext& Context, const UWorld& World, int32 Layer) const;
-	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓴다. */
-	void DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const;
+	/** Layer부터 사망 마커, 시야 표시, 아군 마커를 그린다. 로컬 마커는 LocalPlayerBaseLayer 기준으로 그린다. */
+	void DrawPlayers(const FPaintContext& Context, const UWorld& World, const UASMapViewModelSubsystem* ViewModelSubsystem,
+		int32 Layer, int32 LocalPlayerBaseLayer) const;
+	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓰고 높이를 반환한다. */
+	double DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const;
 	/** 예고 구역 깜빡임 값(0~1). 밤 마지막 구간이 아니면 0.5로 고정한다. */
 	float GetPendingPulse(bool bCanDrawCustomVerts) const;
 

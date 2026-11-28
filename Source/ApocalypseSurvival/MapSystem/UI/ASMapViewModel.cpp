@@ -39,6 +39,11 @@ void UASMapViewModel::SetToggleMapKeyText(const FText& InText)
 	}
 }
 
+void UASMapViewModel::SetLocalJammed(bool bJammed)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(bLocalJammed, bJammed);
+}
+
 void UASMapViewModel::SetNightWave(bool bActive, int32 Spawned, int32 Killed)
 {
 	const bool bSpawnedChanged = UE_MVVM_SET_PROPERTY_VALUE(NightWaveSpawned, Spawned);

@@ -7,9 +7,14 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "GAS/ASAbilityTags.h"
+#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
+#include "NativeGameplayTags.h"
 
 namespace ASMapAbilityUtils
 {
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(ZoneJammedTag, "State.Zone.Jammed");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(ZoneIrradiatedTag, "State.Zone.Irradiated");
+
 	UAbilitySystemComponent* FindAbilitySystemComponent(const AActor* Actor)
 	{
 		if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor))
@@ -38,6 +43,29 @@ namespace ASMapAbilityUtils
 	{
 		const UAbilitySystemComponent* AbilitySystem = FindAbilitySystemComponent(Actor);
 		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(ASGameplayTags::State_Dead);
+	}
+
+	bool HasJammedTag(const AActor* Actor)
+	{
+		const UAbilitySystemComponent* AbilitySystem = FindAbilitySystemComponent(Actor);
+		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(ZoneJammedTag);
+	}
+
+	bool HasIrradiatedTag(const AActor* Actor)
+	{
+		const UAbilitySystemComponent* AbilitySystem = FindAbilitySystemComponent(Actor);
+		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(ZoneIrradiatedTag);
+	}
+
+	bool GetRadiation(const AActor* Actor, float& OutRadiation)
+	{
+		const UAbilitySystemComponent* AbilitySystem = FindAbilitySystemComponent(Actor);
+		if (!AbilitySystem || !AbilitySystem->GetSet<UASRadiationAttributeSet>())
+		{
+			return false;
+		}
+		OutRadiation = AbilitySystem->GetNumericAttribute(UASRadiationAttributeSet::GetRadiationAttribute());
+		return true;
 	}
 
 	void GetLivingPlayerPawns(const UWorld* World, TArray<const APawn*>& OutPawns)
