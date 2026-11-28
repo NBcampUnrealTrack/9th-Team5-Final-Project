@@ -73,6 +73,7 @@ void UASZoneSpawnSubsystem::Deinitialize()
 	StopAll();
 	WavePreloadHandle.Reset();
 	Camps.Reset();
+	ZoneCampWipes.Reset();
 	WavePack.Members.Reset();
 	SpawnDefinition = nullptr;
 	MapDefinition = nullptr;
@@ -229,13 +230,15 @@ void UASZoneSpawnSubsystem::CarryOverExistingMonsters()
 		const int32 MassCount = Mass->SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior::NightAssault);
 		// 캠프 몬스터는 밤에 죽을 때만 웨이브 집계에 추가한다.
 		int32 LivingCampMassCount = 0;
-		for (const FCamp& Camp : Camps)
+		for (FCamp& Camp : Camps)
 		{
 			for (const FPackMember& Member : Camp.Pack.Members)
 			{
 				if (Member.Entity.IsSet() && IsMemberAlive(Member))
 				{
 					++LivingCampMassCount;
+					// 구역을 떠나 추격하므로 다시 생성될 때까지 그 구역의 정리 비율에서 뺀다.
+					Camp.bChasedAtNight |= MassCount > 0;
 				}
 			}
 		}
@@ -960,12 +963,46 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 		}
 		const FASZoneCampRow& Row = *Candidates[Selected];
 		Camp.RespawnSeconds = Row.RespawnSeconds;
+		Camp.bChasedAtNight = false;
 		Camp.Pack = SpawnUnits(MakeArrayView(Row.Units), Camp.Anchor,
 			Zone->GetSpawnSettings(), EPackRole::Camp);
 		// 배치 실패 시 최소 1초 뒤에 재시도한다. 성공한 캠프는 전멸 시점부터 시간을 센다.
 		Camp.SpawnAt = Camp.Pack.Members.IsEmpty() ? Now + FMath::Max(Camp.RespawnSeconds, 1.0f) : -1.0;
 		bCampMarkersDirty = true;
 	}
+}
+
+TMap<FName, float> UASZoneSpawnSubsystem::ConsumeCampClearRatios()
+{
+	// 위험도 단계 전환이 이 서브시스템의 틱보다 먼저 와도 같은 프레임의 전멸을 이번 추첨에 넣는다.
+	// 단계 시작 처리와 같게 정산하지 않은 사망은 낮에 일어난 것으로 본다.
+	SettleCampDeathsInternal(false);
+
+	TMap<FName, int32> CampCounts;
+	for (FCamp& Camp : Camps)
+	{
+		// 분모는 이번 기간에 정리한 캠프와 구역에 살아 있는 캠프다. 그래야 정리할 수 있던 캠프를 다 정리하면 1이 된다.
+		// 생성되지 않았거나 이전에 정리돼 재등장을 기다리는 캠프, 밤에 구역을 떠나 추격 중인 캠프는 뺀다.
+		const bool bCounted = Camp.bWipedSinceDraw || (!Camp.bChasedAtNight && HasLivingMembers(Camp.Pack));
+		Camp.bWipedSinceDraw = false;
+		if (!bCounted)
+		{
+			continue;
+		}
+		if (const AASMapZone* Zone = Camp.Zone.Get())
+		{
+			++CampCounts.FindOrAdd(Zone->GetZoneId());
+		}
+	}
+
+	TMap<FName, float> ClearRatios;
+	for (const TPair<FName, int32>& Pair : CampCounts)
+	{
+		const float Ratio = static_cast<float>(ZoneCampWipes.FindRef(Pair.Key)) / Pair.Value;
+		ClearRatios.Add(Pair.Key, FMath::Min(1.0f, Ratio));
+	}
+	ZoneCampWipes.Reset();
+	return ClearRatios;
 }
 
 void UASZoneSpawnSubsystem::SettleCampDeaths()
@@ -986,6 +1023,14 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 		if (!Camp.Pack.Members.IsEmpty() && !HasLivingMembers(Camp.Pack) && Camp.SpawnAt < 0.0 && bRunning)
 		{
 			Camp.SpawnAt = GetWorld()->GetTimeSeconds() + Camp.RespawnSeconds;
+			// 위험도 하강은 낮에 그 구역에서 정리한 캠프만 센다. 밤에는 캠프 몬스터가 추격해 와 다른 곳에서 죽기 때문이다.
+			// 밤에 추격을 시작한 캠프는 낮이 되어도 돌아가지 않으므로 다시 생성될 때까지 세지 않는다.
+			const AASMapZone* Zone = Camp.Zone.Get();
+			if (Zone && !bNight && !Camp.bChasedAtNight)
+			{
+				++ZoneCampWipes.FindOrAdd(Zone->GetZoneId());
+				Camp.bWipedSinceDraw = true;
+			}
 			bCampMarkersDirty = true;
 		}
 		for (FPackMember& Member : Camp.Pack.Members)
