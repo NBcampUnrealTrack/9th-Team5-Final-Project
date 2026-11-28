@@ -9,6 +9,7 @@
 #include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
+#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
@@ -122,40 +123,71 @@ namespace ASMapDebugCommandsPrivate
 			}
 		}));
 
-	static FAutoConsoleCommandWithWorldAndArgs ZoneSandstormCommand(
-		TEXT("DebugZoneSandstorm"),
-		TEXT("DebugZoneSandstorm <ZoneId> [WarningSeconds=0] [DurationSeconds=Sandstorm.DurationSeconds]: start or replace a sandstorm on the server/host (DurationSeconds >= UpdateInterval)."),
+	static FAutoConsoleCommandWithWorldAndArgs ZoneRadiationCommand(
+		TEXT("DebugZoneRadiation"),
+		TEXT("DebugZoneRadiation <Value 0..100>: set radiation for all living players on the server/host."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			UASZoneEffectComponent* Component = FindZoneEffects(World);
-			if (!Component)
+			float Value = 0.0f;
+			if (Args.Num() != 1 || !FDefaultValueHelper::ParseFloat(Args[0], Value) || !FMath::IsFinite(Value)
+				|| Value < 0.0f || Value > UASRadiationAttributeSet::MaxRadiation)
 			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneRadiation <Value 0..100>"));
 				return;
 			}
-
-			float Warning = 0.0f;
-			float Duration = 0.0f;
-			if (Args.Num() < 1 || Args.Num() > 3
-				|| (Args.Num() >= 2 && (!FDefaultValueHelper::ParseFloat(Args[1], Warning) || !FMath::IsFinite(Warning) || Warning < 0.0f))
-				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseFloat(Args[2], Duration) || !FMath::IsFinite(Duration) || Duration <= 0.0f)))
+			if (UASZoneEffectComponent* Component = FindZoneEffects(World))
 			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneSandstorm <ZoneId> [WarningSeconds >= 0] [DurationSeconds >= UpdateInterval]"));
-				return;
+				Component->SetDebugRadiation(Value);
 			}
+		}));
 
-			const UASZoneEffectDefinition* Definition = Component->ZoneEffectDefinition.Get();
-			if (Args.Num() == 3 && IsValid(Definition) && Duration < Definition->UpdateInterval)
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneSandstorm: DurationSeconds must be at least UpdateInterval (%g s)."),
-					Definition->UpdateInterval);
-				return;
-			}
+	void RunZoneEventCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		UASZoneEffectComponent* Component = FindZoneEffects(World);
+		if (!Component)
+		{
+			return;
+		}
 
-			const TOptional<float> DurationSeconds = Args.Num() == 3 ? TOptional<float>(Duration) : TOptional<float>();
-			if (!Component->StartDebugSandstorm(FName(*Args[0]), Warning, DurationSeconds))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: could not start a sandstorm in '%s' (requires an existing zone in a running match)."), *Args[0]);
-			}
+		float Warning = 0.0f;
+		float Duration = 0.0f;
+		if (Args.Num() < 2 || Args.Num() > 4
+			|| (Args.Num() >= 3 && (!FDefaultValueHelper::ParseFloat(Args[2], Warning) || !FMath::IsFinite(Warning) || Warning < 0.0f))
+			|| (Args.Num() == 4 && (!FDefaultValueHelper::ParseFloat(Args[3], Duration) || !FMath::IsFinite(Duration) || Duration <= 0.0f)))
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneEvent <EventId> <ZoneId> [WarningSeconds >= 0] [DurationSeconds >= UpdateInterval]"));
+			return;
+		}
+
+		const UASZoneEffectDefinition* Definition = Component->ZoneEffectDefinition.Get();
+		if (Args.Num() == 4 && IsValid(Definition) && Duration < Definition->UpdateInterval)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneEvent: DurationSeconds must be at least UpdateInterval (%g s)."),
+				Definition->UpdateInterval);
+			return;
+		}
+
+		const TOptional<float> DurationSeconds = Args.Num() == 4 ? TOptional<float>(Duration) : TOptional<float>();
+		if (!Component->StartDebugZoneEvent(FName(*Args[0]), FName(*Args[1]), Warning, DurationSeconds))
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: could not start event '%s' in '%s' (requires a configured event and an existing zone in a running match)."),
+				*Args[0], *Args[1]);
+		}
+	}
+
+	static FAutoConsoleCommandWithWorldAndArgs ZoneEventCommand(
+		TEXT("DebugZoneEvent"),
+		TEXT("DebugZoneEvent <EventId> <ZoneId> [WarningSeconds=0] [DurationSeconds=event.DurationSeconds]: start or replace a zone event on the server/host (DurationSeconds >= UpdateInterval)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunZoneEventCommand));
+
+	static FAutoConsoleCommandWithWorldAndArgs ZoneSandstormCommand(
+		TEXT("DebugZoneSandstorm"),
+		TEXT("DebugZoneSandstorm <ZoneId> [WarningSeconds=0] [DurationSeconds]: alias for DebugZoneEvent Sandstorm."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			TArray<FString> EventArgs{ TEXT("Sandstorm") };
+			EventArgs.Append(Args);
+			RunZoneEventCommand(EventArgs, World);
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs VisionWallCommand(

@@ -5,10 +5,12 @@
 #include "EngineUtils.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "MapSystem/Ping/ASPingRelay.h"
+#include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
@@ -205,7 +207,7 @@ bool UASPingSubsystem::RequestPing(EASPingType Type, const FVector& WorldLocatio
 	}
 
 	APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0);
-	if (!Controller || !Controller->IsLocalController())
+	if (!Controller || !Controller->IsLocalController() || ASMapAbilityUtils::HasJammedTag(Controller->GetPawn()))
 	{
 		return false;
 	}
@@ -242,6 +244,12 @@ void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPin
 	const AGameStateBase* GameState = GetWorld()->GetGameState();
 	if (!Player || !IsValid(PlayerState) || !GameState || !Definition || !MapState->GetSnapshot().bMapRunning)
 	{
+		return;
+	}
+
+	if (ASMapAbilityUtils::HasJammedTag(Controller->GetPawn()))
+	{
+		UE_LOG(LogApocalypseSurvival, Verbose, TEXT("Ping request blocked by jamming for player %d."), PlayerState->GetPlayerId());
 		return;
 	}
 

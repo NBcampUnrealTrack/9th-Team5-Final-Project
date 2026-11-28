@@ -12,15 +12,21 @@
 
 #define LOCTEXT_NAMESPACE "ASZoneEffect"
 
-namespace ASZoneEffectDefinitionPrivate
+namespace ASZoneEffectTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(RadiationGainTag, "Data.Zone.RadiationGain");
+	UE_DEFINE_GAMEPLAY_TAG(RadiationDamageTag, "Data.Zone.RadiationDamage");
+
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(MoveSpeedTag, "Data.Zone.MoveSpeedMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AttackPowerTag, "Data.Zone.AttackPowerMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(DamageReductionTag, "Data.Zone.DamageReduction");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(VisionRadiusTag, "Data.Zone.VisionRadiusMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(StaminaRegenReductionTag, "Data.Zone.StaminaRegenReduction");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(PoisonDamageTag, "Data.Zone.PoisonDamage");
+}
 
+namespace ASZoneEffectDefinitionPrivate
+{
 	// GE가 SetByCaller로 읽는 값을 모은다. 이름(DataName)으로만 읽는 값은 행에서 넣을 수 없어 따로 모은다.
 	void CollectSetByCaller(const FGameplayEffectModifierMagnitude& Magnitude, TSet<FGameplayTag>& OutTags, TSet<FName>& OutNames)
 	{
@@ -29,7 +35,7 @@ namespace ASZoneEffectDefinitionPrivate
 			const UClass* CalculationClass = Magnitude.GetCustomMagnitudeCalculationClass().Get();
 			if (CalculationClass && CalculationClass->IsChildOf(UASZoneStaminaRegenCalculation::StaticClass()))
 			{
-				OutTags.Add(StaminaRegenReductionTag);
+				OutTags.Add(ASZoneEffectTags::StaminaRegenReductionTag);
 			}
 			return;
 		}
@@ -51,7 +57,7 @@ namespace ASZoneEffectDefinitionPrivate
 
 UASZoneEffectDefinition::UASZoneEffectDefinition()
 {
-	using namespace ASZoneEffectDefinitionPrivate;
+	using namespace ASZoneEffectTags;
 
 	// 표시 설정을 저장하기 전에 만든 정의 에셋에도 기본 표시를 제공한다.
 	Displays.Add(MoveSpeedTag, { LOCTEXT("MoveSpeed", "이동 속도") });
@@ -59,7 +65,8 @@ UASZoneEffectDefinition::UASZoneEffectDefinition()
 	Displays.Add(DamageReductionTag, { LOCTEXT("DamageTaken", "받는 피해"), true, true, false });
 	Displays.Add(VisionRadiusTag, { LOCTEXT("VisionRadius", "시야 반경") });
 	Displays.Add(StaminaRegenReductionTag, { LOCTEXT("StaminaRegen", "스태미나 회복"), true, true, true });
-	Displays.Add(PoisonDamageTag, { LOCTEXT("PoisonDamage", "체력"), false, false, true, true, LOCTEXT("PerSecond", "/초") });
+	Displays.Add(PoisonDamageTag, { LOCTEXT("PoisonDamage", "체력 매초"), false, false, true, true });
+	Displays.Add(RadiationGainTag, { LOCTEXT("Radiation", "방사능 매초"), false, false, false, true });
 }
 
 bool FASZoneEffectRow::GetValueForLevel(int32 DangerLevel, float& OutValue) const
@@ -78,9 +85,9 @@ bool FASZoneEffectRow::GetValueForLevel(int32 DangerLevel, float& OutValue) cons
 	return true;
 }
 
-bool FASZoneEffectRow::MatchesPhaseAndSandstorm(const FASZoneEffectContext& Context) const
+bool FASZoneEffectRow::MatchesConditions(const FASZoneEffectContext& Context) const
 {
-	return (!bOnlyDuringSandstorm || Context.bSandstorm)
+	return (RequiredEvent.IsNone() || Context.ActiveEvents.Contains(RequiredEvent))
 		&& (Phase == EASZoneEffectPhase::Any
 			|| (Phase == EASZoneEffectPhase::Day && Context.Phase == EGamePhase::Day)
 			|| (Phase == EASZoneEffectPhase::Night && Context.Phase == EGamePhase::Night));
@@ -97,6 +104,14 @@ EASZoneEffectTarget UASZoneEffectDefinition::GetTargetForTeam(uint8 TeamId)
 		return EASZoneEffectTarget::Monsters;
 	}
 	return EASZoneEffectTarget::All;
+}
+
+const FASZoneEventSettings* UASZoneEffectDefinition::FindEvent(FName EventId) const
+{
+	return Events.FindByPredicate([EventId](const FASZoneEventSettings& Event)
+	{
+		return Event.EventId == EventId;
+	});
 }
 
 bool UASZoneEffectDefinition::FindRows(FName ZoneId, EASZoneEffectTarget Target, TArray<FASZoneEffectGroup>& OutGroups) const
@@ -158,7 +173,7 @@ void UASZoneEffectDefinition::BuildDisplayLines(FName ZoneId, int32 DangerLevel,
 		FindRows(GroupZoneId, Target, Groups);
 		for (const FASZoneEffectGroup& Group : Groups)
 		{
-			if (!Group[0]->MatchesPhaseAndSandstorm(Context))
+			if (!Group[0]->MatchesConditions(Context))
 			{
 				continue;
 			}
@@ -212,6 +227,23 @@ void UASZoneEffectDefinition::BuildDisplayLines(FName ZoneId, int32 DangerLevel,
 	}
 }
 
+bool UASZoneEffectDefinition::UsesRadiation() const
+{
+	if (!IsValid(ZoneEffectTable) || ZoneEffectTable->GetRowStruct() != FASZoneEffectRow::StaticStruct())
+	{
+		return false;
+	}
+	for (const auto& Pair : ZoneEffectTable->GetRowMap())
+	{
+		const FASZoneEffectRow* Row = reinterpret_cast<const FASZoneEffectRow*>(Pair.Value);
+		if (Row && Row->DataTag == ASZoneEffectTags::RadiationGainTag)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 {
 	const int32 InitialErrorCount = OutErrors.Num();
@@ -256,9 +288,14 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 				{
 					OutErrors.Add(RowPath + TEXT(" Effect must have no stacking (StackingType must be None)."));
 				}
+				if (!Row->RequiredEvent.IsNone() && !FindEvent(Row->RequiredEvent))
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s has unknown RequiredEvent '%s'."),
+						*RowPath, *Row->RequiredEvent.ToString()));
+				}
 				FGroupValidation& Group = Groups.FindOrAdd(FGroupKey(Row->ZoneId, Row->Target, Row->Effect));
 				if (Group.FirstRow && (Group.FirstRow->Phase != Row->Phase
-					|| Group.FirstRow->bOnlyDuringSandstorm != Row->bOnlyDuringSandstorm))
+					|| Group.FirstRow->RequiredEvent != Row->RequiredEvent))
 				{
 					OutErrors.Add(RowPath + TEXT(" has different conditions in the same (ZoneId, Target, Effect) group."));
 				}
@@ -336,30 +373,101 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 			}
 		}
 	}
+	if (UsesRadiation())
+	{
+		const FString RadiationPath = AssetName + TEXT(": Radiation");
+		const UGameplayEffect* Damage = Radiation.DamageEffect.GetDefaultObject();
+		if (!Damage)
+		{
+			OutErrors.Add(RadiationPath + TEXT(".DamageEffect must be set."));
+		}
+		else
+		{
+			const float Period = Damage->Period.GetValueAtLevel(1.0f);
+			if (Damage->DurationPolicy != EGameplayEffectDurationType::Infinite || !FMath::IsFinite(Period) || Period <= 0.0f)
+			{
+				OutErrors.Add(RadiationPath + TEXT(".DamageEffect must have Infinite duration and a positive period."));
+			}
+			if (Damage->GetStackingType() != EGameplayEffectStackingType::None)
+			{
+				OutErrors.Add(RadiationPath + TEXT(".DamageEffect must have no stacking (StackingType must be None)."));
+			}
+			TSet<FGameplayTag> RequiredTags;
+			TSet<FName> RequiredNames;
+			for (const FGameplayModifierInfo& Modifier : Damage->Modifiers)
+			{
+				ASZoneEffectDefinitionPrivate::CollectSetByCaller(Modifier.ModifierMagnitude, RequiredTags, RequiredNames);
+			}
+			if (!RequiredTags.Contains(ASZoneEffectTags::RadiationDamageTag))
+			{
+				OutErrors.Add(RadiationPath + TEXT(".DamageEffect must read SetByCaller 'Data.Zone.RadiationDamage'."));
+			}
+		}
+		if (!FMath::IsFinite(Radiation.DecayPerSecond) || Radiation.DecayPerSecond < 0.0f)
+		{
+			OutErrors.Add(RadiationPath + TEXT(".DecayPerSecond must be finite and greater than or equal to 0."));
+		}
+		if (!FMath::IsFinite(Radiation.DamagePerTick) || Radiation.DamagePerTick <= 0.0f)
+		{
+			OutErrors.Add(RadiationPath + TEXT(".DamagePerTick must be finite and greater than 0."));
+		}
+	}
 	const bool bValidUpdateInterval = FMath::IsFinite(UpdateInterval) && UpdateInterval > 0.0f;
 	if (!bValidUpdateInterval)
 	{
 		OutErrors.Add(AssetName + TEXT(": UpdateInterval must be finite and greater than 0."));
 	}
-	const auto ValidateSandstormTime = [&OutErrors, &AssetName](const TCHAR* Field, float Value)
+	const auto IsValidFogValue = [](float Value)
 	{
-		if (!FMath::IsFinite(Value) || Value <= 0.0f)
-		{
-			OutErrors.Add(FString::Printf(TEXT("%s: Sandstorm.%s must be finite and greater than 0."), *AssetName, Field));
-		}
+		return FMath::IsFinite(Value) && Value >= 0.0f && Value <= 1.0f;
 	};
-	ValidateSandstormTime(TEXT("MinIntervalSeconds"), Sandstorm.MinIntervalSeconds);
-	ValidateSandstormTime(TEXT("MaxIntervalSeconds"), Sandstorm.MaxIntervalSeconds);
-	ValidateSandstormTime(TEXT("DurationSeconds"), Sandstorm.DurationSeconds);
-	ValidateSandstormTime(TEXT("WarningSeconds"), Sandstorm.WarningSeconds);
-	if (bValidUpdateInterval && FMath::IsFinite(Sandstorm.DurationSeconds) && Sandstorm.DurationSeconds > 0.0f
-		&& Sandstorm.DurationSeconds < UpdateInterval)
+	TSet<FName> EventIds;
+	for (const FASZoneEventSettings& Event : Events)
 	{
-		OutErrors.Add(AssetName + TEXT(": Sandstorm.DurationSeconds must be greater than or equal to UpdateInterval."));
-	}
-	if (Sandstorm.MinIntervalSeconds > Sandstorm.MaxIntervalSeconds)
-	{
-		OutErrors.Add(AssetName + TEXT(": Sandstorm.MinIntervalSeconds must be less than or equal to MaxIntervalSeconds."));
+		const FString EventPath = FString::Printf(TEXT("%s: Events[%s]"), *AssetName, *Event.EventId.ToString());
+		if (Event.EventId.IsNone())
+		{
+			OutErrors.Add(EventPath + TEXT(".EventId must not be None."));
+		}
+		else if (EventIds.Contains(Event.EventId))
+		{
+			OutErrors.Add(EventPath + TEXT(" has a duplicate EventId."));
+		}
+		EventIds.Add(Event.EventId);
+
+		const auto ValidateEventTime = [&OutErrors, &EventPath](const TCHAR* Field, float Value)
+		{
+			if (!FMath::IsFinite(Value) || Value <= 0.0f)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s.%s must be finite and greater than 0."), *EventPath, Field));
+			}
+		};
+		ValidateEventTime(TEXT("MinIntervalSeconds"), Event.MinIntervalSeconds);
+		ValidateEventTime(TEXT("MaxIntervalSeconds"), Event.MaxIntervalSeconds);
+		ValidateEventTime(TEXT("DurationSeconds"), Event.DurationSeconds);
+		ValidateEventTime(TEXT("WarningSeconds"), Event.WarningSeconds);
+		if (bValidUpdateInterval && FMath::IsFinite(Event.DurationSeconds) && Event.DurationSeconds > 0.0f
+			&& Event.DurationSeconds < UpdateInterval)
+		{
+			OutErrors.Add(EventPath + TEXT(".DurationSeconds must be greater than or equal to UpdateInterval."));
+		}
+		if (Event.MinIntervalSeconds > Event.MaxIntervalSeconds)
+		{
+			OutErrors.Add(EventPath + TEXT(".MinIntervalSeconds must be less than or equal to MaxIntervalSeconds."));
+		}
+		if (!IsValidFogValue(Event.FogAlpha))
+		{
+			OutErrors.Add(EventPath + TEXT(".FogAlpha must be finite and between 0 and 1."));
+		}
+		if (!IsValidFogValue(Event.FogColor.R) || !IsValidFogValue(Event.FogColor.G)
+			|| !IsValidFogValue(Event.FogColor.B) || !IsValidFogValue(Event.FogColor.A))
+		{
+			OutErrors.Add(EventPath + TEXT(".FogColor channels must be finite and between 0 and 1."));
+		}
+		if (!IsValidFogValue(Event.FogHaze))
+		{
+			OutErrors.Add(EventPath + TEXT(".FogHaze must be finite and between 0 and 1."));
+		}
 	}
 	return OutErrors.Num() == InitialErrorCount;
 }
@@ -367,7 +475,7 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 #if WITH_EDITOR
 EDataValidationResult UASZoneEffectDefinition::IsDataValid(FDataValidationContext& Context) const
 {
-	EDataValidationResult Result = Super::IsDataValid(Context);
+	const EDataValidationResult SuperResult = Super::IsDataValid(Context);
 	TArray<FString> Errors;
 	if (!ValidateDefinition(Errors))
 	{
@@ -375,9 +483,9 @@ EDataValidationResult UASZoneEffectDefinition::IsDataValid(FDataValidationContex
 		{
 			Context.AddError(FText::FromString(Error));
 		}
-		Result = EDataValidationResult::Invalid;
+		return EDataValidationResult::Invalid;
 	}
-	return Result;
+	return SuperResult == EDataValidationResult::Invalid ? SuperResult : EDataValidationResult::Valid;
 }
 #endif
 

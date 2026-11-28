@@ -11,6 +11,7 @@ class UASVisionSourceComponent;
 class UASVisionWorldSubsystem;
 class UMaterialInstanceDynamic;
 class UTexture2D;
+struct FASZoneEventSettings;
 
 /** FogTexture를 다른 렌더링 시스템에 바인딩할 때 필요한 월드별 상태다. */
 struct FASFogMaterialState
@@ -40,7 +41,8 @@ public:
 	void Configure(UASVisionDefinition* Definition, const FVector2D& WorldMin, const FVector2D& WorldMax);
 	UTexture2D* GetFogTexture() const { return FogTexture; }
 	FASFogMaterialState GetMaterialState() const;
-	/** 로컬 월드 안개의 현재 모래폭풍 강도를 반환한다. */
+
+	/** 로컬 월드 안개의 현재 폭풍 안개 강도를 반환한다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	float GetStormFogAlpha() const { return StormAlpha; }
 	/** 로컬 팀 시야 마스크가 적어도 한 번 갱신됐는지 반환한다. */
@@ -105,7 +107,7 @@ private:
 	bool HasLocalPlayer() const;
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
-	float GetStormFogTarget() const;
+	const FASZoneEventSettings* GetStormFogTarget(float& OutAlpha) const;
 	void ApplyStormFogParameters();
 	void UpdateStormFog(float DeltaTime);
 	void UpdateShownAlpha(float Fraction);
@@ -185,6 +187,9 @@ private:
 	FVector2D LocalVisionCenter = FVector2D::ZeroVector;
 	float LocalVisionRadius = 0.0f;
 	float LocalVisionSoftness = 90.0f;
+	FName DisplayedFogEventId;
+	FLinearColor DisplayedFogColor = FLinearColor::White;
+	float DisplayedFogHaze = 0.0f;
 	float StormAlpha = 0.0f;
 	float StormNightAlpha = 0.0f;
 	bool bMaskDirty = true;

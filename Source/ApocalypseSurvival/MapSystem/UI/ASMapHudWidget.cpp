@@ -13,6 +13,7 @@
 #include "MapSystem/UI/ASMapSidePanelWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "MapSystem/UI/ASRadiationGaugeWidget.h"
 #include "MapSystem/UI/ASZoneEffectHudWidget.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
@@ -164,6 +165,25 @@ void UASMapHudWidget::CreateMapDefinitionWidgets()
 		}
 	}
 
+	if (RootBox && !RadiationGauge && !Definition->RadiationGaugeWidgetClass.IsNull())
+	{
+		if (UClass* RadiationGaugeClass = Definition->RadiationGaugeWidgetClass.LoadSynchronous(LOAD_NoWarn))
+		{
+			RadiationGauge = WidgetTree->ConstructWidget<UASRadiationGaugeWidget>(RadiationGaugeClass, TEXT("ASRadiationGauge"));
+			if (RadiationGauge)
+			{
+				UVerticalBoxSlot* RadiationGaugeSlot = RootBox->AddChildToVerticalBox(RadiationGauge);
+				RadiationGaugeSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+				RadiationGaugeSlot->SetHorizontalAlignment(HAlign_Fill);
+			}
+		}
+		else
+		{
+			UE_LOG(LogASMapHudWidget, Warning, TEXT("Failed to load radiation gauge widget class: %s"),
+				*Definition->RadiationGaugeWidgetClass.ToString());
+		}
+	}
+
 	APlayerController* OwningPlayer = GetOwningPlayer();
 	if (!ExpandedMapWidget || !OwningPlayer || !OwningPlayer->IsLocalPlayerController() || bMapSidePanelWidgetClassLoadFailed)
 	{
@@ -208,6 +228,12 @@ void UASMapHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (!bMapDefinitionWidgetsCreated)
 	{
 		CreateMapDefinitionWidgets();
+	}
+
+	// HUD가 뷰모델보다 먼저 생성된 경우 바인딩을 다시 시도한다.
+	if (RadiationGauge)
+	{
+		RadiationGauge->TryBindViewModel();
 	}
 
 	if (ExpandedMapWidget)

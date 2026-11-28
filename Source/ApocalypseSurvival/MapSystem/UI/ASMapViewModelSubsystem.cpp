@@ -20,9 +20,13 @@
 #include "GameFramework/PlayerState.h"
 #include "Quests/ASQuestComponent.h"
 #include "MVVMGameSubsystem.h"
+#include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "MapSystem/UI/ASMapViewModel.h"
+#include "MapSystem/UI/ASRadiationGaugeViewModel.h"
 #include "MapSystem/UI/ASZoneHudViewModel.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -32,6 +36,7 @@ namespace ASMapViewModelSubsystemPrivate
 {
 	constexpr double ZoneHudHoldSeconds = 1.0;
 	constexpr double MarkerRefreshInterval = 0.1;
+	constexpr double JammedAllyRefreshSeconds = 5.0;
 
 	void RefreshMassEnemyMarkerLocations(UWorld* World, TArray<FVector>& Locations)
 	{
@@ -238,14 +243,18 @@ void UASMapViewModelSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	using namespace ASMapViewModelSubsystemPrivate;
 
 	ZoneHudViewModel = NewObject<UASZoneHudViewModel>(this);
+	RadiationGaugeViewModel = NewObject<UASRadiationGaugeViewModel>(this);
 	MapViewModel = NewObject<UASMapViewModel>(this);
 
 	// 위젯 바인딩 전에 스냅샷을 읽어 늦게 참가해도 현재 상태로 시작하게 한다.
 	RefreshZoneHud();
+	RefreshRadiationGauge(UASMapFunctionLibrary::GetLocalPlayerPawn(this));
 
 	if (UMVVMViewModelCollectionObject* Collection = GetCollection(&InWorld))
 	{
 		Collection->AddViewModelInstance(MakeContext(ZoneHudViewModel, UASZoneHudViewModel::GlobalName), ZoneHudViewModel);
+		Collection->AddViewModelInstance(MakeContext(RadiationGaugeViewModel, UASRadiationGaugeViewModel::GlobalName),
+			RadiationGaugeViewModel);
 		Collection->AddViewModelInstance(MakeContext(MapViewModel, UASMapViewModel::GlobalName), MapViewModel);
 	}
 }
@@ -254,6 +263,7 @@ void UASMapViewModelSubsystem::Deinitialize()
 {
 	UnregisterViewModels();
 	MarkerData = FMarkerData();
+	JammedAllyGhosts.Reset();
 	DiscoveredLootChests.Reset();
 	CampRespawnTotals.Reset();
 	LastMarkerRefreshTime = -1.0;
@@ -272,6 +282,10 @@ void UASMapViewModelSubsystem::UnregisterViewModels()
 	{
 		Collection->RemoveAllViewModelInstance(ZoneHudViewModel);
 	}
+	if (RadiationGaugeViewModel)
+	{
+		Collection->RemoveAllViewModelInstance(RadiationGaugeViewModel);
+	}
 	if (MapViewModel)
 	{
 		Collection->RemoveAllViewModelInstance(MapViewModel);
@@ -287,9 +301,14 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	RefreshZoneHud();
+	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
+	RefreshRadiationGauge(Pawn);
+	RefreshJammedAllyGhosts(Pawn);
 	if (MapViewModel)
 	{
+		RefreshZoneEvents(Pawn);
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(Pawn));
 		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
 			GameState ? GameState->GetWaveSpawnedCount() : 0,
 			GameState ? GameState->GetWaveKilledCount() : 0);
@@ -319,6 +338,46 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 	{
 		LastDiscoveryTime = Now;
 		DiscoverMarkers();
+	}
+}
+
+void UASMapViewModelSubsystem::RefreshJammedAllyGhosts(const APawn* LocalPawn)
+{
+	const UWorld* World = GetWorld();
+	const AGameStateBase* GameState = World->GetGameState();
+	if (!GameState)
+	{
+		JammedAllyGhosts.Reset();
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	TArray<const APawn*, TInlineAllocator<4>> JammedPawns;
+	for (const APlayerState* PlayerState : GameState->PlayerArray)
+	{
+		const APawn* Pawn = IsValid(PlayerState) ? PlayerState->GetPawn() : nullptr;
+		if (!IsValid(Pawn) || Pawn == LocalPawn || ASMapAbilityUtils::HasDeadTag(Pawn)
+			|| !ASMapAbilityUtils::HasJammedTag(Pawn))
+		{
+			continue;
+		}
+
+		JammedPawns.Add(Pawn);
+		FJammedAllyGhost& Ghost = JammedAllyGhosts.FindOrAdd(TWeakObjectPtr<const APawn>(Pawn));
+		if (Ghost.LastRefreshTime < 0.0 || Now < Ghost.LastRefreshTime
+			|| Now - Ghost.LastRefreshTime >= ASMapViewModelSubsystemPrivate::JammedAllyRefreshSeconds)
+		{
+			Ghost.Location = Pawn->GetActorLocation();
+			Ghost.LastRefreshTime = Now;
+		}
+	}
+
+	for (auto It = JammedAllyGhosts.CreateIterator(); It; ++It)
+	{
+		if (!JammedPawns.Contains(It.Key().Get()))
+		{
+			It.RemoveCurrent();
+		}
 	}
 }
 
@@ -382,6 +441,70 @@ void UASMapViewModelSubsystem::RefreshZoneHud()
 		HeldZoneId = NAME_None;
 	}
 	ZoneHudViewModel->SetInfo(Info);
+}
+
+void UASMapViewModelSubsystem::RefreshZoneEvents(const APawn* Pawn)
+{
+	const FName ZoneId = Pawn
+		? UASMapFunctionLibrary::FindZoneIdAtLocation(this, Pawn->GetActorLocation()) : NAME_None;
+	if (ZoneId.IsNone())
+	{
+		MapViewModel->SetZoneEvents(FText::GetEmpty(), {});
+		return;
+	}
+
+	const FASZoneHudInfo Info = UASMapFunctionLibrary::GetZoneHudInfo(this, ZoneId);
+	const FText Title = FText::Format(NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventTitle", "현재 구역 이벤트 · {0}"),
+		Info.bInZone ? Info.DisplayName : FText::FromName(ZoneId));
+
+	TArray<FASZoneEventPanelEntry> Entries;
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+	const UASMapDefinition* Definition = MapState ? MapState->GetMapDefinition() : nullptr;
+	if (Definition && Definition->ZoneEffectDefinition)
+	{
+		TArray<FASZoneEventStatus> Statuses;
+		if (const AGameStateBase* GameState = GetWorld()->GetGameState())
+		{
+			MapState->GetZoneEventStates(ZoneId, GameState->GetServerWorldTimeSeconds(), Statuses);
+		}
+
+		for (const FASZoneEventSettings& Event : Definition->ZoneEffectDefinition->Events)
+		{
+			if (!Event.ZoneIds.Contains(ZoneId))
+			{
+				continue;
+			}
+			FASZoneEventPanelEntry& Entry = Entries.AddDefaulted_GetRef();
+			Entry.Name = Event.DisplayName;
+			Entry.Description = Event.Description;
+			const FASZoneEventStatus* Status = Statuses.FindByPredicate(
+				[&Event](const FASZoneEventStatus& Candidate) { return Candidate.EventId == Event.EventId; });
+			if (Status && (Status->bActive || Status->bWarning))
+			{
+				Entry.State = Status->bActive ? EASZoneEventPanelState::Active : EASZoneEventPanelState::Warning;
+				Entry.Status = FText::Format(Status->bActive
+					? NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventActive", "진행 중 {0}초")
+					: NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventWarning", "곧 시작 {0}초"),
+					FMath::CeilToInt32(Status->SecondsLeft));
+			}
+			else
+			{
+				Entry.Status = NSLOCTEXT("ASMapViewModelSubsystem", "ZoneEventIdle", "대기");
+			}
+		}
+	}
+
+	MapViewModel->SetZoneEvents(Title, MoveTemp(Entries));
+}
+
+void UASMapViewModelSubsystem::RefreshRadiationGauge(const APawn* Pawn)
+{
+	if (RadiationGaugeViewModel)
+	{
+		float Radiation = 0.0f;
+		const bool bHasRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation);
+		RadiationGaugeViewModel->SetRadiation(bHasRadiation ? Radiation : 0.0f, ASMapAbilityUtils::HasIrradiatedTag(Pawn));
+	}
 }
 
 TStatId UASMapViewModelSubsystem::GetStatId() const

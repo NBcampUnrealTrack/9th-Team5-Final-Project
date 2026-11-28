@@ -5,6 +5,7 @@
 #include "ASMapHudWidget.generated.h"
 
 class UASMapSidePanelWidget;
+class UASRadiationGaugeWidget;
 class UASZoneEffectHudWidget;
 class UVerticalBox;
 
@@ -47,6 +48,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASZoneEffectHudWidget> ZoneEffectHud;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASRadiationGaugeWidget> RadiationGauge;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ExpandedMapWidget;

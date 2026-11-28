@@ -4,10 +4,36 @@
 #include "Blueprint/UserWidget.h"
 #include "Engine/TimerHandle.h"
 #include "Fonts/SlateFontInfo.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "MVVMViewModelBase.h"
 #include "ASZoneEffectHudWidget.generated.h"
 
-class UASZoneEffectDefinition;
 class UVerticalBox;
+
+/** 현재 구역의 이벤트와 효과 표시를 계산한다. */
+UCLASS()
+class APOCALYPSESURVIVAL_API UASZoneEffectHudViewModel : public UMVVMViewModelBase
+{
+	GENERATED_BODY()
+
+public:
+	void Refresh(const UObject* WorldContextObject);
+
+	const TArray<FString>& GetDisplayedLines() const { return DisplayedLines; }
+	const TArray<FText>& GetEventLines() const { return EventLines; }
+	const TArray<FASZoneEffectDisplayLine>& GetEffectLines() const { return EffectLines; }
+
+private:
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "AS|Map|Zone Effects", meta = (AllowPrivateAccess = "true"))
+	TArray<FString> DisplayedLines;
+
+	TArray<FText> EventLines;
+	TArray<FASZoneEffectDisplayLine> EffectLines;
+	/** 줄 내용과 색이 바뀔 때만 알린다. */
+	FString DisplayedSignature;
+	TWeakObjectPtr<const UASZoneEffectDefinition> ValidatedEffectDefinition;
+	bool bEffectDefinitionValid = false;
+};
 
 /**
  * 미니맵 아래에 지금 받고 있는 구역 효과를 한 줄씩 보여 준다(예: "이동 속도 -10%").
@@ -30,6 +56,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FLinearColor TitleColor = FLinearColor(0.8f, 0.8f, 0.8f, 1.0f);
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FLinearColor EventColor = FLinearColor::Yellow;
+
 	/** 플레이어에게 이로운 효과. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FLinearColor BeneficialColor = FLinearColor(0.55f, 1.0f, 0.55f, 1.0f);
@@ -46,7 +75,7 @@ public:
 
 	/** 지금 표시 중인 효과 줄. 로컬 PIE 테스트가 확인한다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map|Zone Effects")
-	TArray<FString> GetDisplayedLines() const { return DisplayedLines; }
+	TArray<FString> GetDisplayedLines() const { return ViewModel ? ViewModel->GetDisplayedLines() : TArray<FString>(); }
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -54,17 +83,14 @@ protected:
 	virtual void NativeDestruct() override;
 
 private:
-	void Refresh();
+	void Render();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASZoneEffectHudViewModel> ViewModel;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UVerticalBox> List;
 
 	bool bWarnedAboutMissingList = false;
-	TWeakObjectPtr<const UASZoneEffectDefinition> ValidatedEffectDefinition;
-	bool bEffectDefinitionValid = false;
-
-	TArray<FString> DisplayedLines;
-	/** 줄 내용과 색이 바뀔 때만 다시 만든다. */
-	FString DisplayedSignature;
 	FTimerHandle RefreshTimer;
 };

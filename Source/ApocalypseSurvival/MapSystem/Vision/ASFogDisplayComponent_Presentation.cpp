@@ -14,8 +14,10 @@
 #include "MapSystem/Vision/ASFogMask.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TextureResource.h"
@@ -25,6 +27,8 @@ namespace
 	const FName StormAlphaParameterName(TEXT("StormAlpha"));
 	const FName StormBrightnessParameterName(TEXT("StormFogBrightness"));
 	const FName StormSandParameterName(TEXT("StormFogSand"));
+	const FName StormColorParameterName(TEXT("StormFogColor"));
+	const FName StormHazeParameterName(TEXT("StormFogHaze"));
 }
 
 // 로컬 G/R은 매 UpdateLocalMask에서 목표값으로 확정하므로 A 채널만 페이드한다.
@@ -313,22 +317,29 @@ void UASFogDisplayComponent::UploadTexture(const TArray<FIntRect>& DirtyRegions)
 		});
 }
 
-float UASFogDisplayComponent::GetStormFogTarget() const
+const FASZoneEventSettings* UASFogDisplayComponent::GetStormFogTarget(float& OutAlpha) const
 {
+	OutAlpha = 0.0f;
 	const UWorld* World = GetWorld();
 	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
 	if (!GameState || GameState->GetCurrentPhase() == EGamePhase::Ready)
 	{
-		return 0.0f;
+		return nullptr;
 	}
 
 	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 	if (!MapState || !MapState->GetSnapshot().bMapReady || !MapState->GetSnapshot().bMapRunning)
 	{
-		return 0.0f;
+		return nullptr;
+	}
+	const UASMapDefinition* MapDefinition = MapState->GetMapDefinition();
+	const UASZoneEffectDefinition* Definition = MapDefinition ? MapDefinition->ZoneEffectDefinition.Get() : nullptr;
+	if (!Definition)
+	{
+		return nullptr;
 	}
 
-	// 화면이 보고 있는 지점의 구역을 쓴다. 확장 맵으로 시점을 옮기면 그곳의 모래폭풍을 따른다.
+	// 확장 맵으로 시점을 옮기면 화면이 보는 구역의 이벤트를 따른다.
 	const APlayerController* Controller = World->GetFirstPlayerController();
 	const AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
 	const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
@@ -344,26 +355,43 @@ float UASFogDisplayComponent::GetStormFogTarget() const
 	const FName ZoneId = ViewLocation.IsSet() ? UASMapFunctionLibrary::FindZoneIdAtLocation(this, ViewLocation.GetValue()) : NAME_None;
 	if (ZoneId.IsNone() || !MapState->GetSnapshot().FindZone(ZoneId))
 	{
-		return 0.0f;
+		return nullptr;
 	}
 
-	bool bWarning = false;
-	bool bActive = false;
-	double SecondsLeft = 0.0;
-	if (!MapState->GetSandstormState(ZoneId, GameState->GetServerWorldTimeSeconds(), bWarning, bActive, SecondsLeft))
+	TArray<FASZoneEventStatus> Statuses;
+	MapState->GetZoneEventStates(ZoneId, GameState->GetServerWorldTimeSeconds(), Statuses);
+	for (const FASZoneEventStatus& Status : Statuses)
 	{
-		return 0.0f;
+		const FASZoneEventSettings* Event = Definition->FindEvent(Status.EventId);
+		if (Event && Event->FogAlpha > 0.0f)
+		{
+			OutAlpha = Status.bActive ? Event->FogAlpha : Event->FogAlpha * 0.5f;
+			return Event;
+		}
 	}
-
-	return bActive ? 1.0f : 0.5f;
+	return nullptr;
 }
 
 void UASFogDisplayComponent::UpdateStormFog(float DeltaTime)
 {
-	const float NewStormAlpha = FMath::FInterpConstantTo(StormAlpha, GetStormFogTarget(), DeltaTime, 0.5f);
+	float StormTargetAlpha = 0.0f;
+	const FASZoneEventSettings* TargetEvent = GetStormFogTarget(StormTargetAlpha);
+	const bool bChangingEvent = TargetEvent && TargetEvent->EventId != DisplayedFogEventId;
+
+	// 이전 안개가 완전히 사라진 뒤에 색과 흐림을 바꾼다.
+	const float NewStormAlpha = FMath::FInterpConstantTo(StormAlpha,
+		bChangingEvent && StormAlpha > 0.0f ? 0.0f : StormTargetAlpha, DeltaTime, 0.5f);
+	const bool bChangedEvent = bChangingEvent && (StormAlpha == 0.0f || NewStormAlpha == 0.0f);
+	if (bChangedEvent)
+	{
+		DisplayedFogEventId = TargetEvent->EventId;
+		DisplayedFogColor = TargetEvent->FogColor;
+		DisplayedFogHaze = TargetEvent->FogHaze;
+	}
+
 	const AASFogOfWarManager* Manager = Cast<AASFogOfWarManager>(GetOwner());
 	const float NewStormNightAlpha = Manager ? Manager->GetNightAlpha() : 0.0f;
-	if (NewStormAlpha != StormAlpha || NewStormNightAlpha != StormNightAlpha)
+	if (bChangedEvent || NewStormAlpha != StormAlpha || NewStormNightAlpha != StormNightAlpha)
 	{
 		StormAlpha = NewStormAlpha;
 		StormNightAlpha = NewStormNightAlpha;
@@ -377,10 +405,15 @@ void UASFogDisplayComponent::ApplyStormFogParameters()
 	{
 		return;
 	}
-	// 낮은 안개가 모래색으로 바뀌고 색을 조금 어둡게 한다. 밤은 기존 검은 안개를 두고 시야 안만 먼지로 뿌옇게 한다.
+	// 낮은 안개에 이벤트 색을 입힌다. 밤은 검은 안개를 두고 시야 안만 뿌옇게 한다.
 	WorldFogMaterial->SetScalarParameterValue(StormAlphaParameterName, StormAlpha);
 	WorldFogMaterial->SetScalarParameterValue(StormSandParameterName, 1.0f - StormNightAlpha);
 	WorldFogMaterial->SetScalarParameterValue(StormBrightnessParameterName, FMath::Lerp(0.75f, 0.5f, StormNightAlpha));
+	if (!DisplayedFogEventId.IsNone())
+	{
+		WorldFogMaterial->SetVectorParameterValue(StormColorParameterName, DisplayedFogColor);
+		WorldFogMaterial->SetScalarParameterValue(StormHazeParameterName, DisplayedFogHaze);
+	}
 }
 
 void UASFogDisplayComponent::UpdateWorldFog()
