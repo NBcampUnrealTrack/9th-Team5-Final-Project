@@ -109,12 +109,12 @@ namespace ASSpawnRules
 	APOCALYPSESURVIVAL_API bool IsDangerInRange(int32 Danger, int32 Min, int32 Max);
 	/** 위험도 필터링을 마친 후보들에서 가중치로 선택한다. 양수 가중치가 없으면 INDEX_NONE. */
 	APOCALYPSESURVIVAL_API int32 PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random);
-	/** 시야 밖이며 플레이어 원 안에 있는 지점의 원본 인덱스를 항목당 한 번만 반환한다. */
+	/** 시야 밖이며 플레이어 원 안에 있는 지점의 원본 인덱스를 한 번씩 반환한다. OutCoverage에는 각 후보를 덮는 원의 수를 같은 순서로 담는다. */
 	APOCALYPSESURVIVAL_API TArray<int32> CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
-		TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen);
-	/** 한 회차의 지점별 몫. 인원 배율은 밤 시작 시 접속 인원에 맞춘 UASSpawnDefinition::GetNightPlayerMultiplier 값이다. */
+		TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen, TArray<int32>* OutCoverage = nullptr);
+	/** 한 회차의 지점별 몫. 밤 시작 시 접속 인원 배율과 지점의 위험도 배율, 겹침 가중치를 곱한다. */
 	APOCALYPSESURVIVAL_API double GetNightPointQuota(int32 Total, double PlayerMultiplier,
-		int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier);
+		int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier, float OverlapWeight = 1.0f);
 	/** 누적 몫에서 지금 내보낼 정수 마릿수. 0.1을 열 번 더한 0.9999…처럼 반복 덧셈 오차로 한 마리를 잃지 않게 보정한다. */
 	APOCALYPSESURVIVAL_API int32 WholeUnitsDue(double Accumulator);
 	/** 지정 수량을 누적 몫이 큰 지점부터 한 마리씩 배정한다. 동률이면 앞쪽 지점을 쓴다. */
