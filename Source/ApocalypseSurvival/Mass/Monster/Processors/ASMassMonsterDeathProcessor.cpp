@@ -7,8 +7,7 @@
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Rewards/ASRunRewardComponent.h"
 #include "Core/Framework/ASGameState.h"
-#include "Core/Framework/ASPlayerState.h"
-#include "Characters/Player/Components/ASProgressionComponent.h"
+#include "Core/Rewards/ASExperienceShare.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
@@ -38,6 +37,12 @@ namespace
 	struct FASPendingQuestKill
 	{
 		TWeakObjectPtr<UASMonsterDefinition> Definition;
+		TWeakObjectPtr<AController> Killer;
+	};
+	struct FASPendingExperience
+	{
+		int32 BaseExperience = 0;
+		FVector DeathLocation = FVector::ZeroVector;
 		TWeakObjectPtr<AController> Killer;
 	};
 }
@@ -77,13 +82,13 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 	CSV_SCOPED_TIMING_STAT_GLOBAL(ASMassMonsterDeathProcessor);
 
 	int32 NewlyDeadCount = 0;
-	TMap<TWeakObjectPtr<AController>, int32> ExperienceByController;
+	TArray<FASPendingExperience> PendingExperience;
 	TArray<FASPendingMonsterDrop> PendingDrops;
 	TArray<FASPendingQuestKill> PendingQuestKills;
 	const UASMonsterTargetSubsystem* MonsterTargets = GetWorld()
 		? GetWorld()->GetSubsystem<UASMonsterTargetSubsystem>()
 		: nullptr;
-	NewlyDeadQuery.ForEachEntityChunk(Context, [&NewlyDeadCount, &ExperienceByController, &PendingDrops, &PendingQuestKills, MonsterTargets, ScoreWorld = GetWorld()](FMassExecutionContext& Context)
+	NewlyDeadQuery.ForEachEntityChunk(Context, [&NewlyDeadCount, &PendingExperience, &PendingDrops, &PendingQuestKills, MonsterTargets, ScoreWorld = GetWorld()](FMassExecutionContext& Context)
 	{
 		const TArrayView<FASMassMonsterHealthFragment> Healths = Context.GetMutableFragmentView<FASMassMonsterHealthFragment>();
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
@@ -117,7 +122,10 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 						QuestKill.Killer = KillerController;
 						if (Config.ExperienceReward > 0)
 						{
-							ExperienceByController.FindOrAdd(TWeakObjectPtr<AController>(KillerController)) += Config.ExperienceReward;
+							FASPendingExperience& Experience = PendingExperience.AddDefaulted_GetRef();
+							Experience.BaseExperience = Config.ExperienceReward;
+							Experience.DeathLocation = Transforms[EntityIt].GetTransform().GetLocation();
+							Experience.Killer = KillerController;
 						}
 						if (Config.DropGroup.DataTable && !Config.DropGroup.RowName.IsNone())
 						{
@@ -146,7 +154,7 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 			const TWeakObjectPtr<AASGameMode> WeakMode = World->GetAuthGameMode<AASGameMode>();
 			// One callback guarantees quest receipts exist before kill accounting can end the run.
 			World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(
-				World, [World, WeakMode, NewlyDeadCount, bDiedAtNight, ExperienceByController = MoveTemp(ExperienceByController),
+				World, [World, WeakMode, NewlyDeadCount, bDiedAtNight, PendingExperience = MoveTemp(PendingExperience),
 					PendingDrops = MoveTemp(PendingDrops), PendingQuestKills = MoveTemp(PendingQuestKills)]()
 				{
 					for (const FASPendingQuestKill& Kill : PendingQuestKills)
@@ -154,19 +162,14 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 						FASQuestEventLibrary::ReportMonsterDefeated(World, Kill.Definition.Get(), Kill.Killer.Get());
 						ASCombatEvents::ReportEnemyKilled(Kill.Killer.Get());
 					}
+					for (const FASPendingExperience& Experience : PendingExperience)
+					{
+						FASExperienceShare::AwardExperienceNear(World, Experience.BaseExperience,
+							Experience.DeathLocation, Experience.Killer.Get());
+					}
 					if (AASGameMode* GameMode = WeakMode.Get())
 					{
 						GameMode->OnEnemiesKilled(NewlyDeadCount, nullptr, bDiedAtNight);
-						for (const TPair<TWeakObjectPtr<AController>, int32>& Entry : ExperienceByController)
-						{
-							AController* KillerController = Entry.Key.Get();
-							AASPlayerState* PlayerState = KillerController
-								? KillerController->GetPlayerState<AASPlayerState>() : nullptr;
-							if (UASProgressionComponent* Progression = PlayerState ? PlayerState->GetProgressionComponent() : nullptr)
-							{
-								Progression->AddExperience(Entry.Value);
-							}
-						}
 						if (UASMonsterDropSubsystem* DropSubsystem = GameMode->GetWorld()->GetSubsystem<UASMonsterDropSubsystem>())
 						{
 							for (const FASPendingMonsterDrop& PendingDrop : PendingDrops)
