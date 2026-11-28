@@ -157,6 +157,10 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
 	float ScreenRain = 0.0f;
 
+	/** 진행 중 화면에 날리는 모래 먼지 세기. 밤에는 ScreenNightScale을 곱한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenDust = 0.0f;
+
 	/** 경고 중 깜빡이고, 시작·종료 때 전등이 깜빡이듯 전환한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen")
 	bool bScreenFlicker = false;
