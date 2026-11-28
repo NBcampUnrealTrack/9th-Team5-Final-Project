@@ -110,6 +110,7 @@ private:
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
 	const UASZoneEffectDefinition* GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const;
+	const UASZoneEffectDefinition* GetZoneEventStatusesAt(const FVector& Location, TArray<FASZoneEventStatus>& OutStatuses) const;
 	const FASZoneEventSettings* GetStormFogTarget(float& OutAlpha) const;
 	void ApplyStormFogParameters();
 	void UpdateStormFog(float DeltaTime);
@@ -205,6 +206,7 @@ private:
 	float EventDust = 0.0f;
 	float EventGlitch = 0.0f;
 	bool bEventScreenFlicker = false;
+	bool bGlitchFlicker = false;
 	float RadiationAmount = 0.0f;
 	float RadiationPulse = 0.0f;
 	bool bMaskDirty = true;

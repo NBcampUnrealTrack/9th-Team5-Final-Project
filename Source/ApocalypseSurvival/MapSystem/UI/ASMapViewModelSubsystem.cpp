@@ -248,7 +248,7 @@ void UASMapViewModelSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	// 위젯 바인딩 전에 스냅샷을 읽어 늦게 참가해도 현재 상태로 시작하게 한다.
 	RefreshZoneHud();
-	RefreshRadiationGauge(UASMapFunctionLibrary::GetLocalPlayerPawn(this));
+	RefreshRadiationGauge(UASMapFunctionLibrary::GetLocalViewPawn(this));
 
 	if (UMVVMViewModelCollectionObject* Collection = GetCollection(&InWorld))
 	{
@@ -302,13 +302,15 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	RefreshZoneHud();
 	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
-	RefreshRadiationGauge(Pawn);
+	// 개인 위험 표시는 관전 중이면 관전 대상을 따른다.
+	const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
+	RefreshRadiationGauge(ViewPawn);
 	RefreshJammedAllyGhosts(Pawn);
 	if (MapViewModel)
 	{
+		RefreshZoneEvents(ViewPawn);
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
-		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(Pawn));
-		RefreshZoneEvents(Pawn);
+		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(ViewPawn));
 		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
 			GameState ? GameState->GetWaveSpawnedCount() : 0,
 			GameState ? GameState->GetWaveKilledCount() : 0);
@@ -474,7 +476,7 @@ void UASMapViewModelSubsystem::RefreshZoneEvents(const APawn* Pawn)
 		bLocalJamWarning = Statuses.ContainsByPredicate([ZoneEffects](const FASZoneEventStatus& Status)
 		{
 			const FASZoneEventSettings* Event = Status.bWarning ? ZoneEffects->FindEvent(Status.EventId) : nullptr;
-			return Event && Event->ScreenGlitch > 0.0f;
+			return Event && Event->bJamsSignal;
 		});
 
 		for (const FASZoneEventSettings& Event : ZoneEffects->Events)

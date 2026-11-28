@@ -103,7 +103,8 @@ void UASZoneEffectHudViewModel::Refresh(const UObject* WorldContextObject)
 	{
 		ValidatedEffectDefinition = Effects;
 		TArray<FString> Errors;
-		bEffectDefinitionValid = Effects && Effects->ValidateDefinition(Errors);
+		// 화면 값 오류로 HUD 효과 표시가 꺼지지 않게 한다.
+		bEffectDefinitionValid = Effects && Effects->ValidateDefinition(Errors, false);
 	}
 	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
 	const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(WorldContextObject);

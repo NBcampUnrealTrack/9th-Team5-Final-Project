@@ -49,6 +49,9 @@ protected:
 	FText LabelText;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FText HighLabelText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FText WarningLabelText;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")

@@ -345,13 +345,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
 	float JamBandPeriodSeconds = 2.4f;
 
-	/** 신호 끊김 주기의 평균을 계산할 때 쓰는 하한. */
+	/** 신호가 한 번 끊기는 평균 주기. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
-	float JamDropoutMinInterval = 3.5f;
-
-	/** 신호 끊김 주기의 평균을 계산할 때 쓰는 상한. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.01", Units = "s"))
-	float JamDropoutMaxInterval = 6.5f;
+	float JamDropoutIntervalSeconds = 5.0f;
 
 	/** 신호가 한 번 끊겨 있는 시간. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming", meta = (ClampMin = "0.0", Units = "s"))

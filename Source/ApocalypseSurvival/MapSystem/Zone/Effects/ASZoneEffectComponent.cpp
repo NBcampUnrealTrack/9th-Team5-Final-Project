@@ -87,7 +87,8 @@ void UASZoneEffectComponent::BeginPlay()
 		return;
 	}
 	TArray<FString> Errors;
-	if (!ZoneEffectDefinition->ValidateDefinition(Errors))
+	// 화면 값은 클라이언트에서 0~1로 잘라 쓰므로 서버 시작 검증에서 뺀다.
+	if (!ZoneEffectDefinition->ValidateDefinition(Errors, false))
 	{
 		UE_LOG(LogApocalypseSurvival, Error, TEXT("Zone effects disabled: %s"), *FString::Join(Errors, TEXT("; ")));
 		return;

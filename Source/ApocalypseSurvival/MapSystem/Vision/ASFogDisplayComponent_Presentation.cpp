@@ -47,6 +47,11 @@ namespace
 	constexpr float RadiationAmountInterpSpeed = 1.5f;
 	constexpr float RadiationPulseHz = 1.2f;
 
+	float ClampUnit(float Value)
+	{
+		return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.0f, 1.0f) : 0.0f;
+	}
+
 	struct FFlickerWindow
 	{
 		double Min;
@@ -70,7 +75,7 @@ namespace
 		return false;
 	}
 
-	static float ComputeEventScreenFactor(const FASZoneEventSettings& Event, const FASZoneEventStatus& Status)
+	float ComputeEventScreenFactor(const FASZoneEventSettings& Event, const FASZoneEventStatus& Status)
 	{
 		if (!Event.bScreenFlicker)
 		{
@@ -379,6 +384,26 @@ void UASFogDisplayComponent::UploadTexture(const TArray<FIntRect>& DirtyRegions)
 
 const UASZoneEffectDefinition* UASFogDisplayComponent::GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const
 {
+	// 확장 맵으로 시점을 옮기면 화면이 보는 구역의 이벤트를 따른다.
+	const UWorld* World = GetWorld();
+	const APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+	const AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+	const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
+	if (Camera)
+	{
+		return GetZoneEventStatusesAt(Camera->GetFocusLocation(), OutStatuses);
+	}
+	if (ViewPawn)
+	{
+		return GetZoneEventStatusesAt(ViewPawn->GetActorLocation(), OutStatuses);
+	}
+
+	OutStatuses.Reset();
+	return nullptr;
+}
+
+const UASZoneEffectDefinition* UASFogDisplayComponent::GetZoneEventStatusesAt(const FVector& Location, TArray<FASZoneEventStatus>& OutStatuses) const
+{
 	OutStatuses.Reset();
 	const UWorld* World = GetWorld();
 	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
@@ -399,20 +424,7 @@ const UASZoneEffectDefinition* UASFogDisplayComponent::GetViewZoneEventStatuses(
 		return nullptr;
 	}
 
-	// 확장 맵으로 시점을 옮기면 화면이 보는 구역의 이벤트를 따른다.
-	const APlayerController* Controller = World->GetFirstPlayerController();
-	const AASPlayerCameraManager* Camera = Controller ? Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
-	const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
-	TOptional<FVector> ViewLocation;
-	if (Camera)
-	{
-		ViewLocation = Camera->GetFocusLocation();
-	}
-	else if (ViewPawn)
-	{
-		ViewLocation = ViewPawn->GetActorLocation();
-	}
-	const FName ZoneId = ViewLocation.IsSet() ? UASMapFunctionLibrary::FindZoneIdAtLocation(this, ViewLocation.GetValue()) : NAME_None;
+	const FName ZoneId = UASMapFunctionLibrary::FindZoneIdAtLocation(this, Location);
 	if (ZoneId.IsNone() || !MapState->GetSnapshot().FindZone(ZoneId))
 	{
 		return nullptr;
@@ -435,9 +447,10 @@ const FASZoneEventSettings* UASFogDisplayComponent::GetStormFogTarget(float& Out
 	for (const FASZoneEventStatus& Status : Statuses)
 	{
 		const FASZoneEventSettings* Event = Definition->FindEvent(Status.EventId);
-		if (Event && Event->FogAlpha > 0.0f)
+		const float Alpha = Event ? ClampUnit(Event->FogAlpha) : 0.0f;
+		if (Alpha > 0.0f)
 		{
-			OutAlpha = Status.bActive ? Event->FogAlpha : Event->FogAlpha * 0.5f;
+			OutAlpha = Status.bActive ? Alpha : Alpha * 0.5f;
 			return Event;
 		}
 	}
@@ -457,8 +470,9 @@ void UASFogDisplayComponent::UpdateStormFog(float DeltaTime)
 	if (bChangedEvent)
 	{
 		DisplayedFogEventId = TargetEvent->EventId;
-		DisplayedFogColor = TargetEvent->FogColor;
-		DisplayedFogHaze = TargetEvent->FogHaze;
+		const FLinearColor& Color = TargetEvent->FogColor;
+		DisplayedFogColor = FLinearColor(ClampUnit(Color.R), ClampUnit(Color.G), ClampUnit(Color.B), ClampUnit(Color.A));
+		DisplayedFogHaze = ClampUnit(TargetEvent->FogHaze);
 	}
 
 	const AASFogOfWarManager* Manager = Cast<AASFogOfWarManager>(GetOwner());
@@ -494,26 +508,55 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 	float TargetVignette = 0.0f;
 	float TargetRain = 0.0f;
 	float TargetDust = 0.0f;
-	float TargetGlitch = 0.0f;
 	TArray<FASZoneEventStatus> Statuses;
 	if (const UASZoneEffectDefinition* Definition = GetViewZoneEventStatuses(Statuses))
 	{
 		for (const FASZoneEventStatus& Status : Statuses)
 		{
 			const FASZoneEventSettings* Event = Definition->FindEvent(Status.EventId);
-			if (Event && (Event->ScreenDarkness > 0.0f || Event->ScreenVignette > 0.0f || Event->ScreenRain > 0.0f
-				|| Event->ScreenDust > 0.0f || Event->ScreenGlitch > 0.0f))
+			if (!Event)
+			{
+				continue;
+			}
+
+			const float Darkness = ClampUnit(Event->ScreenDarkness);
+			const float Vignette = ClampUnit(Event->ScreenVignette);
+			const float Rain = ClampUnit(Event->ScreenRain);
+			const float Dust = ClampUnit(Event->ScreenDust);
+			if (Darkness > 0.0f || Vignette > 0.0f || Rain > 0.0f || Dust > 0.0f)
 			{
 				const float ScreenFactor = ComputeEventScreenFactor(*Event, Status);
 				// UpdateStormFog가 먼저 밤 정도를 갱신한다.
-				const float NightAdjustedFactor = ScreenFactor * FMath::Lerp(1.0f, Event->ScreenNightScale, StormNightAlpha);
-				TargetDarkness = Event->ScreenDarkness * NightAdjustedFactor;
-				TargetVignette = Event->ScreenVignette * NightAdjustedFactor;
-				TargetRain = Event->ScreenRain * ScreenFactor;
-				TargetDust = Event->ScreenDust * NightAdjustedFactor;
-				TargetGlitch = Event->ScreenGlitch * ScreenFactor;
+				const float NightScale = ClampUnit(Event->ScreenNightScale);
+				const float NightAdjustedFactor = ScreenFactor * FMath::Lerp(1.0f, NightScale, StormNightAlpha);
+				TargetDarkness = Darkness * NightAdjustedFactor;
+				TargetVignette = Vignette * NightAdjustedFactor;
+				TargetRain = Rain * ScreenFactor;
+				TargetDust = Dust * NightAdjustedFactor;
 				bEventScreenFlicker = Event->bScreenFlicker;
 				break;
+			}
+		}
+	}
+
+	float TargetGlitch = 0.0f;
+	const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
+	if (Pawn)
+	{
+		if (const UASZoneEffectDefinition* Definition = GetZoneEventStatusesAt(Pawn->GetActorLocation(), Statuses))
+		{
+			for (const FASZoneEventStatus& Status : Statuses)
+			{
+				const FASZoneEventSettings* Event = Definition->FindEvent(Status.EventId);
+				if (Event && Event->bJamsSignal)
+				{
+					bGlitchFlicker = Event->bScreenFlicker;
+					if (Status.bWarning || (Status.bActive && ASMapAbilityUtils::HasJammedTag(Pawn)))
+					{
+						TargetGlitch = ClampUnit(Event->ScreenGlitch) * ComputeEventScreenFactor(*Event, Status);
+					}
+					break;
+				}
 			}
 		}
 	}
@@ -523,7 +566,7 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 	const float NewVignette = FMath::FInterpConstantTo(EventVignette, TargetVignette, DeltaTime, ScreenInterpSpeed);
 	const float NewRain = FMath::FInterpConstantTo(EventRain, TargetRain, DeltaTime, EventWeatherInterpSpeed);
 	const float NewDust = FMath::FInterpConstantTo(EventDust, TargetDust, DeltaTime, EventWeatherInterpSpeed);
-	const float GlitchInterpSpeed = bEventScreenFlicker ? EventScreenInterpSpeed : EventGlitchSoftInterpSpeed;
+	const float GlitchInterpSpeed = bGlitchFlicker ? EventScreenInterpSpeed : EventGlitchSoftInterpSpeed;
 	const float NewGlitch = FMath::FInterpConstantTo(EventGlitch, TargetGlitch, DeltaTime, GlitchInterpSpeed);
 	if (NewDarkness != EventDarkness || NewVignette != EventVignette || NewRain != EventRain || NewDust != EventDust
 		|| NewGlitch != EventGlitch)
@@ -552,7 +595,7 @@ void UASFogDisplayComponent::ApplyEventScreenParameters()
 
 void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 {
-	const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
+	const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
 	float Radiation = 0.0f;
 	const bool bHasRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation);
 	const float TargetAmount = bHasRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;

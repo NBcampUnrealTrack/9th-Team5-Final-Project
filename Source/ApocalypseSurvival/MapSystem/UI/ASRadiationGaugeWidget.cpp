@@ -13,6 +13,7 @@ UASRadiationGaugeWidget::UASRadiationGaugeWidget(const FObjectInitializer& Objec
 	: Super(ObjectInitializer)
 {
 	LabelText = LOCTEXT("Label", "방사능");
+	HighLabelText = LOCTEXT("HighLabel", "방사능 높음");
 	WarningLabelText = LOCTEXT("WarningLabel", "곧 피폭");
 	DamagingLabelText = LOCTEXT("DamagingLabel", "방사능 피폭");
 	RisingMark = LOCTEXT("RisingMark", "↑ ");
@@ -81,7 +82,7 @@ void UASRadiationGaugeWidget::NativeTick(const FGeometry& MyGeometry, float InDe
 		const double Phase = World->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * DamagingPulseHz;
 		const float Pulse = static_cast<float>(0.5 + 0.5 * FMath::Sin(Phase));
 		FLinearColor FillColor = DamagingFillColor;
-		FillColor.A = FMath::Lerp(DamagingPulseMinAlpha, 1.0f, Pulse);
+		FillColor.A = DamagingFillColor.A * FMath::Lerp(DamagingPulseMinAlpha, 1.0f, Pulse);
 		Gauge->SetFillColorAndOpacity(FillColor);
 	}
 }
@@ -119,6 +120,7 @@ void UASRadiationGaugeWidget::RenderStyle()
 	{
 	case EASRadiationGaugeState::High:
 		FillColor = HighFillColor;
+		StateLabel = &HighLabelText;
 		break;
 	case EASRadiationGaugeState::Warning:
 		FillColor = WarningFillColor;
@@ -134,7 +136,6 @@ void UASRadiationGaugeWidget::RenderStyle()
 
 	if (Gauge)
 	{
-		FillColor.A = 1.0f;
 		Gauge->SetFillColorAndOpacity(FillColor);
 	}
 	if (Label)

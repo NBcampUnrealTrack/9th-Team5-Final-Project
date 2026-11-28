@@ -1473,7 +1473,7 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMap
 	else
 	{
 		// 각 구간에서 신호가 끊기는 시점을 구간 번호로 정한다.
-		const float SlotSeconds = FMath::Max(0.01f, (JamDropoutMinInterval + JamDropoutMaxInterval) * 0.5f);
+		const float SlotSeconds = FMath::Max(0.01f, JamDropoutIntervalSeconds);
 		const float DropoutSeconds = FMath::Clamp(JamDropoutSeconds, 0.0f, SlotSeconds);
 		const int32 SlotIndex = FMath::FloorToInt32(RealTime / SlotSeconds);
 		const float DropoutStart = FRandomStream(SlotIndex).FRandRange(0.0f, SlotSeconds - DropoutSeconds);

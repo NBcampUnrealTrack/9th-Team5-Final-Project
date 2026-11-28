@@ -65,7 +65,7 @@ EASRadiationGaugeState UASRadiationGaugeViewModel::GetGaugeState() const
 	{
 		return EASRadiationGaugeState::Damaging;
 	}
-	if (Radiation >= WarningRadiation)
+	if (Radiation >= WarningRadiation && Trend == EASRadiationTrend::Rising)
 	{
 		return EASRadiationGaugeState::Warning;
 	}
