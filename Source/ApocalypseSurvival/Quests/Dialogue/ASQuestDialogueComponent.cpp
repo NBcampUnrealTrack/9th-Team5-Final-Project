@@ -40,7 +40,7 @@ void UASQuestDialogueComponent::BeginDialogue(AASQuestNpc* Npc)
 	if (!DialogueQuest)
 	{
 		DialogueMode = EASQuestDialogueMode::Idle;
-		ClientShowDialogue(Npc->GetDisplayName(), Npc->GetIdleDialogue(), NSLOCTEXT("Quests", "CloseDialogue", "대화 종료"));
+		ClientShowDialogue(Npc->GetDisplayName(), Npc->GetIdleDialogue(), FText::GetEmpty());
 		return;
 	}
 	FASQuestProgress Progress;
@@ -84,7 +84,7 @@ void UASQuestDialogueComponent::SendDialogueLine()
 	const FText Label = !bLast ? NSLOCTEXT("Quests", "NextDialogue", "다음")
 		: DialogueMode == EASQuestDialogueMode::Offer ? NSLOCTEXT("Quests", "AcceptQuest", "퀘스트 수락")
 		: DialogueMode == EASQuestDialogueMode::Report ? NSLOCTEXT("Quests", "ReportQuest", "퀘스트 완료")
-		: NSLOCTEXT("Quests", "CloseDialogue", "대화 종료");
+		: FText::GetEmpty();
 	ClientShowDialogue(DialogueNpc->GetDisplayName(), GetDialogueLines()[DialogueLine], Label);
 }
 
