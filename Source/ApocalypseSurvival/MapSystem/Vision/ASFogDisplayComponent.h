@@ -201,6 +201,8 @@ private:
 	float StormNightAlpha = 0.0f;
 	float EventDarkness = 0.0f;
 	float EventVignette = 0.0f;
+	float EventRain = 0.0f;
+	bool bEventScreenFlicker = false;
 	float RadiationAmount = 0.0f;
 	float RadiationPulse = 0.0f;
 	bool bMaskDirty = true;

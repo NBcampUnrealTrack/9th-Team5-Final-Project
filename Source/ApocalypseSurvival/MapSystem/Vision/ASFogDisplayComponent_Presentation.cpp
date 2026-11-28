@@ -34,9 +34,12 @@ namespace
 	const FName StormHazeParameterName(TEXT("StormFogHaze"));
 	const FName EventDarknessParameterName(TEXT("EventDarkness"));
 	const FName EventVignetteParameterName(TEXT("EventVignette"));
+	const FName EventRainParameterName(TEXT("EventRain"));
 	const FName RadiationAmountParameterName(TEXT("RadiationAmount"));
 	const FName RadiationPulseParameterName(TEXT("RadiationPulse"));
 	constexpr float EventScreenInterpSpeed = 12.0f;
+	constexpr float EventScreenSoftInterpSpeed = 2.0f;
+	constexpr float EventRainInterpSpeed = 1.0f;
 	constexpr float RadiationAmountInterpSpeed = 1.5f;
 	constexpr float RadiationPulseHz = 1.2f;
 
@@ -485,30 +488,36 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 {
 	float TargetDarkness = 0.0f;
 	float TargetVignette = 0.0f;
+	float TargetRain = 0.0f;
 	TArray<FASZoneEventStatus> Statuses;
 	if (const UASZoneEffectDefinition* Definition = GetViewZoneEventStatuses(Statuses))
 	{
 		for (const FASZoneEventStatus& Status : Statuses)
 		{
 			const FASZoneEventSettings* Event = Definition->FindEvent(Status.EventId);
-			if (Event && (Event->ScreenDarkness > 0.0f || Event->ScreenVignette > 0.0f))
+			if (Event && (Event->ScreenDarkness > 0.0f || Event->ScreenVignette > 0.0f || Event->ScreenRain > 0.0f))
 			{
+				const float ScreenFactor = ComputeEventScreenFactor(*Event, Status);
 				// UpdateStormFog가 먼저 밤 정도를 갱신한다.
-				const float Factor = ComputeEventScreenFactor(*Event, Status)
-					* FMath::Lerp(1.0f, Event->ScreenNightScale, StormNightAlpha);
-				TargetDarkness = Event->ScreenDarkness * Factor;
-				TargetVignette = Event->ScreenVignette * Factor;
+				const float NightAdjustedFactor = ScreenFactor * FMath::Lerp(1.0f, Event->ScreenNightScale, StormNightAlpha);
+				TargetDarkness = Event->ScreenDarkness * NightAdjustedFactor;
+				TargetVignette = Event->ScreenVignette * NightAdjustedFactor;
+				TargetRain = Event->ScreenRain * ScreenFactor;
+				bEventScreenFlicker = Event->bScreenFlicker;
 				break;
 			}
 		}
 	}
 
-	const float NewDarkness = FMath::FInterpConstantTo(EventDarkness, TargetDarkness, DeltaTime, EventScreenInterpSpeed);
-	const float NewVignette = FMath::FInterpConstantTo(EventVignette, TargetVignette, DeltaTime, EventScreenInterpSpeed);
-	if (NewDarkness != EventDarkness || NewVignette != EventVignette)
+	const float ScreenInterpSpeed = bEventScreenFlicker ? EventScreenInterpSpeed : EventScreenSoftInterpSpeed;
+	const float NewDarkness = FMath::FInterpConstantTo(EventDarkness, TargetDarkness, DeltaTime, ScreenInterpSpeed);
+	const float NewVignette = FMath::FInterpConstantTo(EventVignette, TargetVignette, DeltaTime, ScreenInterpSpeed);
+	const float NewRain = FMath::FInterpConstantTo(EventRain, TargetRain, DeltaTime, EventRainInterpSpeed);
+	if (NewDarkness != EventDarkness || NewVignette != EventVignette || NewRain != EventRain)
 	{
 		EventDarkness = NewDarkness;
 		EventVignette = NewVignette;
+		EventRain = NewRain;
 		ApplyEventScreenParameters();
 	}
 }
@@ -521,6 +530,7 @@ void UASFogDisplayComponent::ApplyEventScreenParameters()
 	}
 	WorldFogMaterial->SetScalarParameterValue(EventDarknessParameterName, EventDarkness);
 	WorldFogMaterial->SetScalarParameterValue(EventVignetteParameterName, EventVignette);
+	WorldFogMaterial->SetScalarParameterValue(EventRainParameterName, EventRain);
 }
 
 void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)

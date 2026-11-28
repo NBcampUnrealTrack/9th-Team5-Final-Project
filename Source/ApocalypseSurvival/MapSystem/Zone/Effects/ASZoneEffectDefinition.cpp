@@ -480,6 +480,10 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 		{
 			OutErrors.Add(EventPath + TEXT(".ScreenNightScale must be finite and between 0 and 1."));
 		}
+		if (!IsValidFogValue(Event.ScreenRain))
+		{
+			OutErrors.Add(EventPath + TEXT(".ScreenRain must be finite and between 0 and 1."));
+		}
 	}
 	return OutErrors.Num() == InitialErrorCount;
 }
