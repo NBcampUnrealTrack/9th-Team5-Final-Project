@@ -108,22 +108,31 @@ int32 ASSpawnRules::PickWeightedIndex(TConstArrayView<float> Weights, FRandomStr
 }
 
 TArray<int32> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
-	TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen)
+	TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen, TArray<int32>* OutCoverage)
 {
 	TArray<int32> Candidates;
+	if (OutCoverage)
+	{
+		OutCoverage->Reset();
+	}
+	const float RadiusSquared = FMath::Square(Radius);
 	for (int32 Index = 0; Index < Points.Num(); ++Index)
 	{
-		const FTransform& Point = Points[Index];
+		const FVector Location = Points[Index].GetLocation();
+		int32 Coverage = 0;
 		for (const FVector& Player : Players)
 		{
-			if (FVector::DistSquared2D(Point.GetLocation(), Player) <= FMath::Square(Radius))
+			if (FVector::DistSquared2D(Location, Player) <= RadiusSquared)
 			{
-				if (!IsSeen(Point.GetLocation()))
-				{
-					Candidates.Add(Index);
-				}
-				// 플레이어 원이 겹쳐도 같은 지점을 다시 추가하지 않는다.
-				break;
+				++Coverage;
+			}
+		}
+		if (Coverage > 0 && !IsSeen(Location))
+		{
+			Candidates.Add(Index);
+			if (OutCoverage)
+			{
+				OutCoverage->Add(Coverage);
 			}
 		}
 	}
@@ -131,14 +140,14 @@ TArray<int32> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTransfo
 }
 
 double ASSpawnRules::GetNightPointQuota(int32 Total, double PlayerMultiplier,
-	int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier)
+	int32 CandidateCount, int32 ReleaseCount, float DangerMultiplier, float OverlapWeight)
 {
 	if (Total <= 0 || !FMath::IsFinite(PlayerMultiplier) || PlayerMultiplier <= 0.0 || CandidateCount <= 0 || ReleaseCount <= 0 ||
-		!FMath::IsFinite(DangerMultiplier) || DangerMultiplier < 0.0f)
+		!FMath::IsFinite(DangerMultiplier) || DangerMultiplier < 0.0f || !FMath::IsFinite(OverlapWeight) || OverlapWeight < 0.0f)
 	{
 		return 0.0;
 	}
-	return static_cast<double>(Total) * PlayerMultiplier / CandidateCount / ReleaseCount * DangerMultiplier;
+	return static_cast<double>(Total) * PlayerMultiplier / CandidateCount / ReleaseCount * DangerMultiplier * OverlapWeight;
 }
 
 int32 ASSpawnRules::WholeUnitsDue(double Accumulator)

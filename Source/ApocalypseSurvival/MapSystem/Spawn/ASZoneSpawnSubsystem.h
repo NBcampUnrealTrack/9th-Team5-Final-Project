@@ -86,6 +86,7 @@ private:
 		AASMapZone* Zone;
 		int32 PointIndex;
 		FTransform Transform;
+		int32 Coverage = 1;
 	};
 
 	void Activate();

@@ -44,6 +44,14 @@ public:
 		bool bReplicatedEndAbility,
 		bool bWasCancelled) override;
 
+	//다른 스킬이 효과를 내기 전(State.Skill.CastLock)이면 본인 입력 발동을 막음 (막힌 입력은 선입력으로 이어서 발동)
+	virtual bool CanActivateAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr,
+		const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 	//일반 시전 조준 중 같은 키를 다시 누르면 취소
 	virtual void InputPressed(
 		const FGameplayAbilitySpecHandle Handle,
@@ -388,4 +396,31 @@ private:
 	//AnimNotify 누락 경고용
 	bool bWaitingForHitEvent = false;
 	bool bHitEventReceived = false;
+
+	//커밋 후 효과가 나가기 전까지 다른 스킬이 끊지 못하게 잠금 (State.Skill.CastLock)
+	void AcquireCastLock();
+	//잠금 해제. bFireBufferedSkill이면 잠금 중에 눌린 스킬을 다음 틱에 발동
+	void ReleaseCastLock(bool bFireBufferedSkill);
+	//잠금 중 본인 입력으로 막힌 스킬을 선입력으로 기록 (가장 마지막 입력 하나)
+	void OnSkillBlockedDuringCastLock(const UGameplayAbility* FailedAbility, const FGameplayTagContainer& FailureTags);
+	//새 스킬이 몽타주를 틀기 전, 아직 효과를 못 낸 다른 스킬의 효과를 먼저 냄 (서버의 원격 플레이어처럼 잠금이 없는 경우 대비)
+	void ResolveOtherSkillsBeforeCast();
+	void ResolvePendingHitBeforeInterrupt();
+
+	bool bHoldingCastLock = false;
+	FDelegateHandle CastLockBlockedHandle;
+	FGameplayAbilitySpecHandle BufferedSkillHandle;
+	//일반 시전: 선입력된 스킬 뒤에 좌클릭도 눌렀으면 발동하자마자 조준 확정
+	bool bBufferedConfirm = false;
+
+	//선입력이 있는 동안 State.Targeting을 붙여 좌클릭=확정, 우클릭 이동·A·상호작용=취소 흐름을 그대로 받음
+	void BeginBufferTargeting();
+	void ClearBufferTargeting();
+	UFUNCTION()
+	void OnBufferedSkillConfirm();
+	UFUNCTION()
+	void OnBufferedSkillCancel();
+	bool bAddedBufferTargetingTag = false;
+	bool bBoundBufferConfirm = false;
+	bool bBoundBufferCancel = false;
 };

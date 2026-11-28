@@ -8,11 +8,11 @@
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Framework/ASGameState.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Enemy/UI/ASMonsterHealthBarWidget.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
-#include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Rewards/ASRunRewardComponent.h"
 #include "Core/Team/ASTeamTypes.h"
@@ -32,7 +32,7 @@
 #include "GAS/ASAbilitySystemComponent.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
-#include "Characters/Player/Components/ASProgressionComponent.h"
+#include "Core/Rewards/ASExperienceShare.h"
 #include "Items/Loot/ASMonsterDropSubsystem.h"
 #include "Quests/ASQuestEventLibrary.h"
 #include "Core/Combat/ASCombatEvents.h"
@@ -136,6 +136,11 @@ void AASMonsterCharacter::BeginPlay()
 
     InitAbilitySystem(OwnedAbilitySystemComponent, this);
 
+    if (UASCombatTargetSubsystem* CombatTargets = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>())
+    {
+       CombatTargets->RegisterPhysicsAssetTarget(*this);
+    }
+
     if (HasAuthority())
     {
        ApplyMonsterDefinition();
@@ -152,6 +157,14 @@ void AASMonsterCharacter::BeginPlay()
 
 void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (UWorld* World = GetWorld())
+    {
+       if (UASCombatTargetSubsystem* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>())
+       {
+          CombatTargets->UnregisterPhysicsAssetTarget(*this);
+       }
+    }
+
     if (HitPresentationComponent)
     {
        HitPresentationComponent->ShutdownPresentation();
@@ -1101,6 +1114,14 @@ void AASMonsterCharacter::RecordDamageInstigator(AActor* InstigatorActor)
     if (IsValid(pController) && pController->IsPlayerController())
     {
        LastDamageKillerController = pController;
+	   if (HasAuthority() && !IsDead())
+	   {
+		  const AASGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AASGameMode>() : nullptr;
+		  if (GameMode && GameMode->IsActiveBoss(this))
+		  {
+			 BossDamageContributors.Add(pController);
+		  }
+	   }
     }
 }
 
@@ -1108,14 +1129,23 @@ void AASMonsterCharacter::AwardExperienceToKiller() const
 {
     const int32 Experience = MonsterDefinition ? MonsterDefinition->ExperienceReward : 0;
     AController* KillerController = LastDamageKillerController.Get();
-    if (Experience <= 0 || !IsValid(KillerController))
+    if (!HasAuthority() || Experience <= 0)
     {
        return;
     }
 
-    AASPlayerState* pPlayerState = KillerController->GetPlayerState<AASPlayerState>();
-    if (UASProgressionComponent* Progression = pPlayerState ? pPlayerState->GetProgressionComponent() : nullptr)
+    const AASGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AASGameMode>() : nullptr;
+    if (GameMode && GameMode->IsActiveBoss(this))
     {
-       Progression->AddExperience(Experience);
+       TArray<TWeakObjectPtr<AController>> Contributors;
+       Contributors.Reserve(BossDamageContributors.Num());
+       for (const TWeakObjectPtr<AController>& Contributor : BossDamageContributors)
+       {
+          Contributors.Add(Contributor);
+       }
+       FASExperienceShare::AwardExperienceToContributors(GetWorld(), Experience, Contributors);
+       return;
     }
+
+    FASExperienceShare::AwardExperienceNear(GetWorld(), Experience, GetActorLocation(), KillerController);
 }

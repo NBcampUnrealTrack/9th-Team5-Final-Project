@@ -390,35 +390,26 @@ void UASRangedAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext&
 	}
 
 	const FVector End = Start + Context.AimDirection * FMath::Max(1.0f, 	AASPlayerCharacter::ResolveAttackRange(Context.Avatar, Context.Definition));
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(WeaponAttack), false, Context.Avatar);
-	TArray<FHitResult> Hits;
-	World->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity,
-		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(TraceRadius), QueryParams);
-
-	AActor* FirstTarget = nullptr;
-	float FirstHitTime = 1.0f;
-	for (const FHitResult& Hit : Hits)
-	{
-		AActor* Target = Hit.GetActor();
-		if (UASCombatTargetSubsystem::IsValidActorTarget(Target, Context.Avatar, false)
-			&& (!FirstTarget || Hit.Time < FirstHitTime))
-		{
-			FirstTarget = Target;
-			FirstHitTime = Hit.Time;
-		}
-	}
+	FASCombatTargetQuery SegmentQuery;
+	SegmentQuery.Shape = EASCombatTargetShape::Segment;
+	SegmentQuery.SearchOrigin = Start;
+	SegmentQuery.EndLocation = End;
+	SegmentQuery.SearchRadius = TraceRadius;
+	SegmentQuery.Instigator = Context.Avatar;
+	SegmentQuery.Domain = EASCombatTargetDomain::ActorOnly;
+	SegmentQuery.bRequireAlive = false;
 
 	FASCombatApplyResult ApplyResult;
-	if (FirstTarget)
+	FVector ImpactLocation;
+	if (AActor* FirstTarget = CombatTargets->FindFirstActorHitAlongSegment(SegmentQuery, ImpactLocation))
 	{
 		FASCombatTargetQuery Query;
 		Query.Instigator = Context.Avatar;
 		if (Profile->TargetMode == EASAttackTargetMode::Area)
 		{
-			const FVector ImpactCenter = Start + (End - Start) * FirstHitTime;
-			Query.SearchOrigin = ImpactCenter;
+			Query.SearchOrigin = ImpactLocation;
 			Query.SearchRadius = FMath::Max(0.0f, Profile->AreaRadius);
-			ImpactContext.HitLocation = ImpactCenter;
+			ImpactContext.HitLocation = ImpactLocation;
 			ApplyResult = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext);
 			if (!ApplyResult.ActorTargets.Contains(FirstTarget))
 			{
@@ -446,15 +437,10 @@ void UASRangedAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext&
 	else
 	{
 		FASCombatTargetHitSet HitTargets;
-		FASCombatTargetQuery Query;
-		Query.Shape = EASCombatTargetShape::Segment;
-		Query.SearchOrigin = Start;
-		Query.EndLocation = End;
-		Query.SearchRadius = TraceRadius;
-		Query.Instigator = Context.Avatar;
-		Query.Domain = EASCombatTargetDomain::MassOnly;
-		Query.MaxTargets = 1;
-		ApplyResult = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext, &HitTargets);
+		SegmentQuery.Domain = EASCombatTargetDomain::MassOnly;
+		SegmentQuery.bRequireAlive = true;
+		SegmentQuery.MaxTargets = 1;
+		ApplyResult = CombatTargets->ResolveAndApply(SegmentQuery, DamageSpecs, ImpactContext, &HitTargets);
 	}
 }
 

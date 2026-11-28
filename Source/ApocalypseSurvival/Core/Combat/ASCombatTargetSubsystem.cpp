@@ -3,6 +3,7 @@
 #include <GAS/ASAbilityTags.h>
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
+#include "Core/Combat/ASPhysicsAssetHitZones.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "AbilitySystemBlueprintLibrary.h"
@@ -12,6 +13,7 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -31,6 +33,8 @@
 
 namespace
 {
+	const FName PhysicsAssetHitZonesTag(TEXT("Combat.PhysicsAssetHitZones"));
+
 	bool IsActorTargetAllowed(const AActor* Target, const FASCombatTargetQuery& Query)
 	{
 		if (Query.bHitAllTeams)
@@ -49,6 +53,14 @@ namespace
 			&& !TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
 			&& !TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
 			&& !TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Monster_Dead);
+	}
+
+	bool PassesActorTargetFilters(const AActor* Actor, const FASCombatTargetQuery& Query)
+	{
+		return (!Query.ExplicitActor || Actor == Query.ExplicitActor)
+			&& IsActorTargetAllowed(Actor, Query)
+			&& (!Query.bRequireAlive || IsAliveActorTarget(Actor))
+			&& (!Query.bRequireVisibleToLocalTeam || UASVisionFunctionLibrary::IsActorVisibleToLocalTeam(Actor));
 	}
 
 	/**
@@ -329,6 +341,64 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargetsInRadius(
 
 TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTargetQuery& Query) const
 {
+	TMap<AActor*, FVector> HitZones;
+	return FindActorTargetsInternal(Query, &Query, HitZones);
+}
+
+void UASCombatTargetSubsystem::RegisterPhysicsAssetTarget(ACharacter& Character)
+{
+	const USkeletalMeshComponent* Mesh = Character.GetMesh();
+	if (Mesh && Mesh->ComponentHasTag(PhysicsAssetHitZonesTag) && Mesh->GetPhysicsAsset())
+	{
+		PhysicsAssetTargets.Add(&Character);
+	}
+}
+
+void UASCombatTargetSubsystem::UnregisterPhysicsAssetTarget(ACharacter& Character)
+{
+	PhysicsAssetTargets.Remove(&Character);
+}
+
+void UASCombatTargetSubsystem::FindPhysicsAssetHits(const FASCombatTargetQuery& Query,
+	TMap<AActor*, FVector>& OutHits) const
+{
+	if (PhysicsAssetTargets.IsEmpty() || Query.ExplicitActor)
+	{
+		return;
+	}
+
+	// Planar strikes can reach bodies above or below the attack origin on the same floor.
+	// The attack's vertical span still limits which bodies can enter the planar test.
+	const ACharacter* Instigator = Cast<ACharacter>(Query.Instigator);
+	const UCapsuleComponent* InstigatorCapsule = Instigator ? Instigator->GetCapsuleComponent() : nullptr;
+	const double InstigatorHalfHeight = InstigatorCapsule ? InstigatorCapsule->GetScaledCapsuleHalfHeight() : 0.0;
+	const double AttackHalfHeight = Query.Shape == EASCombatTargetShape::Box ? Query.BoxHalfExtent.Z : Query.SearchRadius;
+	const double VerticalReach = FMath::Max(InstigatorHalfHeight, AttackHalfHeight);
+	const double EndZ = Query.Shape == EASCombatTargetShape::Segment ? Query.EndLocation.Z : Query.SearchOrigin.Z;
+	const double MinZ = FMath::Min(Query.SearchOrigin.Z, EndZ) - VerticalReach;
+	const double MaxZ = FMath::Max(Query.SearchOrigin.Z, EndZ) + VerticalReach;
+
+	for (const TWeakObjectPtr<AActor>& Target : PhysicsAssetTargets)
+	{
+		ACharacter* Character = Cast<ACharacter>(Target.Get());
+		const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+		if (!Mesh || !Character->GetActorEnableCollision() || !Mesh->IsQueryCollisionEnabled()
+			|| !PassesActorTargetFilters(Character, Query))
+		{
+			continue;
+		}
+
+		FVector HitLocation;
+		if (ASPhysicsAssetHitZones::FindHit(*Mesh, Query, MinZ, MaxZ, HitLocation))
+		{
+			OutHits.Add(Character, HitLocation);
+		}
+	}
+}
+
+TArray<AActor*> UASCombatTargetSubsystem::FindActorTargetsInternal(const FASCombatTargetQuery& Query,
+	const FASCombatTargetQuery* HitZoneQuery, TMap<AActor*, FVector>& OutHitZones) const
+{
 	TArray<AActor*> Targets;
 	if (Query.Domain == EASCombatTargetDomain::MassOnly)
 	{
@@ -344,6 +414,12 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTarget
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ASCombatFindTargets), false,
 		Query.bHitAllTeams ? nullptr : Query.Instigator);
 	const FCollisionObjectQueryParams ObjectParams(ECC_Pawn);
+	const bool bUseHitZones = HitZoneQuery && !Query.ExplicitActor && !PhysicsAssetTargets.IsEmpty();
+	const auto IsLegacyActorTarget = [this, &Query, bUseHitZones](AActor* Actor)
+	{
+		return (!bUseHitZones || !PhysicsAssetTargets.Contains(Actor))
+			&& PassesActorTargetFilters(Actor, Query);
+	};
 	FVector CollisionStart = Query.SearchOrigin, CollisionEnd = Query.EndLocation;
 	if (const auto* TallInstigator = Query.bBroadphaseFromInstigatorFeet ? Cast<ACharacter>(Query.Instigator) : nullptr)
 	{
@@ -360,13 +436,9 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTarget
 		for (const FHitResult& Hit : Hits)
 		{
 			AActor* Actor = Hit.GetActor();
-			if ((!Query.ExplicitActor || Actor == Query.ExplicitActor)
-				&& IsActorTargetAllowed(Actor, Query)
-				&& (!Query.bRequireAlive || IsAliveActorTarget(Actor))
-				&& (!Query.bRequireVisibleToLocalTeam || UASVisionFunctionLibrary::IsActorVisibleToLocalTeam(Actor))
+			if (IsLegacyActorTarget(Actor)
 				// Segment Sweep은 이미 대상 Collision Shape을 포함해 검사하므로 반경을 중복 적용하지 않는다.
-				&& MatchesQueryShape(Query, Actor->GetActorLocation(),
-					Query.Shape == EASCombatTargetShape::Segment ? 0.0f : GetActorTargetHitRadius(Actor)))
+				&& MatchesQueryShape(Query, Actor->GetActorLocation(), 0.0f))
 			{
 				Targets.AddUnique(Actor);
 			}
@@ -384,10 +456,7 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTarget
 		for (const FOverlapResult& Overlap : Overlaps)
 		{
 			AActor* Actor = Overlap.GetActor();
-			if ((!Query.ExplicitActor || Actor == Query.ExplicitActor)
-				&& IsActorTargetAllowed(Actor, Query)
-				&& (!Query.bRequireAlive || IsAliveActorTarget(Actor))
-				&& (!Query.bRequireVisibleToLocalTeam || UASVisionFunctionLibrary::IsActorVisibleToLocalTeam(Actor))
+			if (IsLegacyActorTarget(Actor)
 				&& MatchesQueryShape(Query, Actor->GetActorLocation(), GetActorTargetHitRadius(Actor)))
 			{
 				Targets.AddUnique(Actor);
@@ -395,11 +464,68 @@ TArray<AActor*> UASCombatTargetSubsystem::FindActorTargets(const FASCombatTarget
 		}
 	}
 
-	Targets.Sort([this, &Query](const AActor& Left, const AActor& Right)
+	if (bUseHitZones)
 	{
-		return GetQuerySortKey(Query, Left.GetActorLocation()) < GetQuerySortKey(Query, Right.GetActorLocation());
+		FindPhysicsAssetHits(*HitZoneQuery, OutHitZones);
+		for (const TPair<AActor*, FVector>& Hit : OutHitZones)
+		{
+			Targets.Add(Hit.Key);
+		}
+	}
+
+	Targets.Sort([this, &Query, &OutHitZones](AActor& Left, AActor& Right)
+	{
+		const FVector* LeftHit = OutHitZones.Find(&Left);
+		const FVector* RightHit = OutHitZones.Find(&Right);
+		return GetQuerySortKey(Query, LeftHit ? *LeftHit : Left.GetActorLocation())
+			< GetQuerySortKey(Query, RightHit ? *RightHit : Right.GetActorLocation());
 	});
 	return Targets;
+}
+
+AActor* UASCombatTargetSubsystem::FindFirstActorHitAlongSegment(const FASCombatTargetQuery& Query,
+	FVector& OutImpactLocation) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || Query.Shape != EASCombatTargetShape::Segment || Query.SearchRadius < 0.0f
+		|| Query.Domain == EASCombatTargetDomain::MassOnly)
+	{
+		return nullptr;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ASCombatFirstActorHit), false,
+		Query.bHitAllTeams ? nullptr : Query.Instigator);
+	TArray<FHitResult> Hits;
+	World->SweepMultiByObjectType(Hits, Query.SearchOrigin, Query.EndLocation, FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Query.SearchRadius), Params);
+
+	AActor* FirstTarget = nullptr;
+	float FirstHitTime = TNumericLimits<float>::Max();
+	for (const FHitResult& Hit : Hits)
+	{
+		AActor* Actor = Hit.GetActor();
+		if (Hit.Time < FirstHitTime && (Query.ExplicitActor || !PhysicsAssetTargets.Contains(Actor))
+			&& PassesActorTargetFilters(Actor, Query))
+		{
+			FirstTarget = Actor;
+			FirstHitTime = Hit.Time;
+			OutImpactLocation = FMath::Lerp(Query.SearchOrigin, Query.EndLocation, Hit.Time);
+		}
+	}
+
+	TMap<AActor*, FVector> HitZones;
+	FindPhysicsAssetHits(Query, HitZones);
+	for (const TPair<AActor*, FVector>& Hit : HitZones)
+	{
+		const float HitTime = GetQuerySortKey(Query, Hit.Value);
+		if (HitTime < FirstHitTime)
+		{
+			FirstTarget = Hit.Key;
+			FirstHitTime = HitTime;
+			OutImpactLocation = Hit.Value;
+		}
+	}
+	return FirstTarget;
 }
 
 void UASCombatTargetSubsystem::FindTargetsAlongSegment(
@@ -413,11 +539,13 @@ void UASCombatTargetSubsystem::FindTargetsAlongSegment(
 
 	if (Query.Domain != EASCombatTargetDomain::MassOnly)
 	{
-		for (AActor* Actor : FindActorTargets(Query))
+		TMap<AActor*, FVector> HitZones;
+		for (AActor* Actor : FindActorTargetsInternal(Query, &Query, HitZones))
 		{
 			FASCombatTargetRef& Target = OutTargets.AddDefaulted_GetRef();
 			Target.Actor = Actor;
-			Target.Location = Actor->GetActorLocation();
+			const FVector* HitLocation = HitZones.Find(Actor);
+			Target.Location = HitLocation ? *HitLocation : Actor->GetActorLocation();
 		}
 	}
 
@@ -479,7 +607,10 @@ bool UASCombatTargetSubsystem::FindBestTarget(
 	{
 		FASCombatTargetQuery ActorQuery = Query;
 		ActorQuery.Shape = EASCombatTargetShape::Radius;
-		const TArray<AActor*> ActorTargets = FindActorTargets(ActorQuery);
+		// Target selection keeps its radius search. Directional weapon queries must contact a hit zone.
+		const FASCombatTargetQuery* HitZoneQuery = Query.Shape == EASCombatTargetShape::Segment ? &Query : nullptr;
+		TMap<AActor*, FVector> HitZones;
+		const TArray<AActor*> ActorTargets = FindActorTargetsInternal(ActorQuery, HitZoneQuery, HitZones);
 		for (AActor* Actor : ActorTargets)
 		{
 			if (Query.bRequireAlive && !IsAliveActorTarget(Actor))
@@ -493,7 +624,8 @@ bool UASCombatTargetSubsystem::FindBestTarget(
 				continue;
 			}
 
-			const FVector Location = Actor->GetActorLocation();
+			const FVector* HitLocation = HitZones.Find(Actor);
+			const FVector Location = HitLocation ? *HitLocation : Actor->GetActorLocation();
 			if (!IsBetterCandidate(Location))
 			{
 				continue;
@@ -847,7 +979,8 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApply(
 
 	if (Query.Domain != EASCombatTargetDomain::MassOnly)
 	{
-		for (AActor* Actor : FindActorTargets(Query))
+		TMap<AActor*, FVector> HitZones;
+		for (AActor* Actor : FindActorTargetsInternal(Query, &Query, HitZones))
 		{
 			if (InOutHitTargets && InOutHitTargets->ContainsActor(Actor))
 			{
@@ -858,7 +991,12 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApply(
 				break;
 			}
 
-			if (ApplyEffectSpecsToActor(EffectSpecs, Actor, ImpactContext) > 0)
+			FASCombatImpactContext TargetImpact = ImpactContext;
+			if (const FVector* HitLocation = HitZones.Find(Actor))
+			{
+				TargetImpact.HitLocation = *HitLocation;
+			}
+			if (ApplyEffectSpecsToActor(EffectSpecs, Actor, TargetImpact) > 0)
 			{
 				Result.ActorTargets.Add(Actor);
 				if (InOutHitTargets)
