@@ -288,6 +288,7 @@ private:
     /** Rapid 프리셋의 다음 실제 경직 허용 시각. 피해와 피격 플래시는 이 제한을 받지 않는다. */
     double NextRapidImpactReactionTime = 0.0;
     TWeakObjectPtr<AController> LastDamageKillerController;
+    TSet<TWeakObjectPtr<AController>> BossDamageContributors;
 
     bool bManagedCombatFacingEnabled = false;
     FRotator SavedManagedFacingRotationRate = FRotator::ZeroRotator;
