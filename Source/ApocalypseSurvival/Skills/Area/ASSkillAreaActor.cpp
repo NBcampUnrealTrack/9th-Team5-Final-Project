@@ -5,6 +5,7 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Characters/Enemy/ASMonsterIndicatorGroundProjection.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "NiagaraComponent.h"
@@ -415,13 +416,24 @@ FVector AASSkillAreaActor::GetFXLocation() const
 	//지형(WorldStatic)만 검사해서 몬스터·캐릭터 위에 뜨지 않게
 	if (bSnapFXToGround && GetWorld())
 	{
+		//1) 걷는 바닥으로 표시된 면(랜드스케이프, WalkableGround 프리셋) 우선: 지붕·소품·땅에 묻힌 충돌체를 건너뜀
+		//   장판 위치보다 조금 위까지는 발밑 바닥으로 봄 (도로가 지형보다 몇 cm 높은 곳에서 지형 밑에 그려지지 않게)
+		//   검사 범위는 기존과 같음 (위 100, 아래 500)
+		constexpr float FXMarkedGroundSlack = 50.0f;
+		FHitResult MarkedGround;
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(ASSkillAreaFXGround), false, this);
 		Params.AddIgnoredActor(InstigatorAvatar.Get());
 		const FVector Start = Location + FVector(0.0f, 0.0f, 100.0f);
 		const FVector End = Location - FVector(0.0f, 0.0f, 500.0f);
 
-		if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		if (FASMonsterIndicatorGroundProjection::FindTelegraphGround(*this, Location + FVector(0.0f, 0.0f, FXMarkedGroundSlack),
+			MarkedGround, 100.0f - FXMarkedGroundSlack, 500.0f + FXMarkedGroundSlack))
+		{
+			Location.Z = MarkedGround.ImpactPoint.Z;
+		}
+		//2) 표시된 바닥이 없는 맵·위치는 기존처럼 처음 닿은 WorldStatic
+		else if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
 		{
 			Location.Z = Hit.ImpactPoint.Z;
 		}
