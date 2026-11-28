@@ -63,7 +63,7 @@ struct APOCALYPSESURVIVAL_API FASMapMarkerStyle
 
 /**
  * 최소 구성의 네이티브 맵. 공유 MapState에서 구역 위험도 색상과 위험도 배지가 붙은 라벨을 그린다.
- * 다음 낮 상승 예고 구역은 깜빡인다. 플레이어는 링이 있는 원형 초상화(없으면 검은 원)로 표시한다.
+ * 다음 낮 상승·하강 예고 구역은 깜빡인다. 플레이어는 링이 있는 원형 초상화(없으면 검은 원)로 표시한다.
  * 로컬 시야 방향, 사망 마커, 로컬 안개 텍스처, 현재 보이는 적과 목표물 (시야 대상),
  * 보이는 Mass 적과 루팅 상자, 캠프 재등장 링도 그린다.
  * 이 클래스로 Widget Blueprint를 만들고 크기를 지정한다. 자식 위젯은 필요하지 않다.
@@ -195,6 +195,10 @@ public:
 	/** 다음 낮에 위험도가 오를 구역의 경계선 색. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor PendingRiseColor = FLinearColor(1.0f, 0.8f, 0.1f, 1.0f);
+
+	/** 다음 낮 하강 예고 구역 테두리 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor PendingDropColor = FLinearColor(0.2f, 0.85f, 1.0f, 1.0f);
 
 	/** 깜빡임 주기(초). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.1"))
@@ -430,7 +434,7 @@ private:
 		/** 통로 원 안에 든 경계선 조각(월드 XY). 그릴 때 화면 간격으로 점을 놓는다. */
 		TArray<TArray<FVector2D>> WorldPassageChains;
 		int32 DangerLevel = INDEX_NONE;
-		bool bRisePending = false;
+		int32 PendingDelta = 0;
 		bool bUseLabelPlate = false;
 		FText DisplayName;
 		FText Label;
