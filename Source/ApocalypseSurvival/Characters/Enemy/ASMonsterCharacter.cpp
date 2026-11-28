@@ -8,6 +8,7 @@
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Framework/ASGameState.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Enemy/UI/ASMonsterHealthBarWidget.h"
@@ -136,6 +137,11 @@ void AASMonsterCharacter::BeginPlay()
 
     InitAbilitySystem(OwnedAbilitySystemComponent, this);
 
+    if (UASCombatTargetSubsystem* CombatTargets = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>())
+    {
+       CombatTargets->RegisterPhysicsAssetTarget(*this);
+    }
+
     if (HasAuthority())
     {
        ApplyMonsterDefinition();
@@ -152,6 +158,14 @@ void AASMonsterCharacter::BeginPlay()
 
 void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (UWorld* World = GetWorld())
+    {
+       if (UASCombatTargetSubsystem* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>())
+       {
+          CombatTargets->UnregisterPhysicsAssetTarget(*this);
+       }
+    }
+
     if (HitPresentationComponent)
     {
        HitPresentationComponent->ShutdownPresentation();
