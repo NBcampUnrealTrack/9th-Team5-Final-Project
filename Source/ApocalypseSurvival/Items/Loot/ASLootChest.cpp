@@ -12,6 +12,7 @@
 #include "Items/Loot/ASLootSettings.h"
 #include "Items/Loot/ASDroppedItem.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Core/Rendering/ASDroppedItemOutlineSubsystem.h"
 #include "Relics/ASRelicComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -287,6 +288,14 @@ void AASLootChest::BeginPlay()
 		return;
 	}
 
+	if (!IsActorBeingDestroyed() && IsValid(ChestMesh))
+	{
+		if (UASDroppedItemOutlineSubsystem* Outline = GetWorld()->GetSubsystem<UASDroppedItemOutlineSubsystem>())
+		{
+			Outline->RegisterMesh(*ChestMesh);
+		}
+	}
+
 	if (HasAuthority() && IsValid(LootInventory))
 	{
 		LootInventory->OnInventoryChanged.AddUniqueDynamic(this, &AASLootChest::HandleLootInventoryChanged);
@@ -299,6 +308,11 @@ void AASLootChest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	AppearanceAssetRequest.Reset();
 	if (GetWorld())
 	{
+		if (UASDroppedItemOutlineSubsystem* Outline = GetWorld()->GetSubsystem<UASDroppedItemOutlineSubsystem>();
+			Outline && IsValid(ChestMesh))
+		{
+			Outline->UnregisterMesh(*ChestMesh);
+		}
 		GetWorld()->GetTimerManager().ClearTimer(EmptyDespawnTimerHandle);
 	}
 	if (IsValid(LootInventory))
