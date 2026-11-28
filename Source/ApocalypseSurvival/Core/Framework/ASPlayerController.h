@@ -390,7 +390,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0.0", Units = "s"))
 	float HeldMoveInterval = 0.1f;
 
-	/** 클릭한 위치에 로컬로만 생성하는 표시 이펙트. */
+	/** 이동 클릭 표시의 원형 Niagara 이펙트. 비우면 기본 지면 링을 사용한다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UNiagaraSystem> MoveCursorFX;
 
