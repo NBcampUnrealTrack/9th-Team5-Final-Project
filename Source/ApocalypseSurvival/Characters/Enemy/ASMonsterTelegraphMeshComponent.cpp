@@ -12,8 +12,9 @@
 
 namespace
 {
-	constexpr float InteriorOpacityScale = 0.5f;
-	const FName InteriorOpacityParameters[] = { FName(TEXT("BaseOpacity")), FName(TEXT("FillOpacity")) };
+	constexpr float FullInteriorOpacity = 0.25f;
+	const FName BaseOpacityParameter(TEXT("BaseOpacity"));
+	const FName FillOpacityParameter(TEXT("FillOpacity"));
 }
 
 UASMonsterTelegraphMeshComponent::UASMonsterTelegraphMeshComponent()
@@ -54,19 +55,32 @@ UMaterialInstanceDynamic* UASMonsterTelegraphMeshComponent::SetTelegraphMaterial
 void UASMonsterTelegraphMeshComponent::ApplyInteriorOpacityScale(UMaterialInstanceDynamic& Overlay,
 	const UMaterialInterface& Source)
 {
-	for (const FName Parameter : InteriorOpacityParameters)
+	float BaseOpacity = 0.0f;
+	float FillOpacity = 0.0f;
+	const bool bHasBaseOpacity = Source.GetScalarParameterValue(FHashedMaterialParameterInfo(BaseOpacityParameter), BaseOpacity);
+	const bool bHasFillOpacity = Source.GetScalarParameterValue(FHashedMaterialParameterInfo(FillOpacityParameter), FillOpacity);
+	const float SourceInteriorOpacity = BaseOpacity + FillOpacity;
+	if (SourceInteriorOpacity <= UE_SMALL_NUMBER)
 	{
-		float SourceOpacity = 0.0f;
-		if (Source.GetScalarParameterValue(FHashedMaterialParameterInfo(Parameter), SourceOpacity))
-		{
-			Overlay.SetScalarParameterValue(Parameter, SourceOpacity * InteriorOpacityScale);
-		}
+		return;
+	}
+
+	// The base and progress fill are additive. Preserve their balance at full opacity.
+	const float Scale = FullInteriorOpacity / SourceInteriorOpacity;
+	if (bHasBaseOpacity)
+	{
+		Overlay.SetScalarParameterValue(BaseOpacityParameter, BaseOpacity * Scale);
+	}
+	if (bHasFillOpacity)
+	{
+		Overlay.SetScalarParameterValue(FillOpacityParameter, FillOpacity * Scale);
 	}
 }
 
 void UASMonsterTelegraphMeshComponent::ApplyOutlineParameters(UMaterialInstanceDynamic& Overlay,
 	const float ReferenceExtent)
 {
+	Overlay.SetScalarParameterValue(TEXT("OutlineOpacity"), 1.0f);
 	if (ReferenceExtent <= KINDA_SMALL_NUMBER)
 	{
 		return;
