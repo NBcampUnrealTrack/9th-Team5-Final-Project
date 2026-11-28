@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "GAS/ASAbilityTags.h"
 #include "GameplayEffect.h"
 #include "GenericTeamAgentInterface.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
@@ -17,12 +18,19 @@
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
+#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
 #include "TimerManager.h"
 
 namespace ASZoneEffectComponentPrivate
 {
+	bool DoZoneEventsOverlap(const FASZoneEventState& Event, const FASZoneEventState& Other)
+	{
+		return &Event != &Other && Event.ZoneId == Other.ZoneId
+			&& Event.WarningStartServerTime < Other.EndServerTime && Other.WarningStartServerTime < Event.EndServerTime;
+	}
+
 	uint8 GetTeamId(const APawn* Pawn)
 	{
 		const IGenericTeamAgentInterface* TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn);
@@ -31,6 +39,20 @@ namespace ASZoneEffectComponentPrivate
 			TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn->GetController());
 		}
 		return TeamAgent ? TeamAgent->GetGenericTeamId().GetId() : FGenericTeamId::NoTeam.GetId();
+	}
+
+	bool HasRadiationGain(const FASZoneEffectGroup& Group)
+	{
+		return Group.ContainsByPredicate([](const FASZoneEffectRow* Row)
+		{
+			return Row->DataTag == ASZoneEffectTags::RadiationGainTag;
+		});
+	}
+
+	const FGameplayTag& GetZoneEffectTag()
+	{
+		static const FGameplayTag ZoneEffectTag = FGameplayTag::RequestGameplayTag(TEXT("Effect.Zone"));
+		return ZoneEffectTag;
 	}
 }
 
@@ -71,6 +93,7 @@ void UASZoneEffectComponent::BeginPlay()
 		return;
 	}
 
+	bUsesRadiation = ZoneEffectDefinition->UsesRadiation();
 	bRunning = true;
 	World->GetTimerManager().SetTimer(UpdateTimer, this, &UASZoneEffectComponent::UpdateEffects,
 		ZoneEffectDefinition->UpdateInterval, true);
@@ -96,7 +119,7 @@ void UASZoneEffectComponent::BindMapState(UASMapStateComponent* NewMapState)
 	{
 		return;
 	}
-	ResetSandstorms();
+	ResetZoneEvents();
 	if (UASMapStateComponent* OldMapState = MapState.Get())
 	{
 		OldMapState->OnMapStateUpdated.RemoveDynamic(this, &UASZoneEffectComponent::HandleMapStateUpdated);
@@ -128,7 +151,7 @@ void UASZoneEffectComponent::UpdateEffects()
 	if (!State || !WorldState || !State->GetSnapshot().bMapReady || !State->GetSnapshot().bMapRunning
 		|| !IsValid(ZoneEffectDefinition) || (GameState && Phase == EGamePhase::Ready))
 	{
-		ResetSandstorms();
+		ResetZoneEvents();
 		RemoveAllEffects();
 		return;
 	}
@@ -136,7 +159,7 @@ void UASZoneEffectComponent::UpdateEffects()
 	const double ServerTime = WorldState->GetServerWorldTimeSeconds();
 	if (GameState)
 	{
-		UpdateSandstorms(*State, ServerTime);
+		UpdateZoneEvents(*State, ServerTime);
 	}
 
 	// PlayerState의 ASC가 새 몸을 가리키기 전에 붙었던 효과를 먼저 제거한다.
@@ -153,7 +176,15 @@ void UASZoneEffectComponent::UpdateEffects()
 		}
 	}
 
+	struct FRadiationUpdate
+	{
+		TWeakObjectPtr<APawn> Pawn;
+		bool bGaining = false;
+	};
+
+	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FRadiationUpdate> RadiationPlayers;
 	TSet<TWeakObjectPtr<UAbilitySystemComponent>> Seen;
+	TArray<FASZoneEventStatus> EventStatuses;
 	for (APawn* Pawn : TActorRange<APawn>(World))
 	{
 		if (!IsValid(Pawn))
@@ -174,6 +205,20 @@ void UASZoneEffectComponent::UpdateEffects()
 			// 세트가 없을 때 건너뛴 시야 modifier가 적용되도록 슬롯을 다시 만든다.
 			RemoveEntry(ASC);
 		}
+		const EASZoneEffectTarget Target = UASZoneEffectDefinition::GetTargetForTeam(ASZoneEffectComponentPrivate::GetTeamId(Pawn));
+		FRadiationUpdate* RadiationUpdate = nullptr;
+		if (Target == EASZoneEffectTarget::Players)
+		{
+			if (bUsesRadiation)
+			{
+				EnsureRadiationAttributeSet(ASC);
+			}
+			if (ASC->GetSet<UASRadiationAttributeSet>())
+			{
+				RadiationUpdate = &RadiationPlayers.Add(ASC, { Pawn, false });
+			}
+		}
+
 		const FName ZoneId = UASMapFunctionLibrary::FindZoneIdAtLocation(this, Pawn->GetActorLocation());
 		const FASZoneRuntimeState* Zone = ZoneId.IsNone() ? nullptr : State->GetSnapshot().FindZone(ZoneId);
 		if (!Zone || Zone->DangerLevel < ASMap::MinDangerLevel || Zone->DangerLevel > ASMap::MaxDangerLevel
@@ -184,22 +229,27 @@ void UASZoneEffectComponent::UpdateEffects()
 		}
 
 		const int32 DangerLevel = Zone->DangerLevel;
-		const EASZoneEffectTarget Target = UASZoneEffectDefinition::GetTargetForTeam(ASZoneEffectComponentPrivate::GetTeamId(Pawn));
 		FASZoneEffectContext Context;
 		Context.Phase = Phase;
-		bool bWarning = false;
-		double SecondsLeft = 0.0;
-		State->GetSandstormState(ZoneId, ServerTime, bWarning, Context.bSandstorm, SecondsLeft);
+		State->GetZoneEventStates(ZoneId, ServerTime, EventStatuses);
+		for (const FASZoneEventStatus& Status : EventStatuses)
+		{
+			if (Status.bActive)
+			{
+				Context.ActiveEvents.Add(Status.EventId);
+			}
+		}
 
 		TArray<FASZoneEffectGroup> Groups;
 		TArray<FASZoneEffectGroup> ZoneGroups;
 		ZoneEffectDefinition->FindRows(NAME_None, Target, Groups);
 		ZoneEffectDefinition->FindRows(ZoneId, Target, ZoneGroups);
 		Groups.Append(MoveTemp(ZoneGroups));
-		Groups.RemoveAll([&Context](const FASZoneEffectGroup& Group)
+		const bool bDead = RadiationUpdate && ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead);
+		Groups.RemoveAll([&Context, bDead](const FASZoneEffectGroup& Group)
 		{
 			const FASZoneEffectRow& Row = *Group[0];
-			return !Row.MatchesPhaseAndSandstorm(Context);
+			return !Row.MatchesConditions(Context) || (bDead && ASZoneEffectComponentPrivate::HasRadiationGain(Group));
 		});
 
 		TSet<FEffectSlotKey> DesiredSlots;
@@ -228,6 +278,11 @@ void UASZoneEffectComponent::UpdateEffects()
 			{
 				Entry.Slots.Remove(Key);
 			}
+			else if (RadiationUpdate && !RadiationUpdate->bGaining && ASZoneEffectComponentPrivate::HasRadiationGain(Group)
+				&& ASC->GetActiveGameplayEffect(Slot.Handle))
+			{
+				RadiationUpdate->bGaining = true;
+			}
 		}
 		if (Entry.Slots.IsEmpty())
 		{
@@ -245,6 +300,109 @@ void UASZoneEffectComponent::UpdateEffects()
 			ReleaseEntry(ASC, Entry);
 		}
 	}
+
+	// 구역 밖에서도 방사능을 추적하되 ASC를 공유하는 새 몸에 이전 상태를 넘기지 않는다.
+	for (auto It = RadiationStates.CreateIterator(); It; ++It)
+	{
+		UAbilitySystemComponent* ASC = It.Key().Get();
+		const APawn* Pawn = It.Value().Pawn.Get();
+		const FRadiationUpdate* RadiationUpdate = RadiationPlayers.Find(It.Key());
+		if (!ASC || !Pawn || !RadiationUpdate || RadiationUpdate->Pawn.Get() != Pawn || ASC->GetAvatarActor() != Pawn)
+		{
+			FRadiationState RadiationState = It.Value();
+			It.RemoveCurrent();
+			ResetRadiation(ASC, RadiationState);
+		}
+	}
+
+	const float Elapsed = LastRadiationUpdateTime.IsSet()
+		? static_cast<float>(FMath::Clamp(ServerTime - LastRadiationUpdateTime.GetValue(), 0.0, 1.0)) : 0.0f;
+	LastRadiationUpdateTime = ServerTime;
+	for (const auto& Pair : RadiationPlayers)
+	{
+		UAbilitySystemComponent* ASC = Pair.Key.Get();
+		const APawn* Pawn = Pair.Value.Pawn.Get();
+		if (ASC && Pawn && ASC->GetAvatarActor() == Pawn && ASC->GetSet<UASRadiationAttributeSet>())
+		{
+			FRadiationState& RadiationState = RadiationStates.FindOrAdd(Pair.Key);
+			RadiationState.Pawn = Pawn;
+			UpdateRadiation(ASC, RadiationState, Pair.Value.bGaining, Elapsed);
+		}
+	}
+}
+
+void UASZoneEffectComponent::EnsureRadiationAttributeSet(UAbilitySystemComponent* ASC)
+{
+	if (!ASC->GetSet<UASRadiationAttributeSet>())
+	{
+		ASC->AddSpawnedAttribute(NewObject<UASRadiationAttributeSet>(ASC->GetOwner()));
+		// 세트가 없을 때 건너뛴 modifier가 적용되도록 슬롯을 다시 만든다.
+		RemoveEntry(ASC);
+	}
+}
+
+void UASZoneEffectComponent::UpdateRadiation(UAbilitySystemComponent* ASC, FRadiationState& RadiationState,
+	bool bGaining, float Elapsed)
+{
+	if (ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
+		|| ASC->HasAnyMatchingGameplayTags(ZoneEffectDefinition->BlockedTags))
+	{
+		ResetRadiation(ASC, RadiationState);
+		return;
+	}
+
+	const FASZoneRadiationSettings& Settings = ZoneEffectDefinition->Radiation;
+	const FGameplayAttribute Attribute = UASRadiationAttributeSet::GetRadiationAttribute();
+	float Value = ASC->GetNumericAttributeBase(Attribute);
+	// 최대치에 닿은 틱에 구역을 벗어나도 피폭이 시작된다.
+	const bool bReachedMax = Value >= UASRadiationAttributeSet::MaxRadiation - KINDA_SMALL_NUMBER;
+	if (!bGaining && Value > 0.0f)
+	{
+		const float Decayed = FMath::Max(0.0f, Value - Settings.DecayPerSecond * Elapsed);
+		if (Decayed != Value)
+		{
+			Value = Decayed;
+			ASC->SetNumericAttributeBase(Attribute, Value);
+		}
+	}
+
+	if (Value <= KINDA_SMALL_NUMBER)
+	{
+		RemoveRadiationDamage(ASC, RadiationState);
+	}
+	else if (bReachedMax && Settings.DamageEffect && !ASC->GetActiveGameplayEffect(RadiationState.DamageHandle))
+	{
+		FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(Settings.DamageEffect, 1.0f, ASC->MakeEffectContext());
+		if (Spec.IsValid())
+		{
+			Spec.Data->SetSetByCallerMagnitude(ASZoneEffectTags::RadiationDamageTag, -Settings.DamagePerTick);
+			Spec.Data->AddDynamicAssetTag(ASZoneEffectComponentPrivate::GetZoneEffectTag());
+			RadiationState.DamageHandle = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+		}
+	}
+}
+
+void UASZoneEffectComponent::RemoveRadiationDamage(UAbilitySystemComponent* ASC, FRadiationState& RadiationState)
+{
+	const FActiveGameplayEffectHandle Handle = RadiationState.DamageHandle;
+	RadiationState.DamageHandle.Invalidate();
+	if (IsValid(ASC) && Handle.IsValid())
+	{
+		ASC->RemoveActiveGameplayEffect(Handle);
+	}
+}
+
+void UASZoneEffectComponent::ResetRadiation(UAbilitySystemComponent* ASC, FRadiationState& RadiationState)
+{
+	if (IsValid(ASC) && ASC->GetSet<UASRadiationAttributeSet>())
+	{
+		const FGameplayAttribute Attribute = UASRadiationAttributeSet::GetRadiationAttribute();
+		if (ASC->GetNumericAttributeBase(Attribute) != 0.0f)
+		{
+			ASC->SetNumericAttributeBase(Attribute, 0.0f);
+		}
+	}
+	RemoveRadiationDamage(ASC, RadiationState);
 }
 
 void UASZoneEffectComponent::WarnUnknownZoneRows()
@@ -260,19 +418,22 @@ void UASZoneEffectComponent::WarnUnknownZoneRows()
 	}
 	// 맵이 준비되고 실행된 후 최초 한 번만 검사한다. 매치 초기화로 경고를 반복하지 않는다.
 	bCheckedZoneRows = true;
-	TArray<FString> UnknownStormZones;
-	for (FName ZoneId : ZoneEffectDefinition->Sandstorm.ZoneIds)
+	for (const FASZoneEventSettings& Event : ZoneEffectDefinition->Events)
 	{
-		if (!Subsystem->FindZone(ZoneId))
+		TArray<FString> UnknownZones;
+		for (FName ZoneId : Event.ZoneIds)
 		{
-			UnknownStormZones.AddUnique(ZoneId.ToString());
+			if (!Subsystem->FindZone(ZoneId))
+			{
+				UnknownZones.AddUnique(ZoneId.ToString());
+			}
 		}
-	}
-	if (!UnknownStormZones.IsEmpty())
-	{
-		UnknownStormZones.Sort();
-		UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: Sandstorm.ZoneIds has no zone in the level: %s"),
-			*FString::Join(UnknownStormZones, TEXT(", ")));
+		if (!UnknownZones.IsEmpty())
+		{
+			UnknownZones.Sort();
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: Events[%s].ZoneIds has no zone in the level: %s"),
+				*Event.EventId.ToString(), *FString::Join(UnknownZones, TEXT(", ")));
+		}
 	}
 
 	const UDataTable* Table = ZoneEffectDefinition->ZoneEffectTable;
@@ -298,59 +459,89 @@ void UASZoneEffectComponent::WarnUnknownZoneRows()
 	}
 }
 
-void UASZoneEffectComponent::UpdateSandstorms(UASMapStateComponent& State, double ServerTime)
+void UASZoneEffectComponent::UpdateZoneEvents(UASMapStateComponent& State, double ServerTime)
 {
-	const FASZoneSandstormSettings& Settings = ZoneEffectDefinition->Sandstorm;
 	const FASMapStateSnapshot& Snapshot = State.GetSnapshot();
-	bool bChanged = SandstormMatchId != Snapshot.MatchId;
+	bool bChanged = ZoneEventMatchId != Snapshot.MatchId;
 	if (bChanged)
 	{
-		SandstormMatchId = Snapshot.MatchId;
+		ZoneEventMatchId = Snapshot.MatchId;
 		const UASMapGameFlowComponent* MapFlow = GetOwner()->FindComponentByClass<UASMapGameFlowComponent>();
-		SandstormRandom.Initialize(MapFlow ? MapFlow->GetMatchSeed() : Snapshot.MatchId);
-		Sandstorms.Reset();
-		TSet<FName> ScheduledZones;
-		for (FName ZoneId : Settings.ZoneIds)
+		ZoneEventRandom.Initialize(MapFlow ? MapFlow->GetMatchSeed() : Snapshot.MatchId);
+		ZoneEvents.Reset();
+		for (const FASZoneEventSettings& Settings : ZoneEffectDefinition->Events)
 		{
-			if (!ZoneId.IsNone() && Snapshot.FindZone(ZoneId) && !ScheduledZones.Contains(ZoneId))
+			TSet<FName> ScheduledZones;
+			for (FName ZoneId : Settings.ZoneIds)
 			{
-				ScheduledZones.Add(ZoneId);
-				Sandstorms.AddDefaulted_GetRef().ZoneId = ZoneId;
+				if (!ZoneId.IsNone() && Snapshot.FindZone(ZoneId) && !ScheduledZones.Contains(ZoneId))
+				{
+					ScheduledZones.Add(ZoneId);
+					FASZoneEventState& Event = ZoneEvents.AddDefaulted_GetRef();
+					Event.EventId = Settings.EventId;
+					Event.ZoneId = ZoneId;
+				}
 			}
 		}
 	}
 
 #if !UE_BUILD_SHIPPING
-	// 자동 일정에 없는 구역에서 디버그로 시작한 폭풍은 한 번만 진행한다.
-	bChanged |= Sandstorms.RemoveAll([&Settings, ServerTime](const FASZoneSandstormState& Storm)
+	// 자동 일정에 없는 구역의 디버그 이벤트는 한 번만 진행한다.
+	bChanged |= ZoneEvents.RemoveAll([this, ServerTime](const FASZoneEventState& Event)
 	{
-		return Storm.EndServerTime <= ServerTime && !Settings.ZoneIds.Contains(Storm.ZoneId);
+		if (Event.EndServerTime > ServerTime)
+		{
+			return false;
+		}
+		const FASZoneEventSettings* Settings = ZoneEffectDefinition->FindEvent(Event.EventId);
+		return !Settings || !Settings->ZoneIds.Contains(Event.ZoneId);
 	}) > 0;
 #endif
 
-	for (FASZoneSandstormState& Storm : Sandstorms)
+	for (FASZoneEventState& Event : ZoneEvents)
 	{
-		if (Storm.EndServerTime > ServerTime)
+		if (Event.EndServerTime > ServerTime)
+		{
+			continue;
+		}
+		const FASZoneEventSettings* Settings = ZoneEffectDefinition->FindEvent(Event.EventId);
+		if (!Settings)
 		{
 			continue;
 		}
 
-		// 첫 일정은 맵 실행 시, 이후 일정은 직전 폭풍이 끝난 뒤 구역별로 추첨한다.
-		const double Interval = SandstormRandom.FRandRange(Settings.MinIntervalSeconds, Settings.MaxIntervalSeconds);
-		const double NextStart = Storm.EndServerTime + Interval;
-		Storm.StartServerTime = Storm.EndServerTime > 0.0 && NextStart > ServerTime ? NextStart : ServerTime + Interval;
-		Storm.WarningStartServerTime = FMath::Max(ServerTime, Storm.StartServerTime - Settings.WarningSeconds);
-		Storm.EndServerTime = Storm.StartServerTime + Settings.DurationSeconds;
+		// 첫 일정은 맵 실행 시, 이후 일정은 직전 이벤트가 끝난 뒤 구역별로 추첨한다.
+		const double Interval = ZoneEventRandom.FRandRange(Settings->MinIntervalSeconds, Settings->MaxIntervalSeconds);
+		const double NextStart = Event.EndServerTime + Interval;
+		Event.StartServerTime = Event.EndServerTime > 0.0 && NextStart > ServerTime ? NextStart : ServerTime + Interval;
+		Event.WarningStartServerTime = FMath::Max(ServerTime, Event.StartServerTime - Settings->WarningSeconds);
+		Event.EndServerTime = Event.StartServerTime + Settings->DurationSeconds;
+
+		// 한 구역에 경고부터 종료까지 이벤트 하나만 예약한다.
+		for (int32 Attempt = 0; Attempt < ZoneEvents.Num(); ++Attempt)
+		{
+			const FASZoneEventState* Overlap = ZoneEvents.FindByPredicate([&Event, ServerTime](const FASZoneEventState& Other)
+			{
+				return Other.EndServerTime > ServerTime && ASZoneEffectComponentPrivate::DoZoneEventsOverlap(Event, Other);
+			});
+			if (!Overlap)
+			{
+				break;
+			}
+			Event.WarningStartServerTime = Overlap->EndServerTime;
+			Event.StartServerTime = Event.WarningStartServerTime + Settings->WarningSeconds;
+			Event.EndServerTime = Event.StartServerTime + Settings->DurationSeconds;
+		}
 		bChanged = true;
 	}
 	if (bChanged)
 	{
-		State.ServerWriteSandstorms(Sandstorms);
+		State.ServerWriteZoneEvents(ZoneEvents);
 	}
 }
 
 #if !UE_BUILD_SHIPPING
-bool UASZoneEffectComponent::StartDebugSandstorm(FName ZoneId, float WarningSeconds, TOptional<float> DurationSeconds)
+bool UASZoneEffectComponent::StartDebugZoneEvent(FName EventId, FName ZoneId, float WarningSeconds, TOptional<float> DurationSeconds)
 {
 	const UWorld* World = GetWorld();
 	UASMapStateComponent* State = MapState.Get();
@@ -367,7 +558,12 @@ bool UASZoneEffectComponent::StartDebugSandstorm(FName ZoneId, float WarningSeco
 		return false;
 	}
 
-	const float Duration = DurationSeconds.Get(ZoneEffectDefinition->Sandstorm.DurationSeconds);
+	const FASZoneEventSettings* Settings = ZoneEffectDefinition->FindEvent(EventId);
+	if (!Settings)
+	{
+		return false;
+	}
+	const float Duration = DurationSeconds.Get(Settings->DurationSeconds);
 	if (!FMath::IsFinite(WarningSeconds) || WarningSeconds < 0.0f || !FMath::IsFinite(Duration) || Duration <= 0.0f)
 	{
 		return false;
@@ -381,33 +577,72 @@ bool UASZoneEffectComponent::StartDebugSandstorm(FName ZoneId, float WarningSeco
 		return false;
 	}
 
-	// 같은 일정 배열을 교체해 폭풍이 끝나면 기존 스케줄러가 다음 일정을 잡게 한다.
-	UpdateSandstorms(*State, ServerTime);
-	FASZoneSandstormState* Storm = Sandstorms.FindByPredicate([ZoneId](const FASZoneSandstormState& Candidate)
+	UpdateZoneEvents(*State, ServerTime);
+	FASZoneEventState* Event = ZoneEvents.FindByPredicate([EventId, ZoneId](const FASZoneEventState& Candidate)
 	{
-		return Candidate.ZoneId == ZoneId;
+		return Candidate.EventId == EventId && Candidate.ZoneId == ZoneId;
 	});
-	if (!Storm)
+	if (!Event)
 	{
-		Storm = &Sandstorms.AddDefaulted_GetRef();
-		Storm->ZoneId = ZoneId;
+		Event = &ZoneEvents.AddDefaulted_GetRef();
+		Event->EventId = EventId;
+		Event->ZoneId = ZoneId;
 	}
-	Storm->WarningStartServerTime = ServerTime;
-	Storm->StartServerTime = StartTime;
-	Storm->EndServerTime = EndTime;
-	State->ServerWriteSandstorms(Sandstorms);
+	Event->WarningStartServerTime = ServerTime;
+	Event->StartServerTime = StartTime;
+	Event->EndServerTime = EndTime;
+
+	// 디버그 이벤트와 겹친 일정은 지금 끝내고 다시 예약한다.
+	for (FASZoneEventState& Other : ZoneEvents)
+	{
+		if (ASZoneEffectComponentPrivate::DoZoneEventsOverlap(*Event, Other))
+		{
+			Other.WarningStartServerTime = ServerTime;
+			Other.StartServerTime = ServerTime;
+			Other.EndServerTime = ServerTime;
+		}
+	}
+	State->ServerWriteZoneEvents(ZoneEvents);
 	UpdateEffects();
 	return true;
 }
+
+void UASZoneEffectComponent::SetDebugRadiation(float Value)
+{
+	if (bUpdating)
+	{
+		return;
+	}
+	TGuardValue<bool> UpdatingGuard(bUpdating, true);
+	TArray<const APawn*> Pawns;
+	ASMapAbilityUtils::GetLivingPlayerPawns(GetWorld(), Pawns);
+	for (const APawn* Pawn : Pawns)
+	{
+		UAbilitySystemComponent* ASC = ASMapAbilityUtils::FindAbilitySystemComponent(Pawn);
+		if (!IsValid(ASC))
+		{
+			continue;
+		}
+
+		EnsureRadiationAttributeSet(ASC);
+		FRadiationState& RadiationState = RadiationStates.FindOrAdd(ASC);
+		if (RadiationState.Pawn.Get() != Pawn)
+		{
+			ResetRadiation(ASC, RadiationState);
+			RadiationState.Pawn = Pawn;
+		}
+		ASC->SetNumericAttributeBase(UASRadiationAttributeSet::GetRadiationAttribute(), Value);
+	}
+}
 #endif
 
-void UASZoneEffectComponent::ResetSandstorms()
+void UASZoneEffectComponent::ResetZoneEvents()
 {
-	SandstormMatchId = INDEX_NONE;
-	Sandstorms.Reset();
+	ZoneEventMatchId = INDEX_NONE;
+	ZoneEvents.Reset();
 	if (UASMapStateComponent* State = MapState.Get())
 	{
-		State->ServerWriteSandstorms(Sandstorms);
+		State->ServerWriteZoneEvents(ZoneEvents);
 	}
 }
 
@@ -421,8 +656,7 @@ FActiveGameplayEffectHandle UASZoneEffectComponent::ApplyEffect(UAbilitySystemCo
 		return FActiveGameplayEffectHandle();
 	}
 	// 다른 시스템이 구역 효과로 바뀐 값을 구분할 수 있게 표시한다(모듈은 이 감소를 자원 소비로 치지 않는다).
-	static const FGameplayTag ZoneEffectTag = FGameplayTag::RequestGameplayTag(TEXT("Effect.Zone"));
-	Spec.Data->AddDynamicAssetTag(ZoneEffectTag);
+	Spec.Data->AddDynamicAssetTag(ASZoneEffectComponentPrivate::GetZoneEffectTag());
 	// 지속 정책과 그룹의 SetByCaller 규칙은 시작할 때 ValidateDefinition이 검사한다.
 	// 주기 효과의 행 값은 초당 값이다. 한 번 실행할 때마다 주기만큼 나눠 적용한다.
 	const float Period = Spec.Data->GetPeriod();
@@ -490,11 +724,18 @@ void UASZoneEffectComponent::RemoveAllEffects()
 {
 	// 제거 알림이 발생할 때는 이미 추적 목록이 비어 있어야 한다.
 	auto OldEntries = MoveTemp(Entries);
+	auto OldRadiationStates = MoveTemp(RadiationStates);
 	Entries.Reset();
+	RadiationStates.Reset();
+	LastRadiationUpdateTime.Reset();
 	for (auto& Pair : OldEntries)
 	{
 		UAbilitySystemComponent* ASC = Pair.Key.Get();
 		ReleaseEntry(ASC, Pair.Value);
+	}
+	for (auto& Pair : OldRadiationStates)
+	{
+		ResetRadiation(Pair.Key.Get(), Pair.Value);
 	}
 }
 
@@ -510,7 +751,7 @@ void UASZoneEffectComponent::HandleMatchReset()
 		return;
 	}
 	TGuardValue<bool> UpdatingGuard(bUpdating, true);
-	ResetSandstorms();
+	ResetZoneEvents();
 	RemoveAllEffects();
 }
 
@@ -577,5 +818,16 @@ void UASZoneEffectComponent::DumpState() const
 				*Slot.Handle.ToString(), Slot.Handle.IsValid() ? TEXT("true") : TEXT("false"),
 				ASC && ASC->GetActiveGameplayEffect(Slot.Handle) ? TEXT("true") : TEXT("false"));
 		}
+	}
+	UE_LOG(LogApocalypseSurvival, Log, TEXT("AS.Zone: %d radiation ASC(s)."), RadiationStates.Num());
+	for (const auto& Pair : RadiationStates)
+	{
+		const UAbilitySystemComponent* ASC = Pair.Key.Get();
+		const FRadiationState& RadiationState = Pair.Value;
+		const float Value = ASC && ASC->GetSet<UASRadiationAttributeSet>()
+			? ASC->GetNumericAttribute(UASRadiationAttributeSet::GetRadiationAttribute()) : 0.0f;
+		UE_LOG(LogApocalypseSurvival, Log, TEXT("  ASC=%s Pawn=%s Radiation=%g DamageActive=%s"),
+			*GetNameSafe(ASC), *GetNameSafe(RadiationState.Pawn.Get()), Value,
+			ASC && ASC->GetActiveGameplayEffect(RadiationState.DamageHandle) ? TEXT("true") : TEXT("false"));
 	}
 }

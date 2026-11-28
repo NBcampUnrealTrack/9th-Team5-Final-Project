@@ -65,10 +65,15 @@ void UASZoneEffectHudWidget::NativeConstruct()
 	UWorld* World = GetWorld();
 	if (List && !IsDesignTime() && World && World->IsGameWorld())
 	{
-		Refresh();
+		ViewModel = NewObject<UASZoneEffectHudViewModel>(this);
+		ViewModel->AddFieldValueChangedDelegate(UASZoneEffectHudViewModel::FFieldNotificationClassDescriptor::DisplayedLines,
+			INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { Render(); }));
+		Render();
+		ViewModel->Refresh(this);
 		// 효과가 없어 접혀 있는 동안에도 새 효과를 감지한다.
-		World->GetTimerManager().SetTimer(RefreshTimer, this, &UASZoneEffectHudWidget::Refresh,
-			ASZoneEffectHudWidgetPrivate::RefreshInterval, true);
+		World->GetTimerManager().SetTimer(RefreshTimer, FTimerDelegate::CreateWeakLambda(this,
+			[this]() { ViewModel->Refresh(this); }), ASZoneEffectHudWidgetPrivate::RefreshInterval, true);
 	}
 }
 
@@ -78,20 +83,20 @@ void UASZoneEffectHudWidget::NativeDestruct()
 	{
 		World->GetTimerManager().ClearTimer(RefreshTimer);
 	}
+	if (ViewModel)
+	{
+		ViewModel->RemoveAllFieldValueChangedDelegates(this);
+		ViewModel = nullptr;
+	}
 	Super::NativeDestruct();
 }
 
-void UASZoneEffectHudWidget::Refresh()
+void UASZoneEffectHudViewModel::Refresh(const UObject* WorldContextObject)
 {
-	if (!List)
-	{
-		return;
-	}
-
 	// 서버의 UASZoneEffectComponent::UpdateEffects와 같은 조건에서만 효과를 보여 준다.
 	TArray<FASZoneEffectDisplayLine> Lines;
-	const UWorld* World = GetWorld();
-	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+	const UWorld* World = WorldContextObject->GetWorld();
+	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(WorldContextObject);
 	const UASMapDefinition* MapDefinition = MapState ? MapState->GetMapDefinition() : nullptr;
 	const UASZoneEffectDefinition* Effects = MapDefinition ? MapDefinition->ZoneEffectDefinition.Get() : nullptr;
 	if (ValidatedEffectDefinition.Get() != Effects)
@@ -101,25 +106,31 @@ void UASZoneEffectHudWidget::Refresh()
 		bEffectDefinitionValid = Effects && Effects->ValidateDefinition(Errors);
 	}
 	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
-	const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
-	const FASZoneHudInfo Info = Pawn ? UASMapFunctionLibrary::GetZoneHudInfoAtLocation(this, Pawn->GetActorLocation()) : FASZoneHudInfo();
+	const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(WorldContextObject);
+	const FASZoneHudInfo Info = Pawn ? UASMapFunctionLibrary::GetZoneHudInfoAtLocation(WorldContextObject, Pawn->GetActorLocation()) : FASZoneHudInfo();
 	const UAbilitySystemComponent* AbilitySystem = Pawn ? ASMapAbilityUtils::FindAbilitySystemComponent(Pawn) : nullptr;
 	const bool bInRunningZone = Info.bInZone && MapState && MapState->GetSnapshot().bMapReady
 		&& MapState->GetSnapshot().bMapRunning && (!GameState || GameState->GetCurrentPhase() != EGamePhase::Ready);
 
 	FASZoneEffectContext Context;
 	Context.Phase = GameState ? GameState->GetCurrentPhase() : EGamePhase::Ready;
-	FText SandstormLine;
+	TArray<FText> CountdownLines;
 	if (bInRunningZone && GameState)
 	{
-		bool bWarning = false;
-		double SecondsLeft = 0.0;
-		if (MapState->GetSandstormState(Info.ZoneId, GameState->GetServerWorldTimeSeconds(),
-			bWarning, Context.bSandstorm, SecondsLeft))
+		TArray<FASZoneEventStatus> EventStatuses;
+		MapState->GetZoneEventStates(Info.ZoneId, GameState->GetServerWorldTimeSeconds(), EventStatuses);
+		for (const FASZoneEventStatus& Status : EventStatuses)
 		{
-			const FText Seconds = FText::AsNumber(FMath::CeilToDouble(SecondsLeft));
-			SandstormLine = bWarning ? FText::Format(LOCTEXT("SandstormWarning", "모래폭풍 접근 {0}초"), Seconds)
-				: FText::Format(LOCTEXT("SandstormActive", "모래폭풍 {0}초"), Seconds);
+			if (Status.bActive)
+			{
+				Context.ActiveEvents.Add(Status.EventId);
+			}
+
+			const FASZoneEventSettings* Event = Effects ? Effects->FindEvent(Status.EventId) : nullptr;
+			const FText Name = Event && !Event->DisplayName.IsEmpty() ? Event->DisplayName : FText::FromName(Status.EventId);
+			const FText Seconds = FText::AsNumber(FMath::CeilToDouble(Status.SecondsLeft));
+			CountdownLines.Add(Status.bWarning ? FText::Format(LOCTEXT("ZoneEventWarning", "{0} 접근 {1}초"), Name, Seconds)
+				: FText::Format(LOCTEXT("ZoneEventActive", "{0} {1}초"), Name, Seconds));
 		}
 	}
 
@@ -131,9 +142,9 @@ void UASZoneEffectHudWidget::Refresh()
 
 	FString Signature;
 	TArray<FString> TextLines;
-	if (!SandstormLine.IsEmpty())
+	for (const FText& Line : CountdownLines)
 	{
-		const FString& Text = TextLines.Add_GetRef(SandstormLine.ToString());
+		const FString& Text = TextLines.Add_GetRef(Line.ToString());
 		Signature.Appendf(TEXT("%d:%s!"), Text.Len(), *Text);
 	}
 	for (const FASZoneEffectDisplayLine& Line : Lines)
@@ -147,9 +158,22 @@ void UASZoneEffectHudWidget::Refresh()
 	}
 	DisplayedSignature = MoveTemp(Signature);
 	DisplayedLines = MoveTemp(TextLines);
+	EventLines = MoveTemp(CountdownLines);
+	EffectLines = MoveTemp(Lines);
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DisplayedLines);
+}
+
+void UASZoneEffectHudWidget::Render()
+{
+	if (!List || !ViewModel)
+	{
+		return;
+	}
+
 	List->ClearChildren();
-	SetVisibility(DisplayedLines.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	if (DisplayedLines.IsEmpty())
+	const bool bHasLines = !ViewModel->GetDisplayedLines().IsEmpty();
+	SetVisibility(bHasLines ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bHasLines)
 	{
 		return;
 	}
@@ -163,11 +187,11 @@ void UASZoneEffectHudWidget::Refresh()
 		List->AddChildToVerticalBox(Block);
 	};
 	AddText(Title, TitleColor);
-	if (!SandstormLine.IsEmpty())
+	for (const FText& Line : ViewModel->GetEventLines())
 	{
-		AddText(SandstormLine, FLinearColor::Yellow);
+		AddText(Line, EventColor);
 	}
-	for (const FASZoneEffectDisplayLine& Line : Lines)
+	for (const FASZoneEffectDisplayLine& Line : ViewModel->GetEffectLines())
 	{
 		AddText(Line.Text, Line.bBeneficial ? BeneficialColor : HarmfulColor);
 	}

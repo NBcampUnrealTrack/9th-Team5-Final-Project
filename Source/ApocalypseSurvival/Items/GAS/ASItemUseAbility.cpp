@@ -36,6 +36,7 @@ UASItemUseAbility::UASItemUseAbility()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
 	// 사용 모션(State.UsingItem)이 끝나기 전에는 다음 아이템을 쓰지 못한다. 막히면 아이템도 소모되지 않는다.
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_UsingItem);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_WeaponSwapping);
 }
 
 bool UASItemUseAbility::RequiresUseEffects() const

@@ -25,6 +25,7 @@
 #include "Skills/ASSkillTags.h"
 #include "Relics/ASRelicComponent.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GAS/ASAbilityTags.h"
 
 namespace
 {
@@ -32,6 +33,13 @@ namespace
 	{
 		const AASPlayerCharacter* Pawn = PC ? Cast<AASPlayerCharacter>(PC->GetPawn()) : nullptr;
 		return Pawn && Pawn->IsDead();
+	}
+	
+	bool IsSwappingWeapon(const AASPlayerController* PC)
+	{
+		const AASPlayerCharacter* Pawn = PC ? Cast<AASPlayerCharacter>(PC->GetPawn()) : nullptr;
+		const UAbilitySystemComponent* ASC = Pawn ? Pawn->GetAbilitySystemComponent() : nullptr;
+		return ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_WeaponSwapping);
 	}
 }
 
@@ -89,7 +97,7 @@ bool UASItemInteractionComponent::TryInteractWith(AActor* Target)
 bool UASItemInteractionComponent::RequestPickupDroppedItem(AASDroppedItem* Item)
 {
 	AASPlayerController* PC = GetASController();
-	if (!PC || !PC->IsLocalController() || IsDeadPawn(PC) || !IsValid(PC->GetPawn())
+	if (!PC || !PC->IsLocalController() || IsDeadPawn(PC) || IsSwappingWeapon(PC) || !IsValid(PC->GetPawn())
 		|| !IsValid(Item) || !Item->GetDroppedItem() || !CanShowDroppedItemName(*Item) || !GetPlayerInventory()) return false;
 	CloseLoot();
 	PendingTarget = Item;
@@ -222,6 +230,8 @@ void UASItemInteractionComponent::ServerInteract_Implementation(AActor* Target)
 	if (!CanReachTarget(Target) || !IASInteractable::Execute_CanInteract(Target, PC->GetPawn())) return;
 	if (Target->IsA<AASDroppedItem>())
 	{
+		// 무기 교체 중에는 줍지 않는다. 상자 열기는 막지 않는다.
+		if (IsSwappingWeapon(PC)) return;
 		// A pickup selected while visible may reach the item after its nameplate hides.
 		IASInteractable::Execute_Interact(Target, PC->GetPawn());
 		return;

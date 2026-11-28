@@ -12,6 +12,7 @@ class UTexture2D;
 class UASMapSidePanelWidget;
 class UASPingWheelWidget;
 class UASPingWorldWidget;
+class UASRadiationGaugeWidget;
 class UASSpawnDefinition;
 class UASVisionDefinition;
 class UASZoneEffectDefinition;
@@ -108,6 +109,10 @@ public:
 	/** 미니맵 아래 구역 효과 HUD. 비우면 네이티브 클래스를 쓴다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSoftClassPtr<UASZoneEffectHudWidget> ZoneHudWidgetClass;
+
+	/** 구역 효과 HUD 아래 방사능 게이지. 비우면 표시하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSoftClassPtr<UASRadiationGaugeWidget> RadiationGaugeWidgetClass;
 
 	/** 확장 맵 왼쪽 패널. 비우면 패널을 띄우지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")

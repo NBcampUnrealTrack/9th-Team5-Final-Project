@@ -5,6 +5,22 @@
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "Net/UnrealNetwork.h"
 
+namespace
+{
+	FASZoneEventStatus GetEventStatus(const FASZoneEventState& Event, double ServerTime)
+	{
+		FASZoneEventStatus Status;
+		Status.EventId = Event.EventId;
+		Status.bWarning = ServerTime >= Event.WarningStartServerTime && ServerTime < Event.StartServerTime;
+		Status.bActive = ServerTime >= Event.StartServerTime && ServerTime < Event.EndServerTime;
+		if (Status.bWarning || Status.bActive)
+		{
+			Status.SecondsLeft = (Status.bWarning ? Event.StartServerTime : Event.EndServerTime) - ServerTime;
+		}
+		return Status;
+	}
+}
+
 UASMapStateComponent::UASMapStateComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -19,7 +35,7 @@ void UASMapStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(UASMapStateComponent, MapDefinition);
 	DOREPLIFETIME(UASMapStateComponent, CampMarkers);
 	DOREPLIFETIME(UASMapStateComponent, LootChestMarkers);
-	DOREPLIFETIME(UASMapStateComponent, Sandstorms);
+	DOREPLIFETIME(UASMapStateComponent, ZoneEvents);
 	DOREPLIFETIME(UASMapStateComponent, Pings);
 }
 
@@ -33,28 +49,20 @@ bool UASMapStateComponent::GetZoneState(FName ZoneId, FASZoneRuntimeState& OutSt
 	return false;
 }
 
-bool UASMapStateComponent::GetSandstormState(FName ZoneId, double ServerTime,
-	bool& bWarning, bool& bActive, double& SecondsLeft) const
+void UASMapStateComponent::GetZoneEventStates(FName ZoneId, double ServerTime, TArray<FASZoneEventStatus>& Out) const
 {
-	bWarning = false;
-	bActive = false;
-	SecondsLeft = 0.0;
-	const FASZoneSandstormState* Storm = Sandstorms.FindByPredicate([ZoneId](const FASZoneSandstormState& Candidate)
+	Out.Reset();
+	for (const FASZoneEventState& Event : ZoneEvents)
 	{
-		return Candidate.ZoneId == ZoneId;
-	});
-	if (!Storm)
-	{
-		return false;
+		if (Event.ZoneId == ZoneId)
+		{
+			const FASZoneEventStatus Status = GetEventStatus(Event, ServerTime);
+			if (Status.bWarning || Status.bActive)
+			{
+				Out.Add(Status);
+			}
+		}
 	}
-
-	bWarning = ServerTime >= Storm->WarningStartServerTime && ServerTime < Storm->StartServerTime;
-	bActive = ServerTime >= Storm->StartServerTime && ServerTime < Storm->EndServerTime;
-	if (bWarning || bActive)
-	{
-		SecondsLeft = (bWarning ? Storm->StartServerTime : Storm->EndServerTime) - ServerTime;
-	}
-	return bWarning || bActive;
 }
 
 void UASMapStateComponent::ServerSetMapDefinition(UASMapDefinition* InMapDefinition)
@@ -105,11 +113,11 @@ void UASMapStateComponent::ServerWriteLootChestMarkers(const TArray<FASLootChest
 	}
 }
 
-void UASMapStateComponent::ServerWriteSandstorms(const TArray<FASZoneSandstormState>& NewSandstorms)
+void UASMapStateComponent::ServerWriteZoneEvents(const TArray<FASZoneEventState>& NewZoneEvents)
 {
-	if (GetOwner() && GetOwner()->HasAuthority() && Sandstorms != NewSandstorms)
+	if (GetOwner() && GetOwner()->HasAuthority() && ZoneEvents != NewZoneEvents)
 	{
-		Sandstorms = NewSandstorms;
+		ZoneEvents = NewZoneEvents;
 	}
 }
 

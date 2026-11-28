@@ -6,6 +6,7 @@
 
 class AASMonsterCharacter;
 class UAbilitySystemComponent;
+class UASHumanoidBossPhaseComponent;
 struct FOnAttributeChangeData;
 
 /** Presentation state for one local boss encounter. */
@@ -28,6 +29,12 @@ public:
 	const FText& GetBossName() const { return BossName; }
 	float GetHealthFill() const { return HealthFill; }
 	float GetDamageTrailFill() const { return DamageTrailFill; }
+	float GetPhaseMarkerFill() const { return PhaseMarkerFill; }
+	bool GetShowPhaseMarker() const { return bShowPhaseMarker; }
+	float GetGuardBandStart() const { return GuardBandStart; }
+	float GetGuardBandEnd() const { return GuardBandEnd; }
+	bool GetShowGuardBand() const { return bShowGuardBand; }
+	static bool ComputeGuardBand(bool bGuarding, float BreakFill, float HealthFill, float& OutStart, float& OutEnd);
 
 private:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Boss", meta = (AllowPrivateAccess = "true"))
@@ -39,6 +46,21 @@ private:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Boss", meta = (AllowPrivateAccess = "true"))
 	float DamageTrailFill = 0.0f;
 
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Boss", meta = (AllowPrivateAccess = "true"))
+	float PhaseMarkerFill = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Boss", meta = (AllowPrivateAccess = "true"))
+	bool bShowPhaseMarker = false;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Boss", meta = (AllowPrivateAccess = "true"))
+	float GuardBandStart = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Boss", meta = (AllowPrivateAccess = "true"))
+	float GuardBandEnd = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Boss", meta = (AllowPrivateAccess = "true"))
+	bool bShowGuardBand = false;
+
 	UFUNCTION()
 	void HandleDisplayNameChanged(FText NewDisplayName);
 
@@ -46,8 +68,10 @@ private:
 	void HandleHealthChanged(const FOnAttributeChangeData& ChangeData);
 	void RefreshCombatHealth(bool bAnimateDamage);
 	void SnapHealthFill(float InFill);
+	void RefreshGuardBand();
 
 	TWeakObjectPtr<AASMonsterCharacter> Boss;
+	TWeakObjectPtr<UASHumanoidBossPhaseComponent> HumanoidBossPhase;
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;

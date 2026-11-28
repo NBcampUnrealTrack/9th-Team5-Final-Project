@@ -25,6 +25,7 @@ UASGameplayAbility_Dodge::UASGameplayAbility_Dodge()
 	ActivationOwnedTags.AddTag(ASGameplayTags::State_Invulnerable_Dodge);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Dodging);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_WeaponSwapping);
 }
 
 void UASGameplayAbility_Dodge::ActivateAbility(

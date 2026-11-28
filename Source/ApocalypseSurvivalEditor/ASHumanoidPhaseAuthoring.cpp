@@ -551,7 +551,7 @@ int32 ConfigureHumanoidChargeRange(UASHumanoidBossPatternSet* Patterns)
 		if (!Config) return 1;
 		Entry.MinRange = 600; Entry.MaxRange = 1500;
 		Entry.MaxGuaranteedTargetSurfaceDistance = 0;
-		Config->TargetOvershootDistance = 300;
+		Config->TargetOvershootDistance = 700;
 		Config->MinTravelDistance = 1; Config->MaxTravelDistance = MAX_flt;
 		if (!Config->IsValid()) return 1;
 		++Count;
@@ -1063,7 +1063,7 @@ int32 ConfigureHumanoidCastRanges(UASHumanoidBossPatternSet* Patterns)
 		}
 		if (auto* Charge = Entry.RuntimeConfig.GetMutablePtr<FASHumanoidBossChargeConfig>())
 		{
-			Entry.MinRange = 600; Entry.MaxRange = 2500;
+			Entry.MinRange = 600; Entry.MaxRange = 3500;
 			Charge->MaxTravelDistance = Entry.MaxRange + Charge->TargetOvershootDistance;
 			if (!Charge->IsValid()) return 1;
 			++Charges;

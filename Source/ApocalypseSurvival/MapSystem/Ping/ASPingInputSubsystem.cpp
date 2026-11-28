@@ -18,6 +18,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Layout/WidgetPath.h"
 #include "MapSystem/Ping/ASPingSubsystem.h"
+#include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/UI/ASMapWidget.h"
 #include "MapSystem/UI/ASPingWheelViewModel.h"
 #include "MapSystem/UI/ASPingWheelWidget.h"
@@ -270,6 +271,10 @@ void UASPingInputSubsystem::HandleWorldTick(UWorld* World, ELevelTick, float)
 		Slate.OnApplicationActivationStateChanged().AddUObject(this, &UASPingInputSubsystem::HandleApplicationActivationChanged);
 		Subsystem->OnPingAdded.AddUObject(this, &UASPingInputSubsystem::HandlePingAdded);
 	}
+	if (bWheelShown)
+	{
+		WheelViewModel->SetJammed(ASMapAbilityUtils::HasJammedTag(Controller->GetPawn()));
+	}
 	if (!WorldWidget)
 	{
 		if (!LoadedWorldWidgetClass && !bWorldWidgetClassLoadFailed)
@@ -518,6 +523,10 @@ void UASPingInputSubsystem::MoveGesture(const FVector2D& ScreenPosition)
 		return;
 	}
 
+	if (!bWheelShown)
+	{
+		WheelViewModel->SetJammed(ASMapAbilityUtils::HasJammedTag(WheelWidget->GetOwningPlayerPawn()));
+	}
 	bWheelShown = true;
 	WheelViewModel->ShowAt(PressPosition, SelectedType);
 	if (!WheelWidget->IsInViewport())
