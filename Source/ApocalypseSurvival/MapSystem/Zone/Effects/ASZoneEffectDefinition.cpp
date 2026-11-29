@@ -244,7 +244,7 @@ bool UASZoneEffectDefinition::UsesRadiation() const
 	return false;
 }
 
-bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
+bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, bool bIncludePresentation) const
 {
 	const int32 InitialErrorCount = OutErrors.Num();
 	const FString AssetName = GetName();
@@ -455,18 +455,45 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors) con
 		{
 			OutErrors.Add(EventPath + TEXT(".MinIntervalSeconds must be less than or equal to MaxIntervalSeconds."));
 		}
-		if (!IsValidFogValue(Event.FogAlpha))
+		if (bIncludePresentation)
 		{
-			OutErrors.Add(EventPath + TEXT(".FogAlpha must be finite and between 0 and 1."));
-		}
-		if (!IsValidFogValue(Event.FogColor.R) || !IsValidFogValue(Event.FogColor.G)
-			|| !IsValidFogValue(Event.FogColor.B) || !IsValidFogValue(Event.FogColor.A))
-		{
-			OutErrors.Add(EventPath + TEXT(".FogColor channels must be finite and between 0 and 1."));
-		}
-		if (!IsValidFogValue(Event.FogHaze))
-		{
-			OutErrors.Add(EventPath + TEXT(".FogHaze must be finite and between 0 and 1."));
+			if (!IsValidFogValue(Event.FogAlpha))
+			{
+				OutErrors.Add(EventPath + TEXT(".FogAlpha must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.FogColor.R) || !IsValidFogValue(Event.FogColor.G)
+				|| !IsValidFogValue(Event.FogColor.B) || !IsValidFogValue(Event.FogColor.A))
+			{
+				OutErrors.Add(EventPath + TEXT(".FogColor channels must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.FogHaze))
+			{
+				OutErrors.Add(EventPath + TEXT(".FogHaze must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.ScreenDarkness))
+			{
+				OutErrors.Add(EventPath + TEXT(".ScreenDarkness must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.ScreenVignette))
+			{
+				OutErrors.Add(EventPath + TEXT(".ScreenVignette must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.ScreenNightScale))
+			{
+				OutErrors.Add(EventPath + TEXT(".ScreenNightScale must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.ScreenRain))
+			{
+				OutErrors.Add(EventPath + TEXT(".ScreenRain must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.ScreenDust))
+			{
+				OutErrors.Add(EventPath + TEXT(".ScreenDust must be finite and between 0 and 1."));
+			}
+			if (!IsValidFogValue(Event.ScreenGlitch))
+			{
+				OutErrors.Add(EventPath + TEXT(".ScreenGlitch must be finite and between 0 and 1."));
+			}
 		}
 	}
 	return OutErrors.Num() == InitialErrorCount;

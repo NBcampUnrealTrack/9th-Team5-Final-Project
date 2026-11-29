@@ -87,7 +87,8 @@ void UASZoneEffectComponent::BeginPlay()
 		return;
 	}
 	TArray<FString> Errors;
-	if (!ZoneEffectDefinition->ValidateDefinition(Errors))
+	// 화면 값은 클라이언트에서 0~1로 잘라 쓰므로 서버 시작 검증에서 뺀다.
+	if (!ZoneEffectDefinition->ValidateDefinition(Errors, false))
 	{
 		UE_LOG(LogApocalypseSurvival, Error, TEXT("Zone effects disabled: %s"), *FString::Join(Errors, TEXT("; ")));
 		return;
@@ -605,6 +606,48 @@ bool UASZoneEffectComponent::StartDebugZoneEvent(FName EventId, FName ZoneId, fl
 	State->ServerWriteZoneEvents(ZoneEvents);
 	UpdateEffects();
 	return true;
+}
+
+int32 UASZoneEffectComponent::StopDebugZoneEvents(FName ZoneId)
+{
+	const UWorld* World = GetWorld();
+	UASMapStateComponent* State = MapState.Get();
+	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
+	if (!bRunning || bUpdating || !GetOwner() || !GetOwner()->HasAuthority() || !IsValid(ZoneEffectDefinition)
+		|| !GameState || GameState->GetCurrentPhase() == EGamePhase::Ready || !State)
+	{
+		return INDEX_NONE;
+	}
+
+	const FASMapStateSnapshot& Snapshot = State->GetSnapshot();
+	if (!Snapshot.bMapReady || !Snapshot.bMapRunning || (!ZoneId.IsNone() && !Snapshot.FindZone(ZoneId)))
+	{
+		return INDEX_NONE;
+	}
+
+	const double ServerTime = GameState->GetServerWorldTimeSeconds();
+	UpdateZoneEvents(*State, ServerTime);
+
+	int32 Stopped = 0;
+	for (FASZoneEventState& Event : ZoneEvents)
+	{
+		if ((ZoneId.IsNone() || Event.ZoneId == ZoneId)
+			&& Event.WarningStartServerTime <= ServerTime && Event.EndServerTime > ServerTime)
+		{
+			Event.WarningStartServerTime = ServerTime;
+			Event.StartServerTime = ServerTime;
+			Event.EndServerTime = ServerTime;
+			++Stopped;
+		}
+	}
+
+	if (Stopped > 0)
+	{
+		UpdateZoneEvents(*State, ServerTime);
+		State->ServerWriteZoneEvents(ZoneEvents);
+		UpdateEffects();
+	}
+	return Stopped;
 }
 
 void UASZoneEffectComponent::SetDebugRadiation(float Value)

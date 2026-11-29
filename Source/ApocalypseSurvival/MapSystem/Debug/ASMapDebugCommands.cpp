@@ -141,53 +141,94 @@ namespace ASMapDebugCommandsPrivate
 			}
 		}));
 
+	FName FindLocalPlayerZoneId(UWorld* World)
+	{
+		const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
+		return Pawn ? UASMapFunctionLibrary::FindZoneIdAtLocation(World, Pawn->GetActorLocation()) : NAME_None;
+	}
+
 	void RunZoneEventCommand(const TArray<FString>& Args, UWorld* World)
 	{
+		float FirstOptionalValue = 0.0f;
+		const bool bHasZoneId = Args.Num() > 1 && !FDefaultValueHelper::ParseFloat(Args[1], FirstOptionalValue);
+		const FName ZoneId = bHasZoneId ? FName(*Args[1]) : FindLocalPlayerZoneId(World);
+		const int32 WarningIndex = bHasZoneId ? 2 : 1;
+		const int32 DurationIndex = WarningIndex + 1;
+		const bool bHasDuration = Args.Num() > DurationIndex;
+		float Warning = bHasZoneId ? 0.0f : FirstOptionalValue;
+		float Duration = 0.0f;
+		if (Args.IsEmpty() || Args.Num() > DurationIndex + 1 || (!bHasZoneId && ZoneId.IsNone())
+			|| (bHasZoneId && Args.Num() > WarningIndex && !FDefaultValueHelper::ParseFloat(Args[WarningIndex], Warning))
+			|| !FMath::IsFinite(Warning) || Warning < 0.0f
+			|| (bHasDuration && (!FDefaultValueHelper::ParseFloat(Args[DurationIndex], Duration) || !FMath::IsFinite(Duration) || Duration <= 0.0f)))
+		{
+			const FString ZoneHint = bHasZoneId ? FString() : FString::Printf(TEXT(" (local player must stand in a zone; current zone: %s)"), *ZoneId.ToString());
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneEvent <EventId> [ZoneId] [WarningSeconds >= 0] [DurationSeconds >= UpdateInterval]%s"),
+				*ZoneHint);
+			return;
+		}
+
 		UASZoneEffectComponent* Component = FindZoneEffects(World);
 		if (!Component)
 		{
 			return;
 		}
 
-		float Warning = 0.0f;
-		float Duration = 0.0f;
-		if (Args.Num() < 2 || Args.Num() > 4
-			|| (Args.Num() >= 3 && (!FDefaultValueHelper::ParseFloat(Args[2], Warning) || !FMath::IsFinite(Warning) || Warning < 0.0f))
-			|| (Args.Num() == 4 && (!FDefaultValueHelper::ParseFloat(Args[3], Duration) || !FMath::IsFinite(Duration) || Duration <= 0.0f)))
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneEvent <EventId> <ZoneId> [WarningSeconds >= 0] [DurationSeconds >= UpdateInterval]"));
-			return;
-		}
-
 		const UASZoneEffectDefinition* Definition = Component->ZoneEffectDefinition.Get();
-		if (Args.Num() == 4 && IsValid(Definition) && Duration < Definition->UpdateInterval)
+		if (bHasDuration && IsValid(Definition) && Duration < Definition->UpdateInterval)
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneEvent: DurationSeconds must be at least UpdateInterval (%g s)."),
 				Definition->UpdateInterval);
 			return;
 		}
 
-		const TOptional<float> DurationSeconds = Args.Num() == 4 ? TOptional<float>(Duration) : TOptional<float>();
-		if (!Component->StartDebugZoneEvent(FName(*Args[0]), FName(*Args[1]), Warning, DurationSeconds))
+		const TOptional<float> DurationSeconds = bHasDuration ? TOptional<float>(Duration) : TOptional<float>();
+		if (!Component->StartDebugZoneEvent(FName(*Args[0]), ZoneId, Warning, DurationSeconds))
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: could not start event '%s' in '%s' (requires a configured event and an existing zone in a running match)."),
-				*Args[0], *Args[1]);
+				*Args[0], *ZoneId.ToString());
 		}
 	}
 
 	static FAutoConsoleCommandWithWorldAndArgs ZoneEventCommand(
 		TEXT("DebugZoneEvent"),
-		TEXT("DebugZoneEvent <EventId> <ZoneId> [WarningSeconds=0] [DurationSeconds=event.DurationSeconds]: start or replace a zone event on the server/host (DurationSeconds >= UpdateInterval)."),
+		TEXT("DebugZoneEvent <EventId> [ZoneId] [WarningSeconds=0] [DurationSeconds=event.DurationSeconds]: start or replace a zone event on the server/host (default: the zone where the local player stands; DurationSeconds >= UpdateInterval)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunZoneEventCommand));
 
-	static FAutoConsoleCommandWithWorldAndArgs ZoneSandstormCommand(
-		TEXT("DebugZoneSandstorm"),
-		TEXT("DebugZoneSandstorm <ZoneId> [WarningSeconds=0] [DurationSeconds]: alias for DebugZoneEvent Sandstorm."),
+	static FAutoConsoleCommandWithWorldAndArgs ZoneEventStopCommand(
+		TEXT("DebugZoneEventStop"),
+		TEXT("DebugZoneEventStop [ZoneId|All]: stop running/warning zone events in the zone (default: the zone where the local player stands; All = every zone) on the server/host."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			TArray<FString> EventArgs{ TEXT("Sandstorm") };
-			EventArgs.Append(Args);
-			RunZoneEventCommand(EventArgs, World);
+			if (Args.Num() > 1)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneEventStop [ZoneId|All]"));
+				return;
+			}
+
+			const bool bAll = !Args.IsEmpty() && Args[0].Equals(TEXT("All"), ESearchCase::IgnoreCase);
+			const FName ZoneId = Args.IsEmpty() ? FindLocalPlayerZoneId(World) : FName(*Args[0]);
+			if (!bAll && ZoneId.IsNone())
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneEventStop: no zone (specify ZoneId or All, or stand in a zone)."));
+				return;
+			}
+
+			UASZoneEffectComponent* Component = FindZoneEffects(World);
+			if (!Component)
+			{
+				return;
+			}
+
+			const int32 Stopped = Component->StopDebugZoneEvents(bAll ? NAME_None : ZoneId);
+			const FString ZoneName = bAll ? FString(TEXT("All")) : ZoneId.ToString();
+			if (Stopped == INDEX_NONE)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: could not stop zone events in %s (requires an existing zone or All in a running match)."),
+					*ZoneName);
+				return;
+			}
+			UE_LOG(LogApocalypseSurvival, Log, TEXT("AS.Zone: stopped %d zone event(s) in %s"), Stopped, *ZoneName);
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs VisionWallCommand(

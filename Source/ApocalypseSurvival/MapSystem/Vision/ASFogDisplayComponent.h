@@ -11,7 +11,9 @@ class UASVisionSourceComponent;
 class UASVisionWorldSubsystem;
 class UMaterialInstanceDynamic;
 class UTexture2D;
+class UASZoneEffectDefinition;
 struct FASZoneEventSettings;
+struct FASZoneEventStatus;
 
 /** FogTexture를 다른 렌더링 시스템에 바인딩할 때 필요한 월드별 상태다. */
 struct FASFogMaterialState
@@ -107,9 +109,16 @@ private:
 	bool HasLocalPlayer() const;
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
+	void RefreshWorldFogBlendables();
+	const UASZoneEffectDefinition* GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const;
+	const UASZoneEffectDefinition* GetZoneEventStatusesAt(const FVector& Location, TArray<FASZoneEventStatus>& OutStatuses) const;
 	const FASZoneEventSettings* GetStormFogTarget(float& OutAlpha) const;
 	void ApplyStormFogParameters();
 	void UpdateStormFog(float DeltaTime);
+	void ApplyEventScreenParameters(bool bInitializeDustTime);
+	void UpdateEventScreen(float DeltaTime);
+	void ApplyRadiationScreenParameters();
+	void UpdateRadiationScreen(float DeltaTime);
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
 	void UploadLogicalChanges();
@@ -127,6 +136,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> WorldFogMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> EventScreenMID;
 
 	UPROPERTY(Transient)
 	TObjectPtr<APostProcessVolume> WorldFogVolume;
@@ -192,6 +204,22 @@ private:
 	float DisplayedFogHaze = 0.0f;
 	float StormAlpha = 0.0f;
 	float StormNightAlpha = 0.0f;
+	float EventDarkness = 0.0f;
+	float EventVignette = 0.0f;
+	float EventRain = 0.0f;
+	float EventDust = 0.0f;
+	double EventDustTime = 0.0;
+	FVector2f EventDustWind = FVector2f(1.0f, 0.3f);
+	uint32 EventDustWindSeed = 0;
+	float EventDustBaseAngle = 0.0f;
+	float EventDustDriftOffset = 0.0f;
+	double EventDustStartServerTime = 0.0;
+	bool bHasEventDustWind = false;
+	float EventGlitch = 0.0f;
+	bool bEventScreenFlicker = false;
+	bool bGlitchFlicker = false;
+	float RadiationAmount = 0.0f;
+	float RadiationPulse = 0.0f;
 	bool bMaskDirty = true;
 	/** 첫 RasterizeTeamSources 전에는 VisibleCells가 모두 0이므로 표현 컬링에 사용하면 안 된다. */
 	bool bHasLocalVisionMask = false;

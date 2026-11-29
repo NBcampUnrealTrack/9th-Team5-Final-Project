@@ -22,6 +22,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UProgressBar> Gauge;
@@ -33,7 +34,13 @@ protected:
 	TObjectPtr<UTextBlock> Label;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FLinearColor NormalFillColor = FLinearColor(0.75f, 0.9f, 0.2f);
+	FLinearColor NormalFillColor = FLinearColor(0.55f, 0.9f, 0.15f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FLinearColor HighFillColor = FLinearColor(0.95f, 0.85f, 0.15f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FLinearColor WarningFillColor = FLinearColor(1.0f, 0.62f, 0.1f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FLinearColor DamagingFillColor = FLinearColor(0.95f, 0.25f, 0.2f);
@@ -42,7 +49,25 @@ protected:
 	FText LabelText;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FText HighLabelText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FText WarningLabelText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FText DamagingLabelText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FText RisingMark;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FText FallingMark;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	float DamagingPulseMinAlpha = 0.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	float DamagingPulseHz = 1.2f;
 
 private:
 	void RenderValue();

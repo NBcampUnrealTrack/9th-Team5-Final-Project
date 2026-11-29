@@ -480,6 +480,7 @@ namespace ASMapWidgetPrivate
 
 UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, JamDropoutLabelText(LOCTEXT("JammedMapDropoutLabel", "신호 없음"))
 	, JamLabelText(LOCTEXT("JammedMapLabel", "전파 방해"))
 {
 	// 미니맵이 마우스 휠 이벤트를 받도록 한다.
@@ -792,8 +793,9 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	// 핑과 전파 방해 효과가 바뀌거나 움직이는 동안 캐시된 페인트를 갱신한다.
 	const UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this);
 	const bool bHasJammedAllies = ViewModelSubsystem && !ViewModelSubsystem->GetJammedAllyGhosts().IsEmpty();
+	const bool bHasJamWarning = Mode == EASMapWidgetMode::Minimap && ViewModel && ViewModel->IsLocalJamWarning();
 	if ((ViewModel && ViewModel->IsLocalJammed()) || bPaintedLocalJammed || bHasJammedAllies || bPaintedJammedAllies
-		|| DrawnPingCount > 0 || (PingSubsystem && !PingSubsystem->GetActivePings().IsEmpty()))
+		|| bHasJamWarning || bPaintedJamWarning || DrawnPingCount > 0 || (PingSubsystem && !PingSubsystem->GetActivePings().IsEmpty()))
 	{
 		if (const TSharedPtr<SWidget> SlateWidget = GetCachedWidget())
 		{
@@ -1306,6 +1308,7 @@ int32 UASMapWidget::NativePaint(
 		DrawnPingCount = 0;
 		DrawnPassageDotCount = 0;
 		bPaintedLocalJammed = false;
+		bPaintedJamWarning = false;
 		bPaintedJammedAllies = false;
 		return Layer;
 	}
@@ -1399,6 +1402,7 @@ int32 UASMapWidget::NativePaint(
 	const UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
 	const bool bLocalJammed = ViewModel && ViewModel->IsLocalJammed();
 	bPaintedLocalJammed = bLocalJammed;
+	bPaintedJamWarning = Mode == EASMapWidgetMode::Minimap && !bLocalJammed && ViewModel && ViewModel->IsLocalJamWarning();
 	bPaintedJammedAllies = ViewModelSubsystem && !ViewModelSubsystem->GetJammedAllyGhosts().IsEmpty();
 	Layer = LabelLayer + 4;
 	const UASMapViewModelSubsystem::FMarkerData EmptyMarkerData;
@@ -1428,7 +1432,7 @@ int32 UASMapWidget::NativePaint(
 	const int32 JammingLayer = Layer + PlayerLayerCount;
 	const int32 LocalPlayerBaseLayer = bLocalJammed ? JammingLayer + JammingLayerCount : Layer;
 	DrawPlayers(Context, *World, ViewModelSubsystem, Layer, LocalPlayerBaseLayer);
-	Layer = LocalPlayerBaseLayer + PlayerLayerCount;
+	Layer = LocalPlayerBaseLayer + PlayerLayerCount + (bPaintedJamWarning ? JammingLayerCount : 0);
 
 	double MinimapHeaderHeight = 0.0;
 	if (Mode == EASMapWidgetMode::Minimap && bShowMinimapHeader)
@@ -1436,9 +1440,9 @@ int32 UASMapWidget::NativePaint(
 		MinimapHeaderHeight = DrawMinimapHeader(Context, *MapState, Layer);
 		Layer += 3;
 	}
-	if (bLocalJammed)
+	if (bLocalJammed || bPaintedJamWarning)
 	{
-		DrawJammingOverlay(Context, *Subsystem, *World, JammingLayer, MinimapHeaderHeight);
+		DrawJammingOverlay(Context, *Subsystem, *World, JammingLayer, MinimapHeaderHeight, bPaintedJamWarning);
 	}
 	DrawPings(Context, Layer);
 	if (DrawnPingCount > 0)
@@ -1453,14 +1457,44 @@ int32 UASMapWidget::NativePaint(
 }
 
 void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, const UWorld& World,
-	int32 Layer, double MinimapHeaderHeight) const
+	int32 Layer, double MinimapHeaderHeight, bool bWarningPreview) const
 {
 	using namespace ASMapWidgetPrivate;
+
+	const double RealTime = World.GetRealTimeSeconds();
+	bool bDropout = false;
+	if (bWarningPreview)
+	{
+		if (FMath::Fmod(RealTime, FMath::Max<double>(0.01, JamWarningBurstInterval)) >= JamWarningBurstSeconds)
+		{
+			return;
+		}
+	}
+	else
+	{
+		// 각 구간에서 신호가 끊기는 시점을 구간 번호로 정한다.
+		const float SlotSeconds = FMath::Max(0.01f, JamDropoutIntervalSeconds);
+		const float DropoutSeconds = FMath::Clamp(JamDropoutSeconds, 0.0f, SlotSeconds);
+		const int32 SlotIndex = FMath::FloorToInt32(RealTime / SlotSeconds);
+		const float DropoutStart = FRandomStream(SlotIndex).FRandRange(0.0f, SlotSeconds - DropoutSeconds);
+		const double SlotTime = FMath::Fmod(RealTime, static_cast<double>(SlotSeconds));
+		bDropout = SlotTime >= DropoutStart && SlotTime < DropoutStart + DropoutSeconds;
+	}
 
 	const bool bExpanded = Mode == EASMapWidgetMode::Expanded;
 	const FVector2D Position = bExpanded ? Context.View.Position : FVector2D::ZeroVector;
 	const FVector2D Size = bExpanded ? Context.View.Size : FVector2D(Context.Geometry.GetLocalSize());
-	const FLinearColor OverlayColor = JamOverlayColor * Context.ColorAndOpacityTint;
+	FLinearColor OverlayColor = (bDropout ? JamDropoutColor : JamOverlayColor) * Context.ColorAndOpacityTint;
+	if (bWarningPreview)
+	{
+		OverlayColor.A *= 0.5f;
+	}
+	struct FLocalZoneTriangle
+	{
+		FVector2D Points[3];
+		FBox2D Bounds{ForceInit};
+	};
+	TArray<FLocalZoneTriangle> LocalZoneTriangles;
 	FBox2D ZoneBounds(ForceInit);
 	if (bExpanded)
 	{
@@ -1471,16 +1505,22 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMap
 		{
 			for (const TArray<FVector2D>& Triangles : GetCachedZoneArea(Zone).WorldTriangles)
 			{
-				for (const FVector2D& Point : Triangles)
+				for (int32 Index = 0; Index + 2 < Triangles.Num(); Index += 3)
 				{
-					const FVector2D Local = Context.WorldToLocal(FVector(Point, 0.0));
-					ZoneBounds += Local;
-					if (Context.bCanDrawCustomVerts)
+					FLocalZoneTriangle& Triangle = LocalZoneTriangles.AddDefaulted_GetRef();
+					for (int32 Corner = 0; Corner < 3; ++Corner)
 					{
-						Indices.Add(static_cast<SlateIndex>(Vertices.Num()));
-						Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
-							Context.Geometry.GetAccumulatedRenderTransform(), FVector2f(Local),
-							FVector2f(0.5f, 0.5f), VertexColor));
+						const FVector2D Local = Context.WorldToLocal(FVector(Triangles[Index + Corner], 0.0));
+						Triangle.Points[Corner] = Local;
+						Triangle.Bounds += Local;
+						ZoneBounds += Local;
+						if (Context.bCanDrawCustomVerts)
+						{
+							Indices.Add(static_cast<SlateIndex>(Vertices.Num()));
+							Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+								Context.Geometry.GetAccumulatedRenderTransform(), FVector2f(Local),
+								FVector2f(0.5f, 0.5f), VertexColor));
+						}
 					}
 				}
 			}
@@ -1500,34 +1540,192 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMap
 		DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, Position, Size, OverlayColor);
 	}
 
-	constexpr int32 MaxNoiseCount = 400;
-	const double NoiseCountForArea = Size.X * Size.Y * JamNoiseDensity / 10000.0;
-	const int32 NoiseCount = FMath::FloorToInt32(FMath::Clamp(NoiseCountForArea, 0.0, static_cast<double>(MaxNoiseCount)));
-	const int32 FrameIndex = FMath::FloorToInt32(World.GetRealTimeSeconds() / FMath::Max(0.01f, JamNoiseFrameSeconds));
-	FRandomStream Random(FrameIndex);
-	const FLinearColor NoiseColor = JamNoiseColor * Context.ColorAndOpacityTint;
-	for (int32 Index = 0; Index < NoiseCount; ++Index)
+	if (!bDropout)
 	{
-		const double X = Random.FRand() * Size.X;
-		const double Y = Random.FRand() * Size.Y;
-		const double Width = FMath::Min<double>(Random.FRandRange(2.0f, 16.0f), Size.X - X);
-		const double Height = FMath::Min<double>(Random.FRandRange(1.0f, 3.0f), Size.Y - Y);
-		const FVector2D StreakPosition = Position + FVector2D(X, Y);
-		const FVector2D StreakSize(Width, Height);
-		// 입력 판정과 같은 페인트 뷰로 줄무늬 중심을 검사한다.
-		if (!bExpanded || IsInsideExpandedMapContent(StreakPosition + StreakSize * 0.5))
+		// 그릴 때 쓴 로컬 삼각형으로 구역 안인지 검사한다.
+		const auto IsInsideZone = [&LocalZoneTriangles](const FVector2D& Point)
 		{
-			DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, StreakPosition, StreakSize, NoiseColor);
+			for (const FLocalZoneTriangle& Triangle : LocalZoneTriangles)
+			{
+				const FBox2D& Bounds = Triangle.Bounds;
+				if (Point.X < Bounds.Min.X || Point.X > Bounds.Max.X ||
+					Point.Y < Bounds.Min.Y || Point.Y > Bounds.Max.Y)
+				{
+					continue;
+				}
+
+				const FVector2D& A = Triangle.Points[0];
+				const FVector2D& B = Triangle.Points[1];
+				const FVector2D& C = Triangle.Points[2];
+				const double AB = (B - A) ^ (Point - A);
+				const double BC = (C - B) ^ (Point - B);
+				const double CA = (A - C) ^ (Point - C);
+				if ((AB >= 0.0 && BC >= 0.0 && CA >= 0.0) ||
+					(AB <= 0.0 && BC <= 0.0 && CA <= 0.0))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		// 삼각형을 띠의 위아래 경계로 자른다.
+		const auto ClipBandEdge = [](TArrayView<const FVector2D> Points, double EdgeY, double InsideSign)
+		{
+			TArray<FVector2D, TInlineAllocator<5>> Clipped;
+			if (Points.IsEmpty())
+			{
+				return Clipped;
+			}
+
+			FVector2D Previous = Points[Points.Num() - 1];
+			double PreviousDistance = (Previous.Y - EdgeY) * InsideSign;
+			for (const FVector2D& Point : Points)
+			{
+				const double Distance = (Point.Y - EdgeY) * InsideSign;
+				if ((PreviousDistance < 0.0 && Distance > 0.0) || (PreviousDistance > 0.0 && Distance < 0.0))
+				{
+					const double Alpha = PreviousDistance / (PreviousDistance - Distance);
+					Clipped.Emplace(FMath::Lerp(Previous.X, Point.X, Alpha), EdgeY);
+				}
+				if (Distance >= 0.0)
+				{
+					Clipped.Add(Point);
+				}
+				Previous = Point;
+				PreviousDistance = Distance;
+			}
+			return Clipped;
+		};
+
+		const FVector2D BandMin = bExpanded
+			? FVector2D(FMath::Max(Position.X, ZoneBounds.Min.X), FMath::Max(Position.Y, ZoneBounds.Min.Y)) : Position;
+		const FVector2D BandMax = bExpanded
+			? FVector2D(FMath::Min(Position.X + Size.X, ZoneBounds.Max.X), FMath::Min(Position.Y + Size.Y, ZoneBounds.Max.Y))
+			: Position + Size;
+		const double BandHalfHeight = (BandMax.Y - BandMin.Y) * JamBandHeightRatio * 0.5;
+		const double BandCycle = FMath::Fmod(RealTime / FMath::Max(0.01f, JamBandPeriodSeconds), 1.0);
+		const FLinearColor BandColor = JamBandColor * Context.ColorAndOpacityTint;
+		for (int32 Index = 0; Index < JamBandCount; ++Index)
+		{
+			const double Phase = FMath::Fmod(BandCycle + static_cast<double>(Index) / JamBandCount, 1.0);
+			const double Center = FMath::Lerp(BandMin.Y, BandMax.Y, Phase);
+			const double Top = FMath::Max(BandMin.Y, Center - BandHalfHeight);
+			const double Bottom = FMath::Min(BandMax.Y, Center + BandHalfHeight);
+			if (!bExpanded)
+			{
+				DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, FVector2D(BandMin.X, Top),
+					FVector2D(BandMax.X - BandMin.X, Bottom - Top), BandColor);
+				continue;
+			}
+
+			if (Top >= Bottom || BandMin.X >= BandMax.X)
+			{
+				continue;
+			}
+			if (Context.bCanDrawCustomVerts)
+			{
+				TArray<FSlateVertex> BandVertices;
+				TArray<SlateIndex> BandIndices;
+				const FColor BandVertexColor = BandColor.ToFColor(true);
+				for (const FLocalZoneTriangle& Triangle : LocalZoneTriangles)
+				{
+					if (Triangle.Bounds.Max.Y <= Top || Triangle.Bounds.Min.Y >= Bottom)
+					{
+						continue;
+					}
+
+					const auto TopClipped = ClipBandEdge(MakeArrayView(Triangle.Points), Top, 1.0);
+					const auto Polygon = ClipBandEdge(MakeArrayView(TopClipped), Bottom, -1.0);
+					if (Polygon.Num() < 3)
+					{
+						continue;
+					}
+
+					const int32 FirstVertex = BandVertices.Num();
+					for (const FVector2D& Point : Polygon)
+					{
+						BandVertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+							Context.Geometry.GetAccumulatedRenderTransform(), FVector2f(Point),
+							FVector2f(0.5f, 0.5f), BandVertexColor));
+					}
+					for (int32 Corner = 1; Corner + 1 < Polygon.Num(); ++Corner)
+					{
+						BandIndices.Add(static_cast<SlateIndex>(FirstVertex));
+						BandIndices.Add(static_cast<SlateIndex>(FirstVertex + Corner));
+						BandIndices.Add(static_cast<SlateIndex>(FirstVertex + Corner + 1));
+					}
+				}
+				if (!BandIndices.IsEmpty())
+				{
+					FSlateDrawElement::MakeCustomVerts(Context.Out, Layer + 1, Context.SolidResource,
+						BandVertices, BandIndices, nullptr, 0, 0);
+				}
+				continue;
+			}
+
+			// 커스텀 정점을 쓸 수 없으면 띠 조각을 이어 그린다.
+			constexpr double SegmentWidth = 6.0;
+			const double BandY = (Top + Bottom) * 0.5;
+			double RunStart = BandMin.X;
+			for (double Left = BandMin.X; Left < BandMax.X;)
+			{
+				const double Right = FMath::Min(Left + SegmentWidth, BandMax.X);
+				const bool bInside = IsInsideZone(FVector2D((Left + Right) * 0.5, BandY));
+				if (!bInside || Right == BandMax.X)
+				{
+					const double RunEnd = bInside ? Right : Left;
+					if (RunEnd > RunStart)
+					{
+						DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, FVector2D(RunStart, Top),
+							FVector2D(RunEnd - RunStart, Bottom - Top), BandColor);
+					}
+					RunStart = Right;
+				}
+				Left = Right;
+			}
+		}
+
+		constexpr int32 MaxNoiseCount = 900;
+		const FVector2D NoiseOrigin = bExpanded ? ZoneBounds.Min : Position;
+		const FVector2D NoiseSize = bExpanded ? ZoneBounds.GetSize() : Size;
+		const double NoiseCountForArea = NoiseSize.X * NoiseSize.Y * JamNoiseDensity / 10000.0;
+		const int32 NoiseCount = FMath::FloorToInt32(FMath::Clamp(NoiseCountForArea, 0.0, static_cast<double>(MaxNoiseCount)));
+		const int32 FrameIndex = FMath::FloorToInt32(RealTime / FMath::Max(0.01f, JamNoiseFrameSeconds));
+		FRandomStream Random(FrameIndex);
+		const FLinearColor NoiseColor = JamNoiseColor * Context.ColorAndOpacityTint;
+		for (int32 Index = 0; Index < NoiseCount; ++Index)
+		{
+			const double X = Random.FRand() * NoiseSize.X;
+			const double Y = Random.FRand() * NoiseSize.Y;
+			const double Width = FMath::Min<double>(Random.FRandRange(2.0f, 16.0f), NoiseSize.X - X);
+			const double Height = FMath::Min<double>(Random.FRandRange(1.0f, 3.0f), NoiseSize.Y - Y);
+			const FVector2D StreakPosition = NoiseOrigin + FVector2D(X, Y);
+			const FVector2D StreakSize(Width, Height);
+			FLinearColor StreakColor = NoiseColor;
+			StreakColor.A *= Random.FRandRange(0.4f, 1.0f);
+			// 줄무늬 중심이 구역과 지도 표시 범위 안에 있는지 확인한다.
+			const FVector2D StreakCenter = StreakPosition + StreakSize * 0.5;
+			if (!bExpanded || (IsInsideZone(StreakCenter) && IsInsideExpandedMapContent(StreakCenter)))
+			{
+				DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, StreakPosition, StreakSize, StreakColor);
+			}
 		}
 	}
 
+	if (bWarningPreview)
+	{
+		return;
+	}
+
+	const FText& LabelText = bDropout ? JamDropoutLabelText : JamLabelText;
 	const FVector2D TextSize = Context.bCanDrawCustomVerts
-		? FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(JamLabelText, Context.Font))
+		? FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(LabelText, Context.Font))
 		: FVector2D(80.0, 12.0);
 	const FVector2D LabelTop = bExpanded ? FVector2D(ZoneBounds.GetCenter().X, ZoneBounds.Min.Y)
 		: Position + FVector2D(Size.X * 0.5, MinimapHeaderHeight);
 	const FVector2D LabelCenter = LabelTop + FVector2D(0.0, JamLabelTopPadding + TextSize.Y * 0.5);
-	DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, JamLabelText, Context.Font, TextSize,
+	DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, LabelText, Context.Font, TextSize,
 		LabelCenter, JamLabelColor * Context.ColorAndOpacityTint);
 }
 

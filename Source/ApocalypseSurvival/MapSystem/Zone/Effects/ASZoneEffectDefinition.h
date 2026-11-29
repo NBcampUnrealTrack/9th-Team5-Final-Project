@@ -101,7 +101,7 @@ struct APOCALYPSESURVIVAL_API FASZoneEffectRow : public FTableRowBase
 
 using FASZoneEffectGroup = TArray<const FASZoneEffectRow*>;
 
-/** 구역 이벤트의 예약 시간과 안개 설정. */
+/** 구역 이벤트의 예약 시간과 안개·화면 설정. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 {
@@ -140,6 +140,38 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Fog", meta = (ClampMin = "0", ClampMax = "1"))
 	float FogHaze = 0.18f;
+
+	/** 진행 중 화면 전체를 어둡게 하는 정도. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenDarkness = 0.0f;
+
+	/** 시야 중심에서 가장자리로 갈수록 더 어둡게 하는 정도. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenVignette = 0.0f;
+
+	/** 밤에 화면 어둡기·비네트·먼지에 곱하는 배율. 밤 화면은 이미 어두우므로 1보다 작게 둔다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenNightScale = 1.0f;
+
+	/** 진행 중 화면에 내리는 빗줄기 세기. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenRain = 0.0f;
+
+	/** 진행 중 화면에 날리는 모래 먼지 세기. 밤에는 ScreenNightScale을 곱한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenDust = 0.0f;
+
+	/** 화면에 넣는 전파 잡음(주사선·지지직) 세기. 전파 방해를 받는 동안 보이고, bScreenFlicker면 경고 중에도 깜빡여 미리 보인다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen", meta = (ClampMin = "0", ClampMax = "1"))
+	float ScreenGlitch = 0.0f;
+
+	/** 전파 방해 이벤트. 경고 중 지도 잡음 미리보기와 화면 전파 잡음을 이 이벤트로 판단한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen")
+	bool bJamsSignal = false;
+
+	/** 경고 중 깜빡이고, 시작·종료 때 전등이 깜빡이듯 전환한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen")
+	bool bScreenFlicker = false;
 };
 
 /** 방사능 감소율과 피폭 피해 설정. */
@@ -246,7 +278,7 @@ public:
 
 	bool UsesRadiation() const;
 
-	bool ValidateDefinition(TArray<FString>& OutErrors) const;
+	bool ValidateDefinition(TArray<FString>& OutErrors, bool bIncludePresentation = true) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;

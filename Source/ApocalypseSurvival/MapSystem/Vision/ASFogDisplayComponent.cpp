@@ -119,6 +119,8 @@ void UASFogDisplayComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	}
 
 	UpdateStormFog(DeltaTime);
+	UpdateEventScreen(DeltaTime);
+	UpdateRadiationScreen(DeltaTime);
 
 	const FASVisionSettings& Settings = VisionDefinition->Settings;
 	const float LocalDisplayUpdateHz = Settings.GetLocalDisplayUpdateHz();
@@ -357,6 +359,22 @@ void UASFogDisplayComponent::SetBossIntroActive(bool bActive, const FVector& Bos
 	BossIntroRadius = FMath::Max(0.0f, Radius);
 	// Only the uploaded display pixels change. Logical vision and exploration stay untouched.
 	UploadTexture({FIntRect(0, 0, ResolutionX, ResolutionY)});
+
+	// 월드가 멈춰도 구역 화면 연출을 즉시 끈다.
+	if (bActive)
+	{
+		EventDarkness = 0.0f;
+		EventVignette = 0.0f;
+		EventRain = 0.0f;
+		EventDust = 0.0f;
+		EventGlitch = 0.0f;
+		RadiationAmount = 0.0f;
+		RadiationPulse = 0.0f;
+		StormAlpha = 0.0f;
+		ApplyEventScreenParameters(false);
+		ApplyRadiationScreenParameters();
+		ApplyStormFogParameters();
+	}
 }
 
 float UASFogDisplayComponent::GetBossIntroFogOpacityScale(const FVector2D& WorldLocation) const
