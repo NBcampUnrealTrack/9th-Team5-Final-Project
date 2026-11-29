@@ -59,11 +59,21 @@ struct APOCALYPSESURVIVAL_API FASZoneRuntimeState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	bool bDangerRisePending = false;
 
+	/** 다음 낮 시작에 위험도가 1 내려갈 구역. 밤 시작에 추첨한다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bDangerDropPending = false;
+
+	int32 GetPendingDangerDelta() const
+	{
+		return static_cast<int32>(bDangerRisePending) - static_cast<int32>(bDangerDropPending);
+	}
+
 	bool operator==(const FASZoneRuntimeState& Other) const
 	{
 		return ZoneId == Other.ZoneId
 			&& DangerLevel == Other.DangerLevel
-			&& bDangerRisePending == Other.bDangerRisePending;
+			&& bDangerRisePending == Other.bDangerRisePending
+			&& bDangerDropPending == Other.bDangerDropPending;
 	}
 
 	bool operator!=(const FASZoneRuntimeState& Other) const { return !(*this == Other); }

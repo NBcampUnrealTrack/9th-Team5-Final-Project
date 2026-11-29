@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
+#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapLevelValidation.h"
@@ -237,7 +238,17 @@ void UASMapGameFlowComponent::HandlePhaseChanged(const FASMapPhaseContext& Phase
 	}
 
 	FASMapStateSnapshot Working = MapState->GetSnapshot();
-	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers()))
+	TMap<FName, float> ZoneClearRatios;
+	// 실제 추첨 스텝에서만 캠프 정리 집계를 비운다.
+	if (RuleEngine.WillDrawDanger(PhaseContext))
+	{
+		UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+		if (ZoneSpawn && ZoneSpawn->IsActive())
+		{
+			ZoneClearRatios = ZoneSpawn->ConsumeCampClearRatios();
+		}
+	}
+	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers(), ZoneClearRatios))
 	{
 		WriteSnapshot(Working);
 	}
@@ -394,7 +405,8 @@ void UASMapGameFlowComponent::DumpState() const
 	const TSet<FName> ZonesWithPlayers = BuildZonesWithPlayers();
 	for (const FASZoneRuntimeState& Zone : Snapshot.Zones)
 	{
-		UE_LOG(LogApocalypseSurvival, Log, TEXT("  %-12s danger=%d hasPlayers=%d pending=%d"),
-			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZonesWithPlayers.Contains(Zone.ZoneId) ? 1 : 0, Zone.bDangerRisePending ? 1 : 0);
+		UE_LOG(LogApocalypseSurvival, Log, TEXT("  %-12s danger=%d hasPlayers=%d pending=%d dropPending=%d"),
+			*Zone.ZoneId.ToString(), Zone.DangerLevel, ZonesWithPlayers.Contains(Zone.ZoneId) ? 1 : 0,
+			Zone.bDangerRisePending ? 1 : 0, Zone.bDangerDropPending ? 1 : 0);
 	}
 }

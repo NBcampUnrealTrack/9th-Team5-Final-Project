@@ -59,17 +59,21 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 				continue;
 			}
 			ASMapDayRows::CheckDay(Row->Day, RowPath, Days, OutErrors);
-			if (Row->MaxRaisedZonesDay < 0)
+			if (!FMath::IsFinite(Row->RiseWeight) || Row->RiseWeight < 0.0f)
 			{
-				OutErrors.Add(RowPath + TEXT(" MaxRaisedZonesDay must be >= 0."));
+				OutErrors.Add(RowPath + TEXT(" RiseWeight must be finite and >= 0."));
 			}
-			if (!FMath::IsFinite(Row->BaseChance) || Row->BaseChance < 0.0f || Row->BaseChance > 1.0f)
+			if (!FMath::IsFinite(Row->StayWeight) || Row->StayWeight < 0.0f)
 			{
-				OutErrors.Add(RowPath + TEXT(" BaseChance must be finite and in 0..1."));
+				OutErrors.Add(RowPath + TEXT(" StayWeight must be finite and >= 0."));
 			}
-			if (!FMath::IsFinite(Row->PlayerZoneChance) || Row->PlayerZoneChance < 0.0f || Row->PlayerZoneChance > 1.0f)
+			if (!FMath::IsFinite(Row->MaxDropWeight) || Row->MaxDropWeight < 0.0f)
 			{
-				OutErrors.Add(RowPath + TEXT(" PlayerZoneChance must be finite and in 0..1."));
+				OutErrors.Add(RowPath + TEXT(" MaxDropWeight must be finite and >= 0."));
+			}
+			if (!FMath::IsFinite(Row->PlayerZoneRiseMultiplier) || Row->PlayerZoneRiseMultiplier < 0.0f)
+			{
+				OutErrors.Add(RowPath + TEXT(" PlayerZoneRiseMultiplier must be finite and >= 0."));
 			}
 		}
 		if (!Days.Contains(1))
