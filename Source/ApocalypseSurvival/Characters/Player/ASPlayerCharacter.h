@@ -10,6 +10,7 @@
 
 class UASAbilitySet;
 class UASEquipmentComponent;
+class UASOverheadActivityComponent;
 class UASMonsterTargetableComponent;
 class UASCharacterDefinition;
 class UASCharacterRoster;
@@ -186,6 +187,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Equipment")
 	UASEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UASOverheadActivityComponent* GetOverheadActivityComponent() const { return OverheadActivityComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "Mass|Monster|Targeting")
 	UASMonsterTargetableComponent* GetMonsterTargetableComponent() const { return MonsterTargetableComponent; }
@@ -632,6 +636,9 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASEquipmentComponent> EquipmentComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UASOverheadActivityComponent> OverheadActivityComponent;
 
 	/** 서버 Target Registry에 이 Pawn을 범용 몬스터 Primary 타깃으로 등록한다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mass|Monster|Targeting", meta = (AllowPrivateAccess = "true"))

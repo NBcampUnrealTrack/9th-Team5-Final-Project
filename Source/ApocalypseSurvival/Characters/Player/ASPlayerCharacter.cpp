@@ -1,4 +1,5 @@
 #include "Characters/Player/ASPlayerCharacter.h"
+#include "Characters/Player/ASOverheadActivityComponent.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 
 #include "Animation/AnimInstance.h"
@@ -128,6 +129,7 @@ AASPlayerCharacter::AASPlayerCharacter()
 	TeamId = ASTeam::Player();
 
 	EquipmentComponent = CreateDefaultSubobject<UASEquipmentComponent>(TEXT("EquipmentComponent"));
+	OverheadActivityComponent = CreateDefaultSubobject<UASOverheadActivityComponent>(TEXT("OverheadActivityComponent"));
 	MonsterTargetableComponent = CreateDefaultSubobject<UASMonsterTargetableComponent>(TEXT("MonsterTargetableComponent"));
 	MonsterTargetableComponent->ConfigureTargetProfile(
 		ASPlayerCharacterTargeting::GetCapabilities(),
@@ -271,6 +273,7 @@ float AASPlayerCharacter::GetMonsterTargetBaseScore_Implementation() const
 
 void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (OverheadActivityComponent && HasAuthority()) OverheadActivityComponent->ClearActivity();
 	GetWorldTimerManager().ClearTimer(ImpactReactionTimerHandle);
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
@@ -1377,6 +1380,7 @@ void AASPlayerCharacter::EnterDowned()
 	{
 		return;
 	}
+	if (OverheadActivityComponent) OverheadActivityComponent->ClearActivity();
 
 	// 하던 공격, 스킬, 회피를 끊는다. 사망과 같이 SurvivesDeath 가 붙은 것만 남긴다.
 	FGameplayTagContainer SurvivingTags;
@@ -2096,6 +2100,7 @@ void AASPlayerCharacter::StartDeath()
 	{
 		return;
 	}
+	if (OverheadActivityComponent) OverheadActivityComponent->ClearActivity();
 	
 	// 교체 중이었으면 즉시 끝내 사망 애니메이션이 보이게 한다
 	if (EquipmentComponent)

@@ -45,4 +45,8 @@ public:
 	/** 게임 창이 포커스를 잃으면 소리를 끈다. 엔진 기본값(UnfocusedVolumeMultiplier=0)과 같게 켜 둔다. */
 	UPROPERTY()
 	bool bMuteWhenUnfocused = true;
+
+	/** 마지막으로 직접 고른 캐릭터 정의 경로. 비어 있으면 기록 없음. */
+	UPROPERTY()
+	FSoftObjectPath LastSelectedCharacter;
 };

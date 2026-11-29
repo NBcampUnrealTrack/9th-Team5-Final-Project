@@ -73,6 +73,8 @@ private:
 	UFUNCTION(Server, Reliable)
 	void ServerSelectLobbyCharacter(int32 Index);
 	UFUNCTION(Server, Reliable)
+	void ServerSetPreferredCharacter(const FSoftObjectPath& Path);
+	UFUNCTION(Server, Reliable)
 	void ServerSetCharacterReady(bool bReady);
 	UFUNCTION()
 	void HandleLobbyPhaseChanged();
@@ -81,6 +83,9 @@ private:
 	void ClearLobbyScreens();
 	int32 CharacterIndexOnServer = INDEX_NONE;
 	bool bCharacterReadyOnServer = false;
+	FSoftObjectPath PreferredCharacterOnServer;
+	bool bPlayerPickedCharacterOnServer = false;
+	bool bSentPreferredCharacter = false;
 	UPROPERTY(Transient)
 	TObjectPtr<AASLobbyGameState> BoundLobbyState;
 	UPROPERTY(Transient)

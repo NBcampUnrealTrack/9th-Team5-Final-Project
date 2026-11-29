@@ -287,6 +287,17 @@ int32 AASLobbyGameMode::ResolveCharacterIndex(const UASCharacterRoster* Roster, 
 	return INDEX_NONE;
 }
 
+int32 AASLobbyGameMode::FindCharacterIndexByPath(const UASCharacterRoster* Roster, const FSoftObjectPath& Path)
+{
+	if (!Roster || Path.IsNull()) return INDEX_NONE;
+	for (int32 Index = 0; Index < Roster->Characters.Num(); ++Index)
+	{
+		const UASCharacterDefinition* Definition = Roster->GetCharacterAt(Index);
+		if (Definition && FSoftObjectPath(Definition) == Path) return Index;
+	}
+	return INDEX_NONE;
+}
+
 void AASLobbyGameMode::AbortCharacterSelection(const FText& Message)
 {
 	GetWorldTimerManager().ClearTimer(CharacterSelectionTimer);

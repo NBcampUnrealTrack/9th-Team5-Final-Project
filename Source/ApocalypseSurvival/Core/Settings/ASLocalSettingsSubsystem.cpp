@@ -1,5 +1,6 @@
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 
+#include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
 #include "Core/Audio/ASSoundSubsystem.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
@@ -266,6 +267,20 @@ void UASLocalSettingsSubsystem::SetMuteWhenUnfocused(const bool bMute)
 	if (!Settings) return;
 	Settings->bMuteWhenUnfocused = bMute;
 	ApplyEngineSettings();
+	SaveSettings();
+}
+
+FSoftObjectPath UASLocalSettingsSubsystem::GetLastSelectedCharacter() const
+{
+	return Settings ? Settings->LastSelectedCharacter : FSoftObjectPath();
+}
+
+void UASLocalSettingsSubsystem::SetLastSelectedCharacter(const UASCharacterDefinition* Definition)
+{
+	if (!Settings || !Definition) return;
+	const FSoftObjectPath Path(Definition);
+	if (Settings->LastSelectedCharacter == Path) return;
+	Settings->LastSelectedCharacter = Path;
 	SaveSettings();
 }
 

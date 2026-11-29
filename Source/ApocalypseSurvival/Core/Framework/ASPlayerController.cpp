@@ -7,6 +7,7 @@
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/UserWidget.h"
+#include "Characters/Player/ASOverheadActivityComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Core/Cheats/ASCheatManager.h"
@@ -1061,6 +1062,7 @@ void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName Re
 
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
+	UpdateOverheadActivity();
 	if (const ULocalPlayer* Local = GetLocalPlayer(); Local && IsValid(GetPawn()) && !IsInState(NAME_Spectating))
 	{
 		if (auto* Discoveries = Local->GetSubsystem<UASEncyclopediaDiscoverySubsystem>())
@@ -1095,6 +1097,31 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	}
 
 	if (!CraftingComponent->IsCraftingOpen() && !ItemInteractionComponent->IsInventoryOpen()) UpdateCameraEdgeScroll(DeltaTime);
+}
+
+void AASPlayerController::UpdateOverheadActivity()
+{
+	if (!IsLocalController()) return;
+	APawn* ControlledPawn = GetPawn();
+	if (!IsValid(ControlledPawn))
+	{
+		LastOverheadActivityPawn.Reset();
+		LastOverheadActivity = EASOverheadActivity::None;
+		return;
+	}
+
+	const EASOverheadActivity CurrentActivity = ItemInteractionComponent && ItemInteractionComponent->IsInventoryOpen()
+		? EASOverheadActivity::Inventory
+		: CraftingComponent && CraftingComponent->IsCraftingOpen()
+			? EASOverheadActivity::Crafting : EASOverheadActivity::None;
+	const bool bPawnChanged = LastOverheadActivityPawn.Get() != ControlledPawn;
+	if (!bPawnChanged && LastOverheadActivity == CurrentActivity) return;
+
+	if (AASPlayerCharacter* PlayerCharacter = Cast<AASPlayerCharacter>(ControlledPawn))
+		if (UASOverheadActivityComponent* Activity = PlayerCharacter->GetOverheadActivityComponent())
+			Activity->ServerSetActivity(CurrentActivity);
+	LastOverheadActivityPawn = ControlledPawn;
+	LastOverheadActivity = CurrentActivity;
 }
 
 bool AASPlayerController::IsInGameMenuOpen() const

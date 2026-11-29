@@ -10,6 +10,7 @@
 
 class STextBlock;
 enum class EASMenuShortcut : uint8;
+enum class EASOverheadActivity : uint8;
 class SWidget;
 class AASPlayerCameraManager;
 class FViewport;
@@ -242,6 +243,9 @@ private:
 
 	void ResetGameplayInputForMenu();
 	void UpdateHumanoidDistance(bool bRecord);
+	void UpdateOverheadActivity();
+	TWeakObjectPtr<APawn> LastOverheadActivityPawn;
+	EASOverheadActivity LastOverheadActivity{};
 	bool bBossIntroInputBlocked = false;
 
 	/** 솔로 플레이에서 인게임 메뉴를 열며 월드를 일시정지했는지. 메뉴를 닫거나 컨트롤러가 사라질 때 해제한다. */
