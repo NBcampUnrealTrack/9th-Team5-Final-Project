@@ -14,7 +14,11 @@ class UASMapStateComponent;
 class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
 class UASVisionWorldSubsystem;
+class UASZoneEffectDefinition;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UTexture2D;
+struct FASZoneEventMapEntry;
 struct FStreamableHandle;
 
 UENUM(BlueprintType)
@@ -316,6 +320,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FSlateFontInfo LabelFont;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event")
+	TSoftObjectPtr<UMaterialInterface> ZoneEventPatternMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event", meta = (ClampMin = "0", ClampMax = "1"))
+	float ZoneEventWarningOpacity = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event", meta = (ClampMin = "0", Units = "Hz"))
+	float ZoneEventWarningPulseHz = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event", meta = (ClampMin = "0"))
+	float ZoneEventProgressHeight = 3.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event", meta = (ClampMin = "0"))
+	float ZoneEventProgressGap = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event")
+	FLinearColor ZoneEventProgressBackColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.6f);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Jamming")
 	FLinearColor JamOverlayColor = FLinearColor(0.02f, 0.025f, 0.03f, 0.45f);
 
@@ -457,6 +479,7 @@ private:
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
 	mutable int32 DrawnPassageDotCount = 0;
+	mutable bool bPaintedZoneEvents = false;
 	mutable bool bPaintedLocalJammed = false;
 	mutable bool bPaintedJamWarning = false;
 	mutable bool bPaintedJammedAllies = false;
@@ -500,7 +523,7 @@ private:
 	void DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
-		int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const;
+		TConstArrayView<FASZoneEventMapEntry> ZoneEvents, int32 FillLayer, int32 PatternLayer, int32 BorderLayer, int32 LabelLayer) const;
 	void DrawCameraView(const FPaintContext& Context, const APlayerController& Controller, int32 Layer) const;
 	/** 아래에서부터 상호작용 대상, 일반 적, 목표물, 정예 적 순으로 그린다. */
 	void DrawVisibilityMarkers(const FPaintContext& Context, const UASVisionWorldSubsystem& VisionSubsystem,
@@ -529,6 +552,12 @@ private:
 	FSlateBrush CircleBrush;
 	FSlateBrush MapTextureBrush;
 	FSlateBrush FogBrush;
+
+	void RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effects);
+	TWeakObjectPtr<const UASZoneEffectDefinition> CachedZoneEffects;
+	TMap<FName, FSlateBrush> ZoneEventPatternBrushes;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ZoneEventPatternInstances;
 
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UTexture2D>, FSlateBrush> PlayerPortraitBrushes;

@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "ASMapSidePanelWidget.generated.h"
 
+class UASMapEventLegendRowWidget;
 class UASMapViewModel;
 class UASMapZoneEventRowWidget;
 class UTextBlock;
@@ -62,6 +63,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map Side Panel")
 	TSubclassOf<UASMapZoneEventRowWidget> ZoneEventRowClass;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> EventLegendSection;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> EventLegendList;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map Side Panel")
+	TSubclassOf<UASMapEventLegendRowWidget> EventLegendRowClass;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map Side Panel")
 	FText CountFormat;
 
@@ -84,6 +94,7 @@ private:
 	void RenderToggleMapKey();
 	void RenderZoneEventTitle();
 	void RenderZoneEvents();
+	void RenderEventLegend();
 	void RenderPanelPosition();
 
 	UPROPERTY(Transient)

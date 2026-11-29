@@ -1,6 +1,10 @@
 #include "MapSystem/UI/ASMapViewModel.h"
 
 #include "Algo/Compare.h"
+#include "Engine/Texture2D.h"
+#include "MapSystem/Zone/ASMapDefinition.h"
+#include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 
 const FName UASMapViewModel::GlobalName(TEXT("Map"));
 
@@ -81,6 +85,89 @@ void UASMapViewModel::SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int
 	UE_MVVM_SET_PROPERTY_VALUE(DiscoveredCampCount, DiscoveredCamps);
 	UE_MVVM_SET_PROPERTY_VALUE(RespawningCampCount, RespawningCamps);
 	UE_MVVM_SET_PROPERTY_VALUE(KnownChestCount, KnownChests);
+}
+
+TArray<FASZoneEventMapEntry> UASMapViewModel::BuildZoneEventMapEntries(const UASMapStateComponent& MapState, double ServerTime)
+{
+	TArray<FASZoneEventMapEntry> Entries;
+	const UASMapDefinition* Definition = MapState.GetMapDefinition();
+	const UASZoneEffectDefinition* Effects = Definition ? Definition->ZoneEffectDefinition.Get() : nullptr;
+	if (!Effects)
+	{
+		return Entries;
+	}
+
+	TArray<FASZoneEventStatus> Statuses;
+	for (const FASZoneRuntimeState& Zone : MapState.GetSnapshot().Zones)
+	{
+		MapState.GetZoneEventStates(Zone.ZoneId, ServerTime, Statuses);
+		for (const FASZoneEventStatus& Status : Statuses)
+		{
+			const FASZoneEventSettings* Event = Effects->FindEvent(Status.EventId);
+			if (Event)
+			{
+				FASZoneEventMapEntry& Entry = Entries.AddDefaulted_GetRef();
+				Entry.ZoneId = Zone.ZoneId;
+				Entry.EventId = Status.EventId;
+				Entry.bActive = Status.bActive;
+				// 디버그 명령은 지속 시간을 바꿀 수 있으므로 설정값이 아니라 실제 시작·종료 시각으로 비율을 구한다.
+				const double Duration = ServerTime + Status.SecondsLeft - Status.StartServerTime;
+				if (Status.bActive && Duration > 0.0)
+				{
+					Entry.RemainingRatio = static_cast<float>(FMath::Clamp(Status.SecondsLeft / Duration, 0.0, 1.0));
+				}
+			}
+		}
+	}
+	return Entries;
+}
+
+TArray<FASZoneEventLegendEntry> UASMapViewModel::BuildZoneEventLegend(const UASZoneEffectDefinition* Effects)
+{
+	TArray<FASZoneEventLegendEntry> Entries;
+	if (!Effects)
+	{
+		return Entries;
+	}
+
+	for (const FASZoneEventSettings& Event : Effects->Events)
+	{
+		if (!Event.ZoneIds.IsEmpty() && Event.MapPatternColor.A > 0.0f)
+		{
+			FASZoneEventLegendEntry& Entry = Entries.AddDefaulted_GetRef();
+			Entry.EventId = Event.EventId;
+			Entry.Name = Event.DisplayName;
+			Entry.PatternTexture = Event.MapPatternTexture;
+			Entry.PatternColor = Event.MapPatternColor;
+			Entry.PatternScroll = Event.MapPatternScroll;
+		}
+	}
+	return Entries;
+}
+
+void UASMapViewModel::SetZoneEventLegend(TArray<FASZoneEventLegendEntry> InEntries)
+{
+	if (!Algo::Compare(ZoneEventLegend, InEntries, [](const FASZoneEventLegendEntry& A, const FASZoneEventLegendEntry& B)
+		{
+			return A.EventId == B.EventId && A.Name.EqualTo(B.Name)
+				&& A.PatternTexture == B.PatternTexture && A.PatternColor == B.PatternColor && A.PatternScroll == B.PatternScroll;
+		}))
+	{
+		ZoneEventLegend = MoveTemp(InEntries);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ZoneEventLegend);
+	}
+}
+
+void UASMapViewModel::SetZoneEventMapEntries(TArray<FASZoneEventMapEntry> InEntries)
+{
+	if (!Algo::Compare(ZoneEventMapEntries, InEntries, [](const FASZoneEventMapEntry& A, const FASZoneEventMapEntry& B)
+		{
+			return A.ZoneId == B.ZoneId && A.EventId == B.EventId && A.bActive == B.bActive && A.RemainingRatio == B.RemainingRatio;
+		}))
+	{
+		ZoneEventMapEntries = MoveTemp(InEntries);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ZoneEventMapEntries);
+	}
 }
 
 void UASMapViewModel::SetZoneEvents(const FText& InTitle, TArray<FASZoneEventPanelEntry> InEvents)
