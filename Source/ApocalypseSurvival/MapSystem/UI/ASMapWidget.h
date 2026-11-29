@@ -330,7 +330,7 @@ public:
 	float ZoneEventWarningPulseHz = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event", meta = (ClampMin = "0"))
-	float ZoneEventProgressHeight = 3.0f;
+	float ZoneEventProgressHeight = 2.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map|Zone Event", meta = (ClampMin = "0"))
 	float ZoneEventProgressGap = 1.0f;
