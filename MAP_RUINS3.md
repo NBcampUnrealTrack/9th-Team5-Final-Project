@@ -65,6 +65,7 @@
 - 물건을 옮길 때마다 내비가 갱신되어 느리면 **Editor Preferences > Level Editor > Miscellaneous > Update Navigation Automatically**를 끄고 작업합니다.
 - 지형 위 땅인데 내비가 없고 제외 상자도 없으면 위치를 적어 호진에게 알려 주세요.
 - 내비메시는 두 벌입니다. **몬스터용**(`RecastNavMesh-Default`)과 **플레이어용**(`ASPlayerRecastNavMesh-Player`)이 따로라서, 길목은 플레이어용으로 확인합니다.
+- 플레이어는 구르기, 돌진, 넉백으로도 플레이어용 내비메시에서 **40cm 넘게 벗어나지 못합니다**(`as.Move.NavLeash`). 내비가 빈 곳은 보이지 않는 벽처럼 막히므로, 들어가야 하는 땅에는 내비가 있어야 합니다.
 
 ## 밝기를 바꾸고 싶을 때
 

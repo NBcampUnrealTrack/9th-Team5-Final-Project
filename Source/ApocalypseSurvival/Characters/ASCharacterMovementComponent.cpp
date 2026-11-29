@@ -5,8 +5,11 @@
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "HAL/IConsoleManager.h"
 #include "Mass/Monster/Combat/ASMassMonsterBodyCollision.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
+#include "NavigationData.h"
+#include "NavigationSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASCharacterMovementComponent)
 
@@ -18,6 +21,17 @@ namespace
 	constexpr uint8 InstantTurnFlag = FSavedMove_Character::FLAG_Custom_0;
 	// 방향이 이만큼 같아야 두 저장 이동을 하나로 합친다. 즉시 전환은 방향이 결과를 바로 바꾸기 때문이다.
 	constexpr double InstantTurnCombineDirectionDot = 0.9999;
+
+	// 내비메시를 찾는 수직 범위(cm). 턱과 경사, 넉백으로 떠 있는 높이를 덮는다(엔진의 길찾기 출발점 범위와 같은 값).
+	constexpr double NavLeashHalfHeight = 250.0;
+	// 시작 위치가 제한 거리를 이만큼(cm) 넘어도 제한 안에 있던 것으로 본다. 서버와 클라이언트의 작은 위치 차이를 흡수한다.
+	constexpr double NavLeashStartSlack = 5.0;
+
+	TAutoConsoleVariable<float> CVarNavLeash(
+		TEXT("as.Move.NavLeash"), 40.0f,
+		TEXT("플레이어의 발이 내비메시에서 벗어날 수 있는 수평 거리(cm). 0 이면 제한하지 않는다. ")
+		TEXT("엔진은 길찾기 출발점을 50cm 안에서 찾으므로, 그보다 작아야 가장자리에서도 우클릭 이동이 된다. ")
+		TEXT("서버와 클라이언트가 같은 값을 써야 한다."), ECVF_Cheat);
 }
 
 /** 즉시 방향 전환 여부를 저장 이동에 담아 서버로 보낸다. */
@@ -135,11 +149,70 @@ void UASCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction
 	Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
 }
 
+// ── 내비메시 이탈 제한 ─────────────────────────────────────
+
+FVector UASCharacterMovementComponent::ConstrainDeltaToNavigation(const FVector& Delta) const
+{
+	const double Leash = CVarNavLeash.GetValueOnGameThread();
+	if (Leash <= 0.0 || Delta.SizeSquared2D() <= UE_SMALL_NUMBER || !HasValidData() || (!IsMovingOnGround() && !IsFalling())
+		|| CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy || !CharacterOwner->IsA<AASPlayerCharacter>())
+	{
+		return Delta;
+	}
+
+	// 우클릭 이동과 같은 내비 데이터를 쓴다(ASClickMove::ResolveGoal).
+	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	const FVector Feet = GetActorFeetLocation();
+	const ANavigationData* NavData = NavSys ? NavSys->GetNavDataForProps(GetNavAgentPropertiesRef(), Feet) : nullptr;
+	if (!NavData)
+	{
+		return Delta;
+	}
+	const FSharedConstNavQueryFilter Filter = NavData->GetDefaultQueryFilter();
+	const auto FindWithin = [&](const FVector& Point, const double Distance, FNavLocation& OutNearest)
+	{
+		return NavData->ProjectPoint(Point, OutNearest, FVector(Distance, Distance, NavLeashHalfHeight), Filter, CharacterOwner)
+			&& FVector::DistSquared2D(Point, OutNearest.Location) <= FMath::Square(Distance);
+	};
+
+	// 대부분의 이동은 여기서 끝난다: 도착점이 내비메시에서 충분히 가깝다.
+	const FVector Desired = Feet + Delta;
+	FNavLocation Nearest;
+	if (FindWithin(Desired, Leash, Nearest))
+	{
+		return Delta;
+	}
+
+	// 이미 더 멀리 있으면(순간 이동, 겹친 몸에서 밀려남) 막지 않는다. 막으면 돌아올 수도 없다.
+	FNavLocation Start;
+	if (!FindWithin(Feet, Leash + NavLeashStartSlack, Start))
+	{
+		return Delta;
+	}
+
+	// 내비메시 위로만 움직여서 도착점에 가장 가까이 간 지점을 찾고, 거기서 제한 거리까지만 나간다.
+	// 가장자리에 비스듬히 닿은 이동은 가장자리를 따라 미끄러진다.
+	FNavLocation Reached;
+	if (!NavData->FindMoveAlongSurface(Start, Desired, Reached, Filter, CharacterOwner))
+	{
+		return Delta;
+	}
+	const FVector Outside = (Desired - Reached.Location).GetClampedToMaxSize2D(Leash);
+	FVector Allowed(Reached.Location.X + Outside.X - Feet.X, Reached.Location.Y + Outside.Y - Feet.Y, Delta.Z);
+	if (IsMovingOnGround())
+	{
+		// 경사를 따라 움직이는 이동이므로 수평 이동이 줄어든 만큼 높이 변화도 줄인다.
+		Allowed.Z *= FMath::Min(1.0, Allowed.Size2D() / Delta.Size2D());
+	}
+	return Allowed;
+}
+
 // ── Mass 몬스터 몸체 충돌 ──────────────────────────────────
 
-bool UASCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& NewRotation,
+bool UASCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& InDelta, const FQuat& NewRotation,
 	const bool bSweep, FHitResult* OutHit, const ETeleportType Teleport)
 {
+	const FVector Delta = Teleport == ETeleportType::None ? ConstrainDeltaToNavigation(InDelta) : InDelta;
 	if (Teleport != ETeleportType::None || !HasValidData() || !IsMovingOnGround()
 		|| CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy || HasAnimRootMotion() || HasRootMotionSources())
 	{

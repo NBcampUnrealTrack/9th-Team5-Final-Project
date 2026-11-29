@@ -13,6 +13,10 @@
  * 2) 클릭 이동 즉시 방향 전환
  *    클릭 이동 중에는 속도 크기는 유지하고 방향만 입력 방향으로 바로 바꾼다(RTS 조작감).
  *    네트워크 예측(클라이언트 저장 이동 → 서버 재현)에서도 같은 결과가 나오도록 FLAG_Custom_0 으로 보낸다.
+ *
+ * 3) 내비메시 이탈 제한
+ *    구르기, 돌진, 넉백은 경로를 따르지 않아서 내비메시 밖까지 몸이 나갈 수 있다. 플레이어의 모든 이동을 내비메시에서
+ *    as.Move.NavLeash 안으로 제한한다. 넘어가는 이동은 내비메시 가장자리를 따라 미끄러지게 바꾼다.
  */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASCharacterMovementComponent : public UCharacterMovementComponent
@@ -38,6 +42,9 @@ private:
 
 	/** 즉시 방향 전환을 쓸 수 있는 상태인가(지면 보행, 루트 모션 없음 등). */
 	bool CanUseInstantTurn() const;
+
+	/** 플레이어가 내비메시에서 as.Move.NavLeash 보다 멀어지는 이동이면, 그 안에 남도록 바꾼 이동을 돌려준다. */
+	FVector ConstrainDeltaToNavigation(const FVector& Delta) const;
 
 	/** 다음 이동에 쓸 값(로컬 입력). ControlledCharacterMove 가 꺼내 쓰고 비운다. */
 	bool bPendingInstantTurn = false;
