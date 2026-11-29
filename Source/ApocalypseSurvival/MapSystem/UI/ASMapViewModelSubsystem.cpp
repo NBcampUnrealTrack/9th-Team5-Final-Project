@@ -317,6 +317,13 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 
 		if (MapViewModel->IsExpandedMapOpen())
 		{
+			const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
+			const UASMapDefinition* Definition = MapState ? MapState->GetMapDefinition() : nullptr;
+			MapViewModel->SetZoneEventLegend(UASMapViewModel::BuildZoneEventLegend(
+				Definition ? Definition->ZoneEffectDefinition.Get() : nullptr));
+			MapViewModel->SetZoneEventMapEntries(MapState && GameState
+				? UASMapViewModel::BuildZoneEventMapEntries(*MapState, GameState->GetServerWorldTimeSeconds())
+				: TArray<FASZoneEventMapEntry>());
 			MapViewModel->SetToggleMapKeyText(ResolveToggleMapKeyText());
 
 			const FMarkerData& Markers = GetMarkerData();
@@ -330,6 +337,11 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 			}
 			MapViewModel->SetMapStatus(GameState ? GameState->GetTeamRevivesRemaining() : 0,
 				Markers.CampMarkers.Num(), RespawningCamps, Markers.LootChestMarkerLocations.Num());
+		}
+		else
+		{
+			MapViewModel->SetZoneEventLegend({});
+			MapViewModel->SetZoneEventMapEntries({});
 		}
 	}
 

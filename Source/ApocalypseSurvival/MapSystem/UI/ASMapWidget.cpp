@@ -35,6 +35,8 @@
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RandomStream.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
@@ -480,6 +482,7 @@ namespace ASMapWidgetPrivate
 
 UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, ZoneEventPatternMaterial(FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/MapSystem/UI/MapEvent/M_MapZoneEventPattern.M_MapZoneEventPattern")))
 	, JamDropoutLabelText(LOCTEXT("JammedMapDropoutLabel", "신호 없음"))
 	, JamLabelText(LOCTEXT("JammedMapLabel", "전파 방해"))
 {
@@ -775,8 +778,40 @@ void UASMapWidget::NativeDestruct()
 	}
 	PlayerPortraitLoadHandles.Reset();
 	PlayerPortraitBrushes.Reset();
+	ZoneEventPatternBrushes.Reset();
+	ZoneEventPatternInstances.Reset();
+	CachedZoneEffects.Reset();
 
 	Super::NativeDestruct();
+}
+
+void UASMapWidget::RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effects)
+{
+	if (CachedZoneEffects.Get() == Effects)
+	{
+		return;
+	}
+	CachedZoneEffects = Effects;
+	ZoneEventPatternBrushes.Reset();
+	ZoneEventPatternInstances.Reset();
+	UMaterialInterface* Material = Effects ? ZoneEventPatternMaterial.LoadSynchronous() : nullptr;
+	if (!Material)
+	{
+		return;
+	}
+
+	for (const FASZoneEventSettings& Event : Effects->Events)
+	{
+		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
+		if (Event.MapPatternTexture)
+		{
+			Instance->SetTextureParameterValue(TEXT("PatternTexture"), Event.MapPatternTexture);
+		}
+		Instance->SetVectorParameterValue(TEXT("Scroll"),
+			FLinearColor(static_cast<float>(Event.MapPatternScroll.X), static_cast<float>(Event.MapPatternScroll.Y), 0.0f, 0.0f));
+		ZoneEventPatternInstances.Add(Instance);
+		ZoneEventPatternBrushes.Add(Event.EventId).SetResourceObject(Instance);
+	}
 }
 
 void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -790,12 +825,14 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		ViewModel->SetExpandedMapContentWidth(static_cast<float>(PaintedView.Size.X));
 	}
 
-	// 핑과 전파 방해 효과가 바뀌거나 움직이는 동안 캐시된 페인트를 갱신한다.
+	// 이벤트가 움직이는 동안과 마지막 표시가 사라질 때도 다시 그린다.
+	const bool bHasZoneEvents = Mode == EASMapWidgetMode::Expanded && ViewModel && !ViewModel->GetZoneEventMapEntries().IsEmpty();
 	const UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this);
 	const bool bHasJammedAllies = ViewModelSubsystem && !ViewModelSubsystem->GetJammedAllyGhosts().IsEmpty();
 	const bool bHasJamWarning = Mode == EASMapWidgetMode::Minimap && ViewModel && ViewModel->IsLocalJamWarning();
 	if ((ViewModel && ViewModel->IsLocalJammed()) || bPaintedLocalJammed || bHasJammedAllies || bPaintedJammedAllies
-		|| bHasJamWarning || bPaintedJamWarning || DrawnPingCount > 0 || (PingSubsystem && !PingSubsystem->GetActivePings().IsEmpty()))
+		|| bHasZoneEvents || bPaintedZoneEvents || bHasJamWarning || bPaintedJamWarning
+		|| DrawnPingCount > 0 || (PingSubsystem && !PingSubsystem->GetActivePings().IsEmpty()))
 	{
 		if (const TSharedPtr<SWidget> SlateWidget = GetCachedWidget())
 		{
@@ -805,6 +842,10 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	// NativePaint가 const이므로 브러시 리소스를 여기서 할당한다.
 	const UASMapDefinition* Definition = UASMapFunctionLibrary::GetMapDefinition(this);
+	if (Mode == EASMapWidgetMode::Expanded)
+	{
+		RefreshZoneEventBrushes(Definition ? Definition->ZoneEffectDefinition.Get() : nullptr);
+	}
 	UTexture2D* MapTexture = Definition ? Definition->MapTexture.Get() : nullptr;
 	if (Mode == EASMapWidgetMode::Minimap && Definition && Definition->MinimapTexture)
 	{
@@ -1307,6 +1348,7 @@ int32 UASMapWidget::NativePaint(
 		PaintedDefinition.Reset();
 		DrawnPingCount = 0;
 		DrawnPassageDotCount = 0;
+		bPaintedZoneEvents = false;
 		bPaintedLocalJammed = false;
 		bPaintedJamWarning = false;
 		bPaintedJammedAllies = false;
@@ -1386,20 +1428,24 @@ int32 UASMapWidget::NativePaint(
 		}
 	}
 
-	// 3. 구역: 채우기, 경계선, 예고 경계선, 이름표(판·배지·글자).
+	// 구역 채우기와 경계선 사이에 확장 맵 이벤트 무늬를 그린다.
+	UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
+	const UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
+	const TConstArrayView<FASZoneEventMapEntry> ZoneEvents = Mode == EASMapWidgetMode::Expanded && ViewModel
+		? MakeArrayView(ViewModel->GetZoneEventMapEntries()) : TConstArrayView<FASZoneEventMapEntry>();
+	bPaintedZoneEvents = !ZoneEvents.IsEmpty();
 	const int32 FillLayer = ++Layer;
+	const int32 PatternLayer = Mode == EASMapWidgetMode::Expanded ? ++Layer : FillLayer;
 	const int32 BorderLayer = ++Layer;
 	++Layer; // BorderLayer + 1: 예고 구역 경계선은 이웃 구역 경계선 위에 그린다.
 	const int32 LabelLayer = ++Layer;
-	DrawZones(Context, *MapState, *Subsystem, FillLayer, BorderLayer, LabelLayer);
+	DrawZones(Context, *MapState, *Subsystem, ZoneEvents, FillLayer, PatternLayer, BorderLayer, LabelLayer);
 	if (Controller)
 	{
 		DrawCameraView(Context, *Controller, LabelLayer + 3); // 이름표 글자 위에 그린다.
 	}
 
 	// 4. 캠프, 상자, Mass 적, 시야 대상, 보스, 퀘스트, 플레이어 순으로 그린다.
-	UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
-	const UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
 	const bool bLocalJammed = ViewModel && ViewModel->IsLocalJammed();
 	bPaintedLocalJammed = bLocalJammed;
 	bPaintedJamWarning = Mode == EASMapWidgetMode::Minimap && !bLocalJammed && ViewModel && ViewModel->IsLocalJamWarning();
@@ -1888,7 +1934,7 @@ double UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMa
 }
 
 void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
-	int32 FillLayer, int32 BorderLayer, int32 LabelLayer) const
+	TConstArrayView<FASZoneEventMapEntry> ZoneEvents, int32 FillLayer, int32 PatternLayer, int32 BorderLayer, int32 LabelLayer) const
 {
 	using namespace ASMapWidgetPrivate;
 
@@ -1903,6 +1949,7 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 	}
 
 	const bool bUseLabelPlate = bShowZoneLabelPlates && Context.bCanDrawCustomVerts;
+	const UASZoneEffectDefinition* Effects = Context.Definition.ZoneEffectDefinition.Get();
 	const FASMapStateSnapshot& Snapshot = MapState.GetSnapshot();
 	const float Pulse = GetPendingPulse(Context.bCanDrawCustomVerts);
 	for (const AASMapZone* Zone : Zones)
@@ -1922,9 +1969,8 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 		const float Opacity = GetZoneFillOpacity(Danger);
 		Fill.A = bPending ? FMath::Lerp(Opacity, GetZoneFillOpacity(NextDanger), Pulse) : Opacity;
 		Fill *= Context.ColorAndOpacityTint;
-		if (Context.bCanDrawCustomVerts && Fill.A > 0.0f)
+		const auto DrawZoneArea = [&](int32 Layer, const FSlateResourceHandle& Resource, const FColor& VertexColor, float TileSize)
 		{
-			const FColor VertexColor = Fill.ToFColor(true);
 			for (const TArray<FVector2D>& Triangles : Area.WorldTriangles)
 			{
 				if (Triangles.IsEmpty())
@@ -1937,16 +1983,42 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 				Indices.Reserve(Triangles.Num());
 				for (int32 Index = 0; Index < Triangles.Num(); ++Index)
 				{
-					const FVector2D Local = Context.WorldToLocal(FVector(Triangles[Index], 0.0));
+					const FVector2D& Point = Triangles[Index];
+					const FVector2f Local(Context.WorldToLocal(FVector(Point, 0.0)));
+					const FVector2f UV = TileSize > 0.0f
+						// 지도 회전을 같이 적용해 무늬 방향을 화면에 맞춘다(빗줄기·주사선이 기울지 않게).
+						? FVector2f(Context.View.Rotate(FVector2D(Point.Y, -Point.X)) / TileSize) : FVector2f(0.5f, 0.5f);
 					Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
-						Context.Geometry.GetAccumulatedRenderTransform(),
-						FVector2f(static_cast<float>(Local.X), static_cast<float>(Local.Y)),
-						FVector2f(0.5f, 0.5f), VertexColor));
+						Context.Geometry.GetAccumulatedRenderTransform(), Local, UV, VertexColor));
 					Indices.Add(static_cast<SlateIndex>(Index));
 				}
-				FSlateDrawElement::MakeCustomVerts(Context.Out, FillLayer, Context.SolidResource,
-					Vertices, Indices, nullptr, 0, 0);
+				FSlateDrawElement::MakeCustomVerts(Context.Out, Layer, Resource, Vertices, Indices, nullptr, 0, 0);
 			}
+		};
+		if (Context.bCanDrawCustomVerts && Fill.A > 0.0f)
+		{
+			DrawZoneArea(FillLayer, Context.SolidResource, Fill.ToFColor(true), 0.0f);
+		}
+
+		const FASZoneEventMapEntry* Entry = ZoneEvents.FindByPredicate([Zone](const FASZoneEventMapEntry& Candidate)
+		{
+			return Candidate.ZoneId == Zone->GetZoneId();
+		});
+		const FASZoneEventSettings* Event = Entry && Effects ? Effects->FindEvent(Entry->EventId) : nullptr;
+		const bool bShowEvent = Event && Event->MapPatternColor.A > 0.0f;
+		if (bShowEvent && Context.bCanDrawCustomVerts)
+		{
+			FLinearColor PatternColor = Event->MapPatternColor * Context.ColorAndOpacityTint;
+			if (!Entry->bActive)
+			{
+				const double Phase = UE_DOUBLE_TWO_PI * ZoneEventWarningPulseHz * FSlateApplication::Get().GetCurrentTime();
+				PatternColor.A *= ZoneEventWarningOpacity * static_cast<float>(0.5 + 0.5 * FMath::Sin(Phase));
+			}
+			const FSlateBrush* Brush = ZoneEventPatternBrushes.Find(Event->EventId);
+			const FSlateResourceHandle PatternResource = Brush
+				? FSlateApplication::Get().GetRenderer()->GetResourceHandle(*Brush) : FSlateResourceHandle();
+			DrawZoneArea(PatternLayer, PatternResource.IsValid() ? PatternResource : Context.SolidResource,
+				PatternColor.ToFColor(true), PatternResource.IsValid() ? Event->MapPatternTileSize : 0.0f);
 		}
 
 		if (ZoneBorderThickness > 0.0f && ZoneBorderOpacity > 0.0f)
@@ -2043,6 +2115,26 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 				}
 			}
 
+			constexpr double PaddingX = 4.0;
+			constexpr double PaddingY = 2.0;
+			constexpr double Gap = 3.0;
+			const double BadgeWidth = Area.BadgeSize.X + 6.0;
+			const FVector2D PlateSize = bUseLabelPlate
+				? FVector2D(BadgeWidth + Gap + Area.LabelSize.X + 2.0 * PaddingX,
+					FMath::Max(Area.LabelSize.Y, Area.BadgeSize.Y) + 2.0 * PaddingY)
+				: Area.LabelSize;
+			const FVector2D PlatePosition = Center - PlateSize * 0.5;
+			if (bShowEvent && Entry->bActive)
+			{
+				const FVector2D BarPosition = PlatePosition + FVector2D(0.0, PlateSize.Y + ZoneEventProgressGap);
+				DrawRect(Context.Out, LabelLayer + 1, Context.Geometry, &SolidBrush, BarPosition,
+					FVector2D(PlateSize.X, ZoneEventProgressHeight), ZoneEventProgressBackColor * Context.ColorAndOpacityTint);
+				FLinearColor BarColor = Event->MapPatternColor;
+				BarColor.A = 1.0f;
+				DrawRect(Context.Out, LabelLayer + 2, Context.Geometry, &SolidBrush, BarPosition,
+					FVector2D(PlateSize.X * Entry->RemainingRatio, ZoneEventProgressHeight), BarColor * Context.ColorAndOpacityTint);
+			}
+
 			if (!bUseLabelPlate)
 			{
 				DrawCenteredText(Context.Out, LabelLayer, Context.Geometry, Area.Label, Context.Font, Area.LabelSize,
@@ -2050,13 +2142,6 @@ void UASMapWidget::DrawZones(const FPaintContext& Context, const UASMapStateComp
 				continue;
 			}
 
-			constexpr double PaddingX = 4.0;
-			constexpr double PaddingY = 2.0;
-			constexpr double Gap = 3.0;
-			const double BadgeWidth = Area.BadgeSize.X + 6.0;
-			const FVector2D PlateSize(BadgeWidth + Gap + Area.LabelSize.X + 2.0 * PaddingX,
-				FMath::Max(Area.LabelSize.Y, Area.BadgeSize.Y) + 2.0 * PaddingY);
-			const FVector2D PlatePosition = Center - PlateSize * 0.5;
 			const FVector2D BadgePosition = PlatePosition + FVector2D(PaddingX, 0.0);
 			FLinearColor BadgeColor = ZoneColor;
 			BadgeColor.A = 1.0f;

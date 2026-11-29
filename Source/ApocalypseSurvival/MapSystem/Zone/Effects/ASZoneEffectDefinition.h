@@ -10,6 +10,7 @@
 #include "ASZoneEffectDefinition.generated.h"
 
 class UGameplayEffect;
+class UTexture2D;
 
 namespace ASZoneEffectTags
 {
@@ -130,6 +131,22 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))
 	float WarningSeconds = 5.0f;
+
+	/** 흰색과 알파로 만든 지도 무늬. 비워 두면 단색으로 채운다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map")
+	TObjectPtr<UTexture2D> MapPatternTexture;
+
+	/** 무늬 색과 불투명도. 알파가 0이면 지도에 표시하지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map")
+	FLinearColor MapPatternColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
+
+	/** 지도 UV 방향으로 초당 이동하는 타일 수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map")
+	FVector2D MapPatternScroll = FVector2D::ZeroVector;
+
+	/** 무늬 한 장이 덮는 월드 길이. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map", meta = (ClampMin = "100", Units = "cm"))
+	float MapPatternTileSize = 3000.0f;
 
 	/** 진행 중 안개 강도. 경고 중에는 절반만 적용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Fog", meta = (ClampMin = "0", ClampMax = "1"))

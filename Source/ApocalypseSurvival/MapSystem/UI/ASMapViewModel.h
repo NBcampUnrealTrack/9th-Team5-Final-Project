@@ -5,6 +5,10 @@
 #include "MVVMViewModelBase.h"
 #include "ASMapViewModel.generated.h"
 
+class UASMapStateComponent;
+class UASZoneEffectDefinition;
+class UTexture2D;
+
 UENUM(BlueprintType)
 enum class EASZoneEventPanelState : uint8
 {
@@ -29,6 +33,45 @@ struct APOCALYPSESURVIVAL_API FASZoneEventPanelEntry
 
 	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
 	EASZoneEventPanelState State = EASZoneEventPanelState::Idle;
+};
+
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneEventLegendEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FName EventId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FText Name;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	TObjectPtr<UTexture2D> PatternTexture;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FLinearColor PatternColor = FLinearColor::White;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FVector2D PatternScroll = FVector2D::ZeroVector;
+};
+
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneEventMapEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FName ZoneId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FName EventId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	bool bActive = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	float RemainingRatio = 0.0f;
 };
 
 /**
@@ -85,6 +128,14 @@ public:
 	int32 GetKnownChestCount() const { return KnownChestCount; }
 	void SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int32 RespawningCamps, int32 KnownChests);
 
+	static TArray<FASZoneEventLegendEntry> BuildZoneEventLegend(const UASZoneEffectDefinition* Effects);
+	const TArray<FASZoneEventLegendEntry>& GetZoneEventLegend() const { return ZoneEventLegend; }
+	void SetZoneEventLegend(TArray<FASZoneEventLegendEntry> InEntries);
+
+	static TArray<FASZoneEventMapEntry> BuildZoneEventMapEntries(const UASMapStateComponent& MapState, double ServerTime);
+	const TArray<FASZoneEventMapEntry>& GetZoneEventMapEntries() const { return ZoneEventMapEntries; }
+	void SetZoneEventMapEntries(TArray<FASZoneEventMapEntry> InEntries);
+
 	const FText& GetZoneEventTitle() const { return ZoneEventTitle; }
 	const TArray<FASZoneEventPanelEntry>& GetZoneEvents() const { return ZoneEvents; }
 	void SetZoneEvents(const FText& InTitle, TArray<FASZoneEventPanelEntry> InEvents);
@@ -93,6 +144,12 @@ public:
 	ESlateVisibility GetZoneEventSectionVisibility() const;
 
 private:
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	TArray<FASZoneEventMapEntry> ZoneEventMapEntries;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	TArray<FASZoneEventLegendEntry> ZoneEventLegend;
+
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	FText ZoneEventTitle;
 

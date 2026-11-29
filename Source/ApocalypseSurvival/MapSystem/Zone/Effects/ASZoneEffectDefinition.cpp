@@ -457,6 +457,15 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 		}
 		if (bIncludePresentation)
 		{
+			if (!FMath::IsFinite(Event.MapPatternTileSize) || Event.MapPatternTileSize <= 0.0f)
+			{
+				OutErrors.Add(EventPath + TEXT(".MapPatternTileSize must be finite and greater than 0."));
+			}
+			if (!FMath::IsFinite(Event.MapPatternColor.R) || !FMath::IsFinite(Event.MapPatternColor.G)
+				|| !FMath::IsFinite(Event.MapPatternColor.B) || !FMath::IsFinite(Event.MapPatternColor.A))
+			{
+				OutErrors.Add(EventPath + TEXT(".MapPatternColor channels must be finite."));
+			}
 			if (!IsValidFogValue(Event.FogAlpha))
 			{
 				OutErrors.Add(EventPath + TEXT(".FogAlpha must be finite and between 0 and 1."));

@@ -3,6 +3,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "MapSystem/UI/ASMapEventLegendRowWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/UI/ASMapZoneEventRowWidget.h"
@@ -52,12 +53,15 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventTitle(); }));
 		ViewModel->AddFieldValueChangedDelegate(FFields::ZoneEvents, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEvents(); }));
+		ViewModel->AddFieldValueChangedDelegate(FFields::ZoneEventLegend, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderEventLegend(); }));
 	}
 	RenderCounts();
 	RenderMapStatus();
 	RenderToggleMapKey();
 	RenderZoneEventTitle();
 	RenderZoneEvents();
+	RenderEventLegend();
 	RenderVisibility();
 }
 
@@ -78,6 +82,7 @@ void UASMapSidePanelWidget::NativeConstruct()
 	RenderToggleMapKey();
 	RenderZoneEventTitle();
 	RenderZoneEvents();
+	RenderEventLegend();
 	RenderVisibility();
 }
 
@@ -186,6 +191,45 @@ void UASMapSidePanelWidget::RenderZoneEvents()
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		if (UASMapZoneEventRowWidget* Row = Cast<UASMapZoneEventRowWidget>(ZoneEventList->GetChildAt(Index)))
+		{
+			Row->SetEntry((*Entries)[Index]);
+		}
+	}
+}
+
+void UASMapSidePanelWidget::RenderEventLegend()
+{
+	const TArray<FASZoneEventLegendEntry>* Entries = ViewModel ? &ViewModel->GetZoneEventLegend() : nullptr;
+	const int32 Count = Entries ? Entries->Num() : 0;
+	if (EventLegendSection)
+	{
+		EventLegendSection->SetVisibility(Count == 0 ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (!EventLegendList)
+	{
+		return;
+	}
+
+	if (EventLegendList->GetChildrenCount() != Count)
+	{
+		EventLegendList->ClearChildren();
+		if (!EventLegendRowClass)
+		{
+			return;
+		}
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			UASMapEventLegendRowWidget* Row = CreateWidget<UASMapEventLegendRowWidget>(this, EventLegendRowClass);
+			if (!Row)
+			{
+				break;
+			}
+			EventLegendList->AddChildToVerticalBox(Row);
+		}
+	}
+	for (int32 Index = 0; Index < EventLegendList->GetChildrenCount(); ++Index)
+	{
+		if (UASMapEventLegendRowWidget* Row = Cast<UASMapEventLegendRowWidget>(EventLegendList->GetChildAt(Index)))
 		{
 			Row->SetEntry((*Entries)[Index]);
 		}
