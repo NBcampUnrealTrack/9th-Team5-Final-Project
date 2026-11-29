@@ -40,6 +40,8 @@ public:
 #if !UE_BUILD_SHIPPING
 	/** 서버의 현재 일정에서 지정한 구역 이벤트를 시작하거나 교체한다. */
 	bool StartDebugZoneEvent(FName EventId, FName ZoneId, float WarningSeconds, TOptional<float> DurationSeconds);
+	/** 경고 중이거나 진행 중인 구역 이벤트를 지금 끝낸다. ZoneId가 None이면 모든 구역. 끝낸 수를 돌려주고, 경기 중이 아니면 INDEX_NONE. */
+	int32 StopDebugZoneEvents(FName ZoneId);
 	void SetDebugRadiation(float Value);
 #endif
 
