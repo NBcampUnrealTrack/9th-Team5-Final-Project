@@ -211,6 +211,9 @@ private:
 	double EventDustTime = 0.0;
 	FVector2f EventDustWind = FVector2f(1.0f, 0.3f);
 	uint32 EventDustWindSeed = 0;
+	float EventDustBaseAngle = 0.0f;
+	float EventDustDriftOffset = 0.0f;
+	double EventDustStartServerTime = 0.0;
 	bool bHasEventDustWind = false;
 	float EventGlitch = 0.0f;
 	bool bEventScreenFlicker = false;

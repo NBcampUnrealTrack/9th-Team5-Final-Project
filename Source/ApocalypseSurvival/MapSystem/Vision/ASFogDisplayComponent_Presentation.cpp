@@ -48,10 +48,13 @@ namespace
 	constexpr float EventGlitchSoftInterpSpeed = 4.0f;
 	// 비·먼지는 1초쯤에 걸쳐 나타나고 사라진다.
 	constexpr float EventWeatherInterpSpeed = 1.0f;
-	// 먼지 속도는 0.6~0.72 사이에서 느린 노이즈로 부드럽게 바뀐다.
-	constexpr float EventDustMinSpeed = 0.6f;
-	constexpr float EventDustMaxSpeed = 0.72f;
+	// 먼지 속도는 0.78~0.936 사이에서 느린 노이즈로 부드럽게 바뀐다.
+	constexpr float EventDustMinSpeed = 0.78f;
+	constexpr float EventDustMaxSpeed = 0.936f;
 	constexpr float EventDustSpeedNoiseFrequency = 0.15f;
+	// 바람 방향은 기본 방향에서 ±50도 안에서 천천히 돈다.
+	constexpr float EventDustWindDriftDegrees = 50.0f;
+	constexpr float EventDustWindDriftFrequency = 0.04f;
 	constexpr float RadiationAmountInterpSpeed = 1.5f;
 	constexpr float RadiationPulseHz = 1.2f;
 
@@ -573,15 +576,11 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 					if (!bHasEventDustWind || Seed != EventDustWindSeed)
 					{
 						const FRandomStream Random(static_cast<int32>(Seed));
-						const float Angle = static_cast<float>(Random.FRandRange(0.0, UE_DOUBLE_TWO_PI));
-						FMath::SinCos(&EventDustWind.Y, &EventDustWind.X, Angle);
+						EventDustBaseAngle = static_cast<float>(Random.FRandRange(0.0, UE_DOUBLE_TWO_PI));
+						EventDustDriftOffset = static_cast<float>(Random.FRandRange(0.0, 1000.0));
+						EventDustStartServerTime = Status.StartServerTime;
 						EventDustWindSeed = Seed;
 						bHasEventDustWind = true;
-						if (EventScreenMID)
-						{
-							EventScreenMID->SetVectorParameterValue(EventDustWindParameterName,
-								FLinearColor(EventDustWind.X, EventDustWind.Y, 0.0f, 0.0f));
-						}
 					}
 				}
 				bEventScreenFlicker = Event->bScreenFlicker;
@@ -640,6 +639,24 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 		if (EventScreenMID)
 		{
 			EventScreenMID->SetScalarParameterValue(EventDustTimeParameterName, static_cast<float>(EventDustTime));
+		}
+
+		if (bHasEventDustWind)
+		{
+			// 시작 후 경과 시간(서버 시각)으로 방향이 천천히 바뀌어 클라이언트끼리 같다.
+			const AGameStateBase* GameState = GetWorld()->GetGameState();
+			const double Elapsed = GameState
+				? FMath::Max(0.0, GameState->GetServerWorldTimeSeconds() - EventDustStartServerTime)
+				: 0.0;
+			const float DriftNoise = FMath::PerlinNoise1D(
+				EventDustDriftOffset + static_cast<float>(Elapsed * EventDustWindDriftFrequency));
+			const float Angle = EventDustBaseAngle + FMath::DegreesToRadians(EventDustWindDriftDegrees) * DriftNoise;
+			FMath::SinCos(&EventDustWind.Y, &EventDustWind.X, Angle);
+			if (EventScreenMID)
+			{
+				EventScreenMID->SetVectorParameterValue(EventDustWindParameterName,
+					FLinearColor(EventDustWind.X, EventDustWind.Y, 0.0f, 0.0f));
+			}
 		}
 	}
 }
