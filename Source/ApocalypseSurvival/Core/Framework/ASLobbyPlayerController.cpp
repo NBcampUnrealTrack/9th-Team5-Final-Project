@@ -1,5 +1,6 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
@@ -17,6 +18,8 @@
 #include "Core/UI/ASLobbyPartyHUDWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Characters/Player/Data/ASCharacterDefinition.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/UI/ASCharacterSelectWidget.h"
 #include "Core/Cheats/ASCheatManager.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
@@ -38,6 +41,17 @@ void AASLobbyPlayerController::ReceivedPlayer()
 {
 	Super::ReceivedPlayer();
 	ASDeveloperAccess::InitializeShippingCheats(*this);
+	if (IsLocalController() && !bSentPreferredCharacter && !AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld()))
+	{
+		const ULocalPlayer* Local = GetLocalPlayer();
+		const UASLocalSettingsSubsystem* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+		const FSoftObjectPath Path = Settings ? Settings->GetLastSelectedCharacter() : FSoftObjectPath();
+		if (!Path.IsNull())
+		{
+			ServerSetPreferredCharacter(Path);
+			bSentPreferredCharacter = true;
+		}
+	}
 	if (HasActorBegunPlay()) InitializeLobbyUI();
 }
 
@@ -168,7 +182,11 @@ void AASLobbyPlayerController::ClientPrivateCharacterApplied_Implementation(cons
 	{
 		const auto* Defaults = GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject<AASPrivateLobbyGameMode>();
 		const auto* Roster = Defaults->GetCharacterRoster();
-		GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->SetSelectedCharacter(Roster ? Roster->GetCharacterAt(Index) : nullptr);
+		const UASCharacterDefinition* Definition = Roster ? Roster->GetCharacterAt(Index) : nullptr;
+		GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->SetSelectedCharacter(Definition);
+		if (ULocalPlayer* Local = GetLocalPlayer())
+			if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
+				Settings->SetLastSelectedCharacter(Definition);
 	}
 	OnPrivateCharacterApplied.Broadcast(Index, bSuccess);
 }
@@ -181,8 +199,15 @@ void AASLobbyPlayerController::OnRep_Pawn()
 	bSubmittedPrivateCharacter = true;
 	const auto* Defaults = GetWorld()->GetWorldSettings()->DefaultGameMode->GetDefaultObject<AASPrivateLobbyGameMode>();
 	const auto* Roster = Defaults->GetCharacterRoster();
-	const auto* Selected = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
-	const int32 Index = Roster ? Roster->Characters.IndexOfByKey(Selected) : INDEX_NONE;
+	const UASCharacterDefinition* Selected = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
+	int32 Index = Roster ? Roster->Characters.IndexOfByKey(Selected) : INDEX_NONE;
+	if (!Selected && Roster)
+	{
+		const ULocalPlayer* Local = GetLocalPlayer();
+		const UASLocalSettingsSubsystem* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+		if (Settings)
+			Index = AASLobbyGameMode::FindCharacterIndexByPath(Roster, Settings->GetLastSelectedCharacter());
+	}
 	if (Index != INDEX_NONE) RequestPrivateCharacterChange(Index);
 }
 
@@ -262,7 +287,14 @@ void AASLobbyPlayerController::PreClientTravel(const FString& PendingURL, const 
 
 void AASLobbyPlayerController::SelectLobbyCharacter(const int32 Index)
 {
-	if (IsLocalController()) ServerSelectLobbyCharacter(Index);
+	if (!IsLocalController()) return;
+	const UASCharacterDefinition* Definition = BoundLobbyState && BoundLobbyState->CharacterRoster
+		? BoundLobbyState->CharacterRoster->GetCharacterAt(Index) : nullptr;
+	if (Definition && Definition->CharacterClass)
+		if (ULocalPlayer* Local = GetLocalPlayer())
+			if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
+				Settings->SetLastSelectedCharacter(Definition);
+	ServerSelectLobbyCharacter(Index);
 }
 
 void AASLobbyPlayerController::SetCharacterReady(const bool bReady)
@@ -272,7 +304,22 @@ void AASLobbyPlayerController::SetCharacterReady(const bool bReady)
 
 void AASLobbyPlayerController::ServerSelectLobbyCharacter_Implementation(const int32 Index)
 {
+	bPlayerPickedCharacterOnServer = true;
 	if (AASLobbyGameMode* Mode = GetWorld()->GetAuthGameMode<AASLobbyGameMode>()) Mode->SelectCharacter(this, Index);
+}
+
+void AASLobbyPlayerController::ServerSetPreferredCharacter_Implementation(const FSoftObjectPath& Path)
+{
+	PreferredCharacterOnServer = Path;
+	AASLobbyGameMode* Mode = GetWorld()->GetAuthGameMode<AASLobbyGameMode>();
+	const AASLobbyGameState* State = GetWorld()->GetGameState<AASLobbyGameState>();
+	if (!Mode || !State || State->LobbyPhase != EASLobbyPhase::CharacterSelection
+		|| IsCharacterReady() || bPlayerPickedCharacterOnServer) return;
+	const UASCharacterRoster* Roster = Mode->GetCharacterRoster();
+	const int32 PreferredIndex = AASLobbyGameMode::FindCharacterIndexByPath(Roster, Path);
+	if (PreferredIndex == INDEX_NONE) return;
+	SetCharacterSelectionOnServer(AASLobbyGameMode::ResolveCharacterIndex(Roster, PreferredIndex), false);
+	Mode->RefreshLobby();
 }
 
 void AASLobbyPlayerController::ServerSetCharacterReady_Implementation(const bool bReady)
@@ -283,6 +330,7 @@ void AASLobbyPlayerController::ServerSetCharacterReady_Implementation(const bool
 void AASLobbyPlayerController::InitializeCharacterSelection(const int32 DefaultIndex)
 {
 	if (!HasAuthority()) return;
+	bPlayerPickedCharacterOnServer = false;
 	int32 InitialIndex = DefaultIndex;
 	if (const auto* Mode = GetWorld()->GetAuthGameMode<AASPrivateLobbyGameMode>())
 	{
@@ -290,6 +338,13 @@ void AASLobbyPlayerController::InitializeCharacterSelection(const int32 DefaultI
 		const auto* State = GetPlayerState<AASPlayerState>();
 		if (Roster && State)
 			InitialIndex = AASLobbyGameMode::ResolveCharacterIndex(Roster, Roster->Characters.IndexOfByKey(State->GetCharacterDefinition()));
+	}
+	else if (const AASLobbyGameMode* LobbyMode = GetWorld()->GetAuthGameMode<AASLobbyGameMode>())
+	{
+		const UASCharacterRoster* Roster = LobbyMode->GetCharacterRoster();
+		const int32 PreferredIndex = AASLobbyGameMode::FindCharacterIndexByPath(Roster, PreferredCharacterOnServer);
+		if (PreferredIndex != INDEX_NONE)
+			InitialIndex = AASLobbyGameMode::ResolveCharacterIndex(Roster, PreferredIndex);
 	}
 	SetCharacterSelectionOnServer(InitialIndex, false);
 }

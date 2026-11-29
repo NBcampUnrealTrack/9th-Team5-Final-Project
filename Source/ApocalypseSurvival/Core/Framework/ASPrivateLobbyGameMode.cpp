@@ -5,6 +5,7 @@
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Core/Framework/ASSessionSubsystem.h"
 #include "Core/Framework/ASLobbyGameState.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "GameFramework/WorldSettings.h"
 #include "Components/CapsuleComponent.h"
 #include "Characters/Player/Data/ASCharacterRoster.h"
@@ -12,6 +13,7 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Modules/ASModuleComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -71,6 +73,16 @@ UClass* AASPrivateLobbyGameMode::GetDefaultPawnClassForController_Implementation
 	AASPlayerState* State = InController ? InController->GetPlayerState<AASPlayerState>() : nullptr;
 	const UASCharacterDefinition* Definition = State ? State->GetCharacterDefinition() : nullptr;
 	if (!Definition && InController && InController->IsLocalController()) Definition = Selection->GetSelectedCharacter();
+	if (!Definition && InController && InController->IsLocalController())
+	{
+		const APlayerController* LocalController = Cast<APlayerController>(InController);
+		const ULocalPlayer* Local = LocalController ? LocalController->GetLocalPlayer() : nullptr;
+		const UASLocalSettingsSubsystem* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
+		const int32 PreferredIndex = AASLobbyGameMode::FindCharacterIndexByPath(CharacterRoster,
+			Settings ? Settings->GetLastSelectedCharacter() : FSoftObjectPath());
+		const UASCharacterDefinition* Preferred = CharacterRoster ? CharacterRoster->GetCharacterAt(PreferredIndex) : nullptr;
+		if (Preferred && Preferred->CharacterClass) Definition = Preferred;
+	}
 	if (!Definition || !Definition->CharacterClass)
 	{
 		if (CharacterRoster)

@@ -9,6 +9,7 @@
 #include "ASLocalSettingsSubsystem.generated.h"
 
 class UInputMappingContext;
+class UASCharacterDefinition;
 class UASLocalSettingsSaveGame;
 class USoundMix;
 
@@ -86,6 +87,10 @@ public:
 	/** 창 밖 음소거 여부를 저장하고 바로 적용한다. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
 	void SetMuteWhenUnfocused(bool bMute);
+	/** 마지막으로 직접 고른 캐릭터 정의 경로. 기록이 없으면 빈 경로. */
+	FSoftObjectPath GetLastSelectedCharacter() const;
+	/** 캐릭터를 직접 골랐을 때 저장한다. nullptr 이면 무시. 값이 같으면 저장하지 않는다. */
+	void SetLastSelectedCharacter(const UASCharacterDefinition* Definition);
 	void ResetMappedKeys(UInputMappingContext* Source);
 	UFUNCTION(BlueprintPure, Category="Settings|Input") FKey GetMenuShortcutKey(EASMenuShortcut Shortcut) const;
 	UFUNCTION(BlueprintCallable, Category="Settings|Input") bool SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error);

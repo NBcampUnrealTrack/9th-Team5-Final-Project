@@ -25,6 +25,9 @@ public:
 	void SelectCharacter(AASLobbyPlayerController* Player, int32 Index);
 	void SetCharacterReady(AASLobbyPlayerController* Player, bool bReady);
 	static int32 ResolveCharacterIndex(const UASCharacterRoster* Roster, int32 RequestedIndex);
+	/** 저장된 경로와 같은 정의의 로스터 인덱스. 경로가 비었거나 로스터에 없으면 INDEX_NONE. 사용 가능 여부는 보지 않는다. */
+	static int32 FindCharacterIndexByPath(const UASCharacterRoster* Roster, const FSoftObjectPath& Path);
+	const UASCharacterRoster* GetCharacterRoster() const { return CharacterRoster.Get(); }
 	bool UsesMatchCharacterSelection() const { return bUseMatchCharacterSelection; }
 
 protected:
