@@ -109,12 +109,13 @@ private:
 	bool HasLocalPlayer() const;
 	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
+	void RefreshWorldFogBlendables();
 	const UASZoneEffectDefinition* GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const;
 	const UASZoneEffectDefinition* GetZoneEventStatusesAt(const FVector& Location, TArray<FASZoneEventStatus>& OutStatuses) const;
 	const FASZoneEventSettings* GetStormFogTarget(float& OutAlpha) const;
 	void ApplyStormFogParameters();
 	void UpdateStormFog(float DeltaTime);
-	void ApplyEventScreenParameters();
+	void ApplyEventScreenParameters(bool bInitializeDustTime);
 	void UpdateEventScreen(float DeltaTime);
 	void ApplyRadiationScreenParameters();
 	void UpdateRadiationScreen(float DeltaTime);
@@ -135,6 +136,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> WorldFogMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> EventScreenMID;
 
 	UPROPERTY(Transient)
 	TObjectPtr<APostProcessVolume> WorldFogVolume;
@@ -204,6 +208,10 @@ private:
 	float EventVignette = 0.0f;
 	float EventRain = 0.0f;
 	float EventDust = 0.0f;
+	double EventDustTime = 0.0;
+	FVector2f EventDustWind = FVector2f(1.0f, 0.3f);
+	uint32 EventDustWindSeed = 0;
+	bool bHasEventDustWind = false;
 	float EventGlitch = 0.0f;
 	bool bEventScreenFlicker = false;
 	bool bGlitchFlicker = false;

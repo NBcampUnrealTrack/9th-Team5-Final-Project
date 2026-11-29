@@ -190,6 +190,25 @@ namespace ASMapDebugCommandsPrivate
 			RunZoneEventCommand(EventArgs, World);
 		}));
 
+	static FAutoConsoleCommandWithWorldAndArgs ZoneEventHereCommand(
+		TEXT("DebugZoneEventHere"),
+		TEXT("DebugZoneEventHere <EventId> [WarningSeconds=0] [DurationSeconds]: DebugZoneEvent in the zone where the local player stands (server/host)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			// 로컬 플레이어가 서 있는 구역으로 DebugZoneEvent를 실행한다.
+			const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
+			const FName ZoneId = Pawn ? UASMapFunctionLibrary::FindZoneIdAtLocation(World, Pawn->GetActorLocation()) : NAME_None;
+			if (Args.Num() < 1 || Args.Num() > 3 || ZoneId.IsNone())
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneEventHere <EventId> [WarningSeconds] [DurationSeconds] (local player must stand in a zone; current zone: %s)"),
+					*ZoneId.ToString());
+				return;
+			}
+			TArray<FString> EventArgs{ Args[0], ZoneId.ToString() };
+			EventArgs.Append(Args.GetData() + 1, Args.Num() - 1);
+			RunZoneEventCommand(EventArgs, World);
+		}));
+
 	static FAutoConsoleCommandWithWorldAndArgs VisionWallCommand(
 		TEXT("DebugSetWallOcclusion"),
 		TEXT("DebugSetWallOcclusion [0|1]: toggle wall occlusion for all players (default 1)."),

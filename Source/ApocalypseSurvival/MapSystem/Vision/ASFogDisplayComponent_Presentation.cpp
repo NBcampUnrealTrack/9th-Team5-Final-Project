@@ -22,6 +22,8 @@
 #include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Math/RandomStream.h"
+#include "Misc/Crc.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TextureResource.h"
 
@@ -36,6 +38,8 @@ namespace
 	const FName EventVignetteParameterName(TEXT("EventVignette"));
 	const FName EventRainParameterName(TEXT("EventRain"));
 	const FName EventDustParameterName(TEXT("EventDust"));
+	const FName EventDustTimeParameterName(TEXT("EventDustTime"));
+	const FName EventDustWindParameterName(TEXT("EventDustWind"));
 	const FName EventGlitchParameterName(TEXT("EventGlitch"));
 	const FName RadiationAmountParameterName(TEXT("RadiationAmount"));
 	const FName RadiationPulseParameterName(TEXT("RadiationPulse"));
@@ -44,12 +48,23 @@ namespace
 	constexpr float EventGlitchSoftInterpSpeed = 4.0f;
 	// 비·먼지는 1초쯤에 걸쳐 나타나고 사라진다.
 	constexpr float EventWeatherInterpSpeed = 1.0f;
+	// 먼지 속도는 0.6~0.72 사이에서 느린 노이즈로 부드럽게 바뀐다.
+	constexpr float EventDustMinSpeed = 0.6f;
+	constexpr float EventDustMaxSpeed = 0.72f;
+	constexpr float EventDustSpeedNoiseFrequency = 0.15f;
 	constexpr float RadiationAmountInterpSpeed = 1.5f;
 	constexpr float RadiationPulseHz = 1.2f;
 
 	float ClampUnit(float Value)
 	{
 		return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.0f, 1.0f) : 0.0f;
+	}
+
+	uint32 HashNameText(FName Name)
+	{
+		TCHAR NameText[FName::StringBufferSize];
+		Name.ToString(NameText);
+		return FCrc::StrCrc32(FCString::Strupr(NameText));
 	}
 
 	struct FFlickerWindow
@@ -460,11 +475,11 @@ const FASZoneEventSettings* UASFogDisplayComponent::GetStormFogTarget(float& Out
 void UASFogDisplayComponent::UpdateStormFog(float DeltaTime)
 {
 	float StormTargetAlpha = 0.0f;
-	const FASZoneEventSettings* TargetEvent = GetStormFogTarget(StormTargetAlpha);
+	const FASZoneEventSettings* TargetEvent = bBossIntroActive ? nullptr : GetStormFogTarget(StormTargetAlpha);
 	const bool bChangingEvent = TargetEvent && TargetEvent->EventId != DisplayedFogEventId;
 
 	// 이전 안개가 완전히 사라진 뒤에 색과 흐림을 바꾼다.
-	const float NewStormAlpha = FMath::FInterpConstantTo(StormAlpha,
+	const float NewStormAlpha = bBossIntroActive ? 0.0f : FMath::FInterpConstantTo(StormAlpha,
 		bChangingEvent && StormAlpha > 0.0f ? 0.0f : StormTargetAlpha, DeltaTime, 0.5f);
 	const bool bChangedEvent = bChangingEvent && (StormAlpha == 0.0f || NewStormAlpha == 0.0f);
 	if (bChangedEvent)
@@ -504,6 +519,22 @@ void UASFogDisplayComponent::ApplyStormFogParameters()
 
 void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 {
+	// 보스 등장 연출 중에는 구역 화면 연출을 끈다.
+	if (bBossIntroActive)
+	{
+		if (EventDarkness != 0.0f || EventVignette != 0.0f || EventRain != 0.0f || EventDust != 0.0f
+			|| EventGlitch != 0.0f)
+		{
+			EventDarkness = 0.0f;
+			EventVignette = 0.0f;
+			EventRain = 0.0f;
+			EventDust = 0.0f;
+			EventGlitch = 0.0f;
+			ApplyEventScreenParameters(false);
+		}
+		return;
+	}
+
 	float TargetDarkness = 0.0f;
 	float TargetVignette = 0.0f;
 	float TargetRain = 0.0f;
@@ -533,6 +564,26 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 				TargetVignette = Vignette * NightAdjustedFactor;
 				TargetRain = Rain * ScreenFactor;
 				TargetDust = Dust * NightAdjustedFactor;
+				if (Dust > 0.0f)
+				{
+					// 모래폭풍마다 바람 방향을 무작위로 정한다.
+					// 시작 시각으로 시드를 만들어 모든 클라이언트가 같은 방향을 본다.
+					const uint32 Seed = HashCombine(HashNameText(Status.EventId),
+						HashCombine(HashNameText(Status.ZoneId), GetTypeHash(Status.StartServerTime)));
+					if (!bHasEventDustWind || Seed != EventDustWindSeed)
+					{
+						const FRandomStream Random(static_cast<int32>(Seed));
+						const float Angle = static_cast<float>(Random.FRandRange(0.0, UE_DOUBLE_TWO_PI));
+						FMath::SinCos(&EventDustWind.Y, &EventDustWind.X, Angle);
+						EventDustWindSeed = Seed;
+						bHasEventDustWind = true;
+						if (EventScreenMID)
+						{
+							EventScreenMID->SetVectorParameterValue(EventDustWindParameterName,
+								FLinearColor(EventDustWind.X, EventDustWind.Y, 0.0f, 0.0f));
+						}
+					}
+				}
 				bEventScreenFlicker = Event->bScreenFlicker;
 				break;
 			}
@@ -576,33 +627,57 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 		EventRain = NewRain;
 		EventDust = NewDust;
 		EventGlitch = NewGlitch;
-		ApplyEventScreenParameters();
+		ApplyEventScreenParameters(false);
+	}
+
+	if (EventDust > 0.0f)
+	{
+		const float Noise = FMath::PerlinNoise1D(
+			static_cast<float>(GetWorld()->GetRealTimeSeconds() * EventDustSpeedNoiseFrequency));
+		const float Speed = FMath::Lerp(EventDustMinSpeed, EventDustMaxSpeed,
+			FMath::Clamp(0.5f + 0.5f * Noise, 0.0f, 1.0f));
+		EventDustTime += DeltaTime * Speed;
+		if (EventScreenMID)
+		{
+			EventScreenMID->SetScalarParameterValue(EventDustTimeParameterName, static_cast<float>(EventDustTime));
+		}
 	}
 }
 
-void UASFogDisplayComponent::ApplyEventScreenParameters()
+void UASFogDisplayComponent::ApplyEventScreenParameters(bool bInitializeDustTime)
 {
-	if (!WorldFogMaterial)
+	if (!EventScreenMID)
 	{
 		return;
 	}
-	WorldFogMaterial->SetScalarParameterValue(EventDarknessParameterName, EventDarkness);
-	WorldFogMaterial->SetScalarParameterValue(EventVignetteParameterName, EventVignette);
-	WorldFogMaterial->SetScalarParameterValue(EventRainParameterName, EventRain);
-	WorldFogMaterial->SetScalarParameterValue(EventDustParameterName, EventDust);
-	WorldFogMaterial->SetScalarParameterValue(EventGlitchParameterName, EventGlitch);
+	EventScreenMID->SetScalarParameterValue(EventDarknessParameterName, EventDarkness);
+	EventScreenMID->SetScalarParameterValue(EventVignetteParameterName, EventVignette);
+	EventScreenMID->SetScalarParameterValue(EventRainParameterName, EventRain);
+	EventScreenMID->SetScalarParameterValue(EventDustParameterName, EventDust);
+	EventScreenMID->SetVectorParameterValue(EventDustWindParameterName,
+		FLinearColor(EventDustWind.X, EventDustWind.Y, 0.0f, 0.0f));
+	EventScreenMID->SetScalarParameterValue(EventGlitchParameterName, EventGlitch);
+	if (bInitializeDustTime)
+	{
+		EventScreenMID->SetScalarParameterValue(EventDustTimeParameterName, static_cast<float>(EventDustTime));
+	}
 }
 
 void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 {
-	const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
-	float Radiation = 0.0f;
-	const bool bHasRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation);
-	const float TargetAmount = bHasRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;
-	const float NewAmount = FMath::FInterpConstantTo(RadiationAmount, TargetAmount, DeltaTime, RadiationAmountInterpSpeed);
-	const float NewPulse = ASMapAbilityUtils::HasIrradiatedTag(Pawn)
-		? static_cast<float>(0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * RadiationPulseHz))
-		: 0.0f;
+	float NewAmount = 0.0f;
+	float NewPulse = 0.0f;
+	if (!bBossIntroActive)
+	{
+		const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
+		float Radiation = 0.0f;
+		const bool bHasRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation);
+		const float TargetAmount = bHasRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;
+		NewAmount = FMath::FInterpConstantTo(RadiationAmount, TargetAmount, DeltaTime, RadiationAmountInterpSpeed);
+		NewPulse = ASMapAbilityUtils::HasIrradiatedTag(Pawn)
+			? static_cast<float>(0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * RadiationPulseHz))
+			: 0.0f;
+	}
 
 	if (NewAmount != RadiationAmount || NewPulse != RadiationPulse)
 	{
@@ -614,12 +689,12 @@ void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 
 void UASFogDisplayComponent::ApplyRadiationScreenParameters()
 {
-	if (!WorldFogMaterial)
+	if (!EventScreenMID)
 	{
 		return;
 	}
-	WorldFogMaterial->SetScalarParameterValue(RadiationAmountParameterName, RadiationAmount);
-	WorldFogMaterial->SetScalarParameterValue(RadiationPulseParameterName, RadiationPulse);
+	EventScreenMID->SetScalarParameterValue(RadiationAmountParameterName, RadiationAmount);
+	EventScreenMID->SetScalarParameterValue(RadiationPulseParameterName, RadiationPulse);
 }
 
 void UASFogDisplayComponent::UpdateWorldFog()
@@ -631,17 +706,27 @@ void UASFogDisplayComponent::UpdateWorldFog()
 		return;
 	}
 
-	if (!WorldFogMaterial || WorldFogMaterial->Parent != FogMaterial)
+	const bool bFogMaterialChanged = !WorldFogMaterial || WorldFogMaterial->Parent != FogMaterial;
+	if (bFogMaterialChanged)
 	{
 		WorldFogMaterial = UMaterialInstanceDynamic::Create(FogMaterial, GetOwner());
 		ApplyStormFogParameters();
-		ApplyEventScreenParameters();
+	}
+
+	UMaterialInterface* EventMaterial = VisionDefinition->EventScreenMaterial.Get();
+	const bool bEventMaterialChanged = EventMaterial
+		? !EventScreenMID || EventScreenMID->Parent != EventMaterial
+		: EventScreenMID != nullptr;
+	if (bEventMaterialChanged)
+	{
+		EventScreenMID = EventMaterial ? UMaterialInstanceDynamic::Create(EventMaterial, GetOwner()) : nullptr;
+		ApplyEventScreenParameters(true);
 		ApplyRadiationScreenParameters();
-		if (WorldFogVolume)
-		{
-			WorldFogVolume->Settings.WeightedBlendables.Array.Reset();
-			WorldFogVolume->Settings.AddBlendable(WorldFogMaterial, 1.0f);
-		}
+	}
+
+	if (bFogMaterialChanged || bEventMaterialChanged)
+	{
+		RefreshWorldFogBlendables();
 	}
 
 	UpdateLocalVisionParameters();
@@ -667,8 +752,23 @@ void UASFogDisplayComponent::UpdateWorldFog()
 			WorldFogVolume->SetReplicates(false);
 			WorldFogVolume->bUnbound = true;
 			WorldFogVolume->Priority = 1000.0f;
-			WorldFogVolume->Settings.AddBlendable(WorldFogMaterial, 1.0f);
+			RefreshWorldFogBlendables();
 		}
+	}
+}
+
+void UASFogDisplayComponent::RefreshWorldFogBlendables()
+{
+	if (!WorldFogVolume)
+	{
+		return;
+	}
+
+	WorldFogVolume->Settings.WeightedBlendables.Array.Reset();
+	WorldFogVolume->Settings.AddBlendable(WorldFogMaterial, 1.0f);
+	if (EventScreenMID)
+	{
+		WorldFogVolume->Settings.AddBlendable(EventScreenMID, 1.0f);
 	}
 }
 
@@ -680,6 +780,7 @@ void UASFogDisplayComponent::RemoveWorldFog()
 		WorldFogVolume = nullptr;
 	}
 	WorldFogMaterial = nullptr;
+	EventScreenMID = nullptr;
 }
 
 void UASFogDisplayComponent::UpdateLocalVisionParameters()
@@ -697,5 +798,11 @@ void UASFogDisplayComponent::UpdateLocalVisionParameters()
 			FLinearColor(LocalVisionCenter.X, LocalVisionCenter.Y, 0.0f, 0.0f));
 		WorldFogMaterial->SetScalarParameterValue(TEXT("LocalVisionRadius"), LocalVisionRadius);
 		WorldFogMaterial->SetScalarParameterValue(TEXT("LocalVisionSoftness"), LocalVisionSoftness);
+	}
+	if (EventScreenMID)
+	{
+		EventScreenMID->SetVectorParameterValue(TEXT("LocalVisionCenter"),
+			FLinearColor(LocalVisionCenter.X, LocalVisionCenter.Y, 0.0f, 0.0f));
+		EventScreenMID->SetScalarParameterValue(TEXT("LocalVisionRadius"), LocalVisionRadius);
 	}
 }

@@ -11,6 +11,8 @@ namespace
 	{
 		FASZoneEventStatus Status;
 		Status.EventId = Event.EventId;
+		Status.ZoneId = Event.ZoneId;
+		Status.StartServerTime = Event.StartServerTime;
 		Status.bWarning = ServerTime >= Event.WarningStartServerTime && ServerTime < Event.StartServerTime;
 		Status.bActive = ServerTime >= Event.StartServerTime && ServerTime < Event.EndServerTime;
 		if (Status.bWarning || Status.bActive)

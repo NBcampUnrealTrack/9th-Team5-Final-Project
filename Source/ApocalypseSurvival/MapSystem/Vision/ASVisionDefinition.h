@@ -49,6 +49,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vision|Fog")
 	TObjectPtr<UMaterialInterface> WorldFogMaterial;
 
+	/** 구역 이벤트 화면 연출(정전 어둡기·방사능 빛·빗줄기·먼지·전파 잡음) 포스트 프로세스 머티리얼.
+	 *  반투명 스킬 이펙트까지 덮도록 Blendable Location을 블룸 이전으로 둔다. 비우면 화면 연출을 끈다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vision|Fog")
+	TObjectPtr<UMaterialInterface> EventScreenMaterial;
+
 	/** 탐색한 셀의 알파. 0은 투명, 255는 불투명한 검정이다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vision|Fog")
 	uint8 ExploredAlpha = 150;

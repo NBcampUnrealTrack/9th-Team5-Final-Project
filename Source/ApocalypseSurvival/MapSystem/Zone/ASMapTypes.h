@@ -189,9 +189,11 @@ struct APOCALYPSESURVIVAL_API FASZoneEventState
 struct FASZoneEventStatus
 {
 	FName EventId;
+	FName ZoneId;
 	bool bWarning = false;
 	bool bActive = false;
 	double SecondsLeft = 0.0;
+	double StartServerTime = 0.0;
 };
 
 /** HUD 위젯을 위한 특정 위치의 간편 정보. */
