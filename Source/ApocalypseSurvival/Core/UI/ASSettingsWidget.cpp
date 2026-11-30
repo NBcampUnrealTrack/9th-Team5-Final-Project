@@ -7,6 +7,7 @@
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Core/Settings/ASFrontendSettings.h"
+#include "Core/Settings/ASDisplayDefaultsSettings.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
@@ -188,7 +189,8 @@ void UASSettingsWidget::PopulateOptions()
 		for (int32 Index = 0; Index < Monitors.Num(); ++Index) MonitorComboBox->AddOption(UASLocalSettingsSubsystem::MakeMonitorLabel(Monitors[Index], Index));
 		MonitorComboBox->SetIsEnabled(Monitors.Num() > 1);
 	}
-	Resolutions = { FIntPoint(1280, 720), FIntPoint(1600, 900), FIntPoint(1920, 1080), FIntPoint(2560, 1440) };
+	Resolutions = UASDisplayDefaultsSettings::BuildResolutionList(
+		GetDefault<UASDisplayDefaultsSettings>()->ResolutionOptions, Settings->GetScreenResolution());
 	if (ResolutionComboBox)
 	{
 		ResolutionComboBox->ClearOptions();

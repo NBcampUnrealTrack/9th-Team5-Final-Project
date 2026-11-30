@@ -19,10 +19,12 @@
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "GAS/ASAbilityTags.h"
 
 namespace ASSkillDashPrivate
 {
-	//충돌 확인 간격
+	//경로 피해 확인 간격
 	constexpr float HitCheckInterval = 0.02f;
 }
 
@@ -44,6 +46,8 @@ void UASSkillDash::EndAbility(
 	bPlayingEndSection = false;
 	DashTask = nullptr;
 	UnlockRotation();
+	RestorePawnCollision();
+	RemoveDashInvulnerability();
 
 	if (const AActor* Avatar = GetAvatarActorFromActorInfo())
 	{
@@ -81,6 +85,12 @@ void UASSkillDash::OnSkillEffect_Implementation()
 	Avatar->SetActorRotation(FRotator(0.0f, Aim.Rotation().Yaw, 0.0f));
 	LockRotation();
 
+	//적 몸을 뚫고 지나가도록 Pawn 충돌 끄기 (서버·클라이언트 모두: 둘 다 같은 경로로 움직여야 보정이 안 생김)
+	IgnorePawnCollision();
+
+	//돌진하는 동안만 무적
+	AddDashInvulnerability();
+
 	//서버·클라이언트 모두 실행 (LocalPredicted라 내 화면에서도 바로 움직임)
 	DashTask = UAbilityTask_ApplyRootMotionMoveToForce::ApplyRootMotionMoveToForce(
 		this, NAME_None, TargetLocation, FMath::Max(DashDuration, 0.05f),
@@ -101,12 +111,15 @@ void UASSkillDash::OnSkillEffect_Implementation()
 	DashTask->OnTimedOut.AddDynamic(this, &UASSkillDash::OnDashFinished);
 	DashTask->ReadyForActivation();
 
-	//충돌 확인 (서버·클라이언트 모두: 내 화면에서도 부딪히는 순간 멈추게)
-	Avatar->GetWorldTimerManager().SetTimer(DashHitTimerHandle,
-		FTimerDelegate::CreateUObject(this, &UASSkillDash::CheckDashHit), ASSkillDashPrivate::HitCheckInterval, true);
+	//경로 피해는 서버에서만 (관통이라 클라이언트가 미리 멈출 일이 없음)
+	if (HasSkillAuthority())
+	{
+		Avatar->GetWorldTimerManager().SetTimer(DashHitTimerHandle,
+			FTimerDelegate::CreateUObject(this, &UASSkillDash::ApplyDashPathDamage), ASSkillDashPrivate::HitCheckInterval, true);
 
-	//시작하자마자 붙어 있는 적도 확인
-	CheckDashHit();
+		//시작하자마자 붙어 있는 적도 확인
+		ApplyDashPathDamage();
+	}
 }
 
 void UASSkillDash::ApplySkillStats(const FASSkillStatsRow& Stats)
@@ -131,12 +144,14 @@ FASSkillIndicatorSettings UASSkillDash::GetIndicatorSettings_Implementation() co
 
 void UASSkillDash::OnDashFinished()
 {
+	//마지막 틱 이후 남은 구간도 피해 처리 후 정지
+	ApplyDashPathDamage();
 	StopDash();
 }
 
-void UASSkillDash::CheckDashHit()
+void UASSkillDash::ApplyDashPathDamage()
 {
-	if (bDashStopped)
+	if (bDashStopped || !HasSkillAuthority())
 	{
 		return;
 	}
@@ -149,16 +164,16 @@ void UASSkillDash::CheckDashHit()
 		return;
 	}
 
+	//지난 확인 위치 → 현재 위치 구간을 쓸고 지나감
 	const FVector SweepStart = LastSweepLocation;
 	const FVector CurrentLocation = Avatar->GetActorLocation();
+	LastSweepLocation = CurrentLocation;
 
 	if (ShouldDrawDebug())
 	{
 		DrawDebugLine(World, SweepStart, CurrentLocation, FColor::Cyan, false, 1.0f, 0, 2.0f);
 		DrawDebugSphere(World, CurrentLocation, DashHitRadius, 12, FColor::Cyan, false, 1.0f);
 	}
-
-	LastSweepLocation = CurrentLocation;
 
 	UASCombatTargetSubsystem* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>();
 	if (!CombatTargets)
@@ -173,43 +188,32 @@ void UASSkillDash::CheckDashHit()
 	Query.SearchRadius = DashHitRadius;
 	Query.Instigator = Avatar;
 	Query.bCanHitPlayers = bCanHitPlayers;
-	Query.MaxTargets = 1;
+	//관통: 구간 안의 적 전부 (이미 맞은 적은 DashHitTargets가 걸러냄)
+	Query.MaxTargets = 0;
 
-	bool bHitTarget = false;
-	if (HasSkillAuthority())
+	TArray<FGameplayEffectSpecHandle> EffectSpecs;
+	const FGameplayEffectSpecHandle DamageSpec = MakeDamageSpec();
+	if (DamageSpec.IsValid())
 	{
-		TArray<FGameplayEffectSpecHandle> EffectSpecs;
-		const FGameplayEffectSpecHandle DamageSpec = MakeDamageSpec();
-		if (DamageSpec.IsValid())
-		{
-			EffectSpecs.Add(DamageSpec);
-		}
-
-		FASCombatImpactContext ImpactContext;
-		ImpactContext.Preset = ImpactPreset;
-		ImpactContext.HitLocation = CurrentLocation;
-		ImpactContext.HitDirection = (CurrentLocation - SweepStart).GetSafeNormal2D();
-		const FASCombatApplyResult DashResult = CombatTargets->ResolveAndApply(Query, EffectSpecs, ImpactContext, &DashHitTargets);
-		ASSkillDamageDebug::Report(this, EffectSpecs, DashResult, Query.SearchOrigin);
-		bHitTarget = DashResult.HasAnyHit();
-	}
-	else
-	{
-		Query.Domain = EASCombatTargetDomain::ActorOnly;
-		bHitTarget = !CombatTargets->FindActorTargets(Query).IsEmpty();
+		EffectSpecs.Add(DamageSpec);
 	}
 
-	if (!bHitTarget)
+	FASCombatImpactContext ImpactContext;
+	ImpactContext.Preset = ImpactPreset;
+	ImpactContext.HitLocation = CurrentLocation;
+	ImpactContext.HitDirection = (CurrentLocation - SweepStart).GetSafeNormal2D();
+	if (ImpactContext.HitDirection.IsNearlyZero())
 	{
-		return;
+		ImpactContext.HitDirection = Avatar->GetActorForwardVector().GetSafeNormal2D();
 	}
 
-	if (ShouldDrawDebug())
+	const FASCombatApplyResult DashResult = CombatTargets->ResolveAndApply(Query, EffectSpecs, ImpactContext, &DashHitTargets);
+	ASSkillDamageDebug::Report(this, EffectSpecs, DashResult, Query.SearchOrigin);
+
+	if (ShouldDrawDebug() && DashResult.HasAnyHit())
 	{
 		DrawDebugSphere(World, CurrentLocation, DashHitRadius, 12, FColor::Red, false, 1.0f);
 	}
-
-	StopDash();
 }
 
 void UASSkillDash::StopDash()
@@ -232,22 +236,14 @@ void UASSkillDash::StopDash()
 		DashTask = nullptr;
 	}
 
+	//다시 몸끼리 막히게 (적 안에서 멈췄으면 다음 이동 때 엔진이 밀어냄)
+	RestorePawnCollision();
+
+	//돌진 끝 = 무적 끝
+	RemoveDashInvulnerability();
+
 	if (IsActive())
 	{
-		if (PostDashEffect)
-		{
-			FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(PostDashEffect);
-			if (SpecHandle.IsValid())
-			{
-				if (PostDashDuration > 0.0f)
-				{
-					SpecHandle.Data->SetDuration(PostDashDuration, true);
-				}
-				
-				FActiveGameplayEffectHandle Spec = ApplyGameplayEffectSpecToOwner(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, SpecHandle);
-			}
-		}
-
 		//착지 동작(End 섹션)이 있으면 재생 후 OnMontageCompleted에서 종료, 없으면 바로 종료
 		if (!TryPlayEndSection())
 		{
@@ -325,5 +321,70 @@ void UASSkillDash::UnlockRotation()
 	{
 		Movement->bOrientRotationToMovement = bSavedOrientRotationToMovement;
 		Movement->bUseControllerDesiredRotation = bSavedUseControllerDesiredRotation;
+	}
+}
+
+void UASSkillDash::IgnorePawnCollision()
+{
+	if (bPawnCollisionIgnored)
+	{
+		return;
+	}
+
+	const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	if (!Capsule)
+	{
+		return;
+	}
+
+	//원래 값 저장 후 Pawn 채널 무시 (Actor 몬스터 캡슐 통과, 벽 등 다른 채널은 그대로 막힘)
+	SavedPawnResponse = Capsule->GetCollisionResponseToChannel(ECC_Pawn);
+	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	bPawnCollisionIgnored = true;
+}
+
+void UASSkillDash::RestorePawnCollision()
+{
+	if (!bPawnCollisionIgnored)
+	{
+		return;
+	}
+	bPawnCollisionIgnored = false;
+
+	const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	if (UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr)
+	{
+		Capsule->SetCollisionResponseToChannel(ECC_Pawn, SavedPawnResponse);
+	}
+}
+
+void UASSkillDash::AddDashInvulnerability()
+{
+	if (bDashInvulnerable || !bInvulnerableWhileDashing)
+	{
+		return;
+	}
+
+	//피해 판정은 서버라 서버에 붙는 게 핵심, 내 화면에도 붙여서 UI·연출이 같은 상태를 보게 함
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_Invulnerable_Dodge);
+		bDashInvulnerable = true;
+	}
+}
+
+void UASSkillDash::RemoveDashInvulnerability()
+{
+	if (!bDashInvulnerable)
+	{
+		return;
+	}
+	bDashInvulnerable = false;
+
+	//개수 기반이라 내가 붙인 1개만 뗌 (다른 회피 무적과 겹쳐도 안전)
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_Invulnerable_Dodge);
 	}
 }

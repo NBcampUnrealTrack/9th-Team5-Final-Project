@@ -1,5 +1,6 @@
 #include "Mass/Monster/Processors/ASMassMonsterDeathProcessor.h"
 
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
@@ -107,6 +108,11 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 			Health.CurrentHealth = 0.0f;
 			Health.DeathTimeRemaining = Config.DeathDespawnDelay;
 			Health.bDeathTimerStarted = true;
+			if (const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get())
+			{
+				Profile->PlayEventAtLocation(ScoreWorld, EASMassMonsterAudioEvent::Death,
+					Transforms[EntityIt].GetTransform().GetLocation());
+			}
 			FASPendingQuestKill& QuestKill = PendingQuestKills.AddDefaulted_GetRef();
 			QuestKill.Definition = Config.SourceMonsterDefinition.Get();
 			// Score changes no entities or delegates inside the Mass query.

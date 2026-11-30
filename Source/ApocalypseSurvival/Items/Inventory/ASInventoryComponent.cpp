@@ -1,9 +1,11 @@
 #include "Items/Inventory/ASInventoryComponent.h"
 
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Items/Inventory/ASInventorySlotPolicy.h"
 #include "Items/ASItemInstance.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Engine/ActorChannel.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
@@ -21,6 +23,61 @@ UASInventoryComponent::UASInventoryComponent()
 
 	SetIsReplicatedByDefault(true);
 	bReplicateUsingRegisteredSubObjectList = true;
+	for (const TCHAR* Path : {
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo"),
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Explosive"),
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Shock"),
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Cryo"),
+		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Corrosive")})
+	{
+		AmmoChoices.Add(ConstructorHelpers::FObjectFinder<UASItemDefinition>(Path).Object);
+	}
+}
+
+UASItemDefinition* UASInventoryComponent::GetSelectedAmmo() const
+{
+	return SelectedAmmo ? SelectedAmmo.Get() : AmmoChoices.IsEmpty() ? nullptr : AmmoChoices[0].Get();
+}
+
+const UASRangedAttackProfile* UASInventoryComponent::GetEquippedRangedProfile() const
+{
+	const UASItemInstance* Item = GetItemAtSlot(WeaponSlotIndex);
+	const UASItemDefinition* Definition = Item ? Item->GetItemDefinition() : nullptr;
+	return Definition && Definition->WeaponType == EASWeaponType::Ranged
+		? Cast<UASRangedAttackProfile>(Definition->AttackProfile.Get()) : nullptr;
+}
+
+bool UASInventoryComponent::SupportsAmmoSelection(const UASRangedAttackProfile& Profile) const
+{
+	return !AmmoChoices.IsEmpty() && AmmoChoices[0] && AmmoChoices[0] == Profile.AmmoDefinition.Get();
+}
+
+UASItemDefinition* UASInventoryComponent::ResolveWeaponAmmo(const UASRangedAttackProfile& Profile) const
+{
+	return SupportsAmmoSelection(Profile) ? GetSelectedAmmo() : Profile.AmmoDefinition.Get();
+}
+
+bool UASInventoryComponent::TrySelectAmmo(UASItemDefinition* Definition)
+{
+	if (!HasInventoryAuthority() || !IsPlayerInventory() || !IsValid(Definition)
+		|| Definition->ItemType != EASItemType::Ammo || !AmmoChoices.Contains(Definition) || !HasItem(Definition)) return false;
+	if (GetSelectedAmmo() != Definition)
+	{
+		SelectedAmmo = Definition;
+		GetOwner()->ForceNetUpdate();
+		OnRep_SelectedAmmo();
+	}
+	return true;
+}
+
+void UASInventoryComponent::CycleAmmo()
+{
+	if (!HasInventoryAuthority() || AmmoChoices.IsEmpty()) return;
+	const int32 Current = AmmoChoices.IndexOfByKey(GetSelectedAmmo());
+	for (int32 Offset = 1; Offset < AmmoChoices.Num(); ++Offset)
+	{
+		if (TrySelectAmmo(AmmoChoices[(Current + Offset) % AmmoChoices.Num()])) return;
+	}
 }
 
 void UASInventoryComponent::BeginPlay()
@@ -400,6 +457,7 @@ void UASInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UASInventoryComponent, Items);
+	DOREPLIFETIME_CONDITION(UASInventoryComponent, SelectedAmmo, COND_OwnerOnly);
 }
 
 bool UASInventoryComponent::ReplicateSubobjects(UActorChannel* Channel, FOutBunch* Bunch, FReplicationFlags* RepFlags)
@@ -451,6 +509,11 @@ void UASInventoryComponent::OnRep_Items()
 	OnInventoryChanged.Broadcast();
 }
 
+void UASInventoryComponent::OnRep_SelectedAmmo()
+{
+	OnInventoryChanged.Broadcast();
+}
+
 void UASInventoryComponent::HandleLoadingStarted()
 {
 	PreloadItemAssets();
@@ -460,6 +523,11 @@ void UASInventoryComponent::PreloadItemAssets()
 {
 	if (!GetWorld() || GetWorld()->bIsTearingDown) return;
 	TArray<FSoftObjectPath> Paths;
+	if (GetNetMode() != NM_DedicatedServer && IsPlayerInventory())
+	{
+		for (const UASItemDefinition* Ammo : AmmoChoices)
+			if (Ammo && !Ammo->Icon.IsNull()) Paths.AddUnique(Ammo->Icon.ToSoftObjectPath());
+	}
 	for (UASItemInstance* Item : Items)
 	{
 		if (!IsValid(Item) || !Item->IsValidItemInstance()) continue;

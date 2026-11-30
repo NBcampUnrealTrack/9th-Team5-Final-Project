@@ -10,6 +10,8 @@ UASPlayerAttributeSet::UASPlayerAttributeSet()
 	InitMaxStamina(100.0f);
 	InitMana(100.0f);
 	InitMaxMana(100.0f);
+	InitAttackSpeed(1.0f);
+	InitLifesteal(0.0f);
 }
 
 void UASPlayerAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -20,6 +22,8 @@ void UASPlayerAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, MaxStamina, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, Mana, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, MaxMana, COND_None, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, AttackSpeed, COND_None, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, Lifesteal, COND_None, REPNOTIFY_Always);
 }
 
 void UASPlayerAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -56,6 +60,15 @@ void UASPlayerAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, 
 	{
 		NewValue = FMath::Clamp(NewValue, 0.0f, GetMaxMana());
 	}
+	else if (Attribute == GetAttackSpeedAttribute())
+	{
+		//둔화가 겹쳐도 0이 되면 안 됨 (공격 간격을 이 값으로 나눔)
+		NewValue = FMath::Max(NewValue, 0.1f);
+	}
+	else if (Attribute == GetLifestealAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.0f, 1.0f);
+	}
 }
 
 void UASPlayerAttributeSet::OnRep_Stamina(const FGameplayAttributeData& OldValue)
@@ -76,4 +89,14 @@ void UASPlayerAttributeSet::OnRep_Mana(const FGameplayAttributeData& OldValue)
 void UASPlayerAttributeSet::OnRep_MaxMana(const FGameplayAttributeData& OldValue)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, MaxMana, OldValue);
+}
+
+void UASPlayerAttributeSet::OnRep_AttackSpeed(const FGameplayAttributeData& OldValue)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, AttackSpeed, OldValue);
+}
+
+void UASPlayerAttributeSet::OnRep_Lifesteal(const FGameplayAttributeData& OldValue)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, Lifesteal, OldValue);
 }

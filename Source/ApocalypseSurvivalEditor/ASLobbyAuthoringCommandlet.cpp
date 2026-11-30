@@ -48,6 +48,7 @@
 
 int32 RedesignLobbyCharacters();
 int32 CreateLobbyPartyHUD();
+int32 AddRoomCodeCopyButton();
 
 namespace
 {
@@ -309,6 +310,7 @@ UASLobbyAuthoringCommandlet::UASLobbyAuthoringCommandlet() { IsClient = false; I
 
 int32 UASLobbyAuthoringCommandlet::Main(const FString& Params)
 {
+	if (FParse::Param(*Params, TEXT("AddRoomCodeCopyButton"))) return AddRoomCodeCopyButton();
 	if (FParse::Param(*Params, TEXT("CreatePartyHUD"))) return CreateLobbyPartyHUD();
 	if (FParse::Param(*Params, TEXT("CreateMainMenu"))) return CreateHubMainMenu();
 	if (FParse::Param(*Params, TEXT("RepairLobbyNavigation"))) return RepairLobbyNavigation();

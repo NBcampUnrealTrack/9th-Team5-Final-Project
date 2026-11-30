@@ -51,6 +51,8 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby|Steam", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> InviteFriendsButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> CopyRoomCodeButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PlayerListText;
 	UPROPERTY(BlueprintReadOnly, Category = "Lobby", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> LobbyStatusText;
@@ -66,6 +68,8 @@ private:
 	UFUNCTION()
 	void HandleLobbyUpdated();
 	void HandleGameStateSet(AGameStateBase* State);
+	UFUNCTION()
+	void CopyRoomCode();
 	void BindLocalProfile();
 	void RefreshPlayerList();
 	void ApplyPartyPresentation();
@@ -76,6 +80,7 @@ private:
 	FMargin PlayerRowPadding = FMargin(0.f, 0.f, 8.f, 10.f);
 	UPROPERTY(Transient) TObjectPtr<UASLobbyPartyViewModel> PartyViewModel;
 	FTimerHandle PlayerListRefreshTimer;
+	FTimerHandle RoomCodeCopyFeedbackTimer;
 	UPROPERTY(Transient) TObjectPtr<UASPlayerProfileComponent> BoundProfile;
 	UPROPERTY(Transient)
 	TObjectPtr<AASLobbyGameState> BoundState;

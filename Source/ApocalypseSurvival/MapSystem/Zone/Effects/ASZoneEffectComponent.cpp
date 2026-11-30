@@ -6,11 +6,9 @@
 #include "Core/Framework/ASGameState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GAS/ASAbilityTags.h"
 #include "GameplayEffect.h"
-#include "GenericTeamAgentInterface.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Vision/ASVisionAttributeSet.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
@@ -20,25 +18,17 @@
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "MapSystem/Zone/Effects/ASZoneStrikeSubsystem.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
 #include "TimerManager.h"
 
 namespace ASZoneEffectComponentPrivate
 {
-	bool DoZoneEventsOverlap(const FASZoneEventState& Event, const FASZoneEventState& Other)
+	/** 같은 구역의 두 일정이 경고부터 종료까지, 앞뒤 Gap초를 포함해 겹치는지 판단한다. */
+	bool DoZoneEventsOverlap(const FASZoneEventState& Event, const FASZoneEventState& Other, double Gap = 0.0)
 	{
 		return &Event != &Other && Event.ZoneId == Other.ZoneId
-			&& Event.WarningStartServerTime < Other.EndServerTime && Other.WarningStartServerTime < Event.EndServerTime;
-	}
-
-	uint8 GetTeamId(const APawn* Pawn)
-	{
-		const IGenericTeamAgentInterface* TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn);
-		if (!TeamAgent && Pawn)
-		{
-			TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn->GetController());
-		}
-		return TeamAgent ? TeamAgent->GetGenericTeamId().GetId() : FGenericTeamId::NoTeam.GetId();
+			&& Event.WarningStartServerTime < Other.EndServerTime + Gap && Other.WarningStartServerTime < Event.EndServerTime + Gap;
 	}
 
 	bool HasRadiationGain(const FASZoneEffectGroup& Group)
@@ -152,7 +142,6 @@ void UASZoneEffectComponent::UpdateEffects()
 	if (!State || !WorldState || !State->GetSnapshot().bMapReady || !State->GetSnapshot().bMapRunning
 		|| !IsValid(ZoneEffectDefinition) || (GameState && Phase == EGamePhase::Ready))
 	{
-		ResetZoneEvents();
 		RemoveAllEffects();
 		return;
 	}
@@ -161,6 +150,10 @@ void UASZoneEffectComponent::UpdateEffects()
 	if (GameState)
 	{
 		UpdateZoneEvents(*State, ServerTime);
+		if (UASZoneStrikeSubsystem* Strikes = World->GetSubsystem<UASZoneStrikeSubsystem>())
+		{
+			Strikes->Update(*ZoneEffectDefinition, *State, ZoneEvents, ServerTime);
+		}
 	}
 
 	// PlayerState의 ASC가 새 몸을 가리키기 전에 붙었던 효과를 먼저 제거한다.
@@ -206,7 +199,7 @@ void UASZoneEffectComponent::UpdateEffects()
 			// 세트가 없을 때 건너뛴 시야 modifier가 적용되도록 슬롯을 다시 만든다.
 			RemoveEntry(ASC);
 		}
-		const EASZoneEffectTarget Target = UASZoneEffectDefinition::GetTargetForTeam(ASZoneEffectComponentPrivate::GetTeamId(Pawn));
+		const EASZoneEffectTarget Target = UASZoneEffectDefinition::GetTargetForPawn(Pawn);
 		FRadiationUpdate* RadiationUpdate = nullptr;
 		if (Target == EASZoneEffectTarget::Players)
 		{
@@ -513,23 +506,33 @@ void UASZoneEffectComponent::UpdateZoneEvents(UASMapStateComponent& State, doubl
 
 		// 첫 일정은 맵 실행 시, 이후 일정은 직전 이벤트가 끝난 뒤 구역별로 추첨한다.
 		const double Interval = ZoneEventRandom.FRandRange(Settings->MinIntervalSeconds, Settings->MaxIntervalSeconds);
-		const double NextStart = Event.EndServerTime + Interval;
-		Event.StartServerTime = Event.EndServerTime > 0.0 && NextStart > ServerTime ? NextStart : ServerTime + Interval;
+		const double Gap = FMath::Max(0.0, static_cast<double>(ZoneEffectDefinition->ZoneEventGapSeconds));
+		const double PreviousEnd = Event.EndServerTime;
+		const double NextStart = PreviousEnd + Interval;
+		Event.StartServerTime = PreviousEnd > 0.0 && NextStart > ServerTime ? NextStart : ServerTime + Interval;
 		Event.WarningStartServerTime = FMath::Max(ServerTime, Event.StartServerTime - Settings->WarningSeconds);
+		// 같은 이벤트가 다시 올 때도 직전 종료 뒤 Gap초를 비운다.
+		if (PreviousEnd > 0.0 && Event.WarningStartServerTime < PreviousEnd + Gap)
+		{
+			Event.WarningStartServerTime = PreviousEnd + Gap;
+			Event.StartServerTime = Event.WarningStartServerTime + Settings->WarningSeconds;
+		}
 		Event.EndServerTime = Event.StartServerTime + Settings->DurationSeconds;
 
-		// 한 구역에 경고부터 종료까지 이벤트 하나만 예약한다.
+		// 한 구역에 경고부터 종료까지 이벤트 하나만 예약하고, 앞 이벤트가 끝난 뒤 Gap초를 비운다.
 		for (int32 Attempt = 0; Attempt < ZoneEvents.Num(); ++Attempt)
 		{
-			const FASZoneEventState* Overlap = ZoneEvents.FindByPredicate([&Event, ServerTime](const FASZoneEventState& Other)
+			const FASZoneEventState* Overlap = ZoneEvents.FindByPredicate([&Event, ServerTime, Gap](const FASZoneEventState& Other)
 			{
-				return Other.EndServerTime > ServerTime && ASZoneEffectComponentPrivate::DoZoneEventsOverlap(Event, Other);
+				// 아직 예약하지 않은 슬롯(종료 시각 0)은 끝난 이벤트가 아니므로 간격 대상에서 뺀다.
+				return Other.EndServerTime > 0.0 && Other.EndServerTime > ServerTime - Gap
+					&& ASZoneEffectComponentPrivate::DoZoneEventsOverlap(Event, Other, Gap);
 			});
 			if (!Overlap)
 			{
 				break;
 			}
-			Event.WarningStartServerTime = Overlap->EndServerTime;
+			Event.WarningStartServerTime = Overlap->EndServerTime + Gap;
 			Event.StartServerTime = Event.WarningStartServerTime + Settings->WarningSeconds;
 			Event.EndServerTime = Event.StartServerTime + Settings->DurationSeconds;
 		}
@@ -681,6 +684,10 @@ void UASZoneEffectComponent::SetDebugRadiation(float Value)
 
 void UASZoneEffectComponent::ResetZoneEvents()
 {
+	if (UASZoneStrikeSubsystem* Strikes = UWorld::GetSubsystem<UASZoneStrikeSubsystem>(GetWorld()))
+	{
+		Strikes->Reset();
+	}
 	ZoneEventMatchId = INDEX_NONE;
 	ZoneEvents.Reset();
 	if (UASMapStateComponent* State = MapState.Get())
@@ -765,6 +772,7 @@ void UASZoneEffectComponent::RemoveEntry(UAbilitySystemComponent* ASC)
 
 void UASZoneEffectComponent::RemoveAllEffects()
 {
+	ResetZoneEvents();
 	// 제거 알림이 발생할 때는 이미 추적 목록이 비어 있어야 한다.
 	auto OldEntries = MoveTemp(Entries);
 	auto OldRadiationStates = MoveTemp(RadiationStates);
@@ -794,7 +802,6 @@ void UASZoneEffectComponent::HandleMatchReset()
 		return;
 	}
 	TGuardValue<bool> UpdatingGuard(bUpdating, true);
-	ResetZoneEvents();
 	RemoveAllEffects();
 }
 

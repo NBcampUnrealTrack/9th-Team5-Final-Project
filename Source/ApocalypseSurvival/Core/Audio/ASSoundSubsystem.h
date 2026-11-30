@@ -32,8 +32,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio")
 	void PlayUISound(USoundBase* Sound, float Volume = 1.0f, USoundConcurrency* Concurrency = nullptr);
 
+	/** Returns the started component so callers can track active voices; null when nothing plays. */
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	void PlayWorldSound(USoundBase* Sound, FVector Location, float Volume = 1.0f,
+	UAudioComponent* PlayWorldSound(USoundBase* Sound, FVector Location, float Volume = 1.0f,
 		float Pitch = 1.0f, USoundAttenuation* Attenuation = nullptr, USoundConcurrency* Concurrency = nullptr,
 		FRotator Rotation = FRotator::ZeroRotator, float StartTime = 0.0f,
 		const AActor* OwningActor = nullptr, const UInitialActiveSoundParams* InitialParams = nullptr);

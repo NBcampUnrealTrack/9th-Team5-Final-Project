@@ -1,7 +1,11 @@
 ﻿#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 
 #include "Core/Team/ASTeamTypes.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "GameplayEffect.h"
+#include "GenericTeamAgentInterface.h"
+#include "MapSystem/Zone/Effects/ASZoneStrikeMarker.h"
 #include "MapSystem/Zone/Effects/ASZoneStaminaRegenCalculation.h"
 #include "NativeGameplayTags.h"
 #include "Templates/Tuple.h"
@@ -104,6 +108,23 @@ EASZoneEffectTarget UASZoneEffectDefinition::GetTargetForTeam(uint8 TeamId)
 		return EASZoneEffectTarget::Monsters;
 	}
 	return EASZoneEffectTarget::All;
+}
+
+EASZoneEffectTarget UASZoneEffectDefinition::GetTargetForPawn(const APawn* Pawn)
+{
+	const IGenericTeamAgentInterface* TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn);
+	if (!TeamAgent && Pawn)
+	{
+		TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn->GetController());
+	}
+	return GetTargetForTeam(TeamAgent ? TeamAgent->GetGenericTeamId().GetId() : FGenericTeamId::NoTeam.GetId());
+}
+
+float FASZoneStrikeSettings::GetDamageForLevel(int32 DangerLevel) const
+{
+	const float Values[] = { Level1, Level2, Level3, Level4, Level5 };
+	return DangerLevel >= ASMap::MinDangerLevel && DangerLevel <= ASMap::MaxDangerLevel
+		? Values[DangerLevel - ASMap::MinDangerLevel] : 0.0f;
 }
 
 const FASZoneEventSettings* UASZoneEffectDefinition::FindEvent(FName EventId) const
@@ -417,6 +438,10 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 	{
 		OutErrors.Add(AssetName + TEXT(": UpdateInterval must be finite and greater than 0."));
 	}
+	if (!FMath::IsFinite(ZoneEventGapSeconds) || ZoneEventGapSeconds < 0.0f)
+	{
+		OutErrors.Add(AssetName + TEXT(": ZoneEventGapSeconds must be finite and non-negative."));
+	}
 	const auto IsValidFogValue = [](float Value)
 	{
 		return FMath::IsFinite(Value) && Value >= 0.0f && Value <= 1.0f;
@@ -442,6 +467,33 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 				OutErrors.Add(FString::Printf(TEXT("%s.%s must be finite and greater than 0."), *EventPath, Field));
 			}
 		};
+		const FASZoneStrikeSettings& Strike = Event.Strike;
+		if (Strike.bEnabled)
+		{
+			ValidateEventTime(TEXT("Strike.MarkIntervalSeconds"), Strike.MarkIntervalSeconds);
+			ValidateEventTime(TEXT("Strike.StrikeDelaySeconds"), Strike.StrikeDelaySeconds);
+			ValidateEventTime(TEXT("Strike.StrikeRadius"), Strike.StrikeRadius);
+			for (int32 Level = ASMap::MinDangerLevel; Level <= ASMap::MaxDangerLevel; ++Level)
+			{
+				const float Damage = Strike.GetDamageForLevel(Level);
+				if (!FMath::IsFinite(Damage) || Damage < 0.0f)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s.Strike.Level%d must be finite and non-negative."), *EventPath, Level));
+				}
+			}
+			if (!Strike.DamageEffect)
+			{
+				OutErrors.Add(EventPath + TEXT(".Strike.DamageEffect must be set."));
+			}
+			if (!Strike.MarkerClass)
+			{
+				OutErrors.Add(EventPath + TEXT(".Strike.MarkerClass must be set."));
+			}
+			if (bIncludePresentation)
+			{
+				ValidateEventTime(TEXT("Strike.StrikeVFXScale"), Strike.StrikeVFXScale);
+			}
+		}
 		ValidateEventTime(TEXT("MinIntervalSeconds"), Event.MinIntervalSeconds);
 		ValidateEventTime(TEXT("MaxIntervalSeconds"), Event.MaxIntervalSeconds);
 		ValidateEventTime(TEXT("DurationSeconds"), Event.DurationSeconds);

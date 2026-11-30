@@ -22,6 +22,7 @@ public class ApocalypseSurvival : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"DeveloperSettings",
+			"ApplicationCore",
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils",
 			"InputCore",

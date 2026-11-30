@@ -245,6 +245,11 @@ private:
 	TArray<FASDamageNumberEntry> PendingDamageNumbers;
 
 	void ResetGameplayInputForMenu();
+	bool CanUseAmmoShortcut() const;
+	void ResetAmmoShortcut();
+	void UpdateAmmoShortcut();
+	double AmmoKeyPressedAt = -1;
+	bool bAmmoHoldProcessed = false;
 	void UpdateHumanoidDistance(bool bRecord);
 	void UpdateOverheadActivity();
 	TWeakObjectPtr<APawn> LastOverheadActivityPawn;
