@@ -13,6 +13,8 @@ class UASInventoryBarWidget;
 class UInputComponent;
 class UASInventoryPanelWidget;
 class UASInventoryViewModel;
+class UASAmmoWheelWidget;
+class UASItemDefinition;
 enum class EASPlayerMenuTab : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASInventoryActionFailedSignature, FText, Message);
@@ -62,6 +64,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Item|ViewModel")
 	UASInventoryViewModel* GetInventoryViewModel();
+	bool HasSelectableRangedWeapon() const;
+	bool RequestSelectAmmo(UASItemDefinition* Definition);
+	void RequestCycleAmmo();
+	bool OpenAmmoWheel();
+	void ConfirmAmmoWheel();
+	void CloseAmmoWheel();
+	bool IsAmmoWheelOpen() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Item")
 	void RequestLoot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity);
@@ -115,6 +124,11 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void ServerActivateSlot(int32 SlotIndex, FGuid ExpectedItem);
+
+	UFUNCTION(Server, Reliable)
+	void ServerSelectAmmo(int32 Index);
+	UFUNCTION(Server, Reliable)
+	void ServerCycleAmmo();
 
 	UFUNCTION(Server, Reliable)
 	void ServerSwapSlots(int32 FromSlot, int32 ToSlot, FGuid ExpectedFrom, FGuid ExpectedTo);
@@ -178,6 +192,8 @@ private:
 	TSoftClassPtr<UASInventoryPanelWidget> DefaultInventoryPanelClass;
 	UPROPERTY(Transient)
 	TObjectPtr<UASInventoryPanelWidget> InventoryPanel;
+	UPROPERTY(Transient)
+	TObjectPtr<UASAmmoWheelWidget> AmmoWheel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputComponent> InventoryInput;

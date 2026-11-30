@@ -3,6 +3,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/Image.h"
 #include "Components/UniformGridPanel.h"
 #include "Components/UniformGridSlot.h"
 #include "Components/TextBlock.h"
@@ -64,9 +65,9 @@ void UASInventoryBarWidget::BuildSlotWidgets()
 			if (!Entry) continue;
 			SlotsPanel->AddChildToUniformGrid(Entry, Index < 0 ? 0 : Index / FMath::Max(1, QuickSlotsPerRow), Index < 0 ? 0 : Index % FMath::Max(1, QuickSlotsPerRow) + 1);
 		}
-		if (AmmoPanel)
+		if (AmmoArea)
 		{
-			auto* AmmoSlot = SlotsPanel->AddChildToUniformGrid(AmmoPanel, 1, 0);
+			UUniformGridSlot* AmmoSlot = SlotsPanel->AddChildToUniformGrid(AmmoArea, 1, 0);
 			AmmoSlot->SetHorizontalAlignment(HAlign_Center);
 			AmmoSlot->SetVerticalAlignment(VAlign_Top);
 		}
@@ -134,10 +135,27 @@ void UASInventoryBarWidget::RefreshSlots()
 	for (UASInventorySlotWidget* Entry : Slots) if (IsValid(Entry)) Entry->RefreshSlot();
 	if (!AmmoPanel) return;
 	const FASInventoryPresentation Value = ViewModel ? ViewModel->Presentation : FASInventoryPresentation();
-	AmmoPanel->SetVisibility(Value.bShowWeaponAmmo ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	if (AmmoArea) AmmoArea->SetVisibility(Value.bShowWeaponAmmo ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	AmmoPanel->SetVisibility(Value.bShowWeaponAmmo ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	const FLinearColor Color = Value.bInsufficientWeaponAmmo ? AmmoEmptyColor : Value.bLowWeaponAmmo ? AmmoLowColor : AmmoNormalColor;
 	if (AmmoCountText) { AmmoCountText->SetText(Value.WeaponAmmoText); AmmoCountText->SetColorAndOpacity(Color); }
-	if (AmmoStatusText) { AmmoStatusText->SetText(Value.WeaponAmmoStatus); AmmoStatusText->SetColorAndOpacity(Color); }
+	if (AmmoStatusText)
+	{
+		AmmoStatusText->SetText(Value.WeaponAmmoStatus);
+		AmmoStatusText->SetColorAndOpacity(Color);
+		AmmoStatusText->SetVisibility(Value.WeaponAmmoStatus.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (AmmoNameText) AmmoNameText->SetText(Value.WeaponAmmoName);
+	if (AmmoIcon)
+	{
+		AmmoIcon->SetBrushFromTexture(Value.WeaponAmmoIcon);
+		AmmoIcon->SetVisibility(Value.WeaponAmmoIcon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (AmmoChangeHintText) AmmoChangeHintText->SetText(Value.ChangeAmmoHint);
+	if (AmmoHintPanel)
+	{
+		AmmoHintPanel->SetVisibility(Value.ChangeAmmoHint.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 	for (UBorder* Bullet : {AmmoBulletOne.Get(), AmmoBulletTwo.Get(), AmmoBulletThree.Get()})
 		if (Bullet) Bullet->SetBrushColor(Color);
 }

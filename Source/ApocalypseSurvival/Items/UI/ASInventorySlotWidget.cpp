@@ -97,10 +97,24 @@ FReply UASInventorySlotWidget::NativeOnMouseButtonUp(const FGeometry& Geometry, 
 {
 	if (Event.GetEffectingButton() == EKeys::RightMouseButton) return FReply::Handled();
 	if (Event.GetEffectingButton() != EKeys::LeftMouseButton) return Super::NativeOnMouseButtonUp(Geometry, Event);
-	if (bPressed && Bar && PressedItem.IsValid() && Geometry.IsUnderLocation(Event.GetScreenSpacePosition()))
+	if (bPressed && Bar && PressedItem.IsValid() && Geometry.IsUnderLocation(Event.GetScreenSpacePosition())
+		&& (!ViewModel || ViewModel->Presentation.ItemType != EASItemType::Ammo))
 		Bar->ActivateSlot(SlotIndex, PressedItem);
 	bPressed = false;
 	return FReply::Handled().ReleaseMouseCapture();
+}
+
+FReply UASInventorySlotWidget::NativeOnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && ViewModel && ViewModel->Presentation.bHasItem
+		&& ViewModel->Presentation.ItemType == EASItemType::Ammo)
+	{
+		bPressed = false;
+		if (UASInventoryViewModel* InventoryModel = ViewModel->GetInventoryViewModel())
+			InventoryModel->SelectAmmoFromSlot(SlotIndex, ViewModel->Presentation.ItemId);
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	return Super::NativeOnMouseButtonDoubleClick(Geometry, Event);
 }
 
 void UASInventorySlotWidget::NativeOnDragDetected(const FGeometry& Geometry, const FPointerEvent& Event, UDragDropOperation*& Operation)
