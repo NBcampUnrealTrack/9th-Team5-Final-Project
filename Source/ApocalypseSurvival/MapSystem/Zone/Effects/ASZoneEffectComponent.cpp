@@ -524,7 +524,9 @@ void UASZoneEffectComponent::UpdateZoneEvents(UASMapStateComponent& State, doubl
 		{
 			const FASZoneEventState* Overlap = ZoneEvents.FindByPredicate([&Event, ServerTime, Gap](const FASZoneEventState& Other)
 			{
-				return Other.EndServerTime > ServerTime - Gap && ASZoneEffectComponentPrivate::DoZoneEventsOverlap(Event, Other, Gap);
+				// 아직 예약하지 않은 슬롯(종료 시각 0)은 끝난 이벤트가 아니므로 간격 대상에서 뺀다.
+				return Other.EndServerTime > 0.0 && Other.EndServerTime > ServerTime - Gap
+					&& ASZoneEffectComponentPrivate::DoZoneEventsOverlap(Event, Other, Gap);
 			});
 			if (!Overlap)
 			{
