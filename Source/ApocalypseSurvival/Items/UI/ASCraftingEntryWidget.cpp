@@ -29,7 +29,6 @@ void UASCraftingEntryWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	if (SelectionFrame) { DefaultColor = SelectionFrame->GetBrushColor(); bCapturedColor = true; }
 	if (SelectButton) SelectButton->OnClicked.AddUniqueDynamic(this, &ThisClass::Select);
 	SetViewModel(ViewModel);
 }

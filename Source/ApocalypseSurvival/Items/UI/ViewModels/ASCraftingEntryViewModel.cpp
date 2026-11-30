@@ -47,7 +47,11 @@ void UASCraftingEntryViewModel::RefreshIcon()
 
 void UASCraftingEntryViewModel::Select()
 {
-	if (Owner.IsValid() && !RecipeId.IsNone() && Presentation.bEnabled) Owner->SelectRecipe(RecipeId);
+	if (UASCraftingViewModel* Crafting = Owner.Get(); Crafting && Presentation.bEnabled)
+	{
+		if (RecipeId.IsNone()) Crafting->SelectMaterialRecipe(Definition.Get());
+		else Crafting->SelectRecipe(RecipeId);
+	}
 }
 
 void UASCraftingEntryViewModel::Release()

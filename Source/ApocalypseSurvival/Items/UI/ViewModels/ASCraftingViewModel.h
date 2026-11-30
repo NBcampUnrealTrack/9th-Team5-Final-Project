@@ -13,6 +13,7 @@ class AASPlayerController;
 class AASGameState;
 class UASCraftingEntryViewModel;
 class UASCraftingRecipeDefinition;
+class UASItemDefinition;
 class UTexture2D;
 
 UCLASS(BlueprintType)
@@ -26,6 +27,7 @@ public:
 	const TArray<FString>& GetRecipeCategories() const { return RecipeCategories; }
 	FText GetEmptyRecipeListText() const;
 	bool SetRecipeFilter(const FText& Search, const FString& Category);
+	void SelectMaterialRecipe(const UASItemDefinition* Material);
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void SelectRecipe(FName Id);
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void Refresh();
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void Craft();
@@ -33,6 +35,8 @@ public:
 	void HandleEntryIconChanged(UASCraftingEntryViewModel* Entry);
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") TArray<TObjectPtr<UASCraftingEntryViewModel>> RecipeEntries;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") TArray<TObjectPtr<UASCraftingEntryViewModel>> MaterialEntries;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") FText RecipeSearchText;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") FString RecipeCategoryFilter;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") FText SelectedName;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") FText SelectedCategory;
 	/** Type-specific item stats. Keep the field name for existing CraftingVM Blueprint bindings. */
@@ -47,6 +51,8 @@ public:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") bool bAwaitingResult = false;
 private:
 	void BuildRecipeEntries();
+	bool IsRecipeVisible(FName Id) const;
+	FName FindMaterialRecipe(const UASItemDefinition* Material) const;
 	TArray<TObjectPtr<UASCraftingEntryViewModel>> FilterRecipeEntries(const FString& Search, const FString& Category);
 	void BuildMaterialEntries(const UASCraftingRecipeDefinition* Recipe);
 	void BindPlayerStateSources();

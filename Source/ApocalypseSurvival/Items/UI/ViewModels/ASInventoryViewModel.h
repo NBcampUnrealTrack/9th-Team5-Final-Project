@@ -12,6 +12,7 @@ class AASLootChest;
 class UASQuestComponent;
 class UASItemInstance;
 class UASRelicComponent;
+class UTexture2D;
 
 USTRUCT(BlueprintType)
 struct FASInventoryPresentation
@@ -29,6 +30,9 @@ struct FASInventoryPresentation
 	UPROPERTY(BlueprintReadOnly) int32 WeaponAmmoCount = 0;
 	UPROPERTY(BlueprintReadOnly) FText WeaponAmmoText;
 	UPROPERTY(BlueprintReadOnly) FText WeaponAmmoStatus;
+	UPROPERTY(BlueprintReadOnly) FText WeaponAmmoName;
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<UTexture2D> WeaponAmmoIcon = nullptr;
+	UPROPERTY(BlueprintReadOnly) FText ChangeAmmoHint;
 	bool operator==(const FASInventoryPresentation& Other) const;
 };
 
@@ -48,6 +52,7 @@ public:
 	AASLootChest* GetLootChest() const;
 	bool IsLootItemVisible(const UASItemInstance* Item) const;
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void ActivateSlot(int32 Slot, FGuid Expected);
+	void SelectAmmoFromSlot(int32 Slot, FGuid Expected);
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void DropSlot(int32 Slot, FGuid Expected, bool bSingle = false);
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void MoveSlot(int32 From, int32 To, FGuid ExpectedFrom, FGuid ExpectedTo);
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void LootItem(FGuid Expected);

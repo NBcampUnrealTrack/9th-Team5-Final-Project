@@ -72,10 +72,12 @@
 namespace
 {
 	constexpr int32 MaxDamageNumbersPerBatch = 24;
+	constexpr double AmmoWheelHoldSeconds = .32;
 }
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ResetAmmoShortcut();
 	ResetDamageNumberBatch();
 	if (UASLocalSettingsSubsystem* Settings = DamageNumberSettings.Get())
 	{
@@ -105,6 +107,7 @@ void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
 {
+	ResetAmmoShortcut();
 	ResetDamageNumberBatch();
 	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
@@ -209,6 +212,7 @@ void AASPlayerController::PostInitializeComponents()
 
 void AASPlayerController::HandlePossessedPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
 {
+	ResetAmmoShortcut();
 	OnMoveCompleted();
 	PathFollowingComponent->AbortClickMove();
 	ItemInteractionComponent->CloseInventory();
@@ -313,7 +317,28 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		UpdateHumanoidDistance(true);
 	}
 #endif
-	if (bBossIntroInputBlocked) return true;
+	if (bBossIntroInputBlocked)
+	{
+		ResetAmmoShortcut();
+		return true;
+	}
+	if (IsLocalController() && Params.Key == EKeys::T && (AmmoKeyPressedAt >= 0 || CanUseAmmoShortcut()))
+	{
+		if (Params.Event == IE_Pressed && AmmoKeyPressedAt < 0) AmmoKeyPressedAt = FPlatformTime::Seconds();
+		if (Params.Event == IE_Released && AmmoKeyPressedAt >= 0)
+		{
+			const bool bCycle = !bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt < AmmoWheelHoldSeconds && CanUseAmmoShortcut();
+			if (bAmmoHoldProcessed && CanUseAmmoShortcut()) ItemInteractionComponent->ConfirmAmmoWheel();
+			ResetAmmoShortcut();
+			if (bCycle) ItemInteractionComponent->RequestCycleAmmo();
+		}
+		return true;
+	}
+	if (ItemInteractionComponent && ItemInteractionComponent->IsAmmoWheelOpen())
+	{
+		if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed) ItemInteractionComponent->CloseAmmoWheel();
+		return true;
+	}
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && IsLocalController() && IsMenuShortcutKey(EASMenuShortcut::ToggleEncyclopedia, Params.Key))
 	{
 		if (Params.Event == IE_Pressed && !IsResultPhase())
@@ -358,6 +383,43 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		return true;
 	}
 	return Super::InputKey(Params);
+}
+
+bool AASPlayerController::CanUseAmmoShortcut() const
+{
+	if (!ItemInteractionComponent || !CraftingComponent || bBossIntroInputBlocked || IsResultPhase()
+		|| IsInGameMenuOpen() || IsPawnCombatControlBlocked() || ItemInteractionComponent->IsInventoryOpen()
+		|| ItemInteractionComponent->IsLootOpen() || CraftingComponent->IsCraftingOpen()
+		|| !ItemInteractionComponent->HasSelectableRangedWeapon()) return false;
+	const ULocalPlayer* Local = GetLocalPlayer();
+	const auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	return Local && (!UI || !UI->HasOpenScreens());
+}
+
+void AASPlayerController::ResetAmmoShortcut()
+{
+	AmmoKeyPressedAt = -1;
+	bAmmoHoldProcessed = false;
+	if (ItemInteractionComponent) ItemInteractionComponent->CloseAmmoWheel();
+}
+
+void AASPlayerController::UpdateAmmoShortcut()
+{
+	if (AmmoKeyPressedAt < 0) return;
+	if (!CanUseAmmoShortcut() || (FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsActive()))
+	{
+		ResetAmmoShortcut();
+		return;
+	}
+	if (!bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt >= AmmoWheelHoldSeconds)
+	{
+		bAmmoHoldProcessed = true;
+		if (ItemInteractionComponent->OpenAmmoWheel())
+		{
+			bHasBufferedPrimaryAttack = false;
+			ResetGameplayInputForMenu();
+		}
+	}
 }
 
 TArray<FKey> AASPlayerController::GetMappedActionKeys(const UInputAction* Action) const
@@ -1062,6 +1124,7 @@ void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName Re
 
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
+	UpdateAmmoShortcut();
 	UpdateOverheadActivity();
 	if (const ULocalPlayer* Local = GetLocalPlayer(); Local && IsValid(GetPawn()) && !IsInState(NAME_Spectating))
 	{
@@ -1070,6 +1133,7 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	}
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
+	if (ItemInteractionComponent && ItemInteractionComponent->IsAmmoWheelOpen()) return;
 
 	// 공격 간격 중에 저장해 둔 공격을 가능해지는 순간 실행한다.
 	if (bHasBufferedPrimaryAttack && IsPrimaryAttackReady())
