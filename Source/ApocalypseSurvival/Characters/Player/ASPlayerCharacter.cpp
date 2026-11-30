@@ -315,6 +315,7 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
 	// 입력 제한 태그는 PlayerState 의 ASC 에 붙어 있어서, 캐릭터가 사라질 때 직접 떼야 다음 캐릭터에 남지 않는다.
 	ClearBossHitLock();
+	ClearMobHitAttackLock();
 	// 사망·리스폰으로 캐릭터가 사라지면 화면에 남은 효과도 같이 치운다.
 	if (HitVignetteWidget)
 	{
@@ -758,27 +759,37 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	if (HasAuthority())
 	{
 		const bool bPeriodic = Data.GEModData && Data.GEModData->EffectSpec.GetPeriod() > 0.0f;
-    	if (IsLocallyControlled())
-    	{
-    		PlayLocalHitSound(bPeriodic);
-    	}
-    	else
-    	{
-    		ClientPlayHitSound(bPeriodic);
-    	}
-    	// 보스한테 맞으면 맞은 본인 화면만 흔들고, 짧게 입력을 막는다.
-    	if (IsHitFromBoss(Data))
-    	{
-    		if (BossHitCameraShake)
-    		{
-    			if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
-    			{
-    				PlayerController->ClientStartCameraShake(BossHitCameraShake);
-    			}
-    		}
-    		ApplyBossHitLock();
-    	}
-    }
+		if (IsLocallyControlled())
+		{
+			PlayLocalHitSound(bPeriodic);
+		}
+		else
+		{
+			ClientPlayHitSound(bPeriodic);
+		}
+
+		// 도트 피해는 소리만 내고, 화면 흔들림·입력 제한은 걸지 않는다.
+		if (!bPeriodic)
+		{
+			if (IsHitFromBoss(Data))
+			{
+				// 보스: 맞은 본인 화면만 흔들고, 짧게 입력을 전부 막는다.
+				if (BossHitCameraShake)
+				{
+					if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
+					{
+						PlayerController->ClientStartCameraShake(BossHitCameraShake);
+					}
+				}
+				ApplyBossHitLock();
+			}
+			else
+			{
+				// 잡몹: 공격·스킬만 잠깐 막는다. 이동·회피는 그대로.
+				ApplyMobHitAttackLock();
+			}
+		}
+	}
 }
 
 bool AASPlayerCharacter::IsHitFromBoss(const FOnAttributeChangeData& Data) const
@@ -820,6 +831,34 @@ void AASPlayerCharacter::ClearBossHitLock()
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
 	{
 		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_HitLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
+	}
+}
+
+void AASPlayerCharacter::ApplyMobHitAttackLock()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	// 이미 걸려 있으면 시간을 늘리지 않는다. 계속 맞아도 계속 묶이지 않게.
+	if (!HasAuthority() || !ASC || MobHitAttackLockDuration <= 0.0f || bMobHitAttackLocked || IsDead() || IsDowned())
+	{
+		return;
+	}
+	ASC->AddLooseGameplayTag(ASGameplayTags::State_AttackLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
+	bMobHitAttackLocked = true;
+	GetWorldTimerManager().SetTimer(MobHitAttackLockTimerHandle, this, &AASPlayerCharacter::ClearMobHitAttackLock,
+		MobHitAttackLockDuration, false);
+}
+
+void AASPlayerCharacter::ClearMobHitAttackLock()
+{
+	GetWorldTimerManager().ClearTimer(MobHitAttackLockTimerHandle);
+	if (!bMobHitAttackLocked)
+	{
+		return;
+	}
+	bMobHitAttackLocked = false;
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_AttackLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
 	}
 }
 

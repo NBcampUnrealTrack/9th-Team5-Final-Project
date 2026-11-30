@@ -413,6 +413,10 @@ protected:
 	/** 보스한테 맞았을 때 입력을 막는 시간 (임시값). 0이면 막지 않음 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
 	float BossHitLockDuration = 0.3f;
+	
+	/** 잡몹한테 맞았을 때 공격·스킬을 막는 시간 (임시값). 이동·회피는 막지 않는다. 0이면 막지 않음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float MobHitAttackLockDuration = 0.1f;
 
 	/** 붉은 효과가 완전히 사라질 때까지 걸리는 시간 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.05", Units = "s"))
@@ -481,6 +485,15 @@ private:
 
 	FTimerHandle BossHitLockTimerHandle;
 	bool bBossHitLocked = false;
+	
+	/** 서버 전용. 잡몹 피격 공격 제한을 건다. 이미 걸려 있으면 시간을 늘리지 않는다. */
+	void ApplyMobHitAttackLock();
+
+	/** 서버 전용. 잡몹 피격 공격 제한을 푼다. */
+	void ClearMobHitAttackLock();
+
+	FTimerHandle MobHitAttackLockTimerHandle;
+	bool bMobHitAttackLocked = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> HitVignetteWidget;
