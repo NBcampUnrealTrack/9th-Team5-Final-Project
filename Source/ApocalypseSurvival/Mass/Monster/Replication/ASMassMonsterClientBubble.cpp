@@ -1,6 +1,10 @@
 #include "Mass/Monster/Replication/ASMassMonsterClientBubble.h"
 
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
 #include "MassEntityQuery.h"
 #include "MassEntityView.h"
@@ -49,14 +53,15 @@ void FASMassMonsterClientBubbleHandler::PostReplicatedAdd(
 	{
 		TransformHandler.SetSpawnedEntityData(EntityIndex, Agent.GetReplicatedPositionYawData());
 		InitializeInterpolation(EntityView, Agent);
-		ApplyVisualData(EntityView, Agent.GetVisualData());
+		ApplyVisualData(EntityView, Agent, false);
 	};
 
 	auto SetModifiedEntityData = [this](const FMassEntityView& EntityView,
 		const FASMassMonsterReplicatedAgent& Agent)
 	{
 		QueueInterpolationSnapshot(EntityView, Agent);
-		ApplyVisualData(EntityView, Agent.GetVisualData());
+		// 같은 NetID가 재진입하면 이미 끝난 전투 효과음은 재생하지 않는다.
+		ApplyVisualData(EntityView, Agent, false);
 	};
 
 	PostReplicatedAddHelper(AddedIndices, AddRequirementsForSpawnQuery,
@@ -71,7 +76,7 @@ void FASMassMonsterClientBubbleHandler::PostReplicatedChange(
 		const FASMassMonsterReplicatedAgent& Agent)
 	{
 		QueueInterpolationSnapshot(EntityView, Agent);
-		ApplyVisualData(EntityView, Agent.GetVisualData());
+		ApplyVisualData(EntityView, Agent, true);
 	};
 
 	PostReplicatedChangeHelper(ChangedIndices, SetModifiedEntityData);
@@ -139,23 +144,31 @@ void FASMassMonsterClientBubbleHandler::QueueInterpolationSnapshot(const FMassEn
 }
 
 void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& EntityView,
-	const FASReplicatedMonsterVisualData& VisualData) const
+	const FASMassMonsterReplicatedAgent& Agent, const bool bPlayTransientAudio) const
 {
+	const FASReplicatedMonsterVisualData& VisualData = Agent.GetVisualData();
 	if (FASMassMonsterFogVisibilityFragment* FogState =
 		EntityView.GetFragmentDataPtr<FASMassMonsterFogVisibilityFragment>())
 	{
 		FogState->bCombatRevealed = VisualData.bCombatRevealed;
 	}
 
-	const float NewHealthRatio = DequantizeHealthRatio(VisualData.HealthRatio);
+	bool bPlayDamageSound = false;
 	if (FASMassMonsterHealthFragment* Health = EntityView.GetFragmentDataPtr<FASMassMonsterHealthFragment>())
 	{
-		Health->CurrentHealth = NewHealthRatio;
+		bPlayDamageSound = bPlayTransientAudio && !Health->bDeathTimerStarted
+			&& (VisualData.bAudioDead || Health->AudioHitSequence != VisualData.AudioHitSequence);
+		Health->CurrentHealth = DequantizeHealthRatio(VisualData.HealthRatio);
+		Health->AudioHitSequence = VisualData.AudioHitSequence;
+		Health->bDeathTimerStarted = VisualData.bAudioDead;
 	}
 
+	bool bPlayAttackSound = false;
 	if (FASMassMonsterCombatFragment* Combat =
 		EntityView.GetFragmentDataPtr<FASMassMonsterCombatFragment>())
 	{
+		bPlayAttackSound = bPlayTransientAudio && Combat->AudioAttackSequence != VisualData.AudioAttackSequence;
+		Combat->AudioAttackSequence = VisualData.AudioAttackSequence;
 		Combat->AttackState = VisualData.AttackState;
 		Combat->AttackSequence = VisualData.AttackSequence;
 		Combat->AttackStartTimeSeconds = VisualData.AttackStartServerTimeSeconds;
@@ -166,6 +179,48 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 	{
 		HitReaction->Reaction = VisualData.ImpactReaction;
 		HitReaction->ReactionSequence = VisualData.ImpactReactionSequence;
+	}
+
+	bool bPlaySuicideWarning = false;
+	const double WarningEnd = VisualData.SuicideWarningEndServerTimeSeconds;
+	if (WarningEnd > 0.0)
+	{
+		if (FASMassMonsterDeathExplosionRuntimeFragment* Explosion =
+			EntityView.GetFragmentDataPtr<FASMassMonsterDeathExplosionRuntimeFragment>())
+		{
+			bPlaySuicideWarning = Explosion->ExplosionTimeSeconds != WarningEnd;
+			Explosion->ExplosionTimeSeconds = WarningEnd;
+		}
+	}
+
+	if (!bPlayDamageSound && !bPlayAttackSound && !bPlaySuicideWarning)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	const FASMassMonsterConfigFragment* Config = EntityView.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>();
+	if (!World || World->GetNetMode() != NM_Client || !Config || !Config->AudioProfile)
+	{
+		return;
+	}
+	const UASMassMonsterAudioProfile* Profile = Config->AudioProfile.Get();
+	const FVector Location = Agent.GetReplicatedPositionYawData().GetPosition();
+	if (bPlayAttackSound)
+	{
+		Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::Attack, Location);
+	}
+	if (bPlayDamageSound)
+	{
+		const EASMassMonsterAudioEvent Event = VisualData.bAudioDead
+			? EASMassMonsterAudioEvent::Death : EASMassMonsterAudioEvent::Hit;
+		Profile->PlayEventAtLocation(World, Event, Location);
+	}
+	if (bPlaySuicideWarning)
+	{
+		const AGameStateBase* GameState = World->GetGameState();
+		const double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
+		Profile->PlaySuicideWarningAtLocation(World, Location, static_cast<float>(WarningEnd - ServerTime));
+		Profile->PlaySuicideExplosionAtLocation(World, Location, static_cast<float>(WarningEnd - ServerTime));
 	}
 }
 #endif

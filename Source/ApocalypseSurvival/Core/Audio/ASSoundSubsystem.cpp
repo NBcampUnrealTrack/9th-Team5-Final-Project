@@ -79,11 +79,11 @@ void UASSoundSubsystem::PlayUISound(USoundBase* Sound, const float Volume, USoun
 	}
 }
 
-void UASSoundSubsystem::PlayWorldSound(USoundBase* Sound, const FVector Location, const float Volume,
+UAudioComponent* UASSoundSubsystem::PlayWorldSound(USoundBase* Sound, const FVector Location, const float Volume,
 	const float Pitch, USoundAttenuation* Attenuation, USoundConcurrency* Concurrency,
 	const FRotator Rotation, const float StartTime, const AActor* OwningActor, const UInitialActiveSoundParams* InitialParams)
 {
-	if (!Sound || !CanPlayAudio()) return;
+	if (!Sound || !CanPlayAudio()) return nullptr;
 	FAudioDevice::FCreateComponentParams Params(GetWorld(), const_cast<AActor*>(OwningActor));
 	Params.SetLocation(Location);
 	Params.AttenuationSettings = Attenuation;
@@ -94,13 +94,22 @@ void UASSoundSubsystem::PlayWorldSound(USoundBase* Sound, const FVector Location
 	UAudioComponent* Component = FAudioDevice::CreateComponent(Sound, Params);
 	if (Component)
 	{
+		// CreateComponent keeps auto-destroy off when bPlay is false, so finished one-shots would linger.
+		Component->bAutoDestroy = true;
 		Component->SoundClassOverride = EffectsSoundClass;
 		Component->SetWorldRotation(Rotation);
 		Component->SetVolumeMultiplier(FMath::Max(0.0f, Volume));
 		Component->SetPitchMultiplier(Pitch);
 		if (InitialParams) Component->InstanceParameters = InitialParams->AudioParams;
 		Component->Play(StartTime);
+		// Concurrency can reject the voice immediately; report that as nothing playing.
+		if (!Component->IsPlaying())
+		{
+			Component->DestroyComponent();
+			return nullptr;
+		}
 	}
+	return Component;
 }
 
 void UASSoundSubsystem::PlayManagedSoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound,

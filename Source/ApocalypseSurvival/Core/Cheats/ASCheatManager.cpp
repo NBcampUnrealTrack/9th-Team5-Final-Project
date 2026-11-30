@@ -29,6 +29,8 @@ namespace ASCheatManagerPrivate
 	{
 		FARFilter Filter;
 		Filter.PackagePaths.Add(TEXT("/Game/ApocalypseSurvival/Items/Definitions"));
+		// 유물 아이템(DA_Item_Relic_*)은 별도 폴더에 있다.
+		Filter.PackagePaths.Add(TEXT("/Game/ApocalypseSurvival/Items/Relics/Relic_Item"));
 		Filter.ClassPaths.Add(UASItemDefinition::StaticClass()->GetClassPathName());
 		Filter.bRecursiveClasses = true;
 
@@ -40,7 +42,8 @@ namespace ASCheatManagerPrivate
 	FName GetItemCommandName(const FAssetData& Asset)
 	{
 		FString Name = Asset.AssetName.ToString();
-		Name.RemoveFromStart(TEXT("PDA_Item_"));
+		// 일반 아이템은 PDA_Item_, 유물 아이템은 DA_Item_ 접두사(예: DA_Item_Relic_ThirdHitBonus -> Relic_ThirdHitBonus).
+		if (!Name.RemoveFromStart(TEXT("PDA_Item_"))) Name.RemoveFromStart(TEXT("DA_Item_"));
 		return FName(*Name);
 	}
 
