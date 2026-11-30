@@ -62,6 +62,8 @@ TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpec
 	Context.AddSourceObject(SourceObject);
 	FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(DamageClass, 1.0f, Context);
 	if (!Spec.IsValid()) return Result;
+	// 평타 피해 표시: ASCombatTargetSubsystem이 보고 평타 적중 이벤트(Event.Hit.Dealt)를 보낸다 (피흡 등)
+	Spec.Data->AddDynamicAssetTag(ASGameplayTags::Attack_Basic);
 	// [2번 유물] 평타 1회 = 이 함수 1회(같은 프레임 반복 호출은 1회로 묶음). 3타째 배율을 스펙에 굽는다.
 	float BasicAttackMultiplier = 1.0f;
 	if (UASRelicComponent* Relics = UASRelicComponent::FindRelicComponent(SourceASC->GetOwnerActor()))

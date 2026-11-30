@@ -11,6 +11,9 @@ namespace ASGameplayTags
 	//데미지 SetByCaller 키
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage);
 
+	//회복 SetByCaller 키 (UASHealGameplayEffect, 양수로 넣음)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Heal);
+
 	//마나 소모 SetByCaller 키 (GE_SkillCost, 음수로 넣음)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_ManaCost);
 
@@ -52,16 +55,16 @@ namespace ASGameplayTags
 	//강태오 레드라인 버프 중 (나중에 적중 시 충격파 등 조건에 사용)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_Redline);
 
-	//강태오 오버클록 버프 중 (GE_Taeo_Overclock이 붙임, 적중 시 스태미나 회복 조건)
+	//강태오 오버클록 버프 중 (GE_Taeo_Overclock이 붙임)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_Overclock);
 
 	//강태오 데드 앵글 발동 중 (GE_Taeo_DeadAngle이 붙임, 표시·조건용 - 감소량은 DamageReduction 어트리뷰트)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_DeadAngle);
 
-	//적중 이벤트 (피해를 준 순간 공격자 ASC로 전송, 전투 서브시스템에서 보낼 예정)
+	//평타 적중 이벤트 (ASCombatTargetSubsystem이 평타 판정 1번당 공격자 ASC로 전송, EventMagnitude = 기본 피해 × 맞힌 수)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Hit_Dealt);
 
-	//공격 종류: 기본 공격 (적중 이벤트 InstigatorTags에 담아 구분)
+	//공격 종류: 기본 공격 (평타 피해 GE의 DynamicAssetTags, 적중 이벤트의 InstigatorTags)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Attack_Basic);
 	
 	//GameplayCue
