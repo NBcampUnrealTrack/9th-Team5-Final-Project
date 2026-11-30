@@ -39,7 +39,11 @@ public:
 			&& CurrentVisualData.AttackSequence == NewVisualData.AttackSequence
 			&& CurrentVisualData.AttackStartServerTimeSeconds == NewVisualData.AttackStartServerTimeSeconds
 			&& CurrentVisualData.ImpactReaction == NewVisualData.ImpactReaction
-			&& CurrentVisualData.ImpactReactionSequence == NewVisualData.ImpactReactionSequence)
+			&& CurrentVisualData.ImpactReactionSequence == NewVisualData.ImpactReactionSequence
+			&& CurrentVisualData.AudioHitSequence == NewVisualData.AudioHitSequence
+			&& CurrentVisualData.AudioAttackSequence == NewVisualData.AudioAttackSequence
+			&& CurrentVisualData.SuicideWarningEndServerTimeSeconds == NewVisualData.SuicideWarningEndServerTimeSeconds
+			&& CurrentVisualData.bAudioDead == NewVisualData.bAudioDead)
 		{
 			return false;
 		}
@@ -56,7 +60,7 @@ protected:
 	virtual void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize) override;
 
 	void ApplyVisualData(const FMassEntityView& EntityView,
-		const FASReplicatedMonsterVisualData& VisualData) const;
+		const FASMassMonsterReplicatedAgent& Agent, bool bPlayTransientAudio) const;
 	void InitializeInterpolation(const FMassEntityView& EntityView,
 		const FASMassMonsterReplicatedAgent& Agent) const;
 	void QueueInterpolationSnapshot(const FMassEntityView& EntityView,
