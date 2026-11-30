@@ -39,6 +39,7 @@ UASGameplayAbility_CharacterPrimaryAttack::UASGameplayAbility_CharacterPrimaryAt
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_UsingItem);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_WeaponSwapping);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_AttackLocked);
 }
 
 float UASGameplayAbility_CharacterPrimaryAttack::GetCurrentAttackRange() const

@@ -151,7 +151,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	UASPlayerAttackMoveComponent* GetAttackMoveComponent() const { return AttackMoveComponent; }
 
-	/** 실제 시전이 확정된 어빌리티가 기존 클릭 이동·공격 이동을 넘겨받는다. */
+	/**
+	* 기존 클릭 이동·공격 이동을 멈춘다. 시전이 확정된 어빌리티와 경직·넉백·빙결에서 쓴다.
+	* bKeepHeldMove 면 우클릭 홀드는 유지해서, 막힘이 풀리면 홀드한 방향으로 다시 움직인다.
+	*/
 	void CancelMovementForCommittedAbility(bool bKeepHeldMove = false);
 
 	/** 공격 이동이 준비한 요청을 Primary Attack Ability가 한 번 소비한다. */

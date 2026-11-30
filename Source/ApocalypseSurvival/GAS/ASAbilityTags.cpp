@@ -27,6 +27,8 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_StaggerProtected, "State.StaggerProtected");
 	UE_DEFINE_GAMEPLAY_TAG(State_UsingItem, "State.UsingItem");
 	UE_DEFINE_GAMEPLAY_TAG(State_WeaponSwapping, "State.WeaponSwapping");
+	UE_DEFINE_GAMEPLAY_TAG(State_HitLocked, "State.HitLocked");
+	UE_DEFINE_GAMEPLAY_TAG(State_AttackLocked, "State.AttackLocked");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Player_Pickup, "GameplayCue.Player.Pickup");
 	UE_DEFINE_GAMEPLAY_TAG(State_ItemUseLocked, "State.ItemUseLocked");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayEvent_Death, "GameplayEvent.Death");

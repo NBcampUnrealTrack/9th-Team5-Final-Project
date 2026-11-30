@@ -123,7 +123,8 @@ void UASSkillBarViewModel::RefreshAvailability()
 		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
 		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
 		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_WebBound)
-		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked);
+		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked)
+		|| ASC->HasMatchingGameplayTag(ASGameplayTags::State_HitLocked);
 	for (int32 Index = 0; Index < 5; ++Index)
 	{
 		UASSkillSlotViewModel* Slot = GetSlotByIndex(Index);

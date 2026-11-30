@@ -638,6 +638,7 @@ bool AASPlayerController::IsPawnCombatControlBlocked() const
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_HitLocked)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen));
 }
 
