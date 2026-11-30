@@ -49,4 +49,7 @@ public:
 	/** 마지막으로 직접 고른 캐릭터 정의 경로. 비어 있으면 기록 없음. */
 	UPROPERTY()
 	FSoftObjectPath LastSelectedCharacter;
+
+	UPROPERTY()
+	bool bDisplayDefaultsApplied = false;
 };

@@ -42,8 +42,6 @@ void UASDamageNumberViewModel::AddNumbers(UWorld& World, const TArray<FASDamageN
 	const double Now = World.GetRealTimeSeconds();
 	const double EndTime = Now + Duration;
 	bool bChanged = RemoveExpiredNumbers(Now);
-	FNumberFormattingOptions Format;
-	Format.SetMaximumFractionalDigits(1);
 	for (const FASDamageNumberEntry& Entry : Batch)
 	{
 		if (!ShouldShowDamageNumber(Mode, Entry.bOwnDamage) || !FMath::IsFinite(Entry.Damage)
@@ -54,7 +52,7 @@ void UASDamageNumberViewModel::AddNumbers(UWorld& World, const TArray<FASDamageN
 		}
 		FASDamageNumberPresentation& Number = Numbers.AddDefaulted_GetRef();
 		Number.Id = ++NextId;
-		Number.Text = FText::AsNumber(Entry.Damage, &Format);
+		Number.Text = FText::AsNumber(RoundDamageForDisplay(Entry.Damage));
 		Number.WorldAnchor = FVector(Entry.WorldPosition) + FVector(0.0, 0.0, Entry.Height);
 		Number.bOwnDamage = Entry.bOwnDamage;
 		Number.TargetId = Entry.TargetId;
