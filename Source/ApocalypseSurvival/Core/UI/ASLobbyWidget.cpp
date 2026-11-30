@@ -17,6 +17,8 @@
 #include "Core/UI/ASLobbyPartyHUDWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Core/UI/ViewModels/ASLobbyViewModel.h"
+#include "Core/UI/ViewModels/ASLobbyPartyViewModel.h"
+#include "Core/Settings/ASFrontendSettings.h"
 #include "Engine/LocalPlayer.h"
 #include "Modules/Persistence/ASPlayerProfileComponent.h"
 #include "TimerManager.h"
@@ -66,6 +68,7 @@ void UASLobbyWidget::NativeConstruct()
 		}
 	}
 	if (InviteFriendsButton) InviteFriendsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::InviteFriends);
+	if (CopyRoomCodeButton) CopyRoomCodeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::CopyRoomCode);
 	if (UWorld* World = GetWorld())
 	{
 		World->GameStateSetEvent.AddUObject(this, &ThisClass::HandleGameStateSet);
@@ -101,6 +104,7 @@ void UASLobbyWidget::NativeDestruct()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(PlayerListRefreshTimer);
+		World->GetTimerManager().ClearTimer(RoomCodeCopyFeedbackTimer);
 		World->GameStateSetEvent.RemoveAll(this);
 	}
 	if (BoundState) BoundState->OnLobbyStateChanged.RemoveDynamic(this, &ThisClass::HandleLobbyUpdated);
@@ -111,6 +115,7 @@ void UASLobbyWidget::NativeDestruct()
 	if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &ThisClass::RequestStartGame);
 	if (LeaveRoomButton) LeaveRoomButton->OnClicked.RemoveDynamic(this, &ThisClass::LeaveRoom);
 	if (InviteFriendsButton) InviteFriendsButton->OnClicked.RemoveDynamic(this, &ThisClass::InviteFriends);
+	if (CopyRoomCodeButton) CopyRoomCodeButton->OnClicked.RemoveDynamic(this, &ThisClass::CopyRoomCode);
 	Super::NativeDestruct();
 }
 
@@ -138,6 +143,20 @@ void UASLobbyWidget::InviteFriends()
 	if ((!Sessions || !Sessions->ShowInviteFriendsUI()) && LobbyStatusText)
 	{
 		LobbyStatusText->SetText(FText::FromString(TEXT("초대 창을 열지 못했습니다. Steam 로그인 및 게임 내 오버레이 설정을 확인해 주세요.")));
+	}
+}
+
+void UASLobbyWidget::CopyRoomCode()
+{
+	if (!PartyViewModel || !PartyViewModel->CopyRoomCode(BoundState)) return;
+	const float FeedbackSeconds = GetDefault<UASFrontendSettings>()->RoomCodeCopyFeedbackSeconds;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(RoomCodeCopyFeedbackTimer,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				if (PartyViewModel) PartyViewModel->ClearCopyFeedback();
+			}), FMath::Clamp(FeedbackSeconds, 0.5f, 10.0f), false);
 	}
 }
 
@@ -281,6 +300,7 @@ void UASLobbyWidget::ApplyPartyPresentation()
 		InviteFriendsButton->SetIsEnabled(Data.bCanInvite);
 		InviteFriendsButton->SetToolTipText(Data.InviteHint);
 	}
+	if (CopyRoomCodeButton) CopyRoomCodeButton->SetIsEnabled(Data.bCanCopyRoomCode);
 	const auto& Members = Data.Members;
 	while (PlayerList->GetChildrenCount() > Members.Num())
 		PlayerList->RemoveChildAt(PlayerList->GetChildrenCount() - 1);

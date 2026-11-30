@@ -13,6 +13,7 @@
 #include "Items/Loot/ASDroppedItem.h"
 #include "Items/UI/ASLootWidget.h"
 #include "Items/UI/ASInventoryBarWidget.h"
+#include "Items/UI/ASAmmoWheelWidget.h"
 #include "Items/UI/ASInventoryPanelWidget.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/GAS/ASTargetedItemUseAbility.h"
@@ -391,6 +392,79 @@ void UASItemInteractionComponent::RequestActivateSlot(const int32 SlotIndex, con
 	}
 }
 
+bool UASItemInteractionComponent::HasSelectableRangedWeapon() const
+{
+	const UASInventoryComponent* Inventory = GetPlayerInventory();
+	const UASRangedAttackProfile* Profile = Inventory ? Inventory->GetEquippedRangedProfile() : nullptr;
+	return Profile && Inventory->SupportsAmmoSelection(*Profile) && !IsDeadPawn(GetASController());
+}
+
+bool UASItemInteractionComponent::RequestSelectAmmo(UASItemDefinition* Definition)
+{
+	const AASPlayerController* PC = GetASController();
+	const UASInventoryComponent* Inventory = GetPlayerInventory();
+	if (!PC || !PC->IsLocalController() || !Inventory || !Definition || IsDeadPawn(PC) || !Inventory->HasItem(Definition)) return false;
+	const int32 Index = Inventory->GetAmmoChoices().IndexOfByKey(Definition);
+	if (Index == INDEX_NONE) return false;
+	ServerSelectAmmo(Index);
+	return true;
+}
+
+void UASItemInteractionComponent::RequestCycleAmmo()
+{
+	const AASPlayerController* PC = GetASController();
+	if (PC && PC->IsLocalController() && HasSelectableRangedWeapon()) ServerCycleAmmo();
+}
+
+void UASItemInteractionComponent::ServerSelectAmmo_Implementation(int32 Index)
+{
+	if (UASInventoryComponent* Inventory = GetPlayerInventory(); Inventory && !IsDeadPawn(GetASController())
+		&& Inventory->GetAmmoChoices().IsValidIndex(Index)) Inventory->TrySelectAmmo(Inventory->GetAmmoChoices()[Index]);
+}
+
+void UASItemInteractionComponent::ServerCycleAmmo_Implementation()
+{
+	if (HasSelectableRangedWeapon()) GetPlayerInventory()->CycleAmmo();
+}
+
+bool UASItemInteractionComponent::OpenAmmoWheel()
+{
+	AASPlayerController* PC = GetASController();
+	if (!PC || !PC->IsLocalController() || !HasSelectableRangedWeapon() || IsAmmoWheelOpen()
+		|| !FSlateApplication::IsInitialized()) return false;
+	const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
+	const TSubclassOf<UASAmmoWheelWidget> Class = LoadClass<UASAmmoWheelWidget>(nullptr,
+		TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_AmmoWheel.WBP_AmmoWheel_C"));
+	if (!Class) return false;
+	AmmoWheel = CreateWidget<UASAmmoWheelWidget>(PC, Class);
+	if (!AmmoWheel) return false;
+	AmmoWheel->SetInventory(GetPlayerInventory(), this);
+	if (!AmmoWheel->AddToPlayerScreen(20))
+	{
+		AmmoWheel = nullptr;
+		return false;
+	}
+	AmmoWheel->PlaceAtCursor(Cursor);
+	return true;
+}
+
+void UASItemInteractionComponent::ConfirmAmmoWheel()
+{
+	if (IsAmmoWheelOpen() && FSlateApplication::IsInitialized())
+		AmmoWheel->SelectAt(FSlateApplication::Get().GetCursorPos());
+}
+
+bool UASItemInteractionComponent::IsAmmoWheelOpen() const
+{
+	return IsValid(AmmoWheel) && AmmoWheel->IsInViewport();
+}
+
+void UASItemInteractionComponent::CloseAmmoWheel()
+{
+	if (AmmoWheel) AmmoWheel->RemoveFromParent();
+	AmmoWheel = nullptr;
+}
+
 void UASItemInteractionComponent::ServerActivateSlot_Implementation(const int32 SlotIndex, const FGuid ExpectedItem)
 {
 	UASInventoryComponent* Inventory = GetPlayerInventory();
@@ -516,6 +590,7 @@ void UASItemInteractionComponent::ServerCloseLoot_Implementation()
 
 void UASItemInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CloseAmmoWheel();
 	CloseInventory();
 	InventoryPanel = nullptr;
 	if (HoveredDroppedItem.IsValid()) HoveredDroppedItem->SetWorldHovered(false);

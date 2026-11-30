@@ -6,6 +6,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Processors/ASMassMonsterNavigationProcessor.h"
@@ -146,7 +147,7 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 
 	const double CurrentTime = World->GetTimeSeconds();
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
-	EntityQuery.ForEachEntityChunk(Context, [TargetSubsystem, Engagement, CurrentTime, DeltaTime](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [World, TargetSubsystem, Engagement, CurrentTime, DeltaTime](FMassExecutionContext& Context)
 	{
 		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetMutableFragmentView<FASMassMonsterBehaviorFragment>();
@@ -163,6 +164,8 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 		const FASMassMonsterMeleeConfigFragment& MeleeConfig =
 			Context.GetConstSharedFragment<FASMassMonsterMeleeConfigFragment>();
+		const bool bUsesPrimaryMelee = ASMassMonsterUsesPrimaryMelee(Config.AttackPattern);
+		const UASMassMonsterAudioProfile* AudioProfile = bUsesPrimaryMelee ? Config.AudioProfile.Get() : nullptr;
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
@@ -187,9 +190,18 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 			const FVector SourceLocation = EntityTransform.GetLocation();
 			const float EffectiveAttackRange = ASMassMonsterMelee::GetAttackRange(
 				Config, MeleeConfig, bUseFallbackMelee);
-			const bool bUsesPrimaryMelee = ASMassMonsterUsesPrimaryMelee(Config.AttackPattern);
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			FASMassMonsterAttackTimingFragment* Timing = Timings.IsEmpty() ? nullptr : &Timings[EntityIt];
+
+			if (AudioProfile && AudioProfile->AttackSound && !Combat.bMeleeAttackSoundStarted
+				&& (Combat.AttackState == EASMassMonsterAttackState::Executing
+					|| (Combat.AttackState == EASMassMonsterAttackState::Windup
+						&& CurrentTime >= Combat.PhaseEndTimeSeconds - AudioProfile->MeleeAttackSoundLeadTime)))
+			{
+				Combat.bMeleeAttackSoundStarted = true;
+				++Combat.AudioAttackSequence;
+				AudioProfile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::Attack, SourceLocation);
+			}
 
 			switch (Combat.AttackState)
 			{

@@ -16,7 +16,7 @@ class APOCALYPSESURVIVAL_API UASVisionAttributeSet : public UAttributeSet
 
 public:
 	static constexpr float MinVisionRadiusMultiplier = 0.1f;
-	static constexpr float MaxVisionRadiusMultiplier = 2.0f;
+	static constexpr float MaxVisionRadiusMultiplier = 1.5f;
 
 	UASVisionAttributeSet();
 

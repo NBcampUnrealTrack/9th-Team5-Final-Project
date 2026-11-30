@@ -9,6 +9,7 @@
 #include "ASInventoryComponent.generated.h"
 
 class UASItemDefinition;
+class UASRangedAttackProfile;
 class UASItemInstance;
 class APawn;
 class UASItemUseComponent;
@@ -151,6 +152,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool HasItem(const UASItemDefinition* ItemDefinition, int32 RequiredQuantity = 1) const;
 
+	const TArray<TObjectPtr<UASItemDefinition>>& GetAmmoChoices() const { return AmmoChoices; }
+	UASItemDefinition* GetSelectedAmmo() const;
+	const UASRangedAttackProfile* GetEquippedRangedProfile() const;
+	bool SupportsAmmoSelection(const UASRangedAttackProfile& Profile) const;
+	UASItemDefinition* ResolveWeaponAmmo(const UASRangedAttackProfile& Profile) const;
+	bool TrySelectAmmo(UASItemDefinition* Definition);
+	void CycleAmmo();
+
 	/** Read-only preview using backpack contents, including slots freed by consuming the inputs. */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Exchange")
 	EASInventoryExchangeResult CanExchangeItems(const TArray<FASItemGrant>& Costs, const TArray<FASItemGrant>& Rewards) const;
@@ -201,6 +210,8 @@ private:
 	UFUNCTION()
 	void OnRep_Items();
 	UFUNCTION()
+	void OnRep_SelectedAmmo();
+	UFUNCTION()
 	void HandleLoadingStarted();
 
 	bool HasFreeSlot() const;
@@ -219,6 +230,12 @@ private:
 	/** All owned instances. InventorySlot identifies a backpack position or WeaponSlotIndex. */
 	UPROPERTY(ReplicatedUsing = OnRep_Items, VisibleInstanceOnly, BlueprintReadOnly, Category = "Inventory", meta = (AllowPrivateAccess = "true"))
 	TArray<TObjectPtr<UASItemInstance>> Items;
+
+	/** Cycle order and corresponding wheel sectors. The first entry is the standard ammo family. */
+	UPROPERTY(VisibleDefaultsOnly, Category = "Inventory|Ammo")
+	TArray<TObjectPtr<UASItemDefinition>> AmmoChoices;
+	UPROPERTY(ReplicatedUsing = OnRep_SelectedAmmo)
+	TObjectPtr<UASItemDefinition> SelectedAmmo;
 
 	// Strong references keep removed subobjects alive until they are unregistered.
 	UPROPERTY(Transient)

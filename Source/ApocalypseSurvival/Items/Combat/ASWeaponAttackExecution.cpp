@@ -38,7 +38,7 @@ namespace ASWeaponAttackExecutionPrivate
 	UASItemDefinition* GetAmmoDefinition(const FASWeaponAttackExecutionContext& Context)
 	{
 		const UASRangedAttackProfile* Profile = Cast<UASRangedAttackProfile>(Context.Profile);
-		return Profile ? Profile->AmmoDefinition.Get() : nullptr;
+		return Profile && Context.Inventory ? Context.Inventory->ResolveWeaponAmmo(*Profile) : nullptr;
 	}
 
 	int32 GetAmmoPerShot(const FASWeaponAttackExecutionContext& Context)

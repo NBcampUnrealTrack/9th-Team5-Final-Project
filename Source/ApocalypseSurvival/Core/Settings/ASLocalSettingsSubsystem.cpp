@@ -2,17 +2,21 @@
 
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
+#include "Core/Settings/ASDisplayDefaultsSettings.h"
 #include "Core/Audio/ASSoundSubsystem.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/GameUserSettings.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
 #include "InputAction.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundClass.h"
@@ -72,11 +76,56 @@ void UASLocalSettingsSubsystem::ResetMenuShortcutKeys()
 void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	if (UGameplayStatics::DoesSaveGameExist(GetSaveSlot(), 0))
+	const bool bHadSaveGame = UGameplayStatics::DoesSaveGameExist(GetSaveSlot(), 0);
+	if (bHadSaveGame)
 	{
 		Settings = Cast<UASLocalSettingsSaveGame>(UGameplayStatics::LoadGameFromSlot(GetSaveSlot(), 0));
 	}
 	if (!Settings) Settings = NewObject<UASLocalSettingsSaveGame>(this);
+	if (bHadSaveGame)
+	{
+		Settings->bDisplayDefaultsApplied = true;
+		SaveSettings();
+	}
+	else
+	{
+		const UASDisplayDefaultsSettings* DisplayDefaults = GetDefault<UASDisplayDefaultsSettings>();
+		if (DisplayDefaults->bApplyOnFirstRun && !GIsEditor && FSlateApplication::IsInitialized())
+		{
+			UGameUserSettings* GameSettings = UGameUserSettings::GetGameUserSettings();
+			if (GameSettings)
+			{
+				FIntPoint DesiredResolution = DisplayDefaults->FirstRunResolution;
+				if (DisplayDefaults->bUseMonitorNativeResolution)
+				{
+					FDisplayMetrics Metrics;
+					FSlateApplication::Get().GetDisplayMetrics(Metrics);
+					bool bFoundPrimaryMonitor = false;
+					for (const FMonitorInfo& Monitor : Metrics.MonitorInfo)
+					{
+						if (!Monitor.bIsPrimary) continue;
+						DesiredResolution = FIntPoint(
+							Monitor.DisplayRect.Right - Monitor.DisplayRect.Left,
+							Monitor.DisplayRect.Bottom - Monitor.DisplayRect.Top);
+						bFoundPrimaryMonitor = true;
+						break;
+					}
+					if (!bFoundPrimaryMonitor || DesiredResolution.X <= 0 || DesiredResolution.Y <= 0)
+						DesiredResolution = GameSettings->GetDesktopResolution();
+				}
+
+				TArray<FIntPoint> SupportedResolutions;
+				UKismetSystemLibrary::GetSupportedFullscreenResolutions(SupportedResolutions);
+				const FIntPoint Resolution = UASDisplayDefaultsSettings::PickSupportedResolution(DesiredResolution, SupportedResolutions);
+				GameSettings->SetFullscreenMode(DisplayDefaults->FirstRunWindowMode);
+				GameSettings->SetScreenResolution(Resolution);
+				GameSettings->ApplySettings(false);
+				GameSettings->SaveSettings();
+			}
+		}
+		Settings->bDisplayDefaultsApplied = true;
+		SaveSettings();
+	}
 	FKey LegacyEncyclopediaKey;
 	if (Settings->KeyOverrides.RemoveAndCopyValue(TEXT("Menu.ToggleCodex"), LegacyEncyclopediaKey))
 		Settings->KeyOverrides.FindOrAdd(MenuShortcutId(EASMenuShortcut::ToggleEncyclopedia), LegacyEncyclopediaKey);
@@ -157,7 +206,23 @@ void UASLocalSettingsSubsystem::PlayerControllerChanged(APlayerController* NewPl
 
 void UASLocalSettingsSubsystem::HandleMapLoaded(UWorld* World)
 {
-	if (World && World == GetLocalPlayer()->GetWorld()) ApplyMasterVolume();
+	if (World && World == GetLocalPlayer()->GetWorld())
+	{
+		bResultAudioDucked = false;
+		ApplyMasterVolume();
+	}
+}
+
+float UASLocalSettingsSubsystem::ComputeEffectsVolume(const float Master, const float SFX, const bool bDucked, const float DuckScale)
+{
+	return Master * SFX * (bDucked ? FMath::Clamp(DuckScale, 0.0f, 1.0f) : 1.0f);
+}
+
+void UASLocalSettingsSubsystem::SetResultAudioDucked(const bool bDucked)
+{
+	if (bResultAudioDucked == bDucked) return;
+	bResultAudioDucked = bDucked;
+	ApplyMasterVolume(bDucked ? FMath::Max(0.0f, GetDefault<UASFrontendSettings>()->ResultSfxFadeSeconds) : 0.0f);
 }
 
 float UASLocalSettingsSubsystem::GetMasterVolume() const
@@ -292,7 +357,7 @@ void UASLocalSettingsSubsystem::ApplyEngineSettings() const
 	FApp::SetUnfocusedVolumeMultiplier(Settings->bMuteWhenUnfocused ? 0.0f : 1.0f);
 }
 
-void UASLocalSettingsSubsystem::ApplyMasterVolume()
+void UASLocalSettingsSubsystem::ApplyMasterVolume(const float FadeTime)
 {
 	UWorld* World = GetLocalPlayer()->GetWorld();
 	if (!World || !Settings) return;
@@ -316,7 +381,8 @@ void UASLocalSettingsSubsystem::ApplyMasterVolume()
 		if (USoundClass* EffectsClass = Audio->GetEffectsSoundClass())
 		{
 			UGameplayStatics::SetSoundMixClassOverride(World, VolumeMix, EffectsClass,
-				Settings->MasterVolume * Settings->SFXVolume, 1.0f, 0.0f, true);
+				ComputeEffectsVolume(Settings->MasterVolume, Settings->SFXVolume, bResultAudioDucked,
+					GetDefault<UASFrontendSettings>()->ResultSfxVolumeScale), 1.0f, FadeTime, true);
 		}
 	}
 	if (AudioWorld != World)

@@ -688,10 +688,11 @@ void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 	{
 		const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
 		float Radiation = 0.0f;
-		const bool bHasRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation);
-		const float TargetAmount = bHasRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;
+		// 방사능 누출이 진행 중인 구역 안에서만 화면에 피폭 연출을 보인다. 누출이 끝나거나 구역을 벗어나면 게이지만 남긴다.
+		const bool bShowRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation) && IsInActiveRadiationEvent(Pawn);
+		const float TargetAmount = bShowRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;
 		NewAmount = FMath::FInterpConstantTo(RadiationAmount, TargetAmount, DeltaTime, RadiationAmountInterpSpeed);
-		NewPulse = ASMapAbilityUtils::HasIrradiatedTag(Pawn)
+		NewPulse = bShowRadiation && ASMapAbilityUtils::HasIrradiatedTag(Pawn)
 			? static_cast<float>(0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * RadiationPulseHz))
 			: 0.0f;
 	}
@@ -702,6 +703,40 @@ void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 		RadiationPulse = NewPulse;
 		ApplyRadiationScreenParameters();
 	}
+}
+
+bool UASFogDisplayComponent::IsInActiveRadiationEvent(const APawn* Pawn) const
+{
+	TArray<FASZoneEventStatus> Statuses;
+	const UASZoneEffectDefinition* Definition = Pawn ? GetZoneEventStatusesAt(Pawn->GetActorLocation(), Statuses) : nullptr;
+	if (!Definition)
+	{
+		return false;
+	}
+	// 진행 중인 이벤트가 이 구역에서 방사능을 쌓는 행을 켜는지 본다.
+	TArray<FASZoneEffectGroup> Groups;
+	for (const FASZoneEventStatus& Status : Statuses)
+	{
+		if (!Status.bActive)
+		{
+			continue;
+		}
+		for (const FName GroupZoneId : { FName(NAME_None), Status.ZoneId })
+		{
+			Definition->FindRows(GroupZoneId, EASZoneEffectTarget::Players, Groups);
+			for (const FASZoneEffectGroup& Group : Groups)
+			{
+				for (const FASZoneEffectRow* Row : Group)
+				{
+					if (Row->RequiredEvent == Status.EventId && Row->DataTag == ASZoneEffectTags::RadiationGainTag)
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
 }
 
 void UASFogDisplayComponent::ApplyRadiationScreenParameters()

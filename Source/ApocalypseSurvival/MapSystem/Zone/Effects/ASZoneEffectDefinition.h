@@ -9,7 +9,11 @@
 #include "NativeGameplayTags.h"
 #include "ASZoneEffectDefinition.generated.h"
 
+class AASZoneStrikeMarker;
+class APawn;
 class UGameplayEffect;
+class UNiagaraSystem;
+class USoundBase;
 class UTexture2D;
 
 namespace ASZoneEffectTags
@@ -102,6 +106,57 @@ struct APOCALYPSESURVIVAL_API FASZoneEffectRow : public FTableRowBase
 
 using FASZoneEffectGroup = TArray<const FASZoneEffectRow*>;
 
+/** 구역 이벤트가 예고하고 적용할 낙뢰를 설정한다. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneStrikeSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	bool bEnabled = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (Units = "s"))
+	float MarkIntervalSeconds = 3.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (Units = "s"))
+	float StrikeDelaySeconds = 3.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (Units = "cm"))
+	float StrikeRadius = 175.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (ClampMin = "0"))
+	float Level1 = 8.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (ClampMin = "0"))
+	float Level2 = 10.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (ClampMin = "0"))
+	float Level3 = 12.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (ClampMin = "0"))
+	float Level4 = 15.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (ClampMin = "0"))
+	float Level5 = 18.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	TSubclassOf<UGameplayEffect> DamageEffect;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	TSubclassOf<AASZoneStrikeMarker> MarkerClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	TSoftObjectPtr<UNiagaraSystem> StrikeVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	TSoftObjectPtr<USoundBase> StrikeSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	float StrikeVFXScale = 1.0f;
+
+	float GetDamageForLevel(int32 DangerLevel) const;
+};
+
 /** 구역 이벤트의 예약 시간과 안개·화면 설정. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneEventSettings
@@ -189,6 +244,9 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 	/** 경고 중 깜빡이고, 시작·종료 때 전등이 깜빡이듯 전환한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Screen")
 	bool bScreenFlicker = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	FASZoneStrikeSettings Strike;
 };
 
 /** 방사능 감소율과 피폭 피해 설정. */
@@ -274,6 +332,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules")
 	TArray<FASZoneEventSettings> Events;
 
+	/** 한 구역에서 이벤트가 끝난 뒤 다음 이벤트 경고가 시작되기까지 비워 두는 최소 시간. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules", meta = (ClampMin = "0", Units = "s"))
+	float ZoneEventGapSeconds = 30.0f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules")
 	FASZoneRadiationSettings Radiation;
 
@@ -292,6 +354,7 @@ public:
 
 	/** 플레이어/몬스터 외의 팀은 All 그룹만 사용한다. */
 	static EASZoneEffectTarget GetTargetForTeam(uint8 TeamId);
+	static EASZoneEffectTarget GetTargetForPawn(const APawn* Pawn);
 
 	bool UsesRadiation() const;
 
