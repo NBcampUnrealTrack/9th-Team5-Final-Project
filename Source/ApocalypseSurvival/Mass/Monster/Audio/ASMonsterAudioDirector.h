@@ -70,6 +70,23 @@ namespace ASMonsterAudio
 	/** Distance origin for one local player: the pawn when enabled and present, otherwise the audio listener. */
 	FVector SelectListenerPosition(bool bUsePawnAsListener, const FVector* PawnLocation, const FVector& AudioListenerLocation);
 
+	struct FCombatAttenuationShape
+	{
+		float InnerRadius = 0.0f;
+		float FalloffDistance = 0.0f;
+	};
+
+	/** Combat attenuation size for a camera zoom (0 = full zoom-in, 1 = full zoom-out). */
+	APOCALYPSESURVIVAL_API FCombatAttenuationShape ComputeCombatAttenuationShape(const UASMonsterAudioSettings& Settings,
+		float ZoomAlpha);
+
+	/**
+	 * True when long-lived voices should take the attenuation for ZoomAlpha: the zoom moved Threshold or more
+	 * since AppliedZoomAlpha, or it stopped moving (same as PreviousFrameZoomAlpha) away from the applied value.
+	 */
+	APOCALYPSESURVIVAL_API bool ShouldRefreshLongVoiceAttenuation(float ZoomAlpha, float PreviousFrameZoomAlpha,
+		float AppliedZoomAlpha, float Threshold);
+
 	/** Pure selection step: culls, merges, ranks, and applies the budget. Updates State for accepted plans. */
 	APOCALYPSESURVIVAL_API TArray<FASMonsterAudioPlan> SelectPlans(TConstArrayView<FASMonsterAudioRequest> Requests,
 		TConstArrayView<FVector> ListenerPositions, const UASMonsterAudioSettings& Settings,
@@ -174,6 +191,11 @@ private:
 	bool IsBlockedAhead(const ACharacter& Character) const;
 
 	void Flush(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+	/** Zoom of the first local player's top-down camera; full zoom-out when there is none. */
+	float GetLocalCameraZoomAlpha(UWorld& World) const;
+	void ApplyCombatAttenuationShape(const UASMonsterAudioSettings& Settings, float ZoomAlpha);
+	/** Follows the camera zoom: resizes the combat attenuation and re-applies it to the bed and actor loops. */
+	void UpdateCombatAttenuation(UWorld& World, const UASMonsterAudioSettings& Settings);
 	void UpdateSwarmBed(UWorld& World, float DeltaSeconds, const UASMonsterAudioSettings& Settings);
 	void StopSwarmBed();
 	void RefreshBudget(const UASMonsterAudioSettings& Settings);
@@ -199,6 +221,11 @@ private:
 	bool bBedAssetsLoaded = false;
 	float LastDebugBedDensity = 0.0f;
 	bool bLastDebugBedPlaying = false;
+	/** Zoom whose shape CombatAttenuation holds (used by new voices). */
+	float CombatAttenuationZoomAlpha = -1.0f;
+	/** Zoom last pushed to long-lived voices with AdjustAttenuation. */
+	float LongVoiceAttenuationZoomAlpha = -1.0f;
+	float PreviousFrameZoomAlpha = -1.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> BedComponent;

@@ -18,8 +18,10 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FASCameraZoomChangedSignature, float);
  * 가장자리의 캐릭터와 건물이 기울고 늘어져 보여서 거리와 범위를 재기 어렵다.
  *
  * 여기 있는 값은 전부 보는 사람의 화면에만 쓰인다. 복제하지 않는다.
+ *
+ * 소리의 거리 감쇠도 같은 포커스를 기준으로 한다(로컬 컨트롤러만). 좌우 방향은 카메라 기준 그대로다.
  */
-UCLASS()
+UCLASS(Config = Game)
 class APOCALYPSESURVIVAL_API AASPlayerCameraManager : public APlayerCameraManager
 {
 	GENERATED_BODY()
@@ -65,12 +67,22 @@ public:
 
 	/** 0은 MinCameraDistance, 1은 MaxCameraDistance다. */
 	float GetZoomAlpha() const;
+	/** 소리 거리 감쇠의 기준점. 카메라가 실제로 바라보는 지점이며 높이는 폰 높이를 따른다. */
+	UFUNCTION(BlueprintPure, Category = "Camera|Audio")
+	FVector GetAudioFocusLocation() const { return AudioFocusLocation; }
+
+	/** 시점에서 바라보는 방향으로 카메라 거리만큼 나아간 지점. 모든 카메라 상태에 공통인 식이다. */
+	static FVector ComputeViewFocus(const FMinimalViewInfo& View, float InCameraDistance);
+
 	void BeginBossIntro(const FVector& BossLocation);
 	void SetBossIntroBlend(float Alpha);
 	void EndBossIntro();
 
 protected:
 	virtual void PostInitializeComponents() override;
+
+	/** 시점을 갱신한 뒤 소리 거리 감쇠 기준점을 포커스로 옮긴다. */
+	virtual void UpdateCamera(float DeltaTime) override;
 
 	/** 매 프레임 시점(위치·회전·시야각)을 계산한다. 엔진이 이 결과로 화면을 그린다. */
 	virtual void UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime) override;
@@ -79,12 +91,26 @@ private:
 	friend class FASDebugZoomLimitsTest;
 	friend class FASBossCameraRestoreTest;
 	friend class FASCameraPanSpeedTest;
+	friend class FASCameraAudioFocusTest;
 	bool bDebugZoomUnlocked = false;
 	bool IsFollowingPawn() const { return bLockedToPawn || bCentering; }
 	
 	/* 관전 중 대상을 계속 따라간다 */
 	bool IsSpectating() const;
 	void ClampFocusWithoutPlayArea(const AActor* Target, const UASMapWorldSubsystem* Subsystem);
+
+	/** 지금 화면 상태에서 카메라가 바라보는 지점. 보스 인트로 중에는 인트로 시점에서 구한다. */
+	FVector ComputeAudioFocusLocation() const;
+
+	/** 로컬 컨트롤러의 리스너 감쇠 위치를 포커스로 맞추거나, 설정이 꺼져 있으면 되돌린다. */
+	void UpdateAudioListenerFocus();
+
+	/**
+	 * 켜면 소리의 거리 감쇠를 카메라 위치가 아니라 카메라가 보는 바닥 지점에서 잰다.
+	 * 카메라가 높이 떠 있어서 카메라 기준으로는 가까운 소리와 먼 소리의 차이가 거의 없다.
+	 */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Camera|Audio")
+	bool bUseFocusAsAudioListener = true;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "-89.0", ClampMax = "-10.0", Units = "deg"))
 	float CameraPitch = -55.0f;
@@ -160,6 +186,12 @@ private:
 
 	/** 줌 보간 중 실제 값이 달라진 프레임에만 이벤트를 보내기 위한 마지막 값. */
 	float LastBroadcastZoomAlpha = -1.0f;
+	/** 마지막으로 리스너 감쇠 위치에 넣은 지점. */
+	FVector AudioFocusLocation = FVector::ZeroVector;
+
+	/** 이 카메라가 컨트롤러의 리스너 감쇠 위치를 바꿔 둔 상태인지. 끌 때 한 번만 되돌린다. */
+	bool bAudioListenerOverrideApplied = false;
+
 	bool bBossIntroActive = false;
 	FMinimalViewInfo SavedBossIntroView;
 	FMinimalViewInfo BossIntroView;

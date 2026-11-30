@@ -250,7 +250,8 @@ public:
 
 	/**
 	 * Measures distance from each local player's pawn instead of the audio listener.
-	 * A top-down camera sits far from the character, so camera distance would cull nearby monsters.
+	 * Leave off while the camera moves the listener's attenuation origin to its ground focus,
+	 * so culling and ranking use the same point as the engine's volume falloff.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Distance")
 	bool bUsePawnAsListener = false;
@@ -259,12 +260,35 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Combat Attenuation")
 	bool bOverrideCombatAttenuation = false;
 
-	/** Full-volume radius around the engine listener (camera). Cover the camera zoom range. */
+	/**
+	 * Full-volume radius around the listener's attenuation origin (the camera focus) at full zoom-in.
+	 * The radius blends toward the max-zoom value with the camera zoom, so the screen edge sounds alike at any zoom.
+	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Combat Attenuation", meta = (ClampMin = "0.0", Units = "cm"))
-	float CombatAttenuationInnerRadius = 0.0f;
+	float CombatAttenuationInnerRadiusAtMinZoom = 0.0f;
 
+	/** Full-volume radius at full zoom-out. */
 	UPROPERTY(Config, EditAnywhere, Category = "Combat Attenuation", meta = (ClampMin = "0.0", Units = "cm"))
-	float CombatAttenuationFalloffDistance = 0.0f;
+	float CombatAttenuationInnerRadiusAtMaxZoom = 0.0f;
+
+	/** Falloff length beyond the inner radius at full zoom-in. */
+	UPROPERTY(Config, EditAnywhere, Category = "Combat Attenuation", meta = (ClampMin = "0.0", Units = "cm"))
+	float CombatAttenuationFalloffDistanceAtMinZoom = 0.0f;
+
+	/** Falloff length beyond the inner radius at full zoom-out. */
+	UPROPERTY(Config, EditAnywhere, Category = "Combat Attenuation", meta = (ClampMin = "0.0", Units = "cm"))
+	float CombatAttenuationFalloffDistanceAtMaxZoom = 0.0f;
+
+	/** Level at the end of the falloff (natural sound model). The engine default is -60. */
+	UPROPERTY(Config, EditAnywhere, Category = "Combat Attenuation", meta = (ClampMax = "0.0", Units = "dB"))
+	float CombatAttenuationDbAtMax = -60.0f;
+
+	/**
+	 * Zoom change (0-1) that re-applies the attenuation to long-lived voices (swarm bed, actor loops).
+	 * New voices always use the current zoom; settled zoom is also re-applied once.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Combat Attenuation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CombatAttenuationRefreshZoomDelta = 0.05f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Swarm Bed")
 	TSoftObjectPtr<USoundBase> BedSound;

@@ -295,4 +295,46 @@ bool FASMonsterAudioListenerUsesPawnTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMonsterAudioCombatAttenuationZoomTest,
+	"ApocalypseSurvival.Audio.MonsterDirector.CombatAttenuationFollowsZoom",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASMonsterAudioCombatAttenuationZoomTest::RunTest(const FString& Parameters)
+{
+	UASMonsterAudioSettings* Settings = MakeTestSettings();
+	Settings->CombatAttenuationInnerRadiusAtMinZoom = 500.0f;
+	Settings->CombatAttenuationInnerRadiusAtMaxZoom = 1000.0f;
+	Settings->CombatAttenuationFalloffDistanceAtMinZoom = 1000.0f;
+	Settings->CombatAttenuationFalloffDistanceAtMaxZoom = 2000.0f;
+
+	using ASMonsterAudio::ComputeCombatAttenuationShape;
+	TestEqual(TEXT("Full zoom-in inner radius"), ComputeCombatAttenuationShape(*Settings, 0.0f).InnerRadius, 500.0f);
+	TestEqual(TEXT("Full zoom-in falloff"), ComputeCombatAttenuationShape(*Settings, 0.0f).FalloffDistance, 1000.0f);
+	TestEqual(TEXT("Full zoom-out inner radius"), ComputeCombatAttenuationShape(*Settings, 1.0f).InnerRadius, 1000.0f);
+	TestEqual(TEXT("Full zoom-out falloff"), ComputeCombatAttenuationShape(*Settings, 1.0f).FalloffDistance, 2000.0f);
+	TestEqual(TEXT("Middle zoom inner radius is linear"), ComputeCombatAttenuationShape(*Settings, 0.5f).InnerRadius, 750.0f);
+	TestEqual(TEXT("Middle zoom falloff is linear"), ComputeCombatAttenuationShape(*Settings, 0.5f).FalloffDistance, 1500.0f);
+	TestEqual(TEXT("Debug zoom past the range stays at the far end"),
+		ComputeCombatAttenuationShape(*Settings, 3.0f).InnerRadius, 1000.0f);
+	TestEqual(TEXT("Negative zoom stays at the near end"),
+		ComputeCombatAttenuationShape(*Settings, -1.0f).FalloffDistance, 1000.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMonsterAudioLongVoiceRefreshTest,
+	"ApocalypseSurvival.Audio.MonsterDirector.LongVoiceAttenuationRefresh",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASMonsterAudioLongVoiceRefreshTest::RunTest(const FString& Parameters)
+{
+	using ASMonsterAudio::ShouldRefreshLongVoiceAttenuation;
+	constexpr float Threshold = 0.05f;
+	TestFalse(TEXT("Unchanged zoom does nothing"), ShouldRefreshLongVoiceAttenuation(0.5f, 0.5f, 0.5f, Threshold));
+	TestFalse(TEXT("A small step while zooming waits"), ShouldRefreshLongVoiceAttenuation(0.52f, 0.51f, 0.5f, Threshold));
+	TestTrue(TEXT("A large change refreshes while zooming"), ShouldRefreshLongVoiceAttenuation(0.56f, 0.53f, 0.5f, Threshold));
+	TestTrue(TEXT("A small change refreshes once the zoom settles"), ShouldRefreshLongVoiceAttenuation(0.52f, 0.52f, 0.5f, Threshold));
+	TestTrue(TEXT("The first frame always applies"), ShouldRefreshLongVoiceAttenuation(1.0f, -1.0f, -1.0f, Threshold));
+	return true;
+}
+
 #endif

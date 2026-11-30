@@ -7,6 +7,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/Framework/ASPlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "Core/Audio/ASSoundSubsystem.h"
@@ -101,6 +102,31 @@ FVector ASMonsterAudio::SelectListenerPosition(const bool bUsePawnAsListener, co
 	const FVector& AudioListenerLocation)
 {
 	return bUsePawnAsListener && PawnLocation ? *PawnLocation : AudioListenerLocation;
+}
+
+ASMonsterAudio::FCombatAttenuationShape ASMonsterAudio::ComputeCombatAttenuationShape(
+	const UASMonsterAudioSettings& Settings, const float ZoomAlpha)
+{
+	const float Alpha = FMath::Clamp(ZoomAlpha, 0.0f, 1.0f);
+	FCombatAttenuationShape Shape;
+	Shape.InnerRadius = FMath::Max(0.0f, FMath::Lerp(Settings.CombatAttenuationInnerRadiusAtMinZoom,
+		Settings.CombatAttenuationInnerRadiusAtMaxZoom, Alpha));
+	Shape.FalloffDistance = FMath::Max(0.0f, FMath::Lerp(Settings.CombatAttenuationFalloffDistanceAtMinZoom,
+		Settings.CombatAttenuationFalloffDistanceAtMaxZoom, Alpha));
+	return Shape;
+}
+
+bool ASMonsterAudio::ShouldRefreshLongVoiceAttenuation(const float ZoomAlpha, const float PreviousFrameZoomAlpha,
+	const float AppliedZoomAlpha, const float Threshold)
+{
+	constexpr float Tolerance = 0.001f;
+	const float Change = FMath::Abs(ZoomAlpha - AppliedZoomAlpha);
+	if (Change <= Tolerance)
+	{
+		return false;
+	}
+	// Mid-zoom steps are batched; the final resting zoom is always applied.
+	return Change >= Threshold || FMath::IsNearlyEqual(ZoomAlpha, PreviousFrameZoomAlpha, Tolerance);
 }
 
 TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FASMonsterAudioRequest> Requests,
@@ -240,8 +266,8 @@ void UASMonsterAudioDirector::Initialize(FSubsystemCollectionBase& Collection)
 		Attenuation.bAttenuateWithLPF = false;
 		Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
 		Attenuation.AttenuationShape = EAttenuationShape::Sphere;
-		Attenuation.AttenuationShapeExtents = FVector(Settings->CombatAttenuationInnerRadius, 0.0, 0.0);
-		Attenuation.FalloffDistance = Settings->CombatAttenuationFalloffDistance;
+		// The camera starts fully zoomed out; Flush follows the real zoom from the first frame.
+		ApplyCombatAttenuationShape(*Settings, 1.0f);
 	}
 	for (const FASMonsterActorAudioBinding& Binding : Settings->ActorAudioProfiles)
 	{
@@ -798,6 +824,68 @@ void UASMonsterAudioDirector::GatherListenerPositions(UWorld& World, TArray<FVec
 	}
 }
 
+float UASMonsterAudioDirector::GetLocalCameraZoomAlpha(UWorld& World) const
+{
+	for (FConstPlayerControllerIterator It = World.GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* Controller = It->Get();
+		if (Controller && Controller->IsLocalController())
+		{
+			if (const AASPlayerCameraManager* Camera = Cast<AASPlayerCameraManager>(Controller->PlayerCameraManager))
+			{
+				return Camera->GetZoomAlpha();
+			}
+		}
+	}
+	return 1.0f;
+}
+
+void UASMonsterAudioDirector::ApplyCombatAttenuationShape(const UASMonsterAudioSettings& Settings, const float ZoomAlpha)
+{
+	const ASMonsterAudio::FCombatAttenuationShape Shape = ASMonsterAudio::ComputeCombatAttenuationShape(Settings, ZoomAlpha);
+	FSoundAttenuationSettings& Attenuation = CombatAttenuation->Attenuation;
+	Attenuation.AttenuationShapeExtents = FVector(Shape.InnerRadius, 0.0, 0.0);
+	Attenuation.FalloffDistance = Shape.FalloffDistance;
+	Attenuation.dBAttenuationAtMax = Settings.CombatAttenuationDbAtMax;
+	CombatAttenuationZoomAlpha = ZoomAlpha;
+}
+
+void UASMonsterAudioDirector::UpdateCombatAttenuation(UWorld& World, const UASMonsterAudioSettings& Settings)
+{
+	if (!CombatAttenuation)
+	{
+		return;
+	}
+	const float ZoomAlpha = GetLocalCameraZoomAlpha(World);
+
+	// The asset only affects voices started after this; it is cheap, so it tracks every zoom step.
+	if (!FMath::IsNearlyEqual(ZoomAlpha, CombatAttenuationZoomAlpha, 0.001f))
+	{
+		ApplyCombatAttenuationShape(Settings, ZoomAlpha);
+	}
+
+	// Playing voices keep the settings they started with, so long ones are updated explicitly.
+	if (ASMonsterAudio::ShouldRefreshLongVoiceAttenuation(ZoomAlpha, PreviousFrameZoomAlpha,
+		LongVoiceAttenuationZoomAlpha, Settings.CombatAttenuationRefreshZoomDelta))
+	{
+		const FSoundAttenuationSettings& Attenuation = CombatAttenuation->Attenuation;
+		if (IsValid(BedComponent) && BedComponent->IsPlaying())
+		{
+			BedComponent->AdjustAttenuation(Attenuation);
+		}
+		for (const FActorLoopGroup& Group : ActorLoops)
+		{
+			UAudioComponent* Component = Group.Component.Get();
+			if (Component && Component->IsPlaying() && Settings.GetRule(Group.Event).bUseCombatAttenuation)
+			{
+				Component->AdjustAttenuation(Attenuation);
+			}
+		}
+		LongVoiceAttenuationZoomAlpha = ZoomAlpha;
+	}
+	PreviousFrameZoomAlpha = ZoomAlpha;
+}
+
 void UASMonsterAudioDirector::RefreshBudget(const UASMonsterAudioSettings& Settings)
 {
 	ActiveVoices.RemoveAllSwap([](const FActiveVoice& Voice)
@@ -898,6 +986,7 @@ void UASMonsterAudioDirector::Flush(UWorld* World, ELevelTick, const float Delta
 	}
 
 	const UASMonsterAudioSettings& Settings = *GetDefault<UASMonsterAudioSettings>();
+	UpdateCombatAttenuation(*World, Settings);
 	UpdateSwarmBed(*World, DeltaSeconds, Settings);
 	UpdateActorLoops(*World, DeltaSeconds, Settings);
 	const double Now = World->GetTimeSeconds();
