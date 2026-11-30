@@ -75,6 +75,9 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Quests") TSoftClassPtr<UASQuestDialogueWidget> QuestDialogueWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyPartyMemberWidget> PartyMemberWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Lobby") TSoftClassPtr<UASLobbyCharacterEntryWidget> CharacterEntryWidgetClass;
+ /** 방 코드 복사 후 "복사했습니다" 문구를 보여주는 시간. */
+ UPROPERTY(Config, EditAnywhere, Category="Lobby", meta=(Units="s", ClampMin="0.5", ClampMax="10.0", ToolTip="방 코드 복사 버튼을 누른 뒤 복사 완료 문구가 화면에 남아 있는 시간(초)."))
+ float RoomCodeCopyFeedbackSeconds = 2.f;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASSettingsWidget> SettingsWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Developer Mode") TSoftClassPtr<UASDeveloperMenuWidget> DeveloperMenuWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Developer Mode") TSoftClassPtr<UASDeveloperItemEntryWidget> DeveloperItemEntryWidgetClass;
