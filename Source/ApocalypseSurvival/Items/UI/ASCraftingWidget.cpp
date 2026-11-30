@@ -5,6 +5,8 @@
 #include "Items/UI/ASItemViewBinding.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/ComboBoxString.h"
+#include "Components/EditableTextBox.h"
 #include "Components/PanelWidget.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -24,6 +26,18 @@
 #include "Core/Settings/ASFrontendSettings.h"
 #include "InputCoreTypes.h"
 
+namespace
+{
+void ResetScroll(UScrollBox* ScrollBox)
+{
+	if (ScrollBox)
+	{
+		ScrollBox->EndInertialScrolling();
+		ScrollBox->ScrollToStart();
+	}
+}
+}
+
 TSharedRef<SWidget> UASCraftingWidget::RebuildWidget()
 {
 	return Super::RebuildWidget();
@@ -36,6 +50,10 @@ void UASCraftingWidget::SelectMenuTab(EASPlayerMenuTab Tab)
 
 FReply UASCraftingWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+	if (Event.GetKey() != EKeys::Escape && RecipeSearch && (RecipeSearch->HasKeyboardFocus() || RecipeSearch->HasFocusedDescendants()))
+	{
+		return Super::NativeOnPreviewKeyDown(Geometry, Event);
+	}
 	AASPlayerController* PC = Cast<AASPlayerController>(GetOwningPlayer());
 	if (PC && PC->IsMenuShortcutKey(EASMenuShortcut::ToggleQuestJournal, Event.GetKey()))
 	{
@@ -114,12 +132,44 @@ void UASCraftingWidget::NativeConstruct()
 	ASItemViewBinding::Set(this, TEXT("CraftingVM"), ViewModel);
 	if (CraftButton) CraftButton->OnClicked.AddUniqueDynamic(this, &ThisClass::Craft);
 	if (CloseButton) CloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::Close);
+	if (RecipeSearch)
+	{
+		RecipeSearch->SetText(FText::GetEmpty());
+		RecipeSearch->OnTextChanged.AddUniqueDynamic(this, &ThisClass::OnRecipeSearchChanged);
+	}
+	if (RecipeCategory)
+	{
+		const TArray<FString>& Categories = ViewModel->GetRecipeCategories();
+		for (int32 Index = RecipeCategory->GetOptionCount() - 1; Index >= 0; --Index)
+		{
+			const FString Option = RecipeCategory->GetOptionAtIndex(Index);
+			if (!Categories.Contains(Option)) RecipeCategory->RemoveOption(Option);
+		}
+		for (const FString& Category : Categories)
+		{
+			if (RecipeCategory->FindOptionIndex(Category) == INDEX_NONE) RecipeCategory->AddOption(Category);
+		}
+		RecipeCategory->RefreshOptions();
+		RecipeCategory->SetSelectedOption(Categories[0]);
+		RecipeCategory->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::OnRecipeCategoryChanged);
+	}
+	ResetScroll(RecipeScroll);
+	ResetScroll(DetailScroll);
+	ResetScroll(MaterialScroll);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	ViewModel->RemoveAllFieldValueChangedDelegates(this);
 	using FFields = UASCraftingViewModel::FFieldNotificationClassDescriptor;
-	for (UE::FieldNotification::FFieldId Field : {FFields::RecipeEntries, FFields::MaterialEntries, FFields::ResultIcon, FFields::SelectedRecipe})
+	for (UE::FieldNotification::FFieldId Field : {FFields::RecipeEntries, FFields::MaterialEntries, FFields::ResultIcon, FFields::SelectedRecipe, FFields::bAwaitingResult})
 		ViewModel->AddFieldValueChangedDelegate(Field, INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
-			[this](UObject*, UE::FieldNotification::FFieldId) { Refresh(); }));
+			[this](UObject*, UE::FieldNotification::FFieldId Changed)
+			{
+				if (Changed == FFields::SelectedRecipe)
+				{
+					ResetScroll(DetailScroll);
+					ResetScroll(MaterialScroll);
+				}
+				Refresh();
+			}));
 	RenderedRecipes.Reset(); RenderedMaterials.Reset();
 	Refresh();
 }
@@ -128,6 +178,8 @@ void UASCraftingWidget::NativeDestruct()
 {
 	if (CraftButton) CraftButton->OnClicked.RemoveDynamic(this, &ThisClass::Craft);
 	if (CloseButton) CloseButton->OnClicked.RemoveDynamic(this, &ThisClass::Close);
+	if (RecipeSearch) RecipeSearch->OnTextChanged.RemoveDynamic(this, &ThisClass::OnRecipeSearchChanged);
+	if (RecipeCategory) RecipeCategory->OnSelectionChanged.RemoveDynamic(this, &ThisClass::OnRecipeCategoryChanged);
 	if (ViewModel) { ViewModel->RemoveAllFieldValueChangedDelegates(this); ViewModel->Shutdown(); }
 	RenderedRecipes.Reset(); RenderedMaterials.Reset();
 	Super::NativeDestruct();
@@ -146,9 +198,30 @@ void UASCraftingWidget::Refresh()
 		Populate(MaterialList, ViewModel->MaterialEntries, MaterialEntryClass ? MaterialEntryClass.Get() : GetDefault<UASFrontendSettings>()->CraftingMaterialEntryClass.LoadSynchronous());
 		RenderedMaterials = ViewModel->MaterialEntries;
 	}
-	if (EmptyRecipesText) EmptyRecipesText->SetVisibility(ViewModel->RecipeEntries.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (RecipeSearch) RecipeSearch->SetIsEnabled(!ViewModel->bAwaitingResult);
+	if (RecipeCategory) RecipeCategory->SetIsEnabled(!ViewModel->bAwaitingResult);
+	if (EmptyRecipesText)
+	{
+		EmptyRecipesText->SetText(ViewModel->GetEmptyRecipeListText());
+		EmptyRecipesText->SetVisibility(ViewModel->RecipeEntries.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 	if (ResultIcon) { ResultIcon->SetBrushFromTexture(ViewModel->ResultIcon); ResultIcon->SetVisibility(ViewModel->ResultIcon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 	if (ResultFallback) ResultFallback->SetVisibility(ViewModel->ResultIcon ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+void UASCraftingWidget::OnRecipeSearchChanged(const FText& Search)
+{
+	ApplyRecipeFilter(Search, RecipeCategory ? RecipeCategory->GetSelectedOption() : FString());
+}
+
+void UASCraftingWidget::OnRecipeCategoryChanged(FString Category, ESelectInfo::Type)
+{
+	ApplyRecipeFilter(RecipeSearch ? RecipeSearch->GetText() : FText::GetEmpty(), Category);
+}
+
+void UASCraftingWidget::ApplyRecipeFilter(const FText& Search, const FString& Category)
+{
+	if (ViewModel && ViewModel->SetRecipeFilter(Search, Category)) ResetScroll(RecipeScroll);
 }
 
 void UASCraftingWidget::Craft() { if (ViewModel) ViewModel->Craft(); }

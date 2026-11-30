@@ -13,11 +13,12 @@ void UASMatchmakingBrowserWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ShowHome);
+	CreateBackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ShowHome);
 	OpenCreateButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ShowCreate);
 	OpenJoinButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ShowJoin);
 	CreateButton->OnClicked.AddUniqueDynamic(this, &ThisClass::CreateRoom);
 	RequirePassword->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::UpdatePasswordInput);
-	RoomCapacityText->SetText(FText::Format(NSLOCTEXT("Matchmaking", "Capacity", "최대 {0}명 (방장 포함)"), FText::AsNumber(GetRoomCapacity())));
+	RoomCapacityText->SetText(FText::Format(NSLOCTEXT("Matchmaking", "LobbyCapacity", "최대 {0}명 (호스트 포함)"), FText::AsNumber(GetRoomCapacity())));
 	UpdatePasswordInput(RequirePassword->IsChecked());
 	ShowHome();
 }
@@ -25,24 +26,42 @@ void UASMatchmakingBrowserWidget::NativeOnInitialized()
 void UASMatchmakingBrowserWidget::ShowHome()
 {
 	if (bIsHosting) return;
+	const UWidget* PreviousPage = ScreenSwitcher->GetActiveWidget();
 	PageHeader->SetVisibility(ESlateVisibility::Collapsed);
+	BackButton->SetVisibility(ESlateVisibility::Collapsed);
 	ScreenSwitcher->SetActiveWidget(HomePage);
+	if (APlayerController* Player = GetOwningPlayer())
+	{
+		if (PreviousPage == CreateRoomPage) OpenCreateButton->SetUserFocus(Player);
+		else if (PreviousPage == JoinRoomPage) OpenJoinButton->SetUserFocus(Player);
+	}
+}
+
+bool UASMatchmakingBrowserWidget::HandleBackRequest()
+{
+	if (ScreenSwitcher->GetActiveWidget() == HomePage) return false;
+	ShowHome();
+	return true;
 }
 
 void UASMatchmakingBrowserWidget::ShowJoin()
 {
 	if (bIsHosting) return;
 	PageTitle->SetText(NSLOCTEXT("Matchmaking", "JoinAction", "방 참가"));
+	BackButton->SetVisibility(ESlateVisibility::Visible);
 	PageHeader->SetVisibility(ESlateVisibility::Visible);
 	ScreenSwitcher->SetActiveWidget(JoinRoomPage);
+	if (APlayerController* Player = GetOwningPlayer()) BackButton->SetUserFocus(Player);
 }
 
 void UASMatchmakingBrowserWidget::ShowCreate()
 {
 	if (bIsHosting) return;
-	PageTitle->SetText(NSLOCTEXT("Matchmaking", "CreateAction", "방 생성"));
+	PageTitle->SetText(NSLOCTEXT("Matchmaking", "CreateLobbyAction", "로비 만들기"));
+	BackButton->SetVisibility(ESlateVisibility::Collapsed);
 	PageHeader->SetVisibility(ESlateVisibility::Visible);
 	ScreenSwitcher->SetActiveWidget(CreateRoomPage);
+	if (APlayerController* Player = GetOwningPlayer()) RoomName->SetUserFocus(Player);
 }
 
 void UASMatchmakingBrowserWidget::CreateRoom()
@@ -66,6 +85,7 @@ void UASMatchmakingBrowserWidget::ApplyHostingPresentation()
 	RoomPassword->SetIsReadOnly(bIsHosting);
 	RequirePassword->SetIsEnabled(!bIsHosting);
 	BackButton->SetIsEnabled(!bIsHosting);
+	CreateBackButton->SetIsEnabled(!bIsHosting);
 }
 
 void UASMatchmakingRoomRow::NativeOnInitialized()
