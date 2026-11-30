@@ -21,4 +21,5 @@ protected:
 private:
 	void ShowMainMenu();
 	void CloseMainMenu();
+	bool bMainMenuMusicStarted = false;
 };
