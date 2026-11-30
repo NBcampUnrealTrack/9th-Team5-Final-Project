@@ -93,6 +93,19 @@ bool FASLoadingPartyProgressTest::RunTest(const FString& Parameters)
 	ViewModel->Update(Status, EASLoadingMemberStage::PreparingAssets, Party);
 	TestEqual(TEXT("Progress updates even within the same stage"), Members[0].Progress, 0.6f);
 	TestEqual(TEXT("A destination arrival fills the entire row"), Members[1].Progress, 1.0f);
+
+	Status.Phase = EASLoadingPhase::WaitingForPlayers;
+	Party[0].SetTravelStage(EASLoadingMemberStage::Ready, FASLoadingMember::ReadyProgress);
+	Party[1].SetTravelStage(EASLoadingMemberStage::PreparingAssets, 42);
+	ViewModel->Update(Status, EASLoadingMemberStage::Ready, Party);
+	TestEqual(TEXT("A ready party member has a full row while waiting"), Members[0].Progress, 1.0f);
+	TestEqual(TEXT("A party member still preparing shows their reported progress"), Members[1].Progress, 0.42f);
+
+	Status.Phase = EASLoadingPhase::Traveling;
+	Status.bInLoadingLevel = false;
+	Party[0].SetTravelStage(EASLoadingMemberStage::Traveling, FASLoadingMember::TravelingProgress);
+	ViewModel->Update(Status, EASLoadingMemberStage::Traveling, Party);
+	TestEqual(TEXT("A full row stays full through map travel"), Members[0].Progress, 1.0f);
 	return true;
 }
 

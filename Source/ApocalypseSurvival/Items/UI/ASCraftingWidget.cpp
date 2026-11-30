@@ -134,7 +134,6 @@ void UASCraftingWidget::NativeConstruct()
 	if (CloseButton) CloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::Close);
 	if (RecipeSearch)
 	{
-		RecipeSearch->SetText(FText::GetEmpty());
 		RecipeSearch->OnTextChanged.AddUniqueDynamic(this, &ThisClass::OnRecipeSearchChanged);
 	}
 	if (RecipeCategory)
@@ -150,25 +149,32 @@ void UASCraftingWidget::NativeConstruct()
 			if (RecipeCategory->FindOptionIndex(Category) == INDEX_NONE) RecipeCategory->AddOption(Category);
 		}
 		RecipeCategory->RefreshOptions();
-		RecipeCategory->SetSelectedOption(Categories[0]);
 		RecipeCategory->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::OnRecipeCategoryChanged);
 	}
+	RefreshRecipeFilters();
 	ResetScroll(RecipeScroll);
 	ResetScroll(DetailScroll);
 	ResetScroll(MaterialScroll);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	ViewModel->RemoveAllFieldValueChangedDelegates(this);
 	using FFields = UASCraftingViewModel::FFieldNotificationClassDescriptor;
-	for (UE::FieldNotification::FFieldId Field : {FFields::RecipeEntries, FFields::MaterialEntries, FFields::ResultIcon, FFields::SelectedRecipe, FFields::bAwaitingResult})
+	for (UE::FieldNotification::FFieldId Field : {FFields::RecipeEntries, FFields::MaterialEntries, FFields::ResultIcon,
+		FFields::SelectedRecipe, FFields::bAwaitingResult, FFields::RecipeSearchText, FFields::RecipeCategoryFilter})
 		ViewModel->AddFieldValueChangedDelegate(Field, INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId Changed)
 			{
+				if (Changed == FFields::RecipeSearchText || Changed == FFields::RecipeCategoryFilter)
+				{
+					RefreshRecipeFilters();
+					return;
+				}
 				if (Changed == FFields::SelectedRecipe)
 				{
 					ResetScroll(DetailScroll);
 					ResetScroll(MaterialScroll);
 				}
 				Refresh();
+				if (Changed == FFields::SelectedRecipe) ScrollToSelectedRecipe();
 			}));
 	RenderedRecipes.Reset(); RenderedMaterials.Reset();
 	Refresh();
@@ -221,7 +227,30 @@ void UASCraftingWidget::OnRecipeCategoryChanged(FString Category, ESelectInfo::T
 
 void UASCraftingWidget::ApplyRecipeFilter(const FText& Search, const FString& Category)
 {
-	if (ViewModel && ViewModel->SetRecipeFilter(Search, Category)) ResetScroll(RecipeScroll);
+	if (!bRefreshingRecipeFilters && ViewModel && ViewModel->SetRecipeFilter(Search, Category)) ResetScroll(RecipeScroll);
+}
+
+void UASCraftingWidget::RefreshRecipeFilters()
+{
+	TGuardValue<bool> Guard(bRefreshingRecipeFilters, true);
+	if (RecipeSearch && !RecipeSearch->GetText().EqualTo(ViewModel->RecipeSearchText))
+		RecipeSearch->SetText(ViewModel->RecipeSearchText);
+	if (RecipeCategory && RecipeCategory->GetSelectedOption() != ViewModel->RecipeCategoryFilter)
+		RecipeCategory->SetSelectedOption(ViewModel->RecipeCategoryFilter);
+}
+
+void UASCraftingWidget::ScrollToSelectedRecipe()
+{
+	if (!RecipeScroll || !RecipeList) return;
+	for (UWidget* Child : RecipeList->GetAllChildren())
+	{
+		const auto* Entry = Cast<UASCraftingEntryWidget>(Child);
+		if (Entry && Entry->GetViewModel() && Entry->GetViewModel()->GetRecipeId() == ViewModel->SelectedRecipe)
+		{
+			RecipeScroll->ScrollWidgetIntoView(Child, true);
+			return;
+		}
+	}
 }
 
 void UASCraftingWidget::Craft() { if (ViewModel) ViewModel->Craft(); }

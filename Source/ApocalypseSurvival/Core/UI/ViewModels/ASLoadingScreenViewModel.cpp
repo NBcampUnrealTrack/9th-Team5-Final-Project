@@ -87,9 +87,11 @@ void UASLoadingScreenViewModel::Update(const FASLoadingStatus& Status, EASLoadin
 	}
 	for (const FASLoadingMember& Member : Party)
 	{
+		const float Progress = Member.Stage >= EASLoadingMemberStage::Ready
+			? 1.0f : FMath::Min(Member.Progress, FASLoadingMember::ArrivedProgress) / static_cast<float>(FASLoadingMember::ArrivedProgress);
 		Next.Members.Add({
 			Member.PlayerName.IsEmpty() ? LOCTEXT("Player", "플레이어") : FText::AsCultureInvariant(Member.PlayerName),
-			FMath::Min(Member.Progress, FASLoadingMember::ArrivedProgress) / static_cast<float>(FASLoadingMember::ArrivedProgress)
+			Progress
 		});
 	}
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, MoveTemp(Next));
