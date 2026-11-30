@@ -240,5 +240,24 @@ private:
 	float GetQuerySortKey(const FASCombatTargetQuery& Query, const FVector& Location) const;
 	static float CalculateDamageMagnitude(TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs);
 
+	/** 아래 세 함수가 실제 판정·적용을 하고, 같은 이름의 public 함수가 결과를 받아 평타 적중을 알린다. */
+	FASCombatApplyResult ResolveAndApplyInternal(const FASCombatTargetQuery& Query,
+		TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+		const FASCombatImpactContext& ImpactContext,
+		FASCombatTargetHitSet* InOutHitTargets);
+	FASCombatApplyResult ResolveAndApplyBestTargetInternal(const FASCombatTargetQuery& Query,
+		TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+		const FASCombatImpactContext& ImpactContext);
+	FASCombatApplyResult ApplyEffectSpecsToTargetInternal(const FASCombatTargetRef& Target,
+		TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, AActor* Instigator,
+		const FASCombatImpactContext& ImpactContext);
+
+	/**
+	 * 평타 피해 GE(Attack.Basic 태그)로 하나라도 맞혔으면 공격자 ASC에 Event.Hit.Dealt를 1번 보낸다(서버).
+	 * EventMagnitude = 기본 피해 × 맞힌 수(Actor + Mass), InstigatorTags에 Attack.Basic. 피흡 등이 받는다.
+	 */
+	static void ReportBasicAttackHits(TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+		const FASCombatApplyResult& Result);
+
 	TSet<TWeakObjectPtr<AActor>> PhysicsAssetTargets;
 };

@@ -17,6 +17,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/ASAbilityTags.h"
+#include "GAS/Attributes/ASPlayerAttributeSet.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Items/Data/ASItemDefinition.h"
@@ -691,11 +692,11 @@ void UASGameplayAbility_CharacterPrimaryAttack::StartAttack(
 	if (CurrentActorInfo->IsNetAuthority()) Context.AbilitySystem->NotifyAbilityCommit(this);
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(CurrentActorInfo->PlayerController.Get()))
 	{
-		PlayerController->StartPrimaryAttackCooldown(Context.Definition->AttackInterval);
+		PlayerController->StartPrimaryAttackCooldown(GetEffectiveAttackInterval(Context.Definition));
 	}
 	else
 	{
-		NextAttackTime = World->GetTimeSeconds() + FMath::Max(0.01f, Context.Definition->AttackInterval);
+		NextAttackTime = World->GetTimeSeconds() + FMath::Max(0.01f, GetEffectiveAttackInterval(Context.Definition));
 	}
 	CachedAimDirection = ValidAimDirection.GetSafeNormal2D();
 	if (CachedAimDirection.IsNearlyZero()) CachedAimDirection = Context.Avatar->GetActorForwardVector().GetSafeNormal2D();
@@ -871,7 +872,8 @@ float UASGameplayAbility_CharacterPrimaryAttack::GetMontagePlayRate(
 	const UAnimMontage* Montage, const UASItemDefinition* Definition, const bool bScaleToInterval,
 	const FName SectionName) const
 {
-	if (!bScaleToInterval || !Montage || !Definition || Definition->AttackInterval <= 0.0f) return 1.0f;
+	const float AttackInterval = GetEffectiveAttackInterval(Definition);
+	if (!bScaleToInterval || !Montage || AttackInterval <= 0.0f) return 1.0f;
 
 	// 섹션 하나만 재생하면 그 섹션 길이로 맞춘다. 전체 길이로 나누면 섹션이 여러 개인 몽타주가 지나치게 빨라진다.
 	float PlayLength = Montage->GetPlayLength();
@@ -880,7 +882,22 @@ float UASGameplayAbility_CharacterPrimaryAttack::GetMontagePlayRate(
 	{
 		PlayLength = Montage->GetSectionLength(SectionIndex);
 	}
-	return FMath::Max(1.0f, PlayLength / Definition->AttackInterval);
+	return FMath::Max(1.0f, PlayLength / AttackInterval);
+}
+
+float UASGameplayAbility_CharacterPrimaryAttack::GetEffectiveAttackInterval(const UASItemDefinition* Definition) const
+{
+	if (!Definition) return 0.0f;
+
+	// 공속 버프(오버클록 등)는 ASPlayerAttributeSet::AttackSpeed 배율로 들어온다. 세트가 없으면(몬스터 등) 1배
+	float AttackSpeed = 1.0f;
+	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		bool bFound = false;
+		const float Value = ASC->GetGameplayAttributeValue(UASPlayerAttributeSet::GetAttackSpeedAttribute(), bFound);
+		if (bFound) AttackSpeed = FMath::Max(Value, 0.1f);
+	}
+	return Definition->AttackInterval / AttackSpeed;
 }
 
 FName UASGameplayAbility_CharacterPrimaryAttack::PickAttackSection(const UAnimMontage* Montage) const

@@ -6,7 +6,7 @@
 #include "ASPlayerAttributeSet.generated.h"
 
 /**
- * 플레이어만 갖는 어트리뷰트. 행동 자원이다.
+ * 플레이어만 갖는 어트리뷰트. 행동 자원과 기본공격 보정(공속, 피흡)이다.
  *
  * 몬스터에게는 붙이지 않는다. 몬스터의 공격은 쿨타임만으로 제한하고 자원을 쓰지 않는다.
  * 세트를 나눈 이유는 UASHealthAttributeSet 머리말에 있다.
@@ -49,6 +49,18 @@ public:
 	FGameplayAttributeData MaxMana;
 	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, MaxMana)
 
+	// ── 공격 ──────────────────────────────────────────────
+
+	/** 기본공격 속도 배율 (1 = 기본, 1.3 = 30% 빠름). 기본공격 간격을 이 값으로 나눈다. GE에서 Add로 올리면 합산 */
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_AttackSpeed, Category = "Attributes|Attack")
+	FGameplayAttributeData AttackSpeed;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, AttackSpeed)
+
+	/** 기본공격 피흡 비율 (0 = 없음, 0.1 = 기본공격 피해의 10% 회복). UASLifestealAbility가 읽는다 */
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Lifesteal, Category = "Attributes|Attack")
+	FGameplayAttributeData Lifesteal;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, Lifesteal)
+
 protected:
 	UFUNCTION()
 	void OnRep_Stamina(const FGameplayAttributeData& OldValue);
@@ -62,7 +74,13 @@ protected:
 	UFUNCTION()
 	void OnRep_MaxMana(const FGameplayAttributeData& OldValue);
 
+	UFUNCTION()
+	void OnRep_AttackSpeed(const FGameplayAttributeData& OldValue);
+
+	UFUNCTION()
+	void OnRep_Lifesteal(const FGameplayAttributeData& OldValue);
+
 private:
-	/** 최대치가 있는 어트리뷰트의 현재값을 [0, 최대치] 안으로 맞춘다. */
+	/** 어트리뷰트 현재값을 허용 범위 안으로 맞춘다 (자원은 [0, 최대치], 공속은 최소 0.1, 피흡은 [0, 1]). */
 	void ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
 };
