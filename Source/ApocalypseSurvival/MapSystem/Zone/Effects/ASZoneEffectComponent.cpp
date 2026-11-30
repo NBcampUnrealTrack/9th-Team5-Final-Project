@@ -6,11 +6,9 @@
 #include "Core/Framework/ASGameState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GAS/ASAbilityTags.h"
 #include "GameplayEffect.h"
-#include "GenericTeamAgentInterface.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Vision/ASVisionAttributeSet.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
@@ -20,6 +18,7 @@
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "MapSystem/Zone/Effects/ASZoneStrikeSubsystem.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
 #include "TimerManager.h"
 
@@ -29,16 +28,6 @@ namespace ASZoneEffectComponentPrivate
 	{
 		return &Event != &Other && Event.ZoneId == Other.ZoneId
 			&& Event.WarningStartServerTime < Other.EndServerTime && Other.WarningStartServerTime < Event.EndServerTime;
-	}
-
-	uint8 GetTeamId(const APawn* Pawn)
-	{
-		const IGenericTeamAgentInterface* TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn);
-		if (!TeamAgent && Pawn)
-		{
-			TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn->GetController());
-		}
-		return TeamAgent ? TeamAgent->GetGenericTeamId().GetId() : FGenericTeamId::NoTeam.GetId();
 	}
 
 	bool HasRadiationGain(const FASZoneEffectGroup& Group)
@@ -152,7 +141,6 @@ void UASZoneEffectComponent::UpdateEffects()
 	if (!State || !WorldState || !State->GetSnapshot().bMapReady || !State->GetSnapshot().bMapRunning
 		|| !IsValid(ZoneEffectDefinition) || (GameState && Phase == EGamePhase::Ready))
 	{
-		ResetZoneEvents();
 		RemoveAllEffects();
 		return;
 	}
@@ -161,6 +149,10 @@ void UASZoneEffectComponent::UpdateEffects()
 	if (GameState)
 	{
 		UpdateZoneEvents(*State, ServerTime);
+		if (UASZoneStrikeSubsystem* Strikes = World->GetSubsystem<UASZoneStrikeSubsystem>())
+		{
+			Strikes->Update(*ZoneEffectDefinition, *State, ZoneEvents, ServerTime);
+		}
 	}
 
 	// PlayerState의 ASC가 새 몸을 가리키기 전에 붙었던 효과를 먼저 제거한다.
@@ -206,7 +198,7 @@ void UASZoneEffectComponent::UpdateEffects()
 			// 세트가 없을 때 건너뛴 시야 modifier가 적용되도록 슬롯을 다시 만든다.
 			RemoveEntry(ASC);
 		}
-		const EASZoneEffectTarget Target = UASZoneEffectDefinition::GetTargetForTeam(ASZoneEffectComponentPrivate::GetTeamId(Pawn));
+		const EASZoneEffectTarget Target = UASZoneEffectDefinition::GetTargetForPawn(Pawn);
 		FRadiationUpdate* RadiationUpdate = nullptr;
 		if (Target == EASZoneEffectTarget::Players)
 		{
@@ -681,6 +673,10 @@ void UASZoneEffectComponent::SetDebugRadiation(float Value)
 
 void UASZoneEffectComponent::ResetZoneEvents()
 {
+	if (UASZoneStrikeSubsystem* Strikes = UWorld::GetSubsystem<UASZoneStrikeSubsystem>(GetWorld()))
+	{
+		Strikes->Reset();
+	}
 	ZoneEventMatchId = INDEX_NONE;
 	ZoneEvents.Reset();
 	if (UASMapStateComponent* State = MapState.Get())
@@ -765,6 +761,7 @@ void UASZoneEffectComponent::RemoveEntry(UAbilitySystemComponent* ASC)
 
 void UASZoneEffectComponent::RemoveAllEffects()
 {
+	ResetZoneEvents();
 	// 제거 알림이 발생할 때는 이미 추적 목록이 비어 있어야 한다.
 	auto OldEntries = MoveTemp(Entries);
 	auto OldRadiationStates = MoveTemp(RadiationStates);
@@ -794,7 +791,6 @@ void UASZoneEffectComponent::HandleMatchReset()
 		return;
 	}
 	TGuardValue<bool> UpdatingGuard(bUpdating, true);
-	ResetZoneEvents();
 	RemoveAllEffects();
 }
 
