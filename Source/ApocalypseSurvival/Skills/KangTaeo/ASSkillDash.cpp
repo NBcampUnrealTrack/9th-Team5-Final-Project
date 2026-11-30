@@ -20,6 +20,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "GAS/ASAbilityTags.h"
 
 namespace ASSkillDashPrivate
 {
@@ -46,6 +47,7 @@ void UASSkillDash::EndAbility(
 	DashTask = nullptr;
 	UnlockRotation();
 	RestorePawnCollision();
+	RemoveDashInvulnerability();
 
 	if (const AActor* Avatar = GetAvatarActorFromActorInfo())
 	{
@@ -85,6 +87,9 @@ void UASSkillDash::OnSkillEffect_Implementation()
 
 	//적 몸을 뚫고 지나가도록 Pawn 충돌 끄기 (서버·클라이언트 모두: 둘 다 같은 경로로 움직여야 보정이 안 생김)
 	IgnorePawnCollision();
+
+	//돌진하는 동안만 무적
+	AddDashInvulnerability();
 
 	//서버·클라이언트 모두 실행 (LocalPredicted라 내 화면에서도 바로 움직임)
 	DashTask = UAbilityTask_ApplyRootMotionMoveToForce::ApplyRootMotionMoveToForce(
@@ -234,22 +239,11 @@ void UASSkillDash::StopDash()
 	//다시 몸끼리 막히게 (적 안에서 멈췄으면 다음 이동 때 엔진이 밀어냄)
 	RestorePawnCollision();
 
+	//돌진 끝 = 무적 끝
+	RemoveDashInvulnerability();
+
 	if (IsActive())
 	{
-		if (PostDashEffect)
-		{
-			FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(PostDashEffect);
-			if (SpecHandle.IsValid())
-			{
-				if (PostDashDuration > 0.0f)
-				{
-					SpecHandle.Data->SetDuration(PostDashDuration, true);
-				}
-				
-				FActiveGameplayEffectHandle Spec = ApplyGameplayEffectSpecToOwner(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, SpecHandle);
-			}
-		}
-
 		//착지 동작(End 섹션)이 있으면 재생 후 OnMontageCompleted에서 종료, 없으면 바로 종료
 		if (!TryPlayEndSection())
 		{
@@ -362,5 +356,35 @@ void UASSkillDash::RestorePawnCollision()
 	if (UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr)
 	{
 		Capsule->SetCollisionResponseToChannel(ECC_Pawn, SavedPawnResponse);
+	}
+}
+
+void UASSkillDash::AddDashInvulnerability()
+{
+	if (bDashInvulnerable || !bInvulnerableWhileDashing)
+	{
+		return;
+	}
+
+	//피해 판정은 서버라 서버에 붙는 게 핵심, 내 화면에도 붙여서 UI·연출이 같은 상태를 보게 함
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_Invulnerable_Dodge);
+		bDashInvulnerable = true;
+	}
+}
+
+void UASSkillDash::RemoveDashInvulnerability()
+{
+	if (!bDashInvulnerable)
+	{
+		return;
+	}
+	bDashInvulnerable = false;
+
+	//개수 기반이라 내가 붙인 1개만 뗌 (다른 회피 무적과 겹쳐도 안전)
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_Invulnerable_Dodge);
 	}
 }

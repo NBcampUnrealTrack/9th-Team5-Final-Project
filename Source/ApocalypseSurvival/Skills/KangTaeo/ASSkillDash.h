@@ -12,6 +12,7 @@ class UAbilityTask_ApplyRootMotionMoveToForce;
  * 강태오 Q 브레이크러시: 조준 방향으로 돌진하며 적을 뚫고 지나감
  * 경로에 있던 적 모두에게 피해 (한 적은 한 번만), 벽에 막히거나 거리 끝에 도착하면 정지
  * 돌진 중에는 Pawn 충돌을 꺼서 Actor 몬스터 몸을 통과 (Mass 몸체는 루트모션 중 원래 무시됨)
+ * 무적은 돌진 중에만 (사용 후 무적 없음)
  */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASSkillDash : public UASSkillAbility
@@ -48,13 +49,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Dash", meta=(ClampMin="0.0", Units="cm"))
 	float DashHitRadius = 60.0f;
 	
-	//무적 효과 GameplayEffect 추가
+	//돌진하는 동안만 무적 (멈추는 순간 해제, 착지 동작 중에는 무적 아님)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Dash")
-	TSubclassOf<UGameplayEffect> PostDashEffect;
-	
-	//사용 후 무적시간 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Dash", meta=(ClampMin="0.0", Units="s"))
-	float PostDashDuration = 1.0f;
+	bool bInvulnerableWhileDashing = true;
 
 	//돌진이 멈추면 이 몽타주 섹션(착지 동작)으로 점프 (섹션이 없으면 바로 종료)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Dash|Animation")
@@ -99,6 +96,12 @@ private:
 
 	bool bPawnCollisionIgnored = false;
 	TEnumAsByte<ECollisionResponse> SavedPawnResponse = ECR_Block;
+
+	//돌진 중 무적 태그 (State.Invulnerable.Dodge, 서버·내 화면 모두 로컬로 붙였다 뗌)
+	void AddDashInvulnerability();
+	void RemoveDashInvulnerability();
+
+	bool bDashInvulnerable = false;
 	
 	FASCombatTargetHitSet DashHitTargets;
 };
