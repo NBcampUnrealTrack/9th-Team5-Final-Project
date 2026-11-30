@@ -1,4 +1,5 @@
 #include "Core/UI/ASMatchmakingWindowWidget.h"
+#include "Core/UI/ASMatchmakingBrowserWidget.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Components/Button.h"
 #include "Components/NamedSlot.h"
@@ -36,7 +37,11 @@ FReply UASMatchmakingWindowWidget::NativeOnPreviewKeyDown(const FGeometry& Geome
 {
 	if (Event.GetKey() == EKeys::Escape)
 	{
-		CloseWindow();
+		if (!Event.IsRepeat())
+		{
+			auto* Browser = ContentSlot ? Cast<UASMatchmakingBrowserWidget>(ContentSlot->GetContent()) : nullptr;
+			if (!Browser || !Browser->HandleBackRequest()) CloseWindow();
+		}
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewKeyDown(Geometry, Event);

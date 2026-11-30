@@ -31,6 +31,7 @@ class UASResultWidget;
 class UASRunModuleRewardWidget;
 class UASModuleTooltipWidget;
 class UASEncyclopediaWidget;
+class USoundBase;
 
 UENUM(BlueprintType)
 enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting, ToggleQuestJournal, CraftSelectedRecipe, ToggleEncyclopedia };
@@ -85,6 +86,7 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASRunModuleRewardWidget> ResultModuleEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleTooltipWidget> ModuleTooltipWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Layers") int32 ResultWindowZOrder = 100;
+ UPROPERTY(Config, EditAnywhere, Category="Audio") TSoftObjectPtr<USoundBase> MainMenuMusic;
  UPROPERTY(Config, EditAnywhere, Category="Maps") TSoftObjectPtr<UWorld> PrivateLobbyMap;
  UPROPERTY(Config, EditAnywhere, Category="Maps") TSoftObjectPtr<UWorld> LobbyMap;
  UPROPERTY(Config, EditAnywhere, Category="Characters") TSoftObjectPtr<UASCharacterRoster> CharacterRoster;

@@ -120,8 +120,8 @@ FText UASSessionSubsystem::GetConnectionStatusText() const
 	if (!IsSessionServiceReady())
 		return NSLOCTEXT("Matchmaking", "Offline", "온라인 서비스에 연결할 수 없습니다. Steam에 로그인한 뒤 게임을 다시 실행해 주세요.");
 	return IsSteamSession()
-		? NSLOCTEXT("Matchmaking", "Online", "공개 방에 참가하거나 새 방을 만들어 친구를 초대할 수 있습니다.")
-		: NSLOCTEXT("Matchmaking", "LocalNetwork", "Steam에 연결되어 있지 않습니다. 같은 네트워크의 방만 이용할 수 있습니다.");
+		? NSLOCTEXT("Matchmaking", "OnlineLobbyHint", "공개 로비에 참가하거나 새 로비를 만들어 친구를 초대할 수 있습니다.")
+		: NSLOCTEXT("Matchmaking", "LocalLobbyHint", "Steam에 연결되어 있지 않습니다. 같은 네트워크의 로비만 이용할 수 있습니다.");
 }
 
 FOnlineSessionSettings UASSessionSubsystem::MakeSessionSettings(const bool bSteam, const int32 PublicConnections,
