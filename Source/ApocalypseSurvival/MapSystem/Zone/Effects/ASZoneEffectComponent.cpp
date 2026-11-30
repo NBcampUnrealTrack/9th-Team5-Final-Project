@@ -24,10 +24,11 @@
 
 namespace ASZoneEffectComponentPrivate
 {
-	bool DoZoneEventsOverlap(const FASZoneEventState& Event, const FASZoneEventState& Other)
+	/** 같은 구역의 두 일정이 경고부터 종료까지, 앞뒤 Gap초를 포함해 겹치는지 판단한다. */
+	bool DoZoneEventsOverlap(const FASZoneEventState& Event, const FASZoneEventState& Other, double Gap = 0.0)
 	{
 		return &Event != &Other && Event.ZoneId == Other.ZoneId
-			&& Event.WarningStartServerTime < Other.EndServerTime && Other.WarningStartServerTime < Event.EndServerTime;
+			&& Event.WarningStartServerTime < Other.EndServerTime + Gap && Other.WarningStartServerTime < Event.EndServerTime + Gap;
 	}
 
 	bool HasRadiationGain(const FASZoneEffectGroup& Group)
@@ -505,23 +506,31 @@ void UASZoneEffectComponent::UpdateZoneEvents(UASMapStateComponent& State, doubl
 
 		// 첫 일정은 맵 실행 시, 이후 일정은 직전 이벤트가 끝난 뒤 구역별로 추첨한다.
 		const double Interval = ZoneEventRandom.FRandRange(Settings->MinIntervalSeconds, Settings->MaxIntervalSeconds);
-		const double NextStart = Event.EndServerTime + Interval;
-		Event.StartServerTime = Event.EndServerTime > 0.0 && NextStart > ServerTime ? NextStart : ServerTime + Interval;
+		const double Gap = FMath::Max(0.0, static_cast<double>(ZoneEffectDefinition->ZoneEventGapSeconds));
+		const double PreviousEnd = Event.EndServerTime;
+		const double NextStart = PreviousEnd + Interval;
+		Event.StartServerTime = PreviousEnd > 0.0 && NextStart > ServerTime ? NextStart : ServerTime + Interval;
 		Event.WarningStartServerTime = FMath::Max(ServerTime, Event.StartServerTime - Settings->WarningSeconds);
+		// 같은 이벤트가 다시 올 때도 직전 종료 뒤 Gap초를 비운다.
+		if (PreviousEnd > 0.0 && Event.WarningStartServerTime < PreviousEnd + Gap)
+		{
+			Event.WarningStartServerTime = PreviousEnd + Gap;
+			Event.StartServerTime = Event.WarningStartServerTime + Settings->WarningSeconds;
+		}
 		Event.EndServerTime = Event.StartServerTime + Settings->DurationSeconds;
 
-		// 한 구역에 경고부터 종료까지 이벤트 하나만 예약한다.
+		// 한 구역에 경고부터 종료까지 이벤트 하나만 예약하고, 앞 이벤트가 끝난 뒤 Gap초를 비운다.
 		for (int32 Attempt = 0; Attempt < ZoneEvents.Num(); ++Attempt)
 		{
-			const FASZoneEventState* Overlap = ZoneEvents.FindByPredicate([&Event, ServerTime](const FASZoneEventState& Other)
+			const FASZoneEventState* Overlap = ZoneEvents.FindByPredicate([&Event, ServerTime, Gap](const FASZoneEventState& Other)
 			{
-				return Other.EndServerTime > ServerTime && ASZoneEffectComponentPrivate::DoZoneEventsOverlap(Event, Other);
+				return Other.EndServerTime > ServerTime - Gap && ASZoneEffectComponentPrivate::DoZoneEventsOverlap(Event, Other, Gap);
 			});
 			if (!Overlap)
 			{
 				break;
 			}
-			Event.WarningStartServerTime = Overlap->EndServerTime;
+			Event.WarningStartServerTime = Overlap->EndServerTime + Gap;
 			Event.StartServerTime = Event.WarningStartServerTime + Settings->WarningSeconds;
 			Event.EndServerTime = Event.StartServerTime + Settings->DurationSeconds;
 		}

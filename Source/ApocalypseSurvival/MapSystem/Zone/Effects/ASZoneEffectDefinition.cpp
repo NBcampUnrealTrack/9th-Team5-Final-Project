@@ -438,6 +438,10 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 	{
 		OutErrors.Add(AssetName + TEXT(": UpdateInterval must be finite and greater than 0."));
 	}
+	if (!FMath::IsFinite(ZoneEventGapSeconds) || ZoneEventGapSeconds < 0.0f)
+	{
+		OutErrors.Add(AssetName + TEXT(": ZoneEventGapSeconds must be finite and non-negative."));
+	}
 	const auto IsValidFogValue = [](float Value)
 	{
 		return FMath::IsFinite(Value) && Value >= 0.0f && Value <= 1.0f;

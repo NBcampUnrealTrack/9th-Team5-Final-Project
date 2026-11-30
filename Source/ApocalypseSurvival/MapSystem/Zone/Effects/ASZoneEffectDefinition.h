@@ -332,6 +332,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules")
 	TArray<FASZoneEventSettings> Events;
 
+	/** 한 구역에서 이벤트가 끝난 뒤 다음 이벤트 경고가 시작되기까지 비워 두는 최소 시간. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules", meta = (ClampMin = "0", Units = "s"))
+	float ZoneEventGapSeconds = 30.0f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules")
 	FASZoneRadiationSettings Radiation;
 
