@@ -11,6 +11,7 @@
 #include "Characters/Player/Data/ASCharacterRoster.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetableComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Core/Combat/ASElementTags.h"
 #include "Core/Testing/ASCombatImpactTestLibrary.h"
@@ -137,6 +138,15 @@ AASPlayerCharacter::AASPlayerCharacter()
 		42.0f);
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
+	
+	// 내 캐릭터 발밑 원. 캡슐 바닥(반높이 96)에서 아래로 투영한다. 기본은 숨김.
+	FootRingDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("FootRingDecal"));
+	FootRingDecal->SetupAttachment(GetCapsuleComponent());
+	FootRingDecal->SetRelativeLocation(FVector(0.0f, 0.0f, -96.0f));
+	FootRingDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+	FootRingDecal->DecalSize = FVector(64.0f, 60.0f, 60.0f);
+	FootRingDecal->SetFadeScreenSize(0.0f);
+	FootRingDecal->SetVisibility(false);
 
 	// 카메라가 회전하지 않으므로 캐릭터는 컨트롤러 방향이 아니라 걷는 방향을 본다.
 	bUseControllerRotationPitch = false;
@@ -237,6 +247,26 @@ void AASPlayerCharacter::OnRep_PlayerState()
 	Super::OnRep_PlayerState();
 
 	InitAbilitySystemFromPlayerState();
+}
+
+void AASPlayerCharacter::NotifyControllerChanged()
+{
+	Super::NotifyControllerChanged();
+	UpdateFootRingVisibility();
+}
+
+void AASPlayerCharacter::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+	UpdateFootRingVisibility();
+}
+
+void AASPlayerCharacter::UpdateFootRingVisibility()
+{
+	if (FootRingDecal)
+	{
+		FootRingDecal->SetVisibility(IsLocallyControlled());
+	}
 }
 
 bool AASPlayerCharacter::IsDead() const
@@ -709,6 +739,35 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	{
 		PlayLocalHitVignette();
 	}
+
+    // 피격음은 맞은 본인만 듣는다. 도트 피해인지는 서버만 알 수 있어 서버가 정해서 보낸다.
+    if (HasAuthority())
+    {
+    	const bool bPeriodic = Data.GEModData && Data.GEModData->EffectSpec.GetPeriod() > 0.0f;
+    	if (IsLocallyControlled())
+    	{
+    		PlayLocalHitSound(bPeriodic);
+    	}
+    	else
+    	{
+    		ClientPlayHitSound(bPeriodic);
+    	}
+    }
+}
+
+
+void AASPlayerCharacter::ClientPlayHitSound_Implementation(bool bPeriodic)
+{
+	PlayLocalHitSound(bPeriodic);
+}
+
+void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
+{
+	if (!HitSound || !IsLocallyControlled())
+	{
+		return;
+	}
+	UGameplayStatics::PlaySound2D(this, HitSound, bPeriodic ? DotHitSoundVolume : 1.0f);
 }
 
 void AASPlayerCharacter::PlayLocalHitVignette()
@@ -881,10 +940,17 @@ void AASPlayerCharacter::OnRep_LyingDown()
 {
 	// 부활(누운 자세 해제) 이펙트. 쓰러진 채 죽으면 bLyingDown이 켜진 채라 여기 오지 않는다.
 	// 아래 몽타주 확인보다 먼저 둬서 애니가 없어도 이펙트는 나오게 한다.
-	if (!bLyingDown && ReviveEffect && GetNetMode() != NM_DedicatedServer)
+	if (!bLyingDown && GetNetMode() != NM_DedicatedServer)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
-			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+		if (ReviveEffect)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
+				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+		}
+		if (ReviveSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, ReviveSound, GetActorLocation());
+		}
 	}
 
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;

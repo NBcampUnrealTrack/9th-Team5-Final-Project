@@ -23,6 +23,7 @@ class UInputMappingContext;
 class UGameplayAbility;
 class USkeletalMesh;
 class UAnimInstance;
+class UDecalComponent;
 class UAnimMontage;
 class UASItemDefinition;
 class AASBossSpiderWebTrap;
@@ -76,6 +77,12 @@ public:
 	
 	/** 서버: 빙의되는 시점에는 PlayerState 가 이미 있다. 기본 어빌리티도 여기서 부여한다. */
 	virtual void PossessedBy(AController* NewController) override;
+	
+	/** 컨트롤러가 바뀔 때 (서버·클라이언트 모두). 발밑 원 표시를 갱신한다. */
+	virtual void NotifyControllerChanged() override;
+
+	/** 내 클라이언트에서 폰이 준비될 때. 발밑 원 표시를 갱신한다. */
+	virtual void PawnClientRestart() override;
 
 	/** 클라이언트: PlayerState 는 복제로 도착한다. */
 	virtual void OnRep_PlayerState() override;
@@ -389,6 +396,14 @@ protected:
 	/** 맞은 본인 화면 가장자리에 띄우는 붉은 효과 위젯. 비워 두면 효과 없음 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
 	TSubclassOf<UUserWidget> HitVignetteWidgetClass;
+	
+	/** 맞았을 때 본인에게만 들리는 피격음. 비워 두면 소리 없음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TObjectPtr<USoundBase> HitSound;
+
+	/** 도트 피해(화상 등 주기 피해)일 때 피격음 볼륨 배율 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DotHitSoundVolume = 0.4f;
 
 	/** 붉은 효과가 완전히 사라질 때까지 걸리는 시간 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.05", Units = "s"))
@@ -438,6 +453,13 @@ private:
 	void PlayLocalHitVignette();
 	/** 피격 가장자리 효과를 서서히 투명하게 만든다 */
 	void TickHitVignetteFade();
+	
+	/** 피격음을 본인 화면에서만 재생한다. bPeriodic 이면 도트 피해라 작게 낸다. */
+	void PlayLocalHitSound(bool bPeriodic);
+
+	/** 서버 → 맞은 본인 클라이언트. 도트 여부는 서버만 알 수 있어서 서버가 정해 보낸다. */
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayHitSound(bool bPeriodic);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> HitVignetteWidget;
@@ -636,6 +658,13 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASEquipmentComponent> EquipmentComponent;
+	
+	/** 내 캐릭터 발밑 원. 내가 조종하는 캐릭터일 때만 보인다. 머티리얼·크기는 BP에서 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UDecalComponent> FootRingDecal;
+
+	/** 내가 조종하는 캐릭터면 발밑 원을 켜고, 아니면 끈다 */
+	void UpdateFootRingVisibility();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASOverheadActivityComponent> OverheadActivityComponent;
@@ -669,9 +698,13 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	UPROPERTY(EditDefaultsOnly, Category = "Progression|LevelUp")
 	TObjectPtr<USoundBase> LevelUpSound;
 	
-	// 부활해서 일어설 때 이펙트 (사운드 포함 NS). 비어 있으면 생략
+	// 부활해서 일어설 때 이펙트. 비어 있으면 생략
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")
 	TObjectPtr<UNiagaraSystem> ReviveEffect;
+	
+	/** 부활해서 일어설 때 소리. 비어 있으면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<USoundBase> ReviveSound;
 	
 	/** 부활시키는 쪽 동작 몽타주. 섹션 Kneel → Loop(반복) → Stand. 비어 있으면 생략 */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")
