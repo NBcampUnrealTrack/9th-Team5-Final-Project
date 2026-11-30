@@ -18,6 +18,7 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_BreakRush, "Cooldown.Skill.BreakRush");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_Overclock, "Cooldown.Skill.Overclock");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_Redline, "Cooldown.Skill.Redline");
+	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_ShockTime, "Cooldown.Skill.ShockTime");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_ForceRepulse, "Cooldown.Skill.ForceRepulse");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_CatchSling, "Cooldown.Skill.CatchSling");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_SpreadOrb, "Cooldown.Skill.SpreadOrb");
@@ -25,8 +26,10 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Taeo_Redline, "State.Taeo.Redline");
 	UE_DEFINE_GAMEPLAY_TAG(State_Taeo_Overclock, "State.Taeo.Overclock");
 	UE_DEFINE_GAMEPLAY_TAG(State_Taeo_DeadAngle, "State.Taeo.DeadAngle");
+	UE_DEFINE_GAMEPLAY_TAG(State_Taeo_ShockTime, "State.Taeo.ShockTime");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Hit_Dealt, "Event.Hit.Dealt");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_Basic, "Attack.Basic");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_Overclock, "GameplayCue.Taeo.Overclock");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_Redline, "GameplayCue.Taeo.Redline");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_ShockTime, "GameplayCue.Taeo.ShockTime");
 }
