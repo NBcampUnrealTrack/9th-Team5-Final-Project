@@ -5,6 +5,9 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Characters/Enemy/BossSpider/ASBossSpiderWebTrap.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Camera/CameraShakeBase.h"
 #include "Characters/Player/Components/ASEquipmentComponent.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Characters/Player/Data/ASCharacterDefinition.h"
@@ -310,6 +313,8 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
 	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	// 입력 제한 태그는 PlayerState 의 ASC 에 붙어 있어서, 캐릭터가 사라질 때 직접 떼야 다음 캐릭터에 남지 않는다.
+	ClearBossHitLock();
 	// 사망·리스폰으로 캐릭터가 사라지면 화면에 남은 효과도 같이 치운다.
 	if (HitVignetteWidget)
 	{
@@ -478,6 +483,9 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	StaggeredTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleStaggeredTagChanged);
+	HitLockedTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::State_HitLocked, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleHitLockedTagChanged);
 	KnockdownFallingTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_KnockdownPhase_Falling, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleKnockdownPhaseTagChanged);
@@ -629,6 +637,12 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 				.Remove(StaggeredTagChangedHandle);
 		}
+		if (HitLockedTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::State_HitLocked, EGameplayTagEventType::NewOrRemoved)
+				.Remove(HitLockedTagChangedHandle);
+		}
 		if (KnockdownFallingTagChangedHandle.IsValid())
 		{
 			ASC->RegisterGameplayTagEvent(ASGameplayTags::State_KnockdownPhase_Falling, EGameplayTagEventType::NewOrRemoved).Remove(KnockdownFallingTagChangedHandle);
@@ -739,11 +753,11 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	{
 		PlayLocalHitVignette();
 	}
-
-    // 피격음은 맞은 본인만 듣는다. 도트 피해인지는 서버만 알 수 있어 서버가 정해서 보낸다.
-    if (HasAuthority())
-    {
-    	const bool bPeriodic = Data.GEModData && Data.GEModData->EffectSpec.GetPeriod() > 0.0f;
+	
+	// 피격음은 맞은 본인만 듣는다. 도트 피해인지는 서버만 알 수 있어 서버가 정해서 보낸다.
+	if (HasAuthority())
+	{
+		const bool bPeriodic = Data.GEModData && Data.GEModData->EffectSpec.GetPeriod() > 0.0f;
     	if (IsLocallyControlled())
     	{
     		PlayLocalHitSound(bPeriodic);
@@ -752,9 +766,92 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
     	{
     		ClientPlayHitSound(bPeriodic);
     	}
+    	// 보스한테 맞으면 맞은 본인 화면만 흔들고, 짧게 입력을 막는다.
+    	if (IsHitFromBoss(Data))
+    	{
+    		if (BossHitCameraShake)
+    		{
+    			if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
+    			{
+    				PlayerController->ClientStartCameraShake(BossHitCameraShake);
+    			}
+    		}
+    		ApplyBossHitLock();
+    	}
     }
 }
 
+bool AASPlayerCharacter::IsHitFromBoss(const FOnAttributeChangeData& Data) const
+{
+	if (!Data.GEModData)
+	{
+		return false;
+	}
+	const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Data.GEModData->EffectSpec.GetContext().GetInstigator());
+	const UASMonsterDefinition* Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	return Definition && Definition->StaggerResistance == EASStaggerResistance::Boss;
+}
+
+void AASPlayerCharacter::ApplyBossHitLock()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (!HasAuthority() || !ASC || BossHitLockDuration <= 0.0f || IsDead() || IsDowned())
+	{
+		return;
+	}
+	if (!bBossHitLocked)
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_HitLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
+		bBossHitLocked = true;
+	}
+	// 제한 중에 또 맞으면 시간을 처음부터 다시 센다.
+	GetWorldTimerManager().SetTimer(BossHitLockTimerHandle, this, &AASPlayerCharacter::ClearBossHitLock,
+		BossHitLockDuration, false);
+}
+
+void AASPlayerCharacter::ClearBossHitLock()
+{
+	GetWorldTimerManager().ClearTimer(BossHitLockTimerHandle);
+	if (!bBossHitLocked)
+	{
+		return;
+	}
+	bBossHitLocked = false;
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_HitLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
+	}
+}
+
+void AASPlayerCharacter::HandleHitLockedTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount <= 0)
+	{
+		return;
+	}
+	// 입력은 컨트롤러가 태그를 보고 막는다. 여기서는 이미 진행 중인 이동만 멈춘다.
+	StopMovementKeepHeldMove();
+}
+
+void AASPlayerCharacter::StopMovementKeepHeldMove()
+{
+	if (AController* OwnController = GetController())
+	{
+		if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
+		{
+			// 경로만 멈추고 우클릭 홀드는 유지한다 (로컬 컨트롤러에서만 동작).
+			PlayerController->CancelMovementForCommittedAbility(true);
+		}
+		else
+		{
+			OwnController->StopMovement();
+		}
+	}
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->StopMovementImmediately();
+	}
+}
 
 void AASPlayerCharacter::ClientPlayHitSound_Implementation(bool bPeriodic)
 {
@@ -1389,11 +1486,7 @@ bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bo
 	{
 		return false;
 	}
-	if (AController* PlayerController = GetController())
-	{
-		PlayerController->StopMovement();
-	}
-	Movement->StopMovementImmediately();
+	StopMovementKeepHeldMove();
 	Movement->SetMovementMode(MOVE_Falling);
 	// 착지했을 때 물체 위에 올라갔는지 비교할 시작 발 위치
 	KnockbackStartFeet = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
@@ -1547,15 +1640,7 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 
 	if (NewCount > 0)
 	{
-		if (AController* OwnController = GetController())
-		{
-			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
-			{
-				PlayerController->CancelMovementForCommittedAbility();
-			}
-			OwnController->StopMovement();
-		}
-		MoveComp->StopMovementImmediately();
+		StopMovementKeepHeldMove();
 		// State.Staggered가 이동 입력을 차단한다. MovementMode까지 MOVE_None으로 만들면
 		// 돌진처럼 경직과 함께 적용되는 Root Motion 넉백도 실행되지 않는다.
 		OnStaggerChanged(true);
@@ -1574,22 +1659,9 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 
 void AASPlayerCharacter::HandleFrozenTagChanged(const FGameplayTag Tag, int32 NewCount)
 {
-	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	if (NewCount > 0)
 	{
-		// 빙결: 진행 중인 이동을 멈춘다. 새 입력은 컨트롤러의 IsPawnCombatControlBlocked가 막는다.
-		if (AController* OwnController = GetController())
-		{
-			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
-			{
-				PlayerController->CancelMovementForCommittedAbility();
-			}
-			OwnController->StopMovement();
-		}
-		if (MoveComp)
-		{
-			MoveComp->StopMovementImmediately();
-		}
+		StopMovementKeepHeldMove();
 		// 얼어붙은 표현: 그 자세로 애니메이션을 멈춘다.
 		if (USkeletalMeshComponent* MeshComp = GetMesh())
 		{
