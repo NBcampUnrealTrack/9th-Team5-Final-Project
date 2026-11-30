@@ -2,17 +2,21 @@
 
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
+#include "Core/Settings/ASDisplayDefaultsSettings.h"
 #include "Core/Audio/ASSoundSubsystem.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/GameUserSettings.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
 #include "InputAction.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundClass.h"
@@ -72,11 +76,56 @@ void UASLocalSettingsSubsystem::ResetMenuShortcutKeys()
 void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	if (UGameplayStatics::DoesSaveGameExist(GetSaveSlot(), 0))
+	const bool bHadSaveGame = UGameplayStatics::DoesSaveGameExist(GetSaveSlot(), 0);
+	if (bHadSaveGame)
 	{
 		Settings = Cast<UASLocalSettingsSaveGame>(UGameplayStatics::LoadGameFromSlot(GetSaveSlot(), 0));
 	}
 	if (!Settings) Settings = NewObject<UASLocalSettingsSaveGame>(this);
+	if (bHadSaveGame)
+	{
+		Settings->bDisplayDefaultsApplied = true;
+		SaveSettings();
+	}
+	else
+	{
+		const UASDisplayDefaultsSettings* DisplayDefaults = GetDefault<UASDisplayDefaultsSettings>();
+		if (DisplayDefaults->bApplyOnFirstRun && !GIsEditor && FSlateApplication::IsInitialized())
+		{
+			UGameUserSettings* GameSettings = UGameUserSettings::GetGameUserSettings();
+			if (GameSettings)
+			{
+				FIntPoint DesiredResolution = DisplayDefaults->FirstRunResolution;
+				if (DisplayDefaults->bUseMonitorNativeResolution)
+				{
+					FDisplayMetrics Metrics;
+					FSlateApplication::Get().GetDisplayMetrics(Metrics);
+					bool bFoundPrimaryMonitor = false;
+					for (const FMonitorInfo& Monitor : Metrics.MonitorInfo)
+					{
+						if (!Monitor.bIsPrimary) continue;
+						DesiredResolution = FIntPoint(
+							Monitor.DisplayRect.Right - Monitor.DisplayRect.Left,
+							Monitor.DisplayRect.Bottom - Monitor.DisplayRect.Top);
+						bFoundPrimaryMonitor = true;
+						break;
+					}
+					if (!bFoundPrimaryMonitor || DesiredResolution.X <= 0 || DesiredResolution.Y <= 0)
+						DesiredResolution = GameSettings->GetDesktopResolution();
+				}
+
+				TArray<FIntPoint> SupportedResolutions;
+				UKismetSystemLibrary::GetSupportedFullscreenResolutions(SupportedResolutions);
+				const FIntPoint Resolution = UASDisplayDefaultsSettings::PickSupportedResolution(DesiredResolution, SupportedResolutions);
+				GameSettings->SetFullscreenMode(DisplayDefaults->FirstRunWindowMode);
+				GameSettings->SetScreenResolution(Resolution);
+				GameSettings->ApplySettings(false);
+				GameSettings->SaveSettings();
+			}
+		}
+		Settings->bDisplayDefaultsApplied = true;
+		SaveSettings();
+	}
 	FKey LegacyEncyclopediaKey;
 	if (Settings->KeyOverrides.RemoveAndCopyValue(TEXT("Menu.ToggleCodex"), LegacyEncyclopediaKey))
 		Settings->KeyOverrides.FindOrAdd(MenuShortcutId(EASMenuShortcut::ToggleEncyclopedia), LegacyEncyclopediaKey);
