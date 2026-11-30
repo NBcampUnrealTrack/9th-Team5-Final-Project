@@ -9,6 +9,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerState.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 bool FASLobbyPartyMember::operator==(const FASLobbyPartyMember& Other) const
 {
@@ -18,7 +19,13 @@ bool FASLobbyPartyPresentation::operator==(const FASLobbyPartyPresentation& Othe
 {
 	return Members == Other.Members && Title.EqualTo(Other.Title) && Status.EqualTo(Other.Status) && ReadyLabel.EqualTo(Other.ReadyLabel)
 		&& RoomCode.EqualTo(Other.RoomCode) && InviteHint.EqualTo(Other.InviteHint) && bCanInvite == Other.bCanInvite
+		&& bCanCopyRoomCode == Other.bCanCopyRoomCode && CopyFeedback.EqualTo(Other.CopyFeedback)
 		&& bReadyEnabled == Other.bReadyEnabled && bStartEnabled == Other.bStartEnabled && bShowStart == Other.bShowStart && bLocalReady == Other.bLocalReady;
+}
+
+FString UASLobbyPartyViewModel::GetCopyableRoomCode(const AASLobbyGameState* State)
+{
+	return State && UASSessionSubsystem::IsValidRoomCode(State->RoomCode) ? State->RoomCode : FString();
 }
 
 void UASLobbyPartyViewModel::Refresh(const AASLobbyGameState* State, const APlayerState* LocalPlayer, bool bInRoom, bool bProfileReady)
@@ -53,6 +60,8 @@ void UASLobbyPartyViewModel::Refresh(const AASLobbyGameState* State, const APlay
 	Value.Title = FText::Format(NSLOCTEXT("PartyHUD", "Title", "파티  ·  {0}명"), FText::AsNumber(Value.Members.Num()));
 	if (State && !State->RoomCode.IsEmpty())
 		Value.RoomCode = FText::Format(NSLOCTEXT("Matchmaking", "LobbyRoomCode", "방 코드: {0}"), FText::FromString(State->RoomCode));
+	Value.bCanCopyRoomCode = !GetCopyableRoomCode(State).IsEmpty();
+	Value.CopyFeedback = CopyFeedbackText;
 	Value.bCanInvite = State && !State->bGameStarting && Sessions && Sessions->CanInviteFriends();
 	Value.InviteHint = Sessions && Sessions->IsSteamSession()
 		? NSLOCTEXT("Matchmaking", "InviteHint", "Steam 오버레이에서 친구를 방으로 초대합니다. 방이 가득 찼거나 게임 시작 중에는 초대할 수 없습니다.")
@@ -72,5 +81,25 @@ void UASLobbyPartyViewModel::InviteFriends(UASSessionSubsystem* Sessions)
 	InviteError = NSLOCTEXT("Matchmaking", "InviteFailed", "초대 창을 열지 못했습니다. Steam 로그인 및 게임 내 오버레이 설정을 확인해 주세요.");
 	FASLobbyPartyPresentation Value = Presentation;
 	Value.Status = InviteError;
+	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
+}
+
+bool UASLobbyPartyViewModel::CopyRoomCode(const AASLobbyGameState* State)
+{
+	const FString Code = GetCopyableRoomCode(State);
+	if (Code.IsEmpty()) return false;
+	FPlatformApplicationMisc::ClipboardCopy(*Code);
+	CopyFeedbackText = NSLOCTEXT("Matchmaking", "RoomCodeCopied", "방 코드를 복사했습니다");
+	FASLobbyPartyPresentation Value = Presentation;
+	Value.CopyFeedback = CopyFeedbackText;
+	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
+	return true;
+}
+
+void UASLobbyPartyViewModel::ClearCopyFeedback()
+{
+	CopyFeedbackText = FText::GetEmpty();
+	FASLobbyPartyPresentation Value = Presentation;
+	Value.CopyFeedback = CopyFeedbackText;
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
 }
