@@ -89,6 +89,10 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASRunModuleRewardWidget> ResultModuleEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets") TSoftClassPtr<UASModuleTooltipWidget> ModuleTooltipWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Layers") int32 ResultWindowZOrder = 100;
+ /** 결과창이 뜨는 동안 게임 효과음(SC_SFX)에 곱하는 배율. 0이면 무음, 1이면 낮추지 않는다. 사망 효과음 등 결과창 뒤에서 남는 소리를 줄인다. */
+ UPROPERTY(Config, EditAnywhere, Category="Audio", meta=(ClampMin="0.0", ClampMax="1.0", UIMin="0.0", UIMax="1.0")) float ResultSfxVolumeScale = 0.0f;
+ /** 결과창이 뜰 때 효과음을 낮추는 데 걸리는 시간. */
+ UPROPERTY(Config, EditAnywhere, Category="Audio", meta=(ClampMin="0.0", ClampMax="5.0", UIMin="0.0", UIMax="5.0", Units="s")) float ResultSfxFadeSeconds = 1.0f;
  UPROPERTY(Config, EditAnywhere, Category="Audio") TSoftObjectPtr<USoundBase> MainMenuMusic;
  UPROPERTY(Config, EditAnywhere, Category="Maps") TSoftObjectPtr<UWorld> PrivateLobbyMap;
  UPROPERTY(Config, EditAnywhere, Category="Maps") TSoftObjectPtr<UWorld> LobbyMap;
