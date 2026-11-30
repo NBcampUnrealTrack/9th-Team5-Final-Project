@@ -157,7 +157,23 @@ void UASLocalSettingsSubsystem::PlayerControllerChanged(APlayerController* NewPl
 
 void UASLocalSettingsSubsystem::HandleMapLoaded(UWorld* World)
 {
-	if (World && World == GetLocalPlayer()->GetWorld()) ApplyMasterVolume();
+	if (World && World == GetLocalPlayer()->GetWorld())
+	{
+		bResultAudioDucked = false;
+		ApplyMasterVolume();
+	}
+}
+
+float UASLocalSettingsSubsystem::ComputeEffectsVolume(const float Master, const float SFX, const bool bDucked, const float DuckScale)
+{
+	return Master * SFX * (bDucked ? FMath::Clamp(DuckScale, 0.0f, 1.0f) : 1.0f);
+}
+
+void UASLocalSettingsSubsystem::SetResultAudioDucked(const bool bDucked)
+{
+	if (bResultAudioDucked == bDucked) return;
+	bResultAudioDucked = bDucked;
+	ApplyMasterVolume(bDucked ? FMath::Max(0.0f, GetDefault<UASFrontendSettings>()->ResultSfxFadeSeconds) : 0.0f);
 }
 
 float UASLocalSettingsSubsystem::GetMasterVolume() const
@@ -292,7 +308,7 @@ void UASLocalSettingsSubsystem::ApplyEngineSettings() const
 	FApp::SetUnfocusedVolumeMultiplier(Settings->bMuteWhenUnfocused ? 0.0f : 1.0f);
 }
 
-void UASLocalSettingsSubsystem::ApplyMasterVolume()
+void UASLocalSettingsSubsystem::ApplyMasterVolume(const float FadeTime)
 {
 	UWorld* World = GetLocalPlayer()->GetWorld();
 	if (!World || !Settings) return;
@@ -316,7 +332,8 @@ void UASLocalSettingsSubsystem::ApplyMasterVolume()
 		if (USoundClass* EffectsClass = Audio->GetEffectsSoundClass())
 		{
 			UGameplayStatics::SetSoundMixClassOverride(World, VolumeMix, EffectsClass,
-				Settings->MasterVolume * Settings->SFXVolume, 1.0f, 0.0f, true);
+				ComputeEffectsVolume(Settings->MasterVolume, Settings->SFXVolume, bResultAudioDucked,
+					GetDefault<UASFrontendSettings>()->ResultSfxVolumeScale), 1.0f, FadeTime, true);
 		}
 	}
 	if (AudioWorld != World)
