@@ -445,30 +445,50 @@ bool FASMatchmakingBrowserTest::RunTest(const FString& Parameters)
 	UButton* OpenCreate = Cast<UButton>(Browser->GetWidgetFromName(TEXT("OpenCreateButton")));
 	UButton* OpenJoin = Cast<UButton>(Browser->GetWidgetFromName(TEXT("OpenJoinButton")));
 	UButton* Back = Cast<UButton>(Browser->GetWidgetFromName(TEXT("BackButton")));
+	UButton* CreateBack = Cast<UButton>(Browser->GetWidgetFromName(TEXT("CreateBackButton")));
 	const UButton* Close = Cast<UButton>(Window->GetWidgetFromName(TEXT("CloseButton")));
 	if (!TestNotNull(TEXT("Matchmaking pages"), Pages) || !TestNotNull(TEXT("Open create page"), OpenCreate)
 		|| !TestNotNull(TEXT("Open join page"), OpenJoin) || !TestNotNull(TEXT("Back button"), Back)
+		|| !TestNotNull(TEXT("Create page back button"), CreateBack)
 		|| !TestNotNull(TEXT("Window close button"), Close)) return false;
 	TestEqual(TEXT("Close uses the same background as secondary actions"), Close->GetStyle().Normal.TintColor.GetSpecifiedColor(),
 		Back->GetStyle().Normal.TintColor.GetSpecifiedColor());
 	TestEqual(TEXT("The action menu is the initial page"), Pages->GetActiveWidgetIndex(), 0);
-	TestEqual(TEXT("The back button is hidden on the action menu"), Back->GetParent()->GetVisibility(), ESlateVisibility::Collapsed);
+	TestEqual(TEXT("The join back button is hidden on the action menu"), Back->GetVisibility(), ESlateVisibility::Collapsed);
 	OpenCreate->OnClicked.Broadcast();
 	TestEqual(TEXT("Selecting create opens its form"), Pages->GetActiveWidgetIndex(), 1);
-	TestEqual(TEXT("The create form has a back button"), Back->GetParent()->GetVisibility(), ESlateVisibility::Visible);
+	TestEqual(TEXT("The create form uses its own back action"), Back->GetVisibility(), ESlateVisibility::Collapsed);
+	TestEqual(TEXT("The create form back action is visible"), CreateBack->GetVisibility(), ESlateVisibility::Visible);
 	Browser->HostRoom(TEXT("   "), false, FString());
-	TestTrue(TEXT("The create form renders the ViewModel's room name validation"), Notice->GetText().ToString().Contains(TEXT("방 제목")));
+	TestTrue(TEXT("The create form renders the ViewModel's lobby name validation"), Notice->GetText().ToString().Contains(TEXT("로비 이름")));
 	Browser->HostRoom(TEXT("Valid room"), true, TEXT("12a4"));
 	TestTrue(TEXT("The create form renders the ViewModel's password validation"), Notice->GetText().ToString().Contains(TEXT("숫자 4자리")));
 	TestFalse(TEXT("Invalid inputs leave the form available for retry"), Browser->bIsHosting);
-	Back->OnClicked.Broadcast();
-	TestEqual(TEXT("Back returns to the action menu"), Pages->GetActiveWidgetIndex(), 0);
+	CreateBack->OnClicked.Broadcast();
+	TestEqual(TEXT("The create page back button returns to the action menu"), Pages->GetActiveWidgetIndex(), 0);
+	OpenCreate->OnClicked.Broadcast();
+	const FKeyEvent Escape(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0);
+	const FKeyEvent HeldEscape(EKeys::Escape, FModifierKeysState(), 0, true, 0, 0);
+	TestTrue(TEXT("A repeated Escape press is handled"), WindowSlate->OnPreviewKeyDown(FGeometry(), HeldEscape).IsEventHandled());
+	TestEqual(TEXT("A repeated Escape press does not navigate"), Pages->GetActiveWidgetIndex(), 1);
+	TestTrue(TEXT("Escape is handled by the matchmaking window"), WindowSlate->OnPreviewKeyDown(FGeometry(), Escape).IsEventHandled());
+	TestEqual(TEXT("Escape returns from the create form to the action menu"), Pages->GetActiveWidgetIndex(), 0);
+	TestFalse(TEXT("The action menu has no further browser page to return to"), Browser->HandleBackRequest());
+	OpenJoin->OnClicked.Broadcast();
+	TestEqual(TEXT("The join page retains its back action"), Back->GetVisibility(), ESlateVisibility::Visible);
+	TestTrue(TEXT("Escape is handled on the join page"), WindowSlate->OnPreviewKeyDown(FGeometry(), Escape).IsEventHandled());
+	TestEqual(TEXT("Escape returns from the join page to the action menu"), Pages->GetActiveWidgetIndex(), 0);
 	OpenJoin->OnClicked.Broadcast();
 	UASJoinRoomWidget* Join = Cast<UASJoinRoomWidget>(Pages->GetActiveWidget());
 	if (!TestNotNull(TEXT("Selecting join opens the room browser"), Join)
 		|| !TestNotNull(TEXT("The room browser uses a scroll box"), Join->RoomList.Get())) return false;
 	TestTrue(TEXT("The join page has its own Widget Blueprint"), Cast<UWidgetBlueprintGeneratedClass>(Join->GetClass()) != nullptr);
 	TestNull(TEXT("The native browser has no room dropdown"), Join->GetWidgetFromName(TEXT("RoomComboBox")));
+	const UWidget* JoinFooter = Join->GetWidgetFromName(TEXT("JoinRoomFooter"));
+	if (!TestNotNull(TEXT("Join page footer"), JoinFooter)
+		|| !TestNotNull(TEXT("Selected room join button"), Join->JoinRoomButton.Get())) return false;
+	TestEqual(TEXT("The selected room join action belongs to the footer"),
+		static_cast<const UWidget*>(Join->JoinRoomButton->GetParent()->GetParent()), JoinFooter);
 
 	TArray<FASSessionSearchResult> Results;
 	for (int32 Index = 0; Index < 60; ++Index)
@@ -526,9 +546,12 @@ bool FASMatchmakingBrowserTest::RunTest(const FString& Parameters)
 		const float SecondLuminance = Second.GetLuminance();
 		return (FMath::Max(FirstLuminance, SecondLuminance) + .05f) / (FMath::Min(FirstLuminance, SecondLuminance) + .05f);
 	};
+	const auto* JoinBackLabel = Cast<UTextBlock>(Browser->GetWidgetFromName(TEXT("JoinBackLabel")));
+	if (!TestNotNull(TEXT("Join back action label"), JoinBackLabel)) return false;
 	for (const UButton* Button : {OpenCreate, OpenJoin, Back})
 	{
-		const FLinearColor LabelColor = CastChecked<UTextBlock>(Button->GetContent())->GetColorAndOpacity().GetSpecifiedColor();
+		const auto* Label = Button == Back ? JoinBackLabel : CastChecked<UTextBlock>(Button->GetContent());
+		const FLinearColor LabelColor = Label->GetColorAndOpacity().GetSpecifiedColor();
 		TestTrue(TEXT("Matchmaking action labels contrast with the button background"),
 			ContrastRatio(LabelColor, Button->GetStyle().Normal.TintColor.GetSpecifiedColor()) >= 4.5f);
 	}

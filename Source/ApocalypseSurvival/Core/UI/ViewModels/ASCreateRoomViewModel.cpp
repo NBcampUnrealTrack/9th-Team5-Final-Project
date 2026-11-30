@@ -34,7 +34,7 @@ void UASCreateRoomViewModel::Shutdown()
 FText UASCreateRoomViewModel::GetInputError(const FString& RoomName, bool bUsePassword, const FString& Password)
 {
 	if (RoomName.TrimStartAndEnd().IsEmpty())
-		return NSLOCTEXT("Matchmaking", "MissingRoomName", "방 제목을 입력해 주세요.");
+		return NSLOCTEXT("Matchmaking", "MissingLobbyName", "로비 이름을 입력해 주세요.");
 	if (bUsePassword && !UASSessionSubsystem::IsValidRoomPassword(Password))
 		return NSLOCTEXT("Matchmaking", "InvalidRoomPassword", "비밀번호는 숫자 4자리로 입력해 주세요.");
 	return FText::GetEmpty();
@@ -58,7 +58,7 @@ void UASCreateRoomViewModel::HostRoom(const FString& RoomName, bool bUsePassword
 	}
 	if (!SessionSubsystem || (!bUseCurrentLobby && LobbyDestination.IsEmpty()))
 	{
-		FailHosting(NSLOCTEXT("Matchmaking", "RoomUnavailable", "지금은 방을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."));
+		FailHosting(NSLOCTEXT("Matchmaking", "CreateLobbyUnavailable", "지금은 로비를 만들 수 없습니다. 잠시 후 다시 시도해 주세요."));
 		return;
 	}
 	Publish(true, FText::GetEmpty());
@@ -71,7 +71,7 @@ void UASCreateRoomViewModel::HandleSessionCreated(bool bSuccess)
 	if (!bSuccess)
 	{
 		FailHosting(!SessionSubsystem->IsSessionServiceReady() ? SessionSubsystem->GetConnectionStatusText()
-			: NSLOCTEXT("Matchmaking", "CreateFailed", "방을 만들지 못했습니다. 잠시 후 다시 시도해 주세요."));
+			: NSLOCTEXT("Matchmaking", "CreateLobbyFailed", "로비를 만들지 못했습니다. 잠시 후 다시 시도해 주세요."));
 		return;
 	}
 	if (bUseCurrentLobby)
@@ -80,7 +80,7 @@ void UASCreateRoomViewModel::HandleSessionCreated(bool bSuccess)
 		else
 		{
 			SessionSubsystem->DestroySession();
-			FailHosting(NSLOCTEXT("PrivateLobby", "ListenFailed", "방을 열지 못했습니다. 잠시 후 다시 시도해 주세요."));
+			FailHosting(NSLOCTEXT("PrivateLobby", "ListenLobbyFailed", "로비를 열지 못했습니다. 잠시 후 다시 시도해 주세요."));
 		}
 		return;
 	}
@@ -108,7 +108,7 @@ void UASCreateRoomViewModel::Publish(bool bIsHosting, const FText& Notice)
 	FASCreateRoomPresentation NewPresentation;
 	NewPresentation.bIsHosting = bIsHosting;
 	NewPresentation.Notice = Notice;
-	NewPresentation.SubmitLabel = bIsHosting ? NSLOCTEXT("Matchmaking", "CreatingRoom", "방을 만드는 중…")
-		: NSLOCTEXT("Matchmaking", "CreateButton", "방 만들기");
+	NewPresentation.SubmitLabel = bIsHosting ? NSLOCTEXT("Matchmaking", "CreatingLobby", "로비 만드는 중…")
+		: NSLOCTEXT("Matchmaking", "CreateLobbyButton", "로비 만들기");
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, NewPresentation);
 }

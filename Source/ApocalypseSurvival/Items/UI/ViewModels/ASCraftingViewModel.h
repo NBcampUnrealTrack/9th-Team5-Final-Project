@@ -23,6 +23,9 @@ public:
 	void Initialize(APlayerController* Controller);
 	void Shutdown();
 	virtual void BeginDestroy() override;
+	const TArray<FString>& GetRecipeCategories() const { return RecipeCategories; }
+	FText GetEmptyRecipeListText() const;
+	bool SetRecipeFilter(const FText& Search, const FString& Category);
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void SelectRecipe(FName Id);
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void Refresh();
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void Craft();
@@ -44,6 +47,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Crafting|ViewModel") bool bAwaitingResult = false;
 private:
 	void BuildRecipeEntries();
+	TArray<TObjectPtr<UASCraftingEntryViewModel>> FilterRecipeEntries(const FString& Search, const FString& Category);
 	void BuildMaterialEntries(const UASCraftingRecipeDefinition* Recipe);
 	void BindPlayerStateSources();
 	void UnbindPlayerStateSources();
@@ -61,4 +65,6 @@ private:
 	FName PendingRecipe;
 	TWeakObjectPtr<const UASCraftingRecipeDefinition> DisplayedRecipe;
 	TArray<int64> RequiredQuantities;
+	UPROPERTY(Transient) TArray<TObjectPtr<UASCraftingEntryViewModel>> AllRecipeEntries;
+	TArray<FString> RecipeCategories;
 };

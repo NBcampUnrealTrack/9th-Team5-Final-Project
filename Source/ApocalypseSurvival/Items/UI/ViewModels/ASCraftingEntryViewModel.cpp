@@ -24,6 +24,13 @@ void UASCraftingEntryViewModel::Update(const FText& Secondary, bool bSatisfied, 
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
 }
 
+void UASCraftingEntryViewModel::SetCategoryHeading(const FText& Category)
+{
+	FASCraftingEntryPresentation Value = Presentation;
+	Value.Category = Category;
+	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
+}
+
 void UASCraftingEntryViewModel::RefreshIcon()
 {
 	const FSoftObjectPath Path = Definition.IsValid() ? Definition->Icon.ToSoftObjectPath() : FSoftObjectPath();

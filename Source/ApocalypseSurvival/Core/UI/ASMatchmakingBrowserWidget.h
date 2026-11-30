@@ -15,6 +15,9 @@ class APOCALYPSESURVIVAL_API UASMatchmakingBrowserWidget : public UASMainMenuWid
 {
 	GENERATED_BODY()
 
+public:
+	bool HandleBackRequest();
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void ApplyHostingPresentation() override;
@@ -31,6 +34,7 @@ private:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> CreateRoomPage;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> JoinRoomPage;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> BackButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CreateBackButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> OpenCreateButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> OpenJoinButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CreateButton;

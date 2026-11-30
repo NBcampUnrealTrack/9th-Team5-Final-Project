@@ -30,6 +30,7 @@ class APOCALYPSESURVIVAL_API UASCraftingEntryViewModel : public UMVVMViewModelBa
 	GENERATED_BODY()
 public:
 	void Initialize(UASCraftingViewModel* InOwner, UASItemDefinition* Item, FName InRecipeId, const FText& Name, const FText& Category = FText::GetEmpty());
+	void SetCategoryHeading(const FText& Category);
 	void Update(const FText& Secondary, bool bSatisfied, bool bEnabled, bool bSelected = false);
 	void Release();
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void Select();
