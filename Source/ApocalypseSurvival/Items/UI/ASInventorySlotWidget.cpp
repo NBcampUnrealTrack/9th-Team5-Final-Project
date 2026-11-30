@@ -156,5 +156,4 @@ void UASInventorySlotWidget::ApplyPresentation()
 		if (!bCapturedSlotColor) { DefaultSlotColor = SlotBorder->GetBrushColor(); bCapturedSlotColor = true; }
 		SlotBorder->SetBrushColor(P.bEquipped ? EquippedSlotColor : DefaultSlotColor);
 	}
-	SetToolTipText(P.Tooltip);
 }
