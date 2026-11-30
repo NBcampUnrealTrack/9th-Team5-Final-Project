@@ -199,8 +199,14 @@ void UASZoneStrikeSubsystem::Strike(const FPendingStrike& PendingStrike)
 	const FVector Origin = Marker->GetActorLocation();
 	const FASZoneStrikeSettings& Settings = Marker->GetStrikeSettings();
 	RetiringMarkers.Add(Marker);
-	Marker->MulticastStrike(Settings.StrikeVFX, Settings.StrikeSound, Settings.StrikeVFXScale);
-	const FASZoneRuntimeState* Zone = MapState->GetSnapshot().FindZone(PendingStrike.ZoneId);
+	// 리슨 서버에서는 멀티캐스트 연출이 바로 실행되므로 피해를 먼저 적용한다.
+	ApplyStrikeDamage(Origin, Settings, PendingStrike.ZoneId);
+	Marker->MulticastStrike();
+}
+
+void UASZoneStrikeSubsystem::ApplyStrikeDamage(const FVector& Origin, const FASZoneStrikeSettings& Settings, FName ZoneId)
+{
+	const FASZoneRuntimeState* Zone = MapState.IsValid() ? MapState->GetSnapshot().FindZone(ZoneId) : nullptr;
 	const float Damage = Zone ? Settings.GetDamageForLevel(Zone->DangerLevel) : 0.0f;
 	UASCombatTargetSubsystem* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
 	if (!Combat || Damage <= 0.0f)

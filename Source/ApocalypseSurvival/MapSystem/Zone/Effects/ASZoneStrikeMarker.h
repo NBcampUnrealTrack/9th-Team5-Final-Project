@@ -12,6 +12,7 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UPointLightComponent;
 class USoundBase;
+struct FStreamableHandle;
 
 /** 서버가 정한 위치와 시각에 맞춰 낙뢰를 예고한다. */
 UCLASS(Blueprintable)
@@ -26,7 +27,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastStrike(const TSoftObjectPtr<UNiagaraSystem>& VFX, const TSoftObjectPtr<USoundBase>& Sound, float Scale);
+	void MulticastStrike();
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Zone Strike")
@@ -50,6 +51,7 @@ protected:
 	FLinearColor FlashLightColor = FLinearColor(0.6f, 0.8f, 1.0f);
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -80,6 +82,19 @@ private:
 
 	UPROPERTY(Replicated)
 	float Radius = 0.0f;
+
+	/** 예고하는 동안 클라이언트가 미리 불러 두고, 타격 때는 불러 둔 것만 재생한다. */
+	UPROPERTY(Replicated)
+	TSoftObjectPtr<UNiagaraSystem> StrikeVFX;
+
+	UPROPERTY(Replicated)
+	TSoftObjectPtr<USoundBase> StrikeSound;
+
+	UPROPERTY(Replicated)
+	float StrikeVFXScale = 1.0f;
+
+	/** 마커가 있는 동안 이펙트와 소리를 메모리에 붙잡아 둔다. */
+	TSharedPtr<FStreamableHandle> PresentationLoad;
 
 	double FlashStartTime = -1.0;
 };

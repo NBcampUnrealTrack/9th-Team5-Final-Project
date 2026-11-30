@@ -53,6 +53,7 @@ private:
 	void OnWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaTime);
 	void ProcessDue(double ServerTime);
 	void Strike(const FPendingStrike& PendingStrike);
+	void ApplyStrikeDamage(const FVector& Origin, const FASZoneStrikeSettings& Settings, FName ZoneId);
 	AASZoneStrikeMarker* PlaceMarker(const APawn& Pawn, const FASZoneStrikeSettings& Settings,
 		double StartTime, double StrikeTime);
 
