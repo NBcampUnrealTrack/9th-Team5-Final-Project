@@ -23,6 +23,16 @@ constexpr bool ShouldShowDamageNumber(const EASDamageNumberMode Mode, const bool
 	return Mode == EASDamageNumberMode::AllPlayers || (Mode == EASDamageNumberMode::OwnOnly && bOwnDamage);
 }
 
+/**
+ * 화면에 표시할 피해량 정수. 가장 가까운 정수로 반올림하되, 양수 피해가 0으로 보이지 않도록 최소 1을 표시한다.
+ * 표시 전용이며 실제 피해 계산 값은 바꾸지 않는다.
+ */
+inline int32 RoundDamageForDisplay(const float Damage)
+{
+	const int32 Rounded = FMath::RoundToInt(Damage);
+	return Damage > 0.0f ? FMath::Max(1, Rounded) : Rounded;
+}
+
 USTRUCT()
 struct FASDamageNumberEntry
 {
