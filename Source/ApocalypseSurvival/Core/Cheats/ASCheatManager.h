@@ -38,14 +38,6 @@ public:
 	UFUNCTION(Exec)
 	void DebugKillBoss();
 
-	/** 지정한 구역에서 이벤트를 즉시 시작한다. 구역을 생략하면 현재 위치를 사용한다. */
-	UFUNCTION(Exec)
-	void DebugStartZoneEvent(FName EventId = NAME_None, FName ZoneId = NAME_None);
-
-	/** 자신이 서 있는 구역의 진행 중 또는 경고 중인 이벤트를 종료한다. */
-	UFUNCTION(Exec)
-	void DebugStopZoneEvents();
-
 	/** 거미 보스의 패턴 목록을 표시하거나 한 패턴으로 고정한다. Reset으로 해제한다. */
 	UFUNCTION(Exec)
 	void DebugBossPattern(FName Pattern = NAME_None, FName BossActorName = NAME_None);

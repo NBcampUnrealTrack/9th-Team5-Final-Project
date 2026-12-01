@@ -268,6 +268,40 @@ void UASMapGameFlowComponent::StopMap()
 	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map stopped. Final zone state kept for results."));
 }
 
+#if !UE_BUILD_SHIPPING
+bool UASMapGameFlowComponent::DebugSetZoneDanger(FName ZoneId, int32 DangerLevel)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || ZoneId.IsNone()
+		|| DangerLevel < ASMap::MinDangerLevel || DangerLevel > ASMap::MaxDangerLevel)
+	{
+		return false;
+	}
+
+	const UWorld* World = GetWorld();
+	const AASGameState* GS = World ? World->GetGameState<AASGameState>() : nullptr;
+	if (!GS || GS->GetCurrentPhase() == EGamePhase::Ready || !IsMapReady() || !IsMapRunning())
+	{
+		return false;
+	}
+
+	FASMapStateSnapshot Working = MapState->GetSnapshot();
+	FASZoneRuntimeState* Zone = Working.Zones.FindByPredicate([ZoneId](const FASZoneRuntimeState& Candidate)
+	{
+		return Candidate.ZoneId == ZoneId;
+	});
+	if (!Zone)
+	{
+		return false;
+	}
+
+	Zone->DangerLevel = DangerLevel;
+	Zone->bDangerRisePending = false;
+	Zone->bDangerDropPending = false;
+	WriteSnapshot(Working);
+	return true;
+}
+#endif
+
 TSet<FName> UASMapGameFlowComponent::BuildZonesWithPlayers() const
 {
 	TSet<FName> ZonesWithPlayers;

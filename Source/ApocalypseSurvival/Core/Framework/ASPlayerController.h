@@ -196,10 +196,13 @@ public:
 	void ServerDebugKillBoss();
 
 	UFUNCTION(Server, Reliable)
-	void ServerDebugStartZoneEvent(FName EventId, FName ZoneId = NAME_None);
+	void ServerDebugStartZoneEvent(FName EventId);
 
 	UFUNCTION(Server, Reliable)
 	void ServerDebugStopZoneEvents();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugSetZoneDanger(int32 DangerLevel);
 
 	UFUNCTION(Client, Reliable)
 	void ClientDebugZoneEventResult(const FText& Message);

@@ -1111,11 +1111,11 @@ void AASPlayerController::ServerDebugKillBoss_Implementation()
 	}
 }
 
-void AASPlayerController::ServerDebugStartZoneEvent_Implementation(FName EventId, FName ZoneId)
+void AASPlayerController::ServerDebugStartZoneEvent_Implementation(FName EventId)
 {
 #if !UE_BUILD_SHIPPING
 	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
-	ClientDebugZoneEventResult(ASZoneEventDebug::StartInZone(*this, EventId, ZoneId));
+	ClientDebugZoneEventResult(ASZoneEventDebug::StartInPlayerZone(*this, EventId));
 #endif
 }
 
@@ -1124,6 +1124,14 @@ void AASPlayerController::ServerDebugStopZoneEvents_Implementation()
 #if !UE_BUILD_SHIPPING
 	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
 	ClientDebugZoneEventResult(ASZoneEventDebug::StopInPlayerZone(*this));
+#endif
+}
+
+void AASPlayerController::ServerDebugSetZoneDanger_Implementation(int32 DangerLevel)
+{
+#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
+	ClientDebugZoneEventResult(ASZoneEventDebug::SetDangerInPlayerZone(*this, DangerLevel));
 #endif
 }
 

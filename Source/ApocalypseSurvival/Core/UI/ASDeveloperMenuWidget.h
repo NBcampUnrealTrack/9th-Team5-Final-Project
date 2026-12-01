@@ -59,6 +59,7 @@ private:
 	UFUNCTION() void KillBoss();
 	UFUNCTION() void ConfirmAmount();
 	UFUNCTION() void OpenZoneEventPopup();
+	UFUNCTION() void OpenZoneDangerPopup();
 	UFUNCTION() void CloseZoneEventPopup();
 	UFUNCTION() void StopZoneEvents();
 
@@ -97,8 +98,10 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UVerticalBox> ZoneEventSection;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneEventPopupButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> StopCurrentZoneEventsButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneDangerPopupButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventResultText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ZoneEventPopup;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupTitle;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UScrollBox> ZoneEventPopupList;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupStatusText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ZoneEventPopupCloseButton;

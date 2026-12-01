@@ -1,6 +1,8 @@
 ﻿#include "MapSystem/Debug/ASDeveloperZoneEventViewModel.h"
 
+#include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Engine/World.h"
 #include "MapSystem/Debug/ASZoneEventDebug.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
@@ -24,7 +26,10 @@ void UASDeveloperZoneEventViewModel::Refresh()
 	const AASPlayerController* Controller = Player.Get();
 	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(Controller);
 	const FASMapStateSnapshot* Snapshot = State ? &State->GetSnapshot() : nullptr;
-	const bool bNewMapRunning = Snapshot && Snapshot->bMapReady && Snapshot->bMapRunning;
+	const UWorld* World = Controller ? Controller->GetWorld() : nullptr;
+	const AASGameState* GameState = World ? World->GetGameState<AASGameState>() : nullptr;
+	const bool bNewReadyPhase = GameState && GameState->GetCurrentPhase() == EGamePhase::Ready;
+	const bool bNewMapRunning = GameState && Snapshot && Snapshot->bMapReady && Snapshot->bMapRunning;
 	const FASMapStateSnapshot* RunningMap = bNewMapRunning ? Snapshot : nullptr;
 	const UASMapDefinition* MapDefinition = State ? State->GetMapDefinition() : nullptr;
 	UASZoneEffectDefinition* EffectDefinition = MapDefinition ? MapDefinition->ZoneEffectDefinition.Get() : nullptr;
@@ -42,67 +47,135 @@ void UASDeveloperZoneEventViewModel::Refresh()
 	if (bDefinitionChanged)
 	{
 		CurrentDefinition = EffectDefinition;
-		Entries.Reset();
-		if (EffectDefinition)
+		if (bPickerOpen && !IsDangerPicker())
 		{
-			Entries.Reserve(EffectDefinition->Events.Num());
-			for (const FASZoneEventSettings& Event : EffectDefinition->Events)
-			{
-				FASDeveloperZoneEventEntry& Entry = Entries.AddDefaulted_GetRef();
-				Entry.EventId = Event.EventId;
-				Entry.Label = Event.DisplayName.IsEmpty() ? FText::FromName(Event.EventId) : Event.DisplayName;
-			}
+			RebuildEntries();
 		}
-		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Entries);
 	}
 
-	const bool bNewInZone = RunningMap && Controller
-		&& RunningMap->FindZone(ASZoneEventDebug::FindPawnZoneId(Controller->GetPawn()));
-	if (bMapChanged || bDefinitionChanged || bMapRunning != bNewMapRunning || bInZone != bNewInZone)
+	const FASZoneRuntimeState* Zone = RunningMap && Controller
+		? RunningMap->FindZone(ASZoneEventDebug::FindPawnZoneId(Controller->GetPawn())) : nullptr;
+	const int32 NewDangerLevel = Zone ? Zone->DangerLevel : INDEX_NONE;
+	const bool bDangerChanged = CurrentDangerLevel != NewDangerLevel;
+	if (bMapChanged || bDefinitionChanged || bMapRunning != bNewMapRunning
+		|| bReadyPhase != bNewReadyPhase || bDangerChanged)
 	{
 		bMapRunning = bNewMapRunning;
-		bInZone = bNewInZone;
+		bReadyPhase = bNewReadyPhase;
+		CurrentDangerLevel = NewDangerLevel;
 		UpdateStatusText();
+	}
+	if (bPickerOpen && IsDangerPicker() && bDangerChanged)
+	{
+		UpdatePickerTitle();
 	}
 #endif
 }
 
-void UASDeveloperZoneEventViewModel::OpenEventPicker()
+void UASDeveloperZoneEventViewModel::OpenPicker(EPickerMode Mode)
 {
-	Refresh();
-	UpdateStatusText();
-	UE_MVVM_SET_PROPERTY_VALUE(bEventPickerOpen, true);
+	if (bPickerOpen) return;
+
+	PickerMode = Mode;
+	if (!RefreshActionAvailability(Mode == EPickerMode::Danger)) return;
+
+	RebuildEntries();
+	UpdatePickerTitle();
+	UE_MVVM_SET_PROPERTY_VALUE(bPickerOpen, true);
 }
 
-bool UASDeveloperZoneEventViewModel::CloseEventPicker()
+bool UASDeveloperZoneEventViewModel::ClosePicker()
 {
-	return UE_MVVM_SET_PROPERTY_VALUE(bEventPickerOpen, false);
+	const bool bClosed = UE_MVVM_SET_PROPERTY_VALUE(bPickerOpen, false);
+	if (bClosed)
+	{
+		UpdateStatusText();
+	}
+	return bClosed;
 }
 
-void UASDeveloperZoneEventViewModel::StartEvent(FName EventId)
+void UASDeveloperZoneEventViewModel::SelectEntry(FName EventId, int32 DangerLevel)
 {
-	if (!CloseEventPicker()) return;
+	if (!ClosePicker() || !RefreshActionAvailability(IsDangerPicker())) return;
 
 	if (AASPlayerController* Controller = Player.Get())
 	{
-		Controller->ServerDebugStartZoneEvent(EventId, NAME_None);
-	}
-	else
-	{
-		SetActionMessage(LOCTEXT("PlayerUnavailable", "플레이어 정보를 찾을 수 없습니다."));
+		if (IsDangerPicker())
+		{
+			Controller->ServerDebugSetZoneDanger(DangerLevel);
+		}
+		else
+		{
+			Controller->ServerDebugStartZoneEvent(EventId);
+		}
 	}
 }
 
 void UASDeveloperZoneEventViewModel::StopEvents()
 {
+	if (bPickerOpen) return;
+
+	if (!RefreshActionAvailability(false)) return;
+
 	if (AASPlayerController* Controller = Player.Get())
 	{
 		Controller->ServerDebugStopZoneEvents();
 	}
+}
+
+void UASDeveloperZoneEventViewModel::RebuildEntries()
+{
+	Entries.Reset();
+	if (IsDangerPicker())
+	{
+		for (int32 Level = ASMap::MinDangerLevel; Level <= ASMap::MaxDangerLevel; ++Level)
+		{
+			FASDeveloperZoneEventEntry& Entry = Entries.AddDefaulted_GetRef();
+			Entry.DangerLevel = Level;
+			Entry.Label = FText::Format(LOCTEXT("DangerEntry", "위험도 {0}"), FText::AsNumber(Level));
+		}
+	}
+	else if (CurrentDefinition)
+	{
+		Entries.Reserve(CurrentDefinition->Events.Num());
+		for (const FASZoneEventSettings& Event : CurrentDefinition->Events)
+		{
+			FASDeveloperZoneEventEntry& Entry = Entries.AddDefaulted_GetRef();
+			Entry.EventId = Event.EventId;
+			Entry.Label = Event.DisplayName.IsEmpty() ? FText::FromName(Event.EventId) : Event.DisplayName;
+		}
+	}
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Entries);
+}
+
+void UASDeveloperZoneEventViewModel::UpdatePickerTitle()
+{
+	FText NewTitle;
+	if (!IsDangerPicker())
+	{
+		NewTitle = LOCTEXT("EventPickerTitle", "실행할 구역 이벤트 선택");
+	}
+	else if (CurrentDangerLevel == INDEX_NONE)
+	{
+		NewTitle = LOCTEXT("DangerPickerTitle", "위험도 선택");
+	}
 	else
 	{
-		SetActionMessage(LOCTEXT("PlayerUnavailable", "플레이어 정보를 찾을 수 없습니다."));
+		NewTitle = FText::Format(LOCTEXT("CurrentDangerPickerTitle", "위험도 선택 (현재 {0})"),
+			FText::AsNumber(CurrentDangerLevel));
 	}
+
+	if (!PickerTitle.EqualTo(NewTitle))
+	{
+		PickerTitle = MoveTemp(NewTitle);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(PickerTitle);
+	}
+}
+
+bool UASDeveloperZoneEventViewModel::RefreshActionAvailability(bool bDangerAction)
+{
+	Refresh();
+	return UpdateStatusText(bDangerAction);
 }
 
 void UASDeveloperZoneEventViewModel::SetActionMessage(const FText& Message)
@@ -111,19 +184,27 @@ void UASDeveloperZoneEventViewModel::SetActionMessage(const FText& Message)
 	UpdateStatusText();
 }
 
-void UASDeveloperZoneEventViewModel::UpdateStatusText()
+bool UASDeveloperZoneEventViewModel::UpdateStatusText(bool bDangerAction)
 {
 #if !UE_BUILD_SHIPPING
 	FText Availability;
-	if (Entries.IsEmpty())
+	if (!Player.IsValid())
+	{
+		Availability = LOCTEXT("PlayerUnavailable", "플레이어 정보를 찾을 수 없습니다.");
+	}
+	else if (bReadyPhase)
+	{
+		Availability = ASZoneEventDebug::GetReadyPhaseMessage();
+	}
+	else if (!bDangerAction && (!CurrentDefinition || CurrentDefinition->Events.IsEmpty()))
 	{
 		Availability = LOCTEXT("NoEvents", "현재 맵에 등록된 구역 이벤트가 없습니다.");
 	}
 	else if (!bMapRunning)
 	{
-		Availability = LOCTEXT("MapNotRunning", "매치가 진행 중일 때 구역 이벤트를 시작할 수 있습니다.");
+		Availability = ASZoneEventDebug::GetMapNotRunningMessage();
 	}
-	else if (!bInZone)
+	else if (CurrentDangerLevel == INDEX_NONE)
 	{
 		Availability = ASZoneEventDebug::GetOutsideZoneMessage();
 	}
@@ -139,6 +220,9 @@ void UASDeveloperZoneEventViewModel::UpdateStatusText()
 		StatusText = MoveTemp(NewStatus);
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(StatusText);
 	}
+	return Availability.IsEmpty();
+#else
+	return false;
 #endif
 }
 

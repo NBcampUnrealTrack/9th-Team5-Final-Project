@@ -1197,21 +1197,9 @@ void RepairQuestJournalTabs()
 bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
 {
  UWidgetTree* Tree = BP->WidgetTree;
- const auto FindZoneWidget = [Tree](FName Name)
+ if (Tree->FindWidget(TEXT("ZoneEventSection")))
  {
-  if (UWidget* Widget = Tree->FindWidget(Name)) return Widget;
-  return FindObjectFast<UWidget>(Tree, Name);
- };
- for (const TCHAR* Name : { TEXT("ZoneEventsButton"), TEXT("ZoneEventsPage"), TEXT("ZoneEventsTitle"),
-  TEXT("ZoneEventList"), TEXT("ZoneEventListSize"), TEXT("ZoneEventStatusText"), TEXT("StopZoneEventsButton"),
-  TEXT("ZoneEventZonePicker"), TEXT("ZoneEventButtons") })
- {
-  if (FindZoneWidget(Name))
-  {
-   UE_LOG(LogTemp, Error, TEXT("Developer menu contains legacy zone event widget %s. Restore the original layout before migrating."), Name);
-   bFailed = true;
-   return false;
-  }
+  return false;
  }
 
  UCanvasPanel* Root = Cast<UCanvasPanel>(Tree->RootWidget);
@@ -1221,37 +1209,6 @@ bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
  UVerticalBox* Commands = KillBoss ? Cast<UVerticalBox>(KillBoss->GetParent()) : nullptr;
  UScrollBox* CommandsScroll = Commands ? Cast<UScrollBox>(Commands->GetParent()) : nullptr;
 
- UWidget* Section = FindZoneWidget(TEXT("ZoneEventSection"));
- UWidget* Heading = FindZoneWidget(TEXT("ZoneEventHeading"));
- UWidget* Open = FindZoneWidget(TEXT("OpenZoneEventPopupButton"));
- UWidget* Stop = FindZoneWidget(TEXT("StopCurrentZoneEventsButton"));
- UWidget* Result = FindZoneWidget(TEXT("ZoneEventResultText"));
- UWidget* Popup = FindZoneWidget(TEXT("ZoneEventPopup"));
- UWidget* Title = FindZoneWidget(TEXT("ZoneEventPopupTitle"));
- UWidget* List = FindZoneWidget(TEXT("ZoneEventPopupList"));
- UWidget* Status = FindZoneWidget(TEXT("ZoneEventPopupStatusText"));
- UWidget* Close = FindZoneWidget(TEXT("ZoneEventPopupCloseButton"));
- const UBorder* PopupBackdrop = Cast<UBorder>(Popup);
- if (Root && Pages && CommandsPage && CommandsPage->GetParent() == Pages
-  && Cast<UVerticalBox>(Section) && UWidgetTree::FindChildIndex(CommandsPage, Section) != INDEX_NONE
-  && Cast<UTextBlock>(Heading) && Heading->GetParent() == Section
-  && Cast<UButton>(Open) && Open->GetParent() == Section
-  && Cast<UButton>(Stop) && Stop->GetParent() == Section
-  && Cast<UTextBlock>(Result) && Result->GetParent() == Section
-  && PopupBackdrop && PopupBackdrop->GetParent() == Root
-  && Cast<UTextBlock>(Title) && UWidgetTree::FindChildIndex(PopupBackdrop, Title) != INDEX_NONE
-  && Cast<UScrollBox>(List) && UWidgetTree::FindChildIndex(PopupBackdrop, List) != INDEX_NONE
-  && Cast<UTextBlock>(Status) && UWidgetTree::FindChildIndex(PopupBackdrop, Status) != INDEX_NONE
-  && Cast<UButton>(Close) && UWidgetTree::FindChildIndex(PopupBackdrop, Close) != INDEX_NONE)
- {
-  return false;
- }
- if (Section || Heading || Open || Stop || Result || Popup || Title || List || Status || Close)
- {
-  UE_LOG(LogTemp, Error, TEXT("Developer menu has a partial zone event section or popup. Complete it in Designer or restore the original layout."));
-  bFailed = true;
-  return false;
- }
  if (!Root || !Pages || UWidgetTree::FindChildIndex(Root, Pages) == INDEX_NONE
   || !CommandsPage || CommandsPage->GetParent() != Pages || !CommandsScroll
   || CommandsScroll->GetParent() != CommandsPage || !CommandsPage->IsMaxDesiredHeightOverride())
@@ -1266,11 +1223,13 @@ bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
  Commands->AddChildToVerticalBox(ZoneEventSection);
  CommandsScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
 
- ZoneEventSection->AddChildToVerticalBox(A.Text(TEXT("ZoneEventHeading"), TEXT("구역 이벤트"), 14, ASMenuStyle::Accent))
+ ZoneEventSection->AddChildToVerticalBox(A.Text(TEXT("ZoneEventHeading"), TEXT("구역 이벤트·설정"), 14, ASMenuStyle::Accent))
   ->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 4.0f));
  ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("OpenZoneEventPopupButton"), TEXT("이벤트 실행")))
   ->SetPadding(FMargin(0.0f, 3.0f));
  ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("StopCurrentZoneEventsButton"), TEXT("이벤트 종료")))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("OpenZoneDangerPopupButton"), TEXT("위험도 설정")))
   ->SetPadding(FMargin(0.0f, 3.0f));
  UTextBlock* ResultText = A.Text(TEXT("ZoneEventResultText"), TEXT(""), 14, ASMenuStyle::Muted);
  ResultText->SetVisibility(ESlateVisibility::Collapsed);

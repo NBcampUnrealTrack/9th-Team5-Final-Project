@@ -2,8 +2,6 @@
 
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
-#include "GameFramework/GameModeBase.h"
-#include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/DefaultValueHelper.h"
 #include "MapSystem/Debug/ASZoneEventDebug.h"
@@ -21,8 +19,7 @@ namespace ASMapDebugCommandsPrivate
 {
 	UASMapGameFlowComponent* FindMapFlow(UWorld* World)
 	{
-		const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
-		UASMapGameFlowComponent* Flow = GameMode ? GameMode->FindComponentByClass<UASMapGameFlowComponent>() : nullptr;
+		UASMapGameFlowComponent* Flow = ASZoneEventDebug::FindMapFlow(World);
 		if (!Flow)
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Map: no map manager in this world (commands run on the server/host)."));
@@ -90,25 +87,6 @@ namespace ASMapDebugCommandsPrivate
 			if (const UASMapGameFlowComponent* Flow = FindMapFlow(World))
 			{
 				Flow->DumpState();
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs MapStepCommand(
-		TEXT("DebugSetMapPhase"),
-		TEXT("DebugSetMapPhase <Day> <Day|Night>: send a step directly (bypasses the GameMode clock)."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			FASMapPhaseContext Context;
-			if (Args.Num() != 2 || !FDefaultValueHelper::ParseInt(Args[0], Context.Day) || Context.Day < 1
-				|| (!Args[1].Equals(TEXT("Day"), ESearchCase::IgnoreCase) && !Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase)))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetMapPhase <Day >= 1> <Day|Night>"));
-				return;
-			}
-			if (UASMapGameFlowComponent* Flow = FindMapFlow(World))
-			{
-				Context.DayPhase = Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase) ? EASDayPhase::Night : EASDayPhase::Day;
-				Flow->HandlePhaseChanged(Context);
 			}
 		}));
 
@@ -228,6 +206,40 @@ namespace ASMapDebugCommandsPrivate
 				return;
 			}
 			UE_LOG(LogApocalypseSurvival, Log, TEXT("AS.Zone: stopped %d zone event(s) in %s"), Stopped, *ZoneName);
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs ZoneDangerCommand(
+		TEXT("DebugZoneDanger"),
+		TEXT("DebugZoneDanger <1..5> [ZoneId]: set danger on the server/host (default: the zone where the local player stands)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			int32 DangerLevel = 0;
+			if (Args.IsEmpty() || Args.Num() > 2 || !FDefaultValueHelper::ParseInt(Args[0], DangerLevel)
+				|| DangerLevel < ASMap::MinDangerLevel || DangerLevel > ASMap::MaxDangerLevel)
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneDanger <1..5> [ZoneId]"));
+				return;
+			}
+
+			const FName ZoneId = Args.Num() == 2 ? FName(*Args[1]) : FindLocalPlayerZoneId(World);
+			if (ZoneId.IsNone())
+			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneDanger: specify a ZoneId or stand in a zone."));
+				return;
+			}
+
+			if (UASMapGameFlowComponent* Flow = FindMapFlow(World))
+			{
+				if (Flow->DebugSetZoneDanger(ZoneId, DangerLevel))
+				{
+					UE_LOG(LogApocalypseSurvival, Log, TEXT("DebugZoneDanger: set %s danger to %d."), *ZoneId.ToString(), DangerLevel);
+				}
+				else
+				{
+					UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneDanger: could not set danger in %s (requires an existing zone in a running match)."),
+						*ZoneId.ToString());
+				}
+			}
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs VisionWallCommand(

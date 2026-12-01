@@ -79,12 +79,22 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 		using FDelegate = INotifyFieldValueChanged::FFieldValueChangedDelegate;
 		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::Entries, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventEntries(); }));
-		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::bEventPickerOpen, FDelegate::CreateWeakLambda(this,
+		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::bPickerOpen, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventPopup(); }));
 		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::StatusText, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventStatus(); }));
 
+		if (ZoneEventPopupTitle)
+		{
+			ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::PickerTitle, FDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { ZoneEventPopupTitle->SetText(ZoneEventViewModel->GetPickerTitle()); }));
+		}
+
 		OpenZoneEventPopupButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenZoneEventPopup);
+		if (OpenZoneDangerPopupButton)
+		{
+			OpenZoneDangerPopupButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenZoneDangerPopup);
+		}
 		ZoneEventPopupCloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseZoneEventPopup);
 		StopCurrentZoneEventsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::StopZoneEvents);
 	}
@@ -162,12 +172,17 @@ void UASDeveloperMenuWidget::KillBoss()
 
 void UASDeveloperMenuWidget::OpenZoneEventPopup()
 {
-	ZoneEventViewModel->OpenEventPicker();
+	ZoneEventViewModel->OpenPicker(UASDeveloperZoneEventViewModel::EPickerMode::Events);
+}
+
+void UASDeveloperMenuWidget::OpenZoneDangerPopup()
+{
+	ZoneEventViewModel->OpenPicker(UASDeveloperZoneEventViewModel::EPickerMode::Danger);
 }
 
 void UASDeveloperMenuWidget::CloseZoneEventPopup()
 {
-	ZoneEventViewModel->CloseEventPicker();
+	ZoneEventViewModel->ClosePicker();
 }
 
 void UASDeveloperMenuWidget::StopZoneEvents()
@@ -181,12 +196,12 @@ void UASDeveloperMenuWidget::RenderZoneEventEntries()
 	const TSubclassOf<UASDeveloperItemEntryWidget> EntryClass = GetDefault<UASFrontendSettings>()->DeveloperItemEntryWidgetClass.LoadSynchronous();
 	if (!EntryClass) return;
 
-	for (const FASDeveloperZoneEventEntry& Event : ZoneEventViewModel->GetEntries())
+	for (const FASDeveloperZoneEventEntry& Choice : ZoneEventViewModel->GetEntries())
 	{
 		if (UASDeveloperItemEntryWidget* Entry = CreateWidget<UASDeveloperItemEntryWidget>(this, EntryClass))
 		{
-			Entry->SetItem(Event.Label, FSimpleDelegate::CreateUObject(
-				ZoneEventViewModel.Get(), &UASDeveloperZoneEventViewModel::StartEvent, Event.EventId));
+			Entry->SetItem(Choice.Label, FSimpleDelegate::CreateUObject(
+				ZoneEventViewModel.Get(), &UASDeveloperZoneEventViewModel::SelectEntry, Choice.EventId, Choice.DangerLevel));
 			ZoneEventPopupList->AddChild(Entry);
 		}
 	}
@@ -194,7 +209,7 @@ void UASDeveloperMenuWidget::RenderZoneEventEntries()
 
 void UASDeveloperMenuWidget::RenderZoneEventPopup()
 {
-	const bool bOpen = ZoneEventViewModel->IsEventPickerOpen();
+	const bool bOpen = ZoneEventViewModel->IsPickerOpen();
 	ZoneEventPopup->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	DeveloperPages->SetIsEnabled(!bOpen);
 	BackButton->SetIsEnabled(!bOpen);
@@ -203,6 +218,10 @@ void UASDeveloperMenuWidget::RenderZoneEventPopup()
 	{
 		ZoneEventPopupList->ScrollToStart();
 		ZoneEventPopupCloseButton->SetFocus();
+	}
+	else if (ZoneEventViewModel->IsDangerPicker() && OpenZoneDangerPopupButton)
+	{
+		OpenZoneDangerPopupButton->SetFocus();
 	}
 	else
 	{
@@ -313,7 +332,7 @@ void UASDeveloperMenuWidget::ConfirmAmount()
 
 void UASDeveloperMenuWidget::GoBack()
 {
-	if (ZoneEventViewModel && ZoneEventViewModel->CloseEventPicker()) return;
+	if (ZoneEventViewModel && ZoneEventViewModel->ClosePicker()) return;
 
 	switch (Page)
 	{
