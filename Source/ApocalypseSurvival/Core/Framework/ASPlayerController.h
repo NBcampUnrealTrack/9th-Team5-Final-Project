@@ -40,6 +40,7 @@ namespace ASClickMove { struct FGoal; }
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLocalPawnChangedSignature, APawn*, NewPawn);
 DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberBatchSignature, const TArray<FASDamageNumberEntry>&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FASDebugZoneEventResultSignature, const FText&);
 
 /**
  * 클릭 이동 방식의 플레이어 컨트롤러.
@@ -193,6 +194,20 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerDebugKillBoss();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugStartZoneEvent(FName EventId);
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugStopZoneEvents();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugSetZoneDanger(int32 DangerLevel);
+
+	UFUNCTION(Client, Reliable)
+	void ClientDebugZoneEventResult(const FText& Message);
+
+	FASDebugZoneEventResultSignature OnDebugZoneEventResult;
 
 	UFUNCTION(Server, Reliable)
 	void ServerDebugNoDamage();

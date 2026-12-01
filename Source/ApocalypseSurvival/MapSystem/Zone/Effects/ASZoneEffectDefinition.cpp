@@ -120,6 +120,17 @@ EASZoneEffectTarget UASZoneEffectDefinition::GetTargetForPawn(const APawn* Pawn)
 	return GetTargetForTeam(TeamAgent ? TeamAgent->GetGenericTeamId().GetId() : FGenericTeamId::NoTeam.GetId());
 }
 
+float FASZoneStrikeSettings::GetMarkIntervalForLevel(int32 DangerLevel) const
+{
+	// 감소량을 설정하지 않은 기존 에셋은 위험도와 관계없이 기존 간격을 유지한다.
+	if (MarkIntervalStepSeconds == 0.0f || DangerLevel <= ASMap::MinDangerLevel || DangerLevel > ASMap::MaxDangerLevel)
+	{
+		return MarkIntervalSeconds;
+	}
+	return FMath::Max(MinMarkIntervalSeconds,
+		MarkIntervalSeconds - MarkIntervalStepSeconds * (DangerLevel - ASMap::MinDangerLevel));
+}
+
 float FASZoneStrikeSettings::GetDamageForLevel(int32 DangerLevel) const
 {
 	const float Values[] = { Level1, Level2, Level3, Level4, Level5 };
@@ -269,6 +280,13 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 {
 	const int32 InitialErrorCount = OutErrors.Num();
 	const FString AssetName = GetName();
+	const auto ValidateAudioVolume = [&OutErrors](const FString& Path, const TCHAR* Field, float Volume)
+	{
+		if (!FMath::IsFinite(Volume) || Volume < 0.0f || Volume > 1.0f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s must be finite and between 0 and 1."), *Path, Field));
+		}
+	};
 	if (ZoneEffectTable)
 	{
 		if (ZoneEffectTable->GetRowStruct() != FASZoneEffectRow::StaticStruct())
@@ -471,6 +489,11 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 		if (Strike.bEnabled)
 		{
 			ValidateEventTime(TEXT("Strike.MarkIntervalSeconds"), Strike.MarkIntervalSeconds);
+			if (!FMath::IsFinite(Strike.MarkIntervalStepSeconds) || Strike.MarkIntervalStepSeconds < 0.0f)
+			{
+				OutErrors.Add(EventPath + TEXT(".Strike.MarkIntervalStepSeconds must be finite and non-negative."));
+			}
+			ValidateEventTime(TEXT("Strike.MinMarkIntervalSeconds"), Strike.MinMarkIntervalSeconds);
 			ValidateEventTime(TEXT("Strike.StrikeDelaySeconds"), Strike.StrikeDelaySeconds);
 			ValidateEventTime(TEXT("Strike.StrikeRadius"), Strike.StrikeRadius);
 			for (int32 Level = ASMap::MinDangerLevel; Level <= ASMap::MaxDangerLevel; ++Level)
@@ -509,6 +532,29 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 		}
 		if (bIncludePresentation)
 		{
+			const FASZoneEventAudioSettings& Audio = Event.Audio;
+			ValidateAudioVolume(EventPath, TEXT("Audio.AmbientVolume"), Audio.AmbientVolume);
+			ValidateAudioVolume(EventPath, TEXT("Audio.ExtraAmbientVolume"), Audio.ExtraAmbientVolume);
+			ValidateAudioVolume(EventPath, TEXT("Audio.StartVolume"), Audio.StartVolume);
+			ValidateAudioVolume(EventPath, TEXT("Audio.WarningVolume"), Audio.WarningVolume);
+			ValidateAudioVolume(EventPath, TEXT("Strike.StrikeVolume"), Strike.StrikeVolume);
+			ValidateAudioVolume(EventPath, TEXT("Strike.PlayerHitVolume"), Strike.PlayerHitVolume);
+			for (const float StartSeconds : Strike.StrikeSoundStartSeconds)
+			{
+				if (!FMath::IsFinite(StartSeconds) || StartSeconds < 0.0f)
+				{
+					OutErrors.Add(EventPath + TEXT(".Strike.StrikeSoundStartSeconds must be finite and non-negative."));
+					break;
+				}
+			}
+			for (const float FadeSeconds : {Audio.FadeInSeconds, Audio.FadeOutSeconds})
+			{
+				if (!FMath::IsFinite(FadeSeconds) || FadeSeconds < 0.0f)
+				{
+					OutErrors.Add(EventPath + TEXT(".Audio fade times must be finite and non-negative."));
+					break;
+				}
+			}
 			if (!FMath::IsFinite(Event.MapPatternTileSize) || Event.MapPatternTileSize <= 0.0f)
 			{
 				OutErrors.Add(EventPath + TEXT(".MapPatternTileSize must be finite and greater than 0."));

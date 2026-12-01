@@ -59,6 +59,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
+#include "MapSystem/Debug/ASZoneEventDebug.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "NavigationSystem.h"
@@ -1108,6 +1109,38 @@ void AASPlayerController::ServerDebugKillBoss_Implementation()
 	{
 		GameMode->DebugKillBoss();
 	}
+}
+
+void AASPlayerController::ServerDebugStartZoneEvent_Implementation(FName EventId)
+{
+#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
+	ClientDebugZoneEventResult(ASZoneEventDebug::StartInPlayerZone(*this, EventId));
+#endif
+}
+
+void AASPlayerController::ServerDebugStopZoneEvents_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
+	ClientDebugZoneEventResult(ASZoneEventDebug::StopInPlayerZone(*this));
+#endif
+}
+
+void AASPlayerController::ServerDebugSetZoneDanger_Implementation(int32 DangerLevel)
+{
+#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
+	ClientDebugZoneEventResult(ASZoneEventDebug::SetDangerInPlayerZone(*this, DangerLevel));
+#endif
+}
+
+void AASPlayerController::ClientDebugZoneEventResult_Implementation(const FText& Message)
+{
+#if !UE_BUILD_SHIPPING
+	OnDebugZoneEventResult.Broadcast(Message);
+	ClientMessage(Message.ToString());
+#endif
 }
 
 void AASPlayerController::ServerDebugDayNightTimer_Implementation(FName Mode)

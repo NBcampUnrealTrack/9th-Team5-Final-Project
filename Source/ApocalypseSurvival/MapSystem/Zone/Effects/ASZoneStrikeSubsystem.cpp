@@ -67,7 +67,14 @@ void UASZoneStrikeSubsystem::Update(const UASZoneEffectDefinition& Definition, c
 void UASZoneStrikeSubsystem::RefreshPlayers(double ServerTime)
 {
 	NextWakeTime = TNumericLimits<double>::Max();
-	TMap<TWeakObjectPtr<APawn>, FCooldown> CurrentCooldowns;
+	// 구역에서 잠시 나가도 같은 이벤트의 표식 간격은 유지한다.
+	for (auto It = Cooldowns.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || It.Value().NextMarkTime <= ServerTime)
+		{
+			It.RemoveCurrent();
+		}
+	}
 	if (!ActiveZones.IsEmpty())
 	{
 		for (APawn* Pawn : TActorRange<APawn>(GetWorld()))
@@ -92,15 +99,7 @@ void UASZoneStrikeSubsystem::RefreshPlayers(double ServerTime)
 			const FCooldown* Previous = Cooldowns.Find(Pawn);
 			if (Previous && !Previous->CanMark(*Event, ServerTime))
 			{
-				CurrentCooldowns.Add(Pawn, *Previous);
-				if (!Pending.Contains(Pawn))
-				{
-					NextWakeTime = FMath::Min(NextWakeTime, Previous->NextMarkTime);
-				}
-				continue;
-			}
-			if (Pending.Contains(Pawn))
-			{
+				NextWakeTime = FMath::Min(NextWakeTime, Previous->NextMarkTime);
 				continue;
 			}
 
@@ -110,18 +109,21 @@ void UASZoneStrikeSubsystem::RefreshPlayers(double ServerTime)
 				continue;
 			}
 			const FASZoneStrikeSettings& Settings = Entry->Strike;
+			const UASMapStateComponent* State = MapState.Get();
+			const FASZoneRuntimeState* Zone = State ? State->GetSnapshot().FindZone(ZoneId) : nullptr;
+			const double NextMarkTime = ServerTime + Settings.GetMarkIntervalForLevel(Zone ? Zone->DangerLevel : INDEX_NONE);
 			const double StrikeTime = ServerTime + Settings.StrikeDelaySeconds;
 			if (AASZoneStrikeMarker* Marker = PlaceMarker(*Pawn, Settings, ServerTime, StrikeTime))
 			{
-				Pending.Add(Pawn, { Marker, ZoneId, StrikeTime });
-				CurrentCooldowns.Add(Pawn, { *Event, ServerTime + Settings.MarkIntervalSeconds });
+				Pending.Add({ Marker, ZoneId, StrikeTime });
+				Cooldowns.Add(Pawn, { *Event, NextMarkTime });
+				NextWakeTime = FMath::Min(NextWakeTime, NextMarkTime);
 			}
 		}
 	}
-	Cooldowns = MoveTemp(CurrentCooldowns);
-	for (const auto& Pair : Pending)
+	for (const FPendingStrike& PendingStrike : Pending)
 	{
-		NextWakeTime = FMath::Min(NextWakeTime, Pair.Value.StrikeTime);
+		NextWakeTime = FMath::Min(NextWakeTime, PendingStrike.StrikeTime);
 	}
 }
 
@@ -158,9 +160,18 @@ void UASZoneStrikeSubsystem::OnWorldPostActorTick(UWorld* World, ELevelTick Tick
 
 void UASZoneStrikeSubsystem::ProcessDue(double ServerTime)
 {
-	const UASMapStateComponent* State = MapState.Get();
-	if (!State || State->GetSnapshot().MatchId != MatchId || !State->GetSnapshot().bMapRunning
-		|| !State->GetSnapshot().bMapReady || !EffectDefinition.IsValid())
+	if (bResolving)
+	{
+		return;
+	}
+
+	const auto IsMatchReady = [this]()
+	{
+		const UASMapStateComponent* State = MapState.Get();
+		return State && State->GetSnapshot().MatchId == MatchId && State->GetSnapshot().bMapRunning
+			&& State->GetSnapshot().bMapReady && EffectDefinition.IsValid();
+	};
+	if (!IsMatchReady())
 	{
 		Reset();
 		return;
@@ -168,21 +179,22 @@ void UASZoneStrikeSubsystem::ProcessDue(double ServerTime)
 
 	TGuardValue<bool> ResolvingGuard(bResolving, true);
 	RetiringMarkers.RemoveAll([](const auto& Marker) { return !Marker.IsValid(); });
-	TArray<TWeakObjectPtr<APawn>, TInlineAllocator<4>> Due;
-	for (const auto& Pair : Pending)
+	for (int32 Index = 0; Index < Pending.Num();)
 	{
-		if (ServerTime >= Pair.Value.StrikeTime)
+		if (Pending[Index].StrikeTime > ServerTime)
 		{
-			Due.Add(Pair.Key);
+			++Index;
+			continue;
 		}
-	}
-	for (const TWeakObjectPtr<APawn>& Key : Due)
-	{
-		// 피해 알림이 매치를 초기화해도 남은 표식을 다시 타격하지 않는다.
-		FPendingStrike PendingStrike;
-		if (Pending.RemoveAndCopyValue(Key, PendingStrike))
+
+		// 피해 알림이 매치를 초기화할 수 있으므로 현재 표식만 꺼내 먼저 타격한다.
+		const FPendingStrike PendingStrike = Pending[Index];
+		Pending.RemoveAt(Index, 1, EAllowShrinking::No);
+		Strike(PendingStrike);
+		if (!IsMatchReady())
 		{
-			Strike(PendingStrike);
+			Reset();
+			return;
 		}
 	}
 	RefreshPlayers(ServerTime);
@@ -200,18 +212,22 @@ void UASZoneStrikeSubsystem::Strike(const FPendingStrike& PendingStrike)
 	const FASZoneStrikeSettings& Settings = Marker->GetStrikeSettings();
 	RetiringMarkers.Add(Marker);
 	// 리슨 서버에서는 멀티캐스트 연출이 바로 실행되므로 피해를 먼저 적용한다.
-	ApplyStrikeDamage(Origin, Settings, PendingStrike.ZoneId);
-	Marker->MulticastStrike();
+	const TArray<FVector_NetQuantize> PlayerHitLocations = ApplyStrikeDamage(Origin, Settings, PendingStrike.ZoneId);
+	if (AASZoneStrikeMarker* LiveMarker = PendingStrike.Marker.Get(); LiveMarker && !LiveMarker->IsActorBeingDestroyed())
+	{
+		LiveMarker->MulticastStrike(PlayerHitLocations);
+	}
 }
 
-void UASZoneStrikeSubsystem::ApplyStrikeDamage(const FVector& Origin, const FASZoneStrikeSettings& Settings, FName ZoneId)
+TArray<FVector_NetQuantize> UASZoneStrikeSubsystem::ApplyStrikeDamage(
+	const FVector& Origin, const FASZoneStrikeSettings& Settings, FName ZoneId)
 {
 	const FASZoneRuntimeState* Zone = MapState.IsValid() ? MapState->GetSnapshot().FindZone(ZoneId) : nullptr;
 	const float Damage = Zone ? Settings.GetDamageForLevel(Zone->DangerLevel) : 0.0f;
 	UASCombatTargetSubsystem* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
 	if (!Combat || Damage <= 0.0f)
 	{
-		return;
+		return {};
 	}
 
 	// 환경 피해에는 공격자의 ASC나 유물 보정을 사용하지 않는다.
@@ -228,15 +244,30 @@ void UASZoneStrikeSubsystem::ApplyStrikeDamage(const FVector& Origin, const FASZ
 	Query.bCanHitPlayers = true;
 	Query.bHitAllTeams = true;
 	Query.bRequireAlive = true;
-	Combat->ResolveAndApply(Query, MakeArrayView(&Spec, 1));
+
+	const bool bCollectPlayerHitLocations = !Settings.PlayerHitSound.IsNull() && Settings.PlayerHitVolume > 0.0f;
+	const FASCombatApplyResult Result = Combat->ResolveAndApply(Query, MakeArrayView(&Spec, 1));
+	TArray<FVector_NetQuantize> PlayerHitLocations;
+	if (bCollectPlayerHitLocations)
+	{
+		for (const AActor* Actor : Result.ActorTargets)
+		{
+			const APawn* Pawn = Cast<APawn>(Actor);
+			if (Pawn && UASZoneEffectDefinition::GetTargetForPawn(Pawn) == EASZoneEffectTarget::Players)
+			{
+				PlayerHitLocations.Emplace(Pawn->GetActorLocation());
+			}
+		}
+	}
+	return PlayerHitLocations;
 }
 
 void UASZoneStrikeSubsystem::Reset()
 {
 	auto Markers = MoveTemp(RetiringMarkers);
-	for (const auto& Pair : Pending)
+	for (const FPendingStrike& PendingStrike : Pending)
 	{
-		Markers.Add(Pair.Value.Marker);
+		Markers.Add(PendingStrike.Marker);
 	}
 	Pending.Reset();
 	Cooldowns.Reset();
