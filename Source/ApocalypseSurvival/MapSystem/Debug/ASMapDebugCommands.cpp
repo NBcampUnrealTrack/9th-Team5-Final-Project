@@ -5,14 +5,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/DefaultValueHelper.h"
 #include "MapSystem/Debug/ASZoneEventDebug.h"
-#include "MapSystem/Ping/ASPingSubsystem.h"
-#include "MapSystem/Vision/ASFogOfWarManager.h"
-#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
-#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
-#include "UObject/Class.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ASMapDebugCommandsPrivate
@@ -36,88 +31,6 @@ namespace ASMapDebugCommandsPrivate
 		}
 		return Component;
 	}
-
-	AASFogOfWarManager* FindFogManager(UWorld* World)
-	{
-		const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(World);
-		AASFogOfWarManager* Manager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
-		if (!Manager || !Manager->HasAuthority())
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Vision: no authoritative fog manager in this world (commands run on the server/host)."));
-			return nullptr;
-		}
-		return Manager;
-	}
-
-	static FAutoConsoleCommandWithWorldAndArgs PingCommand(
-		TEXT("DebugPing"),
-		TEXT("DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]: request a ping from the local player."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			const int64 Type = Args.IsEmpty() ? INDEX_NONE : StaticEnum<EASPingType>()->GetValueByNameString(Args[0]);
-			const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
-			FVector Location = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
-			if (Type < 0 || Type > static_cast<int64>(EASPingType::Enemy)
-				|| (Args.Num() != 1 && Args.Num() != 3)
-				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseDouble(Args[1], Location.X)
-					|| !FDefaultValueHelper::ParseDouble(Args[2], Location.Y) || Location.ContainsNaN())))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]"));
-				return;
-			}
-
-			if (!Pawn && Args.Num() == 1)
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: a local pawn or explicit X Y is required."));
-				return;
-			}
-
-			UASPingSubsystem* Subsystem = UASPingSubsystem::Get(World);
-			if (!Subsystem || !Subsystem->RequestPing(static_cast<EASPingType>(Type), Location))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: ping requests are unavailable in this world."));
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs MapDumpCommand(
-		TEXT("DebugShowMap"),
-		TEXT("Log zone dangers and seed."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			if (const UASMapGameFlowComponent* Flow = FindMapFlow(World))
-			{
-				Flow->DumpState();
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs ZoneEffectDumpCommand(
-		TEXT("DebugShowZoneEffects"),
-		TEXT("Log tracked zone effects on the server/host."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			if (const UASZoneEffectComponent* Component = FindZoneEffects(World))
-			{
-				Component->DumpState();
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs ZoneRadiationCommand(
-		TEXT("DebugZoneRadiation"),
-		TEXT("DebugZoneRadiation <Value 0..100>: set radiation for all living players on the server/host."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			float Value = 0.0f;
-			if (Args.Num() != 1 || !FDefaultValueHelper::ParseFloat(Args[0], Value) || !FMath::IsFinite(Value)
-				|| Value < 0.0f || Value > UASRadiationAttributeSet::MaxRadiation)
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneRadiation <Value 0..100>"));
-				return;
-			}
-			if (UASZoneEffectComponent* Component = FindZoneEffects(World))
-			{
-				Component->SetDebugRadiation(Value);
-			}
-		}));
 
 	FName FindLocalPlayerZoneId(UWorld* World)
 	{
@@ -240,57 +153,6 @@ namespace ASMapDebugCommandsPrivate
 						*ZoneId.ToString());
 				}
 			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs VisionWallCommand(
-		TEXT("DebugSetWallOcclusion"),
-		TEXT("DebugSetWallOcclusion [0|1]: toggle wall occlusion for all players (default 1)."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			AASFogOfWarManager* Manager = FindFogManager(World);
-			if (!Manager)
-			{
-				return;
-			}
-			if (Args.Num() > 1 || (Args.Num() == 1 && Args[0] != TEXT("0") && Args[0] != TEXT("1")))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetWallOcclusion [0|1]"));
-				return;
-			}
-			Manager->SetWallOcclusionEnabled(Args.Num() == 0 || Args[0] == TEXT("1"));
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs RevealMapCommand(
-		TEXT("DebugRevealMap"),
-		TEXT("DebugRevealMap <0|1>: reveal the whole map for all players; 0 restores normal vision."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			AASFogOfWarManager* Manager = FindFogManager(World);
-			if (!Manager) return;
-			if (Args.Num() != 1 || (Args[0] != TEXT("0") && Args[0] != TEXT("1")))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugRevealMap <0|1>"));
-				return;
-			}
-			Manager->SetDebugMapRevealed(Args[0] == TEXT("1"));
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs VisionNightCommand(
-		TEXT("DebugSetNightVision"),
-		TEXT("DebugSetNightVision <0|1>: blend day/night vision on the server."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			AASFogOfWarManager* Manager = FindFogManager(World);
-			if (!Manager)
-			{
-				return;
-			}
-			if (Args.Num() != 1 || (Args[0] != TEXT("0") && Args[0] != TEXT("1")))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetNightVision <0|1>"));
-				return;
-			}
-			Manager->SetNight(Args[0] == TEXT("1"));
 		}));
 }
 #endif
