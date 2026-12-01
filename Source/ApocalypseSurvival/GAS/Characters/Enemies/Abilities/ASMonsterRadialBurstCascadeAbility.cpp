@@ -7,6 +7,7 @@
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -113,6 +114,9 @@ void UASMonsterRadialBurstCascadeAbility::BeginCurrentGroup()
 		const float CurrentTelegraphDuration = CurrentGroupIndex == 0
 			? TelegraphDuration
 			: FollowupTelegraphDuration;
+		// The warning ends when the first burst of this group goes off.
+		PlayPresentationAudio(ASMonsterAudioTags::Attack_FissureTelegraph, CascadeOrigin,
+			FMath::Max(0.05f, CurrentTelegraphDuration));
 		Character->GetWorldTimerManager().SetTimer(TelegraphTimerHandle, this,
 			&ThisClass::BeginCurrentStage, FMath::Max(0.05f, CurrentTelegraphDuration), false);
 	}
@@ -134,6 +138,8 @@ void UASMonsterRadialBurstCascadeAbility::BeginCurrentStage()
 		DestroyCurrentGroupIndicators();
 	}
 
+	// One sound per step for all directions; the pitch steps down as the bursts move outward.
+	PlayPresentationAudio(ASMonsterAudioTags::Attack_FissureBurst, CascadeOrigin, 0.0f, CurrentStageIndex);
 	ApplyCurrentStageDamage();
 	++CurrentStageIndex;
 

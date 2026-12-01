@@ -13,6 +13,8 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilityTags.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "GameplayEffect.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -149,6 +151,7 @@ void AASBossSpiderWebTrap::ReleaseCapturedPlayer(AASPlayerCharacter* Player)
 void AASBossSpiderWebTrap::OnRep_TrapState()
 {
     OnTrapStateChanged(TrapState);
+    PlayTrapStateAudio();
     if (HasAuthority())
     {
         RefreshGroundFieldVisual();
@@ -212,6 +215,37 @@ void AASBossSpiderWebTrap::RefreshGroundFieldVisual()
 void AASBossSpiderWebTrap::OnRep_EscapeProgress()
 {
     OnEscapeProgressChanged(EscapeInputCount, RequiredEscapeInputs, EscapeEndServerTime);
+    // 입력마다 피치가 조금씩 올라가 풀려 가는 느낌을 준다(태그 소리의 인덱스 피치).
+    if (EscapeInputCount > LastAudioEscapeInputCount)
+    {
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderAudioTags::WebTrap_Struggle, GetActorLocation(), 0.0f,
+            EscapeInputCount);
+    }
+    LastAudioEscapeInputCount = EscapeInputCount;
+}
+
+void AASBossSpiderWebTrap::PlayTrapStateAudio()
+{
+    if (GetNetMode() == NM_DedicatedServer
+        || (LastAudioTrapState.IsSet() && LastAudioTrapState.GetValue() == TrapState))
+    {
+        return;
+    }
+    LastAudioTrapState = TrapState;
+    switch (TrapState)
+    {
+    case EASBossSpiderWebTrapState::Triggered:
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderPresentationTags::WebTrap_Capture, GetActorLocation());
+        break;
+    case EASBossSpiderWebTrapState::Released:
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderPresentationTags::WebTrap_Break, GetActorLocation());
+        break;
+    case EASBossSpiderWebTrapState::Expired:
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderAudioTags::WebTrap_Expire, GetActorLocation());
+        break;
+    default:
+        break;
+    }
 }
 
 void AASBossSpiderWebTrap::BeginArmedState()

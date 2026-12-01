@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
+#include "UObject/ObjectKey.h"
 #include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASMonsterAudioDirector.generated.h"
@@ -21,6 +22,14 @@ struct FASMonsterAudioRequest
 	EASMassMonsterAudioEvent Event = EASMassMonsterAudioEvent::Hit;
 	FVector Location = FVector::ZeroVector;
 	float StartTime = 0.0f;
+	/** Pattern events: the profile's TagSounds entry to play. */
+	FGameplayTag Tag;
+	/** Pattern events: cue index (shockwave number) for the tag sound's pitch step. */
+	int32 Index = 0;
+	/** Actor tag sounds: the actor that sent the cue, so its MinInterval is counted from real starts. */
+	FObjectKey Source;
+	/** Tag sounds: which take plays (0 = Sound, 1.. = Variants). */
+	int32 Take = 0;
 };
 
 /** One voice chosen to play this frame, possibly standing for several merged requests. */
@@ -30,6 +39,10 @@ struct FASMonsterAudioPlan
 	EASMassMonsterAudioEvent Event = EASMassMonsterAudioEvent::Hit;
 	FVector Location = FVector::ZeroVector;
 	float StartTime = 0.0f;
+	FGameplayTag Tag;
+	int32 Index = 0;
+	FObjectKey Source;
+	int32 Take = 0;
 	int32 MergedCount = 1;
 	float MergeGainDb = 0.0f;
 	/** Negative trim from voices of the same event already playing (StackAttenuationDb). */
@@ -44,9 +57,22 @@ struct FASMonsterAudioBudgetState
 	// Only voices subject to the shared budget count toward tier limits.
 	int32 ActivePerTier[ASMonsterAudioTierCount] = {};
 	double LastStartTime[ASMonsterAudioTierCount][ASMassMonsterAudioEventCount];
+	/** Pattern events: MinInterval is counted per tag, so different tags on one layer can start in the same frame. */
+	TMap<FGameplayTag, double> LastTagStartTime[ASMonsterAudioTierCount];
 
 	FASMonsterAudioBudgetState();
 	void ResetActive();
+};
+
+/** How far an actor looks for a bound audio profile. */
+enum class EASMonsterProfileLookup : uint8
+{
+	/** Only the actor's own class (body sounds). */
+	Self,
+	/** The actor and its Owner chain (event sounds, unchanged from before Task12c). */
+	Owners,
+	/** Owner chain plus Instigator and controlled pawn at each step (spawned pattern actors such as eggs). */
+	OwnersAndInstigator,
 };
 
 struct FASMonsterAudioFrameStats
@@ -87,6 +113,49 @@ namespace ASMonsterAudio
 	APOCALYPSESURVIVAL_API bool ShouldRefreshLongVoiceAttenuation(float ZoomAlpha, float PreviousFrameZoomAlpha,
 		float AppliedZoomAlpha, float Threshold);
 
+	/** Adds Travel to Accumulated and returns true once per Stride crossed, keeping the remainder. */
+	APOCALYPSESURVIVAL_API bool AdvanceStride(float& Accumulated, float Travel, float Stride);
+
+	/** Accumulated stride while not walking: primed so the next step comes after FirstStepFraction of a stride. */
+	APOCALYPSESURVIVAL_API float PrimeFirstStride(float Accumulated, float Stride, float FirstStepFraction);
+
+	/** Sound a request plays: the tag sound for pattern events, otherwise the profile's event sound. */
+	APOCALYPSESURVIVAL_API USoundBase* GetRequestSound(const UASMassMonsterAudioProfile& Profile,
+		EASMassMonsterAudioEvent Event, const FGameplayTag& Tag, int32 Take = 0);
+
+	/**
+	 * Random take out of TakeCount that is not LastTake (any take when LastTake is out of range).
+	 * Random01 is in [0, 1).
+	 */
+	APOCALYPSESURVIVAL_API int32 PickTake(int32 TakeCount, int32 LastTake, float Random01);
+
+	/**
+	 * Timing that makes a clip of Duration end SecondsUntilEnd from now.
+	 * Longer remaining time delays the start; shorter starts the clip partway.
+	 */
+	APOCALYPSESURVIVAL_API void ResolveEndAlignedTiming(float Duration, float SecondsUntilEnd, float& OutDelay,
+		float& OutStartTime);
+
+	/** Pitch multiplier for a cue index: 1 - Step x Index, kept in a playable range. */
+	APOCALYPSESURVIVAL_API float GetIndexPitch(float PitchStepPerIndex, int32 Index);
+
+	/** True when a cue last played at LastTime may play again at Now (always true for MinInterval <= 0). */
+	APOCALYPSESURVIVAL_API bool IsCueIntervalElapsed(double LastTime, double Now, float MinInterval);
+
+	/**
+	 * Actor whose class is bound to an audio profile, walking Owner first and then Instigator and the controlled pawn
+	 * at each step (spawned pattern actors such as eggs may be owned by an AI controller; Instigator replicates).
+	 */
+	APOCALYPSESURVIVAL_API const AActor* FindProfileActor(const AActor* Actor, TFunctionRef<bool(const AActor*)> IsBound,
+		EASMonsterProfileLookup Lookup = EASMonsterProfileLookup::OwnersAndInstigator);
+
+	/**
+	 * Body tags (hit, hurt voice, death, footstep) belong to the actor itself. Eggs and other monsters spawned by a
+	 * boss must not borrow the boss's body sounds through Owner or Instigator.
+	 */
+	APOCALYPSESURVIVAL_API bool IsOwnBodyTag(const FGameplayTag& Tag);
+	APOCALYPSESURVIVAL_API EASMonsterProfileLookup GetTagLookup(const FGameplayTag& Tag);
+
 	/** Pure selection step: culls, merges, ranks, and applies the budget. Updates State for accepted plans. */
 	APOCALYPSESURVIVAL_API TArray<FASMonsterAudioPlan> SelectPlans(TConstArrayView<FASMonsterAudioRequest> Requests,
 		TConstArrayView<FVector> ListenerPositions, const UASMonsterAudioSettings& Settings,
@@ -116,7 +185,8 @@ public:
 	void SetSwarmDensity(float WeightedCount, FVector Centroid);
 
 	/** Profile bound to this actor's class in settings, or to the nearest owner that is bound. */
-	const UASMassMonsterAudioProfile* FindActorProfile(const AActor* Actor) const;
+	const UASMassMonsterAudioProfile* FindActorProfile(const AActor* Actor,
+		EASMonsterProfileLookup Lookup = EASMonsterProfileLookup::OwnersAndInstigator) const;
 
 	/** One-shot for an actor monster or an actor it owns. Call on every machine that should hear it. */
 	static void PlayActorEvent(const AActor* Actor, EASMassMonsterAudioEvent Event, const FVector& Location,
@@ -132,6 +202,27 @@ public:
 	 */
 	static void RegisterActorLoop(AActor* Actor, EASMassMonsterAudioEvent Event);
 	static void UnregisterActorLoop(AActor* Actor);
+
+	/**
+	 * Tag sound of the actor's profile (or its owner's). Call on every machine that should hear it.
+	 * Magnitude is seconds for end-aligned sounds; Index steps the pitch. Sustain-layer tags are ignored here.
+	 */
+	static void PlayActorCue(const AActor* Actor, const FGameplayTag& Tag, const FVector& Location,
+		float Magnitude = 0.0f, int32 Index = 0);
+
+	/** Sustain tag loop on the actor; all actors sharing a profile and tag play as one voice. */
+	static void StartActorCueLoop(AActor* Actor, const FGameplayTag& Tag);
+	static void StopActorCueLoop(AActor* Actor, const FGameplayTag& Tag);
+
+	/** Drops this actor's cues that are waiting to start (end-aligned delays, start jitter). Playing voices continue. */
+	static void CancelPendingActorCues(const AActor* Actor);
+
+	/** Runs the cue kind on this machine. Entry point of AASMonsterCharacter::MulticastPlayMonsterAudioCue. */
+	static void HandleActorCue(AActor* Actor, const FGameplayTag& Tag, EASMonsterAudioCueKind Kind,
+		const FVector& Location, float Magnitude, int32 Index);
+
+	/** True when the actor's profile has a sound for the tag. Works on the server, to skip pointless RPCs. */
+	static bool HasActorCue(const AActor* Actor, const FGameplayTag& Tag);
 
 	/** Blueprint entry for actor monsters (elites). Call on every machine that should hear the sound. */
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
@@ -165,6 +256,7 @@ private:
 		TWeakObjectPtr<const UASMassMonsterAudioProfile> Profile;
 		FVector LastLocation = FVector::ZeroVector;
 		float DistanceSinceStep = 0.0f;
+		float DistanceSinceChargeStep = 0.0f;
 		int32 LastMontageInstanceId = INDEX_NONE;
 		bool bHasLocation = false;
 	};
@@ -173,6 +265,8 @@ private:
 	{
 		TWeakObjectPtr<const UASMassMonsterAudioProfile> Profile;
 		EASMassMonsterAudioEvent Event = EASMassMonsterAudioEvent::FieldLoop;
+		/** Set for sustain tag loops; the event is then PatternSustain. */
+		FGameplayTag Tag;
 		TArray<TWeakObjectPtr<AActor>> Sources;
 		TWeakObjectPtr<UAudioComponent> Component;
 		float BaseVolume = 1.0f;
@@ -182,7 +276,13 @@ private:
 	void UpdateActorLoops(UWorld& World, float DeltaSeconds, const UASMonsterAudioSettings& Settings);
 	void StopActorLoops();
 	UAudioComponent* StartLoopVoice(UWorld& World, const UASMassMonsterAudioProfile& Profile,
-		EASMassMonsterAudioEvent Event, const FVector& Location, float& OutBaseVolume);
+		EASMassMonsterAudioEvent Event, const FGameplayTag& Tag, const FVector& Location, float& OutBaseVolume);
+	FActorLoopGroup& FindOrAddLoopGroup(const UASMassMonsterAudioProfile& Profile, EASMassMonsterAudioEvent Event,
+		const FGameplayTag& Tag);
+	/** Queues a request after the dedicated-server and mute checks. */
+	void AddRequest(const FASMonsterAudioRequest& Request);
+	/** Level of a plan before random variation: profile, rule, merge, stacking and override trims. */
+	float GetPlanVolumeDb(const FASMonsterAudioPlan& Plan) const;
 
 	void HandleActorSpawned(AActor* Actor);
 	void TrackActor(AActor* Actor);
@@ -200,7 +300,9 @@ private:
 	void StopSwarmBed();
 	void RefreshBudget(const UASMonsterAudioSettings& Settings);
 	bool StartVoice(UWorld& World, const FASMonsterAudioPlan& Plan, float Volume, float Pitch);
-	USoundBase* GetPlaybackSound(const UASMassMonsterAudioProfile& Profile, EASMassMonsterAudioEvent Event);
+	/** Routes the sound through the profile's submix. */
+	USoundBase* GetRoutedSound(const UASMassMonsterAudioProfile& Profile, USoundBase* Sound);
+	bool IsVoicePlaying(const UASMassMonsterAudioProfile& Profile) const;
 	USoundConcurrency* GetEventConcurrency(EASMassMonsterAudioEvent Event) const;
 
 	TArray<FASMonsterAudioRequest> PendingRequests;
@@ -212,6 +314,12 @@ private:
 	FDelegateHandle ActorSpawnedHandle;
 	TArray<FTrackedActor> TrackedActors;
 	TArray<FActorLoopGroup> ActorLoops;
+	/** Last voice tag sound per profile, faded out when the next voice starts. */
+	TMap<TObjectKey<UASMassMonsterAudioProfile>, TWeakObjectPtr<UAudioComponent>> LastVoices;
+	/** Last start time per actor and tag, for tag sounds with a MinInterval. Set when the voice starts. */
+	TMap<TPair<FObjectKey, FGameplayTag>, double> LastActorCueTimes;
+	/** Last take started per actor and tag, so the next play picks a different one. */
+	TMap<TPair<FObjectKey, FGameplayTag>, int32> LastActorCueTakes;
 	int32 LastDebugActive = 0;
 	int32 LastDebugScheduled = 0;
 	float TargetBedDensity = 0.0f;

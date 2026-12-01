@@ -29,6 +29,11 @@ bool UASBossSpiderCaptureChargeAbility::IsChargeTargetValid(const AActor* Target
         && AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound);
 }
 
+FGameplayTag UASBossSpiderCaptureChargeAbility::GetWindupAudioTag() const
+{
+    return ASBossSpiderAudioTags::CaptureCharge_WindupVoice;
+}
+
 void UASBossSpiderCaptureChargeAbility::ExecuteChargeImpactPresentation(
     const FGameplayCueParameters& CueParameters)
 {

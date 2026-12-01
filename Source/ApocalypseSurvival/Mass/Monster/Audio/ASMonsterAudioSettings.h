@@ -184,6 +184,30 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Events")
 	FASMonsterAudioEventRule FieldLoopRule;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Events")
+	FASMonsterAudioEventRule ChargeStepRule;
+
+	/** Tag sounds (TagSounds on profiles) use the rule of their layer. */
+	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers")
+	FASMonsterAudioEventRule PatternTelegraphRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers")
+	FASMonsterAudioEventRule PatternStrikeRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers")
+	FASMonsterAudioEventRule PatternBodyRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers")
+	FASMonsterAudioEventRule PatternSustainRule;
+
+	/** A new voice tag sound (bVoice) fades out the monster's previous voice over this time. */
+	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers", meta = (ClampMin = "0.0", Units = "s"))
+	float VoiceReplaceFadeTime = 0.1f;
+
+	/** Fade when a sustain tag loop is stopped by its cue. */
+	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers", meta = (ClampMin = "0.0", Units = "s"))
+	float PatternSustainFadeTime = 0.15f;
+
 	/**
 	 * Actor monsters that get footstep and montage sounds. Swarm (Mass) monsters use the swarm bed instead.
 	 * Actors a bound monster owns (beam telegraphs, projectiles, ground fields) use the same profile.
@@ -213,6 +237,13 @@ public:
 	/** A ChargeRecovery montage counts as a wall stop when world geometry lies this far beyond the capsule ahead. */
 	UPROPERTY(Config, EditAnywhere, Category = "Actor Monsters", meta = (ClampMin = "0.0", Units = "cm"))
 	float ChargeWallProbeDistance = 80.0f;
+
+	/**
+	 * After standing still, the first footstep comes once this fraction of the stride is walked.
+	 * Monsters that move in short bursts (shorter than one stride) would otherwise never step.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Actor Monsters", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FootstepFirstStepFraction = 0.25f;
 
 	/** Explosion used by profiles that leave ExplosionSound empty. */
 	UPROPERTY(Config, EditAnywhere, Category = "Events")

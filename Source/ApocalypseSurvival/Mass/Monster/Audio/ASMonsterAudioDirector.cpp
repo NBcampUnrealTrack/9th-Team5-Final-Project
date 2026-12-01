@@ -10,6 +10,8 @@
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Core/Audio/ASSoundSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -104,6 +106,72 @@ FVector ASMonsterAudio::SelectListenerPosition(const bool bUsePawnAsListener, co
 	return bUsePawnAsListener && PawnLocation ? *PawnLocation : AudioListenerLocation;
 }
 
+USoundBase* ASMonsterAudio::GetRequestSound(const UASMassMonsterAudioProfile& Profile,
+	const EASMassMonsterAudioEvent Event, const FGameplayTag& Tag, const int32 Take)
+{
+	if (IsPatternEvent(Event))
+	{
+		const FASMonsterTagSound* Entry = Profile.FindTagSound(Tag);
+		return Entry ? Entry->GetTake(Take) : nullptr;
+	}
+	return Profile.GetSound(Event);
+}
+
+int32 ASMonsterAudio::PickTake(const int32 TakeCount, const int32 LastTake, const float Random01)
+{
+	if (TakeCount <= 1)
+	{
+		return 0;
+	}
+	const float Random = FMath::Clamp(Random01, 0.0f, 0.9999f);
+	if (LastTake < 0 || LastTake >= TakeCount)
+	{
+		return FMath::Min(FMath::FloorToInt(Random * TakeCount), TakeCount - 1);
+	}
+	// Choose among the others, then step over the last take.
+	const int32 Other = FMath::Min(FMath::FloorToInt(Random * (TakeCount - 1)), TakeCount - 2);
+	return Other >= LastTake ? Other + 1 : Other;
+}
+
+void ASMonsterAudio::ResolveEndAlignedTiming(const float Duration, const float SecondsUntilEnd, float& OutDelay,
+	float& OutStartTime)
+{
+	const float Remaining = FMath::Max(0.0f, SecondsUntilEnd);
+	OutDelay = FMath::Max(0.0f, Remaining - Duration);
+	OutStartTime = FMath::Max(0.0f, Duration - Remaining);
+}
+
+float ASMonsterAudio::GetIndexPitch(const float PitchStepPerIndex, const int32 Index)
+{
+	return FMath::Clamp(1.0f - PitchStepPerIndex * static_cast<float>(FMath::Max(0, Index)), 0.5f, 2.0f);
+}
+
+bool ASMonsterAudio::IsCueIntervalElapsed(const double LastTime, const double Now, const float MinInterval)
+{
+	return MinInterval <= 0.0f || Now - LastTime >= MinInterval;
+}
+
+float ASMonsterAudio::PrimeFirstStride(const float Accumulated, const float Stride, const float FirstStepFraction)
+{
+	return FMath::Max(Accumulated, Stride * (1.0f - FMath::Clamp(FirstStepFraction, 0.0f, 1.0f)));
+}
+
+bool ASMonsterAudio::AdvanceStride(float& Accumulated, const float Travel, const float Stride)
+{
+	if (Stride <= 0.0f)
+	{
+		return false;
+	}
+	Accumulated += FMath::Max(0.0f, Travel);
+	if (Accumulated < Stride)
+	{
+		return false;
+	}
+	// One step per frame at most; a long frame does not burst several steps at once.
+	Accumulated = FMath::Fmod(Accumulated, Stride);
+	return true;
+}
+
 ASMonsterAudio::FCombatAttenuationShape ASMonsterAudio::ComputeCombatAttenuationShape(
 	const UASMonsterAudioSettings& Settings, const float ZoomAlpha)
 {
@@ -129,6 +197,51 @@ bool ASMonsterAudio::ShouldRefreshLongVoiceAttenuation(const float ZoomAlpha, co
 	return Change >= Threshold || FMath::IsNearlyEqual(ZoomAlpha, PreviousFrameZoomAlpha, Tolerance);
 }
 
+bool ASMonsterAudio::IsOwnBodyTag(const FGameplayTag& Tag)
+{
+	return Tag == ASMonsterAudioTags::Body_Hit.GetTag() || Tag == ASMonsterAudioTags::Body_HurtVoice.GetTag()
+		|| Tag == ASMonsterAudioTags::Body_Death.GetTag() || Tag == ASMonsterAudioTags::Body_Footstep.GetTag();
+}
+
+EASMonsterProfileLookup ASMonsterAudio::GetTagLookup(const FGameplayTag& Tag)
+{
+	return IsOwnBodyTag(Tag) ? EASMonsterProfileLookup::Self : EASMonsterProfileLookup::OwnersAndInstigator;
+}
+
+const AActor* ASMonsterAudio::FindProfileActor(const AActor* Actor, const TFunctionRef<bool(const AActor*)> IsBound,
+	const EASMonsterProfileLookup Lookup)
+{
+	constexpr int32 MaxOwnerDepth = 8;
+	int32 Depth = 0;
+	for (const AActor* Current = Actor; Current && Depth < MaxOwnerDepth; Current = Current->GetOwner(), ++Depth)
+	{
+		if (IsBound(Current))
+		{
+			return Current;
+		}
+		if (Lookup == EASMonsterProfileLookup::Self)
+		{
+			return nullptr;
+		}
+		if (Lookup == EASMonsterProfileLookup::Owners)
+		{
+			continue;
+		}
+		const APawn* Instigator = Current->GetInstigator();
+		if (Instigator && Instigator != Current && IsBound(Instigator))
+		{
+			return Instigator;
+		}
+		const AController* Controller = Cast<AController>(Current);
+		const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+		if (Pawn && IsBound(Pawn))
+		{
+			return Pawn;
+		}
+	}
+	return nullptr;
+}
+
 TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FASMonsterAudioRequest> Requests,
 	const TConstArrayView<FVector> ListenerPositions, const UASMonsterAudioSettings& Settings,
 	FASMonsterAudioBudgetState& State, const double Now, FASMonsterAudioFrameStats* OutStats)
@@ -148,7 +261,7 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 	for (const FASMonsterAudioRequest& Request : Requests)
 	{
 		const UASMassMonsterAudioProfile* Profile = Request.Profile.Get();
-		if (!Profile || !Profile->GetSound(Request.Event))
+		if (!Profile || !GetRequestSound(*Profile, Request.Event, Request.Tag, Request.Take))
 		{
 			++Stats.Rejected;
 			continue;
@@ -170,7 +283,7 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 		{
 			FGroup* Existing = Groups.FindByPredicate([&](const FGroup& Group)
 			{
-				return Group.Plan.Profile == Profile && Group.Plan.Event == Request.Event
+				return Group.Plan.Profile == Profile && Group.Plan.Event == Request.Event && Group.Plan.Tag == Request.Tag
 					&& FVector::DistSquared(Group.Plan.Location, Request.Location) <= MergeRadiusSquared;
 			});
 			if (Existing)
@@ -189,6 +302,10 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 		// The first request anchors the merge area; the played position becomes the centroid.
 		Group.Plan.Location = Request.Location;
 		Group.Plan.StartTime = Request.StartTime;
+		Group.Plan.Tag = Request.Tag;
+		Group.Plan.Index = Request.Index;
+		Group.Plan.Source = Request.Source;
+		Group.Plan.Take = Request.Take;
 		Group.LocationSum = Request.Location;
 		Group.Distance = Distance;
 	}
@@ -218,7 +335,12 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 		const int32 Tier = TierIndex(Plan.Profile->Tier);
 		const int32 TotalActive = State.ActivePerTier[0] + State.ActivePerTier[1];
 
-		const bool bTooSoon = Now - State.LastStartTime[Tier][Event] < Rule.MinInterval;
+		const bool bPerTag = IsPatternEvent(Plan.Event) && Plan.Tag.IsValid();
+		const double* LastTagStart = bPerTag ? State.LastTagStartTime[Tier].Find(Plan.Tag) : nullptr;
+		const double LastStart = bPerTag
+			? (LastTagStart ? *LastTagStart : -TNumericLimits<double>::Max())
+			: State.LastStartTime[Tier][Event];
+		const bool bTooSoon = Now - LastStart < Rule.MinInterval;
 		const bool bEventFull = State.ActivePerEvent[Event] >= Rule.MaxActive;
 		const bool bTotalFull = TotalActive >= Settings.MaxActiveVoices;
 		const bool bSwarmFull = Plan.Profile->Tier == EASMonsterAudioTier::Swarm
@@ -233,6 +355,10 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 		AcceptedPlan.StackGainDb = -Rule.StackAttenuationDb * State.ActivePerEvent[Event];
 		CountActiveVoice(State, Plan.Event, Plan.Profile->Tier, Rule);
 		State.LastStartTime[Tier][Event] = Now;
+		if (bPerTag)
+		{
+			State.LastTagStartTime[Tier].Add(Plan.Tag, Now);
+		}
 	}
 
 	Stats.Played = Accepted.Num();
@@ -341,19 +467,23 @@ void UASMonsterAudioDirector::TrackActor(AActor* Actor)
 	}
 }
 
-const UASMassMonsterAudioProfile* UASMonsterAudioDirector::FindActorProfile(const AActor* Actor) const
+const UASMassMonsterAudioProfile* UASMonsterAudioDirector::FindActorProfile(const AActor* Actor,
+	const EASMonsterProfileLookup Lookup) const
 {
-	for (const AActor* Current = Actor; Current; Current = Current->GetOwner())
+	auto FindBoundIndex = [this](const AActor* Candidate) -> int32
 	{
 		for (int32 Index = 0; Index < BoundActorClasses.Num(); ++Index)
 		{
-			if (Current->IsA(BoundActorClasses[Index]))
+			if (Candidate->IsA(BoundActorClasses[Index]))
 			{
-				return BoundActorProfiles[Index];
+				return Index;
 			}
 		}
-	}
-	return nullptr;
+		return INDEX_NONE;
+	};
+	const AActor* Bound = ASMonsterAudio::FindProfileActor(Actor,
+		[&FindBoundIndex](const AActor* Candidate) { return FindBoundIndex(Candidate) != INDEX_NONE; }, Lookup);
+	return Bound ? BoundActorProfiles[FindBoundIndex(Bound)] : nullptr;
 }
 
 void UASMonsterAudioDirector::PlayActorEvent(const AActor* Actor, const EASMassMonsterAudioEvent Event,
@@ -365,7 +495,7 @@ void UASMonsterAudioDirector::PlayActorEvent(const AActor* Actor, const EASMassM
 		return;
 	}
 	UASMonsterAudioDirector* Director = World->GetSubsystem<UASMonsterAudioDirector>();
-	const UASMassMonsterAudioProfile* Profile = Director ? Director->FindActorProfile(Actor) : nullptr;
+	const UASMassMonsterAudioProfile* Profile = Director ? Director->FindActorProfile(Actor, EASMonsterProfileLookup::Owners) : nullptr;
 	if (Profile && Profile->GetSound(Event))
 	{
 		Director->RequestSound(*Profile, Event, Location, StartTime);
@@ -381,21 +511,165 @@ void UASMonsterAudioDirector::PlayActorEventEndingIn(const AActor* Actor, const 
 		return;
 	}
 	UASMonsterAudioDirector* Director = World->GetSubsystem<UASMonsterAudioDirector>();
-	const UASMassMonsterAudioProfile* Profile = Director ? Director->FindActorProfile(Actor) : nullptr;
+	const UASMassMonsterAudioProfile* Profile = Director ? Director->FindActorProfile(Actor, EASMonsterProfileLookup::Owners) : nullptr;
 	const USoundBase* Sound = Profile ? Profile->GetSound(Event) : nullptr;
 	if (!Sound)
 	{
 		return;
 	}
-	const float Duration = Sound->GetDuration();
-	if (SecondsUntilEnd >= Duration)
+	float Delay = 0.0f;
+	float StartTime = 0.0f;
+	ASMonsterAudio::ResolveEndAlignedTiming(Sound->GetDuration(), SecondsUntilEnd, Delay, StartTime);
+	if (Delay > 0.0f)
 	{
-		Director->RequestSoundAfter(*Profile, Event, Location, SecondsUntilEnd - Duration);
+		Director->RequestSoundAfter(*Profile, Event, Location, Delay);
 	}
 	else
 	{
-		Director->RequestSound(*Profile, Event, Location, Duration - SecondsUntilEnd);
+		Director->RequestSound(*Profile, Event, Location, StartTime);
 	}
+}
+
+void UASMonsterAudioDirector::PlayActorCue(const AActor* Actor, const FGameplayTag& Tag, const FVector& Location,
+	const float Magnitude, const int32 Index)
+{
+	UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	UASMonsterAudioDirector* Director = World->GetSubsystem<UASMonsterAudioDirector>();
+	const UASMassMonsterAudioProfile* Profile = Director
+		? Director->FindActorProfile(Actor, ASMonsterAudio::GetTagLookup(Tag)) : nullptr;
+	const FASMonsterTagSound* Entry = Profile ? Profile->FindTagSound(Tag) : nullptr;
+	if (!Entry || Entry->Layer == EASMonsterAudioLayer::Sustain)
+	{
+		return;
+	}
+	if (Entry->bSkipWhileVoicePlaying && Director->IsVoicePlaying(*Profile))
+	{
+		return;
+	}
+	// Counted from the last real start, not the last request: a cue sent outside the world tick starts a frame
+	// later, and a request the budget rejects should not silence the next one.
+	const double* LastStart = Entry->MinInterval > 0.0f
+		? Director->LastActorCueTimes.Find(TPair<FObjectKey, FGameplayTag>(FObjectKey(Actor), Tag)) : nullptr;
+	if (LastStart && !ASMonsterAudio::IsCueIntervalElapsed(*LastStart, World->GetTimeSeconds(), Entry->MinInterval))
+	{
+		return;
+	}
+	FASMonsterAudioRequest Request{Profile, ASMonsterAudio::GetLayerEvent(Entry->Layer), Location, 0.0f};
+	Request.Tag = Tag;
+	Request.Index = Index;
+	Request.Source = FObjectKey(Actor);
+	if (Entry->GetTakeCount() > 1)
+	{
+		const int32* LastTake = Director->LastActorCueTakes.Find(TPair<FObjectKey, FGameplayTag>(Request.Source, Tag));
+		Request.Take = ASMonsterAudio::PickTake(Entry->GetTakeCount(), LastTake ? *LastTake : INDEX_NONE, FMath::FRand());
+	}
+	float Delay = 0.0f;
+	if (Entry->bEndAtMagnitude)
+	{
+		ASMonsterAudio::ResolveEndAlignedTiming(Entry->GetTake(Request.Take)->GetDuration(), Magnitude, Delay,
+			Request.StartTime);
+	}
+	if (Delay > 0.0f)
+	{
+		Director->DelayedRequests.Emplace(World->GetTimeSeconds() + Delay, Request);
+	}
+	else
+	{
+		Director->AddRequest(Request);
+	}
+}
+
+void UASMonsterAudioDirector::StartActorCueLoop(AActor* Actor, const FGameplayTag& Tag)
+{
+	UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	UASMonsterAudioDirector* Director = World->GetSubsystem<UASMonsterAudioDirector>();
+	const UASMassMonsterAudioProfile* Profile = Director ? Director->FindActorProfile(Actor) : nullptr;
+	const FASMonsterTagSound* Entry = Profile ? Profile->FindTagSound(Tag) : nullptr;
+	if (Entry && Entry->Layer == EASMonsterAudioLayer::Sustain)
+	{
+		Director->FindOrAddLoopGroup(*Profile, EASMassMonsterAudioEvent::PatternSustain, Tag).Sources.AddUnique(Actor);
+	}
+}
+
+void UASMonsterAudioDirector::StopActorCueLoop(AActor* Actor, const FGameplayTag& Tag)
+{
+	UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+	UASMonsterAudioDirector* Director = World ? World->GetSubsystem<UASMonsterAudioDirector>() : nullptr;
+	if (!Director)
+	{
+		return;
+	}
+	for (FActorLoopGroup& Group : Director->ActorLoops)
+	{
+		if (Group.Tag == Tag)
+		{
+			Group.Sources.Remove(Actor);
+		}
+	}
+}
+
+void UASMonsterAudioDirector::HandleActorCue(AActor* Actor, const FGameplayTag& Tag, const EASMonsterAudioCueKind Kind,
+	const FVector& Location, const float Magnitude, const int32 Index)
+{
+	switch (Kind)
+	{
+	case EASMonsterAudioCueKind::Play: PlayActorCue(Actor, Tag, Location, Magnitude, Index); break;
+	case EASMonsterAudioCueKind::LoopStart: StartActorCueLoop(Actor, Tag); break;
+	case EASMonsterAudioCueKind::LoopStop: StopActorCueLoop(Actor, Tag); break;
+	}
+}
+
+void UASMonsterAudioDirector::CancelPendingActorCues(const AActor* Actor)
+{
+	UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+	UASMonsterAudioDirector* Director = World ? World->GetSubsystem<UASMonsterAudioDirector>() : nullptr;
+	if (!Director)
+	{
+		return;
+	}
+	const FObjectKey Source(Actor);
+	Director->DelayedRequests.RemoveAllSwap([&Source](const TPair<double, FASMonsterAudioRequest>& Delayed)
+	{
+		return Delayed.Value.Source == Source;
+	});
+	Director->ScheduledVoices.RemoveAllSwap([&Source](const FScheduledVoice& Voice)
+	{
+		return Voice.Plan.Source == Source;
+	});
+}
+
+bool UASMonsterAudioDirector::HasActorCue(const AActor* Actor, const FGameplayTag& Tag)
+{
+	const UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+	const UASMonsterAudioDirector* Director = World ? World->GetSubsystem<UASMonsterAudioDirector>() : nullptr;
+	const UASMassMonsterAudioProfile* Profile = Director
+		? Director->FindActorProfile(Actor, ASMonsterAudio::GetTagLookup(Tag)) : nullptr;
+	return Profile && Profile->FindTagSound(Tag);
+}
+
+UASMonsterAudioDirector::FActorLoopGroup& UASMonsterAudioDirector::FindOrAddLoopGroup(
+	const UASMassMonsterAudioProfile& Profile, const EASMassMonsterAudioEvent Event, const FGameplayTag& Tag)
+{
+	FActorLoopGroup* Group = ActorLoops.FindByPredicate([&Profile, Event, &Tag](const FActorLoopGroup& Candidate)
+	{
+		return Candidate.Profile == &Profile && Candidate.Event == Event && Candidate.Tag == Tag;
+	});
+	if (!Group)
+	{
+		Group = &ActorLoops.AddDefaulted_GetRef();
+		Group->Profile = &Profile;
+		Group->Event = Event;
+		Group->Tag = Tag;
+	}
+	return *Group;
 }
 
 void UASMonsterAudioDirector::RegisterActorLoop(AActor* Actor, const EASMassMonsterAudioEvent Event)
@@ -411,17 +685,7 @@ void UASMonsterAudioDirector::RegisterActorLoop(AActor* Actor, const EASMassMons
 	{
 		return;
 	}
-	FActorLoopGroup* Group = Director->ActorLoops.FindByPredicate([Profile, Event](const FActorLoopGroup& Candidate)
-	{
-		return Candidate.Profile == Profile && Candidate.Event == Event;
-	});
-	if (!Group)
-	{
-		Group = &Director->ActorLoops.AddDefaulted_GetRef();
-		Group->Profile = Profile;
-		Group->Event = Event;
-	}
-	Group->Sources.AddUnique(Actor);
+	Director->FindOrAddLoopGroup(*Profile, Event, FGameplayTag()).Sources.AddUnique(Actor);
 }
 
 void UASMonsterAudioDirector::UnregisterActorLoop(AActor* Actor)
@@ -440,18 +704,21 @@ void UASMonsterAudioDirector::UnregisterActorLoop(AActor* Actor)
 }
 
 UAudioComponent* UASMonsterAudioDirector::StartLoopVoice(UWorld& World, const UASMassMonsterAudioProfile& Profile,
-	const EASMassMonsterAudioEvent Event, const FVector& Location, float& OutBaseVolume)
+	const EASMassMonsterAudioEvent Event, const FGameplayTag& Tag, const FVector& Location, float& OutBaseVolume)
 {
 	UGameInstance* GameInstance = World.GetGameInstance();
 	UASSoundSubsystem* Audio = GameInstance ? GameInstance->GetSubsystem<UASSoundSubsystem>() : nullptr;
-	if (!Audio || !Profile.GetSound(Event))
+	USoundBase* Sound = ASMonsterAudio::GetRequestSound(Profile, Event, Tag);
+	if (!Audio || !Sound)
 	{
 		return nullptr;
 	}
 	const UASMonsterAudioSettings& Settings = *GetDefault<UASMonsterAudioSettings>();
 	const FASMonsterAudioEventRule& Rule = Settings.GetRule(Event);
+	const FASMonsterTagSound* Entry = Profile.FindTagSound(Tag);
 	bool bMuted = false;
-	const float VolumeDb = Profile.GetVolumeDb(Event) + Rule.VolumeDb + Settings.GetProfileEventTrimDb(&Profile, Event, bMuted);
+	const float VolumeDb = Profile.GetVolumeDb(Event) + (Entry ? Entry->VolumeDb : 0.0f) + Rule.VolumeDb
+		+ Settings.GetProfileEventTrimDb(&Profile, Event, bMuted);
 	if (bMuted)
 	{
 		return nullptr;
@@ -459,7 +726,7 @@ UAudioComponent* UASMonsterAudioDirector::StartLoopVoice(UWorld& World, const UA
 	OutBaseVolume = FMath::Pow(10.0f, VolumeDb / 20.0f);
 	USoundAttenuation* Attenuation = Rule.bUseCombatAttenuation && CombatAttenuation
 		? CombatAttenuation.Get() : Profile.GetAttenuation(Event);
-	return Audio->PlayWorldSound(GetPlaybackSound(Profile, Event), Location, OutBaseVolume, 1.0f, Attenuation,
+	return Audio->PlayWorldSound(GetRoutedSound(Profile, Sound), Location, OutBaseVolume, 1.0f, Attenuation,
 		GetEventConcurrency(Event), FRotator::ZeroRotator, 0.0f);
 }
 
@@ -482,7 +749,7 @@ void UASMonsterAudioDirector::UpdateActorLoops(UWorld& World, const float DeltaS
 		{
 			if (Component && Component->GetPlayState() != EAudioComponentPlayState::FadingOut)
 			{
-				Component->FadeOut(Settings.ActorLoopFadeTime, 0.0f);
+				Component->FadeOut(Group.Tag.IsValid() ? Settings.PatternSustainFadeTime : Settings.ActorLoopFadeTime, 0.0f);
 			}
 			ActorLoops.RemoveAtSwap(Index, EAllowShrinking::No);
 			continue;
@@ -507,7 +774,7 @@ void UASMonsterAudioDirector::UpdateActorLoops(UWorld& World, const float DeltaS
 
 		if (!Component || !Component->IsPlaying() || Component->GetPlayState() == EAudioComponentPlayState::FadingOut)
 		{
-			Component = StartLoopVoice(World, *Profile, Group.Event, Nearest, Group.BaseVolume);
+			Component = StartLoopVoice(World, *Profile, Group.Event, Group.Tag, Nearest, Group.BaseVolume);
 			Group.Component = Component;
 			Group.Location = Nearest;
 			if (!Component)
@@ -577,6 +844,7 @@ void UASMonsterAudioDirector::UpdateTrackedActors()
 		{
 			Tracked.bHasLocation = false;
 			Tracked.DistanceSinceStep = 0.0f;
+			Tracked.DistanceSinceChargeStep = 0.0f;
 			Tracked.LastMontageInstanceId = INDEX_NONE;
 			continue;
 		}
@@ -596,19 +864,36 @@ void UASMonsterAudioDirector::UpdateTrackedActors()
 			? MontageEvents.Find(MontageInstance->Montage) : nullptr;
 
 		// Mapped montages (a charge) carry their own movement sound, so strides stay silent meanwhile.
-		if (Profile->FootstepSound && !MontageEvent && Travel < MaxFrameTravel
+		// Off the ground (hanging from the ceiling, falling) there is nothing to step on.
+		const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+		const bool bOnGround = !Movement || Movement->IsMovingOnGround();
+		if (Profile->FootstepSound && !MontageEvent && bOnGround && Travel < MaxFrameTravel
 			&& Character->GetVelocity().Size2D() >= Profile->FootstepMinSpeed)
 		{
-			Tracked.DistanceSinceStep += Travel;
-			if (Tracked.DistanceSinceStep >= Profile->FootstepStrideDistance)
+			if (ASMonsterAudio::AdvanceStride(Tracked.DistanceSinceStep, Travel, Profile->FootstepStrideDistance))
 			{
-				Tracked.DistanceSinceStep = FMath::Fmod(Tracked.DistanceSinceStep, Profile->FootstepStrideDistance);
 				RequestSound(*Profile, EASMassMonsterAudioEvent::Footstep, GroundLocation);
 			}
 		}
 		else
 		{
-			Tracked.DistanceSinceStep = 0.0f;
+			// Short repositioning moves are common, so a walk starts with a step instead of a full silent stride.
+			Tracked.DistanceSinceStep = ASMonsterAudio::PrimeFirstStride(Tracked.DistanceSinceStep,
+				Profile->FootstepStrideDistance, GetDefault<UASMonsterAudioSettings>()->FootstepFirstStepFraction);
+		}
+
+		// Long charges: steps follow the real travel, so the run lasts exactly as long as the movement.
+		if (Profile->ChargeStepSound && MontageEvent && *MontageEvent == EASMassMonsterAudioEvent::ChargeLaunch
+			&& Travel < MaxFrameTravel)
+		{
+			if (ASMonsterAudio::AdvanceStride(Tracked.DistanceSinceChargeStep, Travel, Profile->ChargeStepDistance))
+			{
+				RequestSound(*Profile, EASMassMonsterAudioEvent::ChargeStep, GroundLocation);
+			}
+		}
+		else
+		{
+			Tracked.DistanceSinceChargeStep = 0.0f;
 		}
 
 		const int32 MontageInstanceId = MontageInstance ? MontageInstance->GetInstanceID() : INDEX_NONE;
@@ -637,6 +922,9 @@ void UASMonsterAudioDirector::Deinitialize()
 		World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
 	}
 	TrackedActors.Reset();
+	LastVoices.Reset();
+	LastActorCueTimes.Reset();
+	LastActorCueTakes.Reset();
 	StopActorLoops();
 	StopSwarmBed();
 	PendingRequests.Reset();
@@ -733,13 +1021,25 @@ void UASMonsterAudioDirector::RequestSound(const UASMassMonsterAudioProfile& Pro
 	{
 		return;
 	}
+	AddRequest({&Profile, Event, Location, StartTime});
+}
+
+void UASMonsterAudioDirector::AddRequest(const FASMonsterAudioRequest& Request)
+{
+	check(IsInGameThread());
+	const UWorld* World = GetWorld();
+	const UASMassMonsterAudioProfile* Profile = Request.Profile.Get();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || !Profile)
+	{
+		return;
+	}
 	bool bMuted = false;
-	GetDefault<UASMonsterAudioSettings>()->GetProfileEventTrimDb(&Profile, Event, bMuted);
+	GetDefault<UASMonsterAudioSettings>()->GetProfileEventTrimDb(Profile, Request.Event, bMuted);
 	if (bMuted)
 	{
 		return;
 	}
-	PendingRequests.Add({&Profile, Event, Location, StartTime});
+	PendingRequests.Add(Request);
 }
 
 void UASMonsterAudioDirector::RequestSoundAfter(const UASMassMonsterAudioProfile& Profile,
@@ -906,10 +1206,8 @@ void UASMonsterAudioDirector::RefreshBudget(const UASMonsterAudioSettings& Setti
 	}
 }
 
-USoundBase* UASMonsterAudioDirector::GetPlaybackSound(const UASMassMonsterAudioProfile& Profile,
-	const EASMassMonsterAudioEvent Event)
+USoundBase* UASMonsterAudioDirector::GetRoutedSound(const UASMassMonsterAudioProfile& Profile, USoundBase* Sound)
 {
-	USoundBase* Sound = Profile.GetSound(Event);
 	USoundWave* Wave = Cast<USoundWave>(Sound);
 	if (!Wave || !Profile.Submix || Sound->GetSoundSubmix() == Profile.Submix)
 	{
@@ -936,6 +1234,13 @@ USoundBase* UASMonsterAudioDirector::GetPlaybackSound(const UASMassMonsterAudioP
 	return Cue;
 }
 
+bool UASMonsterAudioDirector::IsVoicePlaying(const UASMassMonsterAudioProfile& Profile) const
+{
+	const TWeakObjectPtr<UAudioComponent>* LastVoice = LastVoices.Find(TObjectKey<UASMassMonsterAudioProfile>(&Profile));
+	const UAudioComponent* Voice = LastVoice ? LastVoice->Get() : nullptr;
+	return Voice && Voice->IsPlaying();
+}
+
 bool UASMonsterAudioDirector::StartVoice(UWorld& World, const FASMonsterAudioPlan& Plan, const float Volume,
 	const float Pitch)
 {
@@ -953,19 +1258,54 @@ bool UASMonsterAudioDirector::StartVoice(UWorld& World, const FASMonsterAudioPla
 	const FASMonsterAudioEventRule& Rule = GetDefault<UASMonsterAudioSettings>()->GetRule(Plan.Event);
 	USoundAttenuation* Attenuation = Rule.bUseCombatAttenuation && CombatAttenuation
 		? CombatAttenuation.Get() : Plan.Profile->GetAttenuation(Plan.Event);
-	UAudioComponent* Component = Audio->PlayWorldSound(GetPlaybackSound(*Plan.Profile, Plan.Event), Plan.Location, Volume,
+	USoundBase* Sound = ASMonsterAudio::GetRequestSound(*Plan.Profile, Plan.Event, Plan.Tag, Plan.Take);
+	UAudioComponent* Component = Audio->PlayWorldSound(GetRoutedSound(*Plan.Profile, Sound), Plan.Location, Volume,
 		Pitch, Attenuation, Concurrency, FRotator::ZeroRotator, Plan.StartTime);
 	if (Component)
 	{
 		ActiveVoices.Add({Component, Plan.Event, Plan.Profile->Tier});
+		// The monster has one voice: a new roar cuts the previous one instead of stacking.
+		const FASMonsterTagSound* Entry = Plan.Profile->FindTagSound(Plan.Tag);
+		if (Entry && Plan.Source != FObjectKey())
+		{
+			const TPair<FObjectKey, FGameplayTag> SourceKey(Plan.Source, Plan.Tag);
+			if (Entry->MinInterval > 0.0f)
+			{
+				LastActorCueTimes.Add(SourceKey, World.GetTimeSeconds());
+			}
+			if (Entry->GetTakeCount() > 1)
+			{
+				LastActorCueTakes.Add(SourceKey, Plan.Take);
+			}
+		}
+		if (Entry && Entry->bVoice)
+		{
+			TWeakObjectPtr<UAudioComponent>& LastVoice = LastVoices.FindOrAdd(TObjectKey<UASMassMonsterAudioProfile>(Plan.Profile));
+			if (UAudioComponent* Previous = LastVoice.Get(); Previous && Previous != Component && Previous->IsPlaying())
+			{
+				Previous->FadeOut(GetDefault<UASMonsterAudioSettings>()->VoiceReplaceFadeTime, 0.0f);
+			}
+			LastVoice = Component;
+		}
 		if (GMonsterAudioDebug > 1)
 		{
-			UE_LOG(LogASMonsterAudio, Display, TEXT("%s net %d started %s (%s) at clip offset %.3f"), *World.GetName(),
-				static_cast<int32>(World.GetNetMode()), *UEnum::GetValueAsString(Plan.Event),
-				*GetNameSafe(Plan.Profile->GetSound(Plan.Event)), Plan.StartTime);
+			// Game time: log timestamps are stamped when the log thread writes, so they are not exact per frame.
+			UE_LOG(LogASMonsterAudio, Display, TEXT("%s net %d started %s (%s) at clip offset %.3f game time %.3f"),
+				*World.GetName(), static_cast<int32>(World.GetNetMode()), *UEnum::GetValueAsString(Plan.Event),
+				*GetNameSafe(Sound), Plan.StartTime, World.GetTimeSeconds());
 		}
 	}
 	return Component != nullptr;
+}
+
+float UASMonsterAudioDirector::GetPlanVolumeDb(const FASMonsterAudioPlan& Plan) const
+{
+	const UASMonsterAudioSettings& Settings = *GetDefault<UASMonsterAudioSettings>();
+	const FASMonsterTagSound* Entry = Plan.Profile->FindTagSound(Plan.Tag);
+	bool bUnusedMuted = false;
+	return Plan.Profile->GetVolumeDb(Plan.Event) + (Entry ? Entry->VolumeDb : 0.0f)
+		+ Settings.GetRule(Plan.Event).VolumeDb + Plan.MergeGainDb + Plan.StackGainDb
+		+ Settings.GetProfileEventTrimDb(Plan.Profile, Plan.Event, bUnusedMuted);
 }
 
 void UASMonsterAudioDirector::Flush(UWorld* World, ELevelTick, const float DeltaSeconds)
@@ -1015,11 +1355,7 @@ void UASMonsterAudioDirector::Flush(UWorld* World, ELevelTick, const float Delta
 	{
 		if (DelayedRequests[Index].Key <= Now)
 		{
-			const FASMonsterAudioRequest& Delayed = DelayedRequests[Index].Value;
-			if (const UASMassMonsterAudioProfile* Profile = Delayed.Profile.Get())
-			{
-				RequestSound(*Profile, Delayed.Event, Delayed.Location, Delayed.StartTime);
-			}
+			AddRequest(DelayedRequests[Index].Value);
 			DelayedRequests.RemoveAtSwap(Index, EAllowShrinking::No);
 		}
 	}
@@ -1036,13 +1372,12 @@ void UASMonsterAudioDirector::Flush(UWorld* World, ELevelTick, const float Delta
 		for (const FASMonsterAudioPlan& Plan : Plans)
 		{
 			const FASMonsterAudioEventRule& Rule = Settings.GetRule(Plan.Event);
-			bool bUnusedMuted = false;
-			const float VolumeDb = Plan.Profile->GetVolumeDb(Plan.Event) + Rule.VolumeDb + Plan.MergeGainDb + Plan.StackGainDb
-				+ Settings.GetProfileEventTrimDb(Plan.Profile, Plan.Event, bUnusedMuted)
-				+ FMath::FRandRange(-Settings.VolumeRandomDb, Settings.VolumeRandomDb);
+			const float VolumeDb = GetPlanVolumeDb(Plan) + FMath::FRandRange(-Settings.VolumeRandomDb, Settings.VolumeRandomDb);
 			const float Volume = FMath::Pow(10.0f, VolumeDb / 20.0f);
-			const float Pitch = Rule.bAllowPitchVariation
-				? 1.0f + FMath::FRandRange(-Settings.PitchRandomRange, Settings.PitchRandomRange) : 1.0f;
+			const FASMonsterTagSound* Entry = Plan.Profile->FindTagSound(Plan.Tag);
+			const float Pitch = (Rule.bAllowPitchVariation
+				? 1.0f + FMath::FRandRange(-Settings.PitchRandomRange, Settings.PitchRandomRange) : 1.0f)
+				* (Entry ? ASMonsterAudio::GetIndexPitch(Entry->PitchStepPerIndex, Plan.Index) : 1.0f);
 			const float Delay = Rule.bAllowStartJitter ? FMath::FRandRange(0.0f, Settings.StartJitterMax) : 0.0f;
 			if (Delay <= UE_KINDA_SMALL_NUMBER)
 			{

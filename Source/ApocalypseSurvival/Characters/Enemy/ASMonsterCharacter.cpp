@@ -38,6 +38,7 @@
 #include "Core/Combat/ASCombatEvents.h"
 #include "Core/Combat/ASElementStatusEffects.h"
 #include "Kismet/GameplayStatics.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -91,6 +92,22 @@ void AASMonsterCharacter::MulticastSetMonsterMeshShadowEnabled_Implementation(co
     {
         MeshComponent->SetCastShadow(bEnabled);
     }
+}
+
+void AASMonsterCharacter::SendMonsterAudioCue(const FGameplayTag& Tag, const EASMonsterAudioCueKind Kind,
+    const FVector& Location, const float Magnitude, const int32 Index)
+{
+    if (HasAuthority() && UASMonsterAudioDirector::HasActorCue(this, Tag))
+    {
+        MulticastPlayMonsterAudioCue(Tag, Kind, Location, Magnitude, Index);
+    }
+}
+
+void AASMonsterCharacter::MulticastPlayMonsterAudioCue_Implementation(const FGameplayTag Tag,
+    const EASMonsterAudioCueKind Kind, const FVector_NetQuantize Location, const float Magnitude, const int32 Index)
+{
+    // Director가 전용 서버를 걸러 낸다.
+    UASMonsterAudioDirector::HandleActorCue(this, Tag, Kind, Location, Magnitude, Index);
 }
 
 void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -804,6 +821,21 @@ void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data
     if (Data.NewValue < Data.OldValue && HitPresentationComponent)
     {
        HitPresentationComponent->PlayDamageFlash();
+    }
+
+    // Runs on every machine from the replicated health, so no extra RPC. Plays only if the profile has the tag.
+    if (Data.NewValue < Data.OldValue && Data.OldValue > 0.0f)
+    {
+       const FVector AudioLocation = GetActorLocation();
+       if (Data.NewValue <= 0.0f)
+       {
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_Death, AudioLocation);
+       }
+       else
+       {
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_Hit, AudioLocation);
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_HurtVoice, AudioLocation);
+       }
     }
 
     const FGameplayEffectModCallbackData* EffectData = Data.GEModData;

@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
 #include "ASMassMonsterAudioProfile.generated.h"
 
 class USoundAttenuation;
@@ -35,9 +37,123 @@ enum class EASMassMonsterAudioEvent : uint8
 	FieldImpact,
 	/** Looping sound for as long as the ground field exists. The wave must be set to loop. */
 	FieldLoop,
+	/** Actor monsters: one heavy step per ChargeStepDistance travelled while the charge launch montage plays. */
+	ChargeStep,
+	/**
+	 * Pattern sounds found by gameplay tag in TagSounds. The event is the mix layer and decides the rule:
+	 * warnings before an attack, hits, body movement, and loops that last while a pattern phase lasts.
+	 */
+	PatternTelegraph,
+	PatternStrike,
+	PatternBody,
+	PatternSustain,
 };
 
-inline constexpr int32 ASMassMonsterAudioEventCount = 15;
+inline constexpr int32 ASMassMonsterAudioEventCount = 20;
+
+/** Mix layer of a tag sound. Maps to one of the Pattern* events and its rule in Monster Audio settings. */
+UENUM(BlueprintType)
+enum class EASMonsterAudioLayer : uint8
+{
+	/** Warns of an attack (roar, hiss, growl). Never culled by distance. */
+	Telegraph,
+	Strike,
+	Body,
+	/** Looping while a phase lasts. Started and stopped by the cue, not played once. */
+	Sustain,
+};
+
+/** What a tag cue sent to every machine does with its sound. */
+UENUM()
+enum class EASMonsterAudioCueKind : uint8
+{
+	Play,
+	/** Sustain layer: start (or join) the looping sound on the actor. */
+	LoopStart,
+	LoopStop,
+};
+
+/** One pattern sound looked up by gameplay tag. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASMonsterTagSound
+{
+	GENERATED_BODY()
+
+	/** Sustain sounds must be set to loop. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TObjectPtr<USoundBase> Sound;
+
+	/**
+	 * Other takes of the same sound. Each play picks Sound or one of these at random, never the take the
+	 * same actor played last. Sustain loops use Sound only.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TArray<TObjectPtr<USoundBase>> Variants;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio", meta = (Units = "dB"))
+	float VolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	EASMonsterAudioLayer Layer = EASMonsterAudioLayer::Strike;
+
+	/**
+	 * Times the clip so it ends when the cue's magnitude in seconds runs out (a fall that lands then, a flight
+	 * that arrives then): delayed when the clip is shorter, started partway when it is longer.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	bool bEndAtMagnitude = false;
+
+	/** Pitch drops by this fraction per cue index (shockwave 2 lower than 1). Negative raises it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "-0.5", ClampMax = "0.5"))
+	float PitchStepPerIndex = 0.0f;
+
+	/** The monster's voice: a new voice fades out the one still playing, so roars never stack. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	bool bVoice = false;
+
+	/** Cues of this tag from the same actor closer together than this are dropped (fast repeated hits). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0", Units = "s"))
+	float MinInterval = 0.0f;
+
+	/** Dropped while the monster's voice is playing, so a pain grunt never cuts a warning roar. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	bool bSkipWhileVoicePlaying = false;
+
+	/** Sound plus Variants. */
+	int32 GetTakeCount() const { return 1 + Variants.Num(); }
+
+	/** Take 0 is Sound; 1.. are Variants. An empty or out of range variant falls back to Sound. */
+	USoundBase* GetTake(const int32 Take) const
+	{
+		USoundBase* Variant = Take > 0 && Variants.IsValidIndex(Take - 1) ? Variants[Take - 1].Get() : nullptr;
+		return Variant ? Variant : Sound.Get();
+	}
+};
+
+/** Tags any actor monster sends on its own; each plays only when the monster's profile has a sound for it. */
+namespace ASMonsterAudioTags
+{
+	/** Health dropped and the monster lives. Sent on every machine from the replicated health change. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Body_Hit);
+	/** Same moment as Body_Hit; meant for an occasional pain voice (use MinInterval). */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Body_HurtVoice);
+	/** Health reached zero. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Body_Death);
+	/** A group of feet lands (UASAnimNotify_MonsterFootstep in the walk and turn animations). */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Body_Footstep);
+	/** Concentric burst ring erupts (UASMonsterConcentricBurstAbility). Index = ring number from 0, for a pitch step. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Attack_RingBurst);
+	/** Radial fissure warning while the sectors are shown. Magnitude = seconds until the first burst (end aligned). */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Attack_FissureTelegraph);
+	/** Radial fissure burst step moving outward. Index = step from 0. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Attack_FissureBurst);
+}
+
+namespace ASMonsterAudio
+{
+	APOCALYPSESURVIVAL_API EASMassMonsterAudioEvent GetLayerEvent(EASMonsterAudioLayer Layer);
+	APOCALYPSESURVIVAL_API bool IsPatternEvent(EASMassMonsterAudioEvent Event);
+}
 
 /** Decides which mixing rules the audio director applies to a monster's sounds. */
 UENUM(BlueprintType)
@@ -65,6 +181,25 @@ public:
 	void PlaySuicideExplosionAtLocation(UWorld* World, const FVector& WorldLocation, float SecondsUntilExplosion) const;
 
 	USoundBase* GetSound(EASMassMonsterAudioEvent EventType) const;
+	/** Null when the tag has no sound or its sound is empty. */
+	const FASMonsterTagSound* FindTagSound(const FGameplayTag& Tag) const;
+
+	/**
+	 * Editor scripting (spider_audio_setup.py): sets or reads one TagSounds entry by tag name, because Python
+	 * cannot build a gameplay tag. Returns false when the tag is not registered.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Editor")
+	static bool SetProfileTagSound(UASMassMonsterAudioProfile* Profile, FName TagName, const FASMonsterTagSound& Entry);
+
+	/** Removes the tag's sound so the moment stays silent. Returns false only when the tag is not registered. */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Editor")
+	static bool RemoveProfileTagSound(UASMassMonsterAudioProfile* Profile, FName TagName);
+
+	UFUNCTION(BlueprintCallable, Category = "Audio|Editor")
+	static bool GetProfileTagSound(const UASMassMonsterAudioProfile* Profile, FName TagName, FASMonsterTagSound& OutEntry);
+
+	UFUNCTION(BlueprintCallable, Category = "Audio|Editor")
+	static TArray<FName> GetProfileTagNames(const UASMassMonsterAudioProfile* Profile);
 	USoundAttenuation* GetAttenuation(EASMassMonsterAudioEvent EventType) const;
 	USoundConcurrency* GetConcurrency(EASMassMonsterAudioEvent EventType) const;
 	float GetVolumeDb(EASMassMonsterAudioEvent EventType) const;
@@ -116,6 +251,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Audio|Actor")
 	TObjectPtr<USoundBase> ChargeWallSound;
 
+	/**
+	 * Empty keeps the run inside ChargeLaunchSound (short charges).
+	 * Set it for long charges: the launch clip stays short and steps follow the real travel distance.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Audio|Actor")
+	TObjectPtr<USoundBase> ChargeStepSound;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Actor", meta = (ClampMin = "1.0", Units = "cm"))
+	float ChargeStepDistance = 200.0f;
+
+	/**
+	 * Pattern sounds by gameplay tag: presentation cues the server sends (GameplayCue.*) and audio-only moments
+	 * (MonsterAudio.*). A tag missing here stays silent for this monster.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Audio|Pattern", meta = (Categories = "GameplayCue,MonsterAudio"))
+	TMap<FGameplayTag, FASMonsterTagSound> TagSounds;
+
 	UPROPERTY(EditAnywhere, Category = "Audio|Actor")
 	TObjectPtr<USoundBase> BeamChargeSound;
 
@@ -161,6 +313,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Audio|Level", meta = (Units = "dB"))
 	float ChargeWallVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Level", meta = (Units = "dB"))
+	float ChargeStepVolumeDb = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Audio|Level", meta = (Units = "dB"))
 	float BeamChargeVolumeDb = 0.0f;

@@ -104,6 +104,7 @@ void UASBossSpiderCeilingSlamAbility::EndAbility(const FGameplayAbilitySpecHandl
 void UASBossSpiderCeilingSlamAbility::StartWindupPresentation()
 {
     PlayPresentationMontage(RisePresentationMontage);
+    PlayPresentationAudio(ASBossSpiderAudioTags::CeilingSlam_WindupVoice);
 }
 
 void UASBossSpiderCeilingSlamAbility::StartActionPresentation()
@@ -205,6 +206,7 @@ void UASBossSpiderCeilingSlamAbility::AttachRiseWeb()
     }
 
     SpawnCeilingWebTether();
+    PlayPresentationAudio(ASBossSpiderAudioTags::CeilingSlam_WebShot);
 
     const float LeadTime = FMath::Max(0.0f, ActiveConfig.WebAttachLeadTime);
     if (LeadTime <= 0.0f)
@@ -228,6 +230,7 @@ void UASBossSpiderCeilingSlamAbility::BeginRiseMovement()
 
     PhaseStartTime = Monster->GetWorld()->GetTimeSeconds();
     DisableElevatedMeshShadow();
+    PlayPresentationAudio(ASBossSpiderPresentationTags::CeilingSlam_Rise);
     OnCeilingSlamRiseStarted();
 
     UpdateRise();
@@ -266,6 +269,7 @@ void UASBossSpiderCeilingSlamAbility::BeginTracking()
 
     PhaseStartTime = Monster->GetWorld()->GetTimeSeconds();
     SpawnIndicator(FMath::Max(0.05f, ActiveConfig.TargetTrackingDuration), false);
+    StartPresentationAudioLoop(ASBossSpiderAudioTags::CeilingSlam_Track);
     OnCeilingSlamTrackingStarted();
     UpdateTracking();
     if (ActiveConfig.TargetTrackingDuration > 0.0f)
@@ -317,6 +321,7 @@ void UASBossSpiderCeilingSlamAbility::BeginLandingTelegraph()
     DestroyIndicator();
     DestroyCeilingWebTether();
     SpawnIndicator(ActiveConfig.LandingTelegraphDuration, true);
+    StopPresentationAudioLoop(ASBossSpiderAudioTags::CeilingSlam_Track);
     OnCeilingSlamLandingTelegraph(LockedLandingLocation);
 
     FGameplayCueParameters CueParameters;
@@ -348,6 +353,7 @@ void UASBossSpiderCeilingSlamAbility::LandAndApplyImpact()
     RestoreElevatedMeshShadow();
     RemoveCeilingUntargetableEffect();
     StartActionPresentation();
+    PlayPresentationAudio(ASBossSpiderPresentationTags::CeilingSlam_Land, LockedLandingLocation);
     OnCeilingSlamLanded(LockedLandingLocation);
 
     AASBossSpiderStoneRupture::Spawn(ActiveConfig.StoneRuptureClass, *Monster, LockedLandingLocation,
