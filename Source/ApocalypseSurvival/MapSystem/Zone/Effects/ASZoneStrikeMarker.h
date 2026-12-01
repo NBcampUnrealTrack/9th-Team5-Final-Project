@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "GameFramework/Actor.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "ASZoneStrikeMarker.generated.h"
@@ -27,7 +28,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastStrike();
+	void MulticastStrike(const TArray<FVector_NetQuantize>& PlayerHitLocations);
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Zone Strike")
@@ -88,7 +89,19 @@ private:
 	TSoftObjectPtr<UNiagaraSystem> StrikeVFX;
 
 	UPROPERTY(Replicated)
-	TSoftObjectPtr<USoundBase> StrikeSound;
+	TArray<TSoftObjectPtr<USoundBase>> StrikeSounds;
+
+	UPROPERTY(Replicated)
+	TArray<float> StrikeSoundStartSeconds;
+
+	UPROPERTY(Replicated)
+	float StrikeVolume = 0.8f;
+
+	UPROPERTY(Replicated)
+	TSoftObjectPtr<USoundBase> PlayerHitSound;
+
+	UPROPERTY(Replicated)
+	float PlayerHitVolume = 0.7f;
 
 	UPROPERTY(Replicated)
 	float StrikeVFXScale = 1.0f;

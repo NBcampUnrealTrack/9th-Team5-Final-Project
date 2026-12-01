@@ -115,8 +115,17 @@ struct APOCALYPSESURVIVAL_API FASZoneStrikeSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
 	bool bEnabled = false;
 
+	/** 위험도 1의 표식 간격. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (Units = "s"))
 	float MarkIntervalSeconds = 3.0f;
+
+	/** 위험도가 한 단계 오를 때 줄어드는 표식 간격. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (Units = "s", ClampMin = "0"))
+	float MarkIntervalStepSeconds = 0.0f;
+
+	/** 위험도에 따라 줄어드는 표식 간격의 하한. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (Units = "s"))
+	float MinMarkIntervalSeconds = 0.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (Units = "s"))
 	float StrikeDelaySeconds = 3.0f;
@@ -148,16 +157,71 @@ struct APOCALYPSESURVIVAL_API FASZoneStrikeSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
 	TSoftObjectPtr<UNiagaraSystem> StrikeVFX;
 
+	/** 낙뢰가 떨어질 때 각 클라이언트가 하나를 골라 재생한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
-	TSoftObjectPtr<USoundBase> StrikeSound;
+	TArray<TSoftObjectPtr<USoundBase>> StrikeSounds;
+
+	/** StrikeSounds와 같은 순서의 재생 시작 위치. 천천히 커지는 앞부분을 건너뛴다. 없는 항목은 처음부터 재생한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	TArray<float> StrikeSoundStartSeconds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (ClampMin = "0", ClampMax = "1"))
+	float StrikeVolume = 0.8f;
+
+	/** 낙뢰 피해를 받은 플레이어의 위치에서 재생한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
+	TSoftObjectPtr<USoundBase> PlayerHitSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike", meta = (ClampMin = "0", ClampMax = "1"))
+	float PlayerHitVolume = 0.7f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
 	float StrikeVFXScale = 1.0f;
 
+	float GetMarkIntervalForLevel(int32 DangerLevel) const;
 	float GetDamageForLevel(int32 DangerLevel) const;
 };
 
-/** 구역 이벤트의 예약 시간과 안개·화면 설정. */
+/** 로컬 시점이 구역 안에 있을 때 재생하는 구역 이벤트 사운드. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneEventAudioSettings
+{
+	GENERATED_BODY()
+
+	/** 반복 재생으로 설정한 사운드. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio")
+	TSoftObjectPtr<USoundBase> AmbientLoop;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float AmbientVolume = 0.3f;
+
+	/** 같은 이벤트에서 AmbientLoop와 함께 재생할 수 있는 반복 사운드. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio")
+	TSoftObjectPtr<USoundBase> ExtraAmbientLoop;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float ExtraAmbientVolume = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio")
+	TSoftObjectPtr<USoundBase> StartSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float StartVolume = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio")
+	TSoftObjectPtr<USoundBase> WarningSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float WarningVolume = 0.4f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio", meta = (ClampMin = "0", Units = "s"))
+	float FadeInSeconds = 2.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio", meta = (ClampMin = "0", Units = "s"))
+	float FadeOutSeconds = 2.5f;
+};
+
+/** 구역 이벤트의 예약 시간과 안개·화면·사운드 설정. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 {
@@ -247,6 +311,9 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Strike")
 	FASZoneStrikeSettings Strike;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio")
+	FASZoneEventAudioSettings Audio;
 };
 
 /** 방사능 감소율과 피폭 피해 설정. */
