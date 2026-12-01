@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/Navigation/NavigationTypes.h"
+#include "Core/Combat/ASCombatImpactTypes.h"
 #include "Core/Combat/ASDamageNumberTypes.h"
 #include "Engine/TimerHandle.h"
 #include "GameFramework/PlayerController.h"
@@ -33,6 +34,7 @@ class UASSettingsWidget;
 class UMaterialInterface;
 class UDecalComponent;
 struct FInputActionValue;
+struct FStreamableHandle;
 struct FASPrimaryAttackRequest;
 namespace ASClickMove { struct FGoal; }
 
@@ -217,6 +219,9 @@ public:
 	UFUNCTION(Exec)
 	void DebugUnlockZoom(bool bEnabled);
 
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayAmmoImpact(EASElement Element, FVector_NetQuantize Location, float SplashRadius);
+
 protected:
 	virtual void PostInitializeComponents() override;
 	virtual void SetupInputComponent() override;
@@ -225,6 +230,9 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	TSharedPtr<FStreamableHandle> AmmoImpactVisualLoad;
+	void PreloadAmmoImpactVisuals();
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetDamageNumberMode(EASDamageNumberMode Mode);
 

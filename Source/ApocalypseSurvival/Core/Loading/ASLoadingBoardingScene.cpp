@@ -10,6 +10,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/Audio/ASSoundSubsystem.h"
+#include "Core/Framework/ASGameInstance.h"
+#include "Core/Loading/ASLoadingDefinition.h"
 #include "Engine/AssetManager.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/GameInstance.h"
@@ -75,46 +77,33 @@ AASLoadingBoardingScene::AASLoadingBoardingScene()
 	Camera->SetupAttachment(RootComponent);
 	Camera->SetRelativeLocation(FVector(75, 635, 172));
 	Camera->SetRelativeRotation(FVector(-41, -550, -32).Rotation());
-	Camera->SetFieldOfView(72.f);
 	Camera->bConstrainAspectRatio = true;
 	Camera->AspectRatio = 16.f / 9.f;
 	FPostProcessSettings& PostProcess = Camera->PostProcessSettings;
 	PostProcess.bOverride_AutoExposureMethod = true;
 	PostProcess.AutoExposureMethod = AEM_Manual;
 	PostProcess.bOverride_AutoExposureBias = true;
-	PostProcess.AutoExposureBias = 4.5f;
 	PostProcess.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 	PostProcess.AutoExposureApplyPhysicalCameraExposure = false;
 
 	PostProcess.bOverride_DepthOfFieldEnabled = true;
 	PostProcess.DepthOfFieldEnabled = true;
 	PostProcess.bOverride_DepthOfFieldSensorWidth = true;
-	PostProcess.DepthOfFieldSensorWidth = 36.f;
 	PostProcess.bOverride_DepthOfFieldFocalDistance = true;
 	PostProcess.bOverride_DepthOfFieldFstop = true;
 	PostProcess.bOverride_MotionBlurAmount = true;
 	PostProcess.bOverride_MotionBlurMax = true;
-	PostProcess.MotionBlurMax = 1.65f;
 	PostProcess.bOverride_MotionBlurTargetFPS = true;
-	PostProcess.MotionBlurTargetFPS = 60;
 
 	// Separate cool shadows from warm highlights while keeping the fuselage's midtone detail.
 	PostProcess.bOverride_ColorSaturation = true;
-	PostProcess.ColorSaturation = FVector4(1.0, 1.0, 1.0, .86);
 	PostProcess.bOverride_ColorContrast = true;
-	PostProcess.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.10);
 	PostProcess.bOverride_ColorGainShadows = true;
-	PostProcess.ColorGainShadows = FVector4(.86, .98, 1.15, 1.0);
 	PostProcess.bOverride_ColorGammaMidtones = true;
-	PostProcess.ColorGammaMidtones = FVector4(1.05, 1.04, 1.02, 1.0);
 	PostProcess.bOverride_ColorGainHighlights = true;
-	PostProcess.ColorGainHighlights = FVector4(1.07, 1.025, .94, 1.0);
 	PostProcess.bOverride_BloomIntensity = true;
-	PostProcess.BloomIntensity = .40f;
 	PostProcess.bOverride_BloomThreshold = true;
-	PostProcess.BloomThreshold = 1.25f;
 	PostProcess.bOverride_VignetteIntensity = true;
-	PostProcess.VignetteIntensity = .46f;
 
 	AircraftRoot = CreateDefaultSubobject<USceneComponent>(TEXT("AircraftRoot"));
 	AircraftRoot->SetupAttachment(RootComponent);
@@ -196,7 +185,34 @@ AASLoadingBoardingScene::AASLoadingBoardingScene()
 void AASLoadingBoardingScene::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	ApplyCameraTuning();
 	UpdateAircraftVisibility();
+}
+
+const FASLoadingBoardingCamera& AASLoadingBoardingScene::GetCameraTuning() const
+{
+	const auto* Instance = Cast<UASGameInstance>(GetGameInstance());
+	return Instance && Instance->LoadingDefinition
+		? Instance->LoadingDefinition->BoardingCamera : GetDefault<UASLoadingDefinition>()->BoardingCamera;
+}
+
+void AASLoadingBoardingScene::ApplyCameraTuning()
+{
+	const auto& Tuning = GetCameraTuning();
+	Camera->SetFieldOfView(Tuning.BoardingFov);
+	FPostProcessSettings& PostProcess = Camera->PostProcessSettings;
+	PostProcess.AutoExposureBias = Tuning.ExposureBias;
+	PostProcess.MotionBlurMax = Tuning.MotionBlurMax;
+	PostProcess.MotionBlurTargetFPS = Tuning.MotionBlurTargetFPS;
+	PostProcess.BloomThreshold = Tuning.BloomThreshold;
+	PostProcess.BloomIntensity = Tuning.BloomIntensity;
+	PostProcess.VignetteIntensity = Tuning.VignetteIntensity;
+	PostProcess.DepthOfFieldSensorWidth = Tuning.SensorWidth;
+	PostProcess.ColorSaturation = Tuning.Saturation;
+	PostProcess.ColorContrast = Tuning.Contrast;
+	PostProcess.ColorGainShadows = Tuning.ShadowGain;
+	PostProcess.ColorGammaMidtones = Tuning.MidtoneGamma;
+	PostProcess.ColorGainHighlights = Tuning.HighlightGain;
 }
 
 void AASLoadingBoardingScene::UpdateAircraftVisibility()
@@ -212,6 +228,7 @@ void AASLoadingBoardingScene::UpdateAircraftVisibility()
 bool AASLoadingBoardingScene::PrepareParty(const TArray<TObjectPtr<const UASCharacterDefinition>>& Party)
 {
 	if (Party.IsEmpty() || PartyAssetHandle) return false;
+	ApplyCameraTuning();
 	TArray<FSoftObjectPath> Paths { IdleAnimation.ToSoftObjectPath(), WalkAnimation.ToSoftObjectPath() };
 	for (const UASCharacterDefinition* Character : Party)
 	{
@@ -354,6 +371,7 @@ bool AASLoadingBoardingScene::UpdateBoarding(double Elapsed)
 
 bool AASLoadingBoardingScene::UpdateCameraAndAircraft(double Elapsed, const FVector& FollowPosition, double LastWalkStart)
 {
+	const auto& Tuning = GetCameraTuning();
 	const double BoardingCompletedAt = (LastWalkStart + WalkDuration) * BoardingTimeScale;
 	const bool bGroupBoarding = CastMeshes.Num() > 1;
 	const double CameraRiseStart = bGroupBoarding
@@ -391,18 +409,22 @@ bool AASLoadingBoardingScene::UpdateCameraAndAircraft(double Elapsed, const FVec
 	const FVector CameraLookAt = FMath::Lerp(ShoulderLookAt, SkyLookAt + DepartureTravel * .48, CameraBlend);
 	const FVector CameraDirection = (CameraLookAt - CameraPosition).GetSafeNormal();
 	Camera->SetRelativeLocationAndRotation(CameraPosition, CameraDirection.Rotation());
-	Camera->SetFieldOfView(FMath::Lerp(72.f, 61.f, static_cast<float>(CameraBlend)));
+	Camera->SetFieldOfView(FMath::Lerp(Tuning.BoardingFov, Tuning.DepartureFov, static_cast<float>(CameraBlend)));
 
 	// Follow the cast's depth during the approach, then pull focus to the moving cabin.
-	const FVector CastFocus = FollowPosition + Forward * (bGroupBoarding ? 95.0 : 0.0) + FVector::UpVector * 130.0;
-	const FVector CabinFocus = AircraftRoot->GetRelativeTransform().TransformPosition(Cabin + FVector::UpVector * 100.0);
+	const FVector CastFocus = FollowPosition + Forward * (bGroupBoarding ? Tuning.PartyFocusLead : 0.f)
+		+ FVector::UpVector * Tuning.CastFocusHeight;
+	const FVector CabinFocus = AircraftRoot->GetRelativeTransform().TransformPosition(Cabin + FVector::UpVector * Tuning.CabinFocusHeight);
 	const FVector FocusTarget = FMath::Lerp(CastFocus, CabinFocus, CameraBlend);
 	FPostProcessSettings& PostProcess = Camera->PostProcessSettings;
-	PostProcess.DepthOfFieldFocalDistance = static_cast<float>(FMath::Max(100.0, FVector::DotProduct(FocusTarget - CameraPosition, CameraDirection)));
-	PostProcess.DepthOfFieldFstop = FMath::Lerp(bGroupBoarding ? 3.2f : 2.3f, 4.0f, static_cast<float>(CameraBlend));
+	PostProcess.DepthOfFieldFocalDistance = static_cast<float>(FMath::Max(
+		static_cast<double>(Tuning.MinimumFocusDistance), FVector::DotProduct(FocusTarget - CameraPosition, CameraDirection)));
+	PostProcess.DepthOfFieldFstop = FMath::Lerp(bGroupBoarding ? Tuning.PartyFStop : Tuning.SoloFStop,
+		Tuning.DepartureFStop, static_cast<float>(CameraBlend));
 	const double RiseBlur = 4.0 * CameraBlend * (1.0 - CameraBlend);
 	const double TakeoffBlur = FMath::SmoothStep(0.0, 1.0, LiftAlpha) * (1.0 - FMath::SmoothStep(0.0, 1.0, FlightAlpha));
-	PostProcess.MotionBlurAmount = FMath::Lerp(.08f, .38f, static_cast<float>(FMath::Max(RiseBlur, TakeoffBlur)));
+	PostProcess.MotionBlurAmount = FMath::Lerp(Tuning.IdleBlur, Tuning.MovingBlur,
+		static_cast<float>(FMath::Max(RiseBlur, TakeoffBlur)));
 
 	UpdateRotorAudio((DepartureDuration - TakeoffTime) * DepartureTimeScale);
 	return TakeoffTime >= DepartureDuration;

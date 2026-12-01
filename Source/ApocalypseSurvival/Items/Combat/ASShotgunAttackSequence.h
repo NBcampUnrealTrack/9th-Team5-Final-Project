@@ -73,6 +73,7 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
 	TWeakObjectPtr<UASItemInstance> Weapon;
 	TWeakObjectPtr<UASShotgunAttackProfile> Profile;
+	FASCombatImpactContext BaseImpact;
 	uint8 AttackModeValue = 0;
 	FVector AimDirection = FVector::ForwardVector;
 	int32 ActivePelletCount = 0;
@@ -80,6 +81,7 @@ private:
 	bool bFinishedSpawning = false;
 	bool bKnockbackPending = false;
 	bool bKnockbackCommitted = false;
+	bool bAmmoSplashTriggered = false;
 	FTimerHandle KnockbackTimerHandle;
 	TSet<TWeakObjectPtr<AActor>> KnockbackActors;
 	TSet<uint64> KnockbackMassTargets;

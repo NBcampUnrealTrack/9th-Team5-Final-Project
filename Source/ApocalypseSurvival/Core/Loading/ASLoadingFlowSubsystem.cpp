@@ -18,6 +18,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/LevelStreaming.h"
+#include "Core/Settings/ASFrontendSettings.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "UObject/Package.h"
 
 void UASLoadingFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -39,6 +41,7 @@ void UASLoadingFlowSubsystem::Deinitialize()
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
 	GrenadePreload.Reset();
+	ReleaseAmmoImpactPreload();
 	Super::Deinitialize();
 }
 
@@ -184,6 +187,7 @@ void UASLoadingFlowSubsystem::BeginLoadingLevelPreparation(const FString& Destin
 	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Preparation started IN %s for %s"), *GetWorld()->GetOutermost()->GetName(), *PreparationDestination);
 	OnLoadingStarted.Broadcast();
 	StartGrenadePreload();
+	StartAmmoImpactPreload();
 	BeginDestinationPreload();
 }
 
@@ -203,6 +207,47 @@ void UASLoadingFlowSubsystem::StartGrenadePreload()
 	const bool bRequested = GrenadePreload.Request(GrenadeDefinition, FStreamableDelegate::CreateWeakLambda(this,
 		[this, Task] { CompleteTask(Task); }), /*bIncludeItemVisuals=*/ true);
 	if (!bRequested) CompleteTask(Task);
+}
+
+void UASLoadingFlowSubsystem::StartAmmoImpactPreload()
+{
+	ReleaseAmmoImpactPreload();
+	const UWorld* World = GetWorld();
+	const TSoftObjectPtr<UASAmmoCatalog> Asset = GetDefault<UASFrontendSettings>()->AmmoCatalog;
+	if (!World || World->GetNetMode() == NM_DedicatedServer || Asset.IsNull()) return;
+
+	const FGuid Task = BeginTask(NSLOCTEXT("ASLoading", "PreloadAmmoImpacts", "Preparing ammo effects..."), this);
+	if (!Task.IsValid()) return;
+	const bool bRequested = AmmoCatalogPreload.Request(Asset.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this,
+		[this, Asset, Task]
+		{
+			const UASAmmoCatalog* Catalog = Asset.Get();
+			const UWorld* LoadingWorld = GetWorld();
+			if (!Catalog || !LoadingWorld || !Tasks.Contains(Task))
+			{
+				CompleteTask(Task);
+				return;
+			}
+			const bool bIncludeVolumes = FASAmmoImpactVisual::CanPlayVolume(*LoadingWorld);
+			const bool bQueued = AmmoImpactPreload.Request(Catalog->GetImpactVisualPaths(bIncludeVolumes),
+				FStreamableDelegate::CreateWeakLambda(this, [this, Asset, Task, bIncludeVolumes]
+				{
+					if (!Tasks.Contains(Task)) return;
+					if (const UASAmmoCatalog* LoadedCatalog = Asset.Get(); bIncludeVolumes && LoadedCatalog)
+					{
+						LoadedCatalog->PrefetchVolumeImpacts();
+					}
+					CompleteTask(Task);
+				}));
+			if (!bQueued) CompleteTask(Task);
+		}));
+	if (!bRequested) CompleteTask(Task);
+}
+
+void UASLoadingFlowSubsystem::ReleaseAmmoImpactPreload()
+{
+	AmmoImpactPreload.Reset();
+	AmmoCatalogPreload.Reset();
 }
 
 void UASLoadingFlowSubsystem::BeginDestinationPreload()
@@ -458,6 +503,7 @@ void UASLoadingFlowSubsystem::HandleWorldChanged(UGameInstance* Instance, UWorld
 		ReleaseDestinationPreload();
 		ReleaseMonsterPreload();
 		GrenadePreload.Reset();
+		ReleaseAmmoImpactPreload();
 	}
 	Status.Phase = bCompleted ? EASLoadingPhase::Completed : EASLoadingPhase::Cancelled;
 	GetGameInstance()->GetSubsystem<UASLoadingScreenSubsystem>()->HideLoadingScreen();
@@ -528,6 +574,7 @@ void UASLoadingFlowSubsystem::EndAwaitMatchStart(const TCHAR* Reason)
 {
 	if (!bAwaitingMatchStart) return;
 	bAwaitingMatchStart = false;
+	ReleaseAmmoImpactPreload();
 	UE_LOG(LogTemp, Log, TEXT("[LoadingLevel] Screen closed in %s after %.1fs (%s)"),
 		*AwaitDestination, FPlatformTime::Seconds() - AwaitStartedAt, Reason);
 	AwaitDestination.Empty();
@@ -577,6 +624,7 @@ void UASLoadingFlowSubsystem::Fail(const FText& Error)
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
 	GrenadePreload.Reset();
+	ReleaseAmmoImpactPreload();
 	UE_LOG(LogTemp, Warning, TEXT("[Loading] %s"), *Error.ToString());
 	Publish();
 	OnLoadingFailed.Broadcast(Error);
@@ -593,6 +641,7 @@ void UASLoadingFlowSubsystem::CancelLoading()
 	ReleaseDestinationPreload();
 	ReleaseMonsterPreload();
 	GrenadePreload.Reset();
+	ReleaseAmmoImpactPreload();
 	Status.Phase = EASLoadingPhase::Cancelled;
 	bPreparingInLoadingLevel = false;
 	bPreparationReported = false;

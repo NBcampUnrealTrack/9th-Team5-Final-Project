@@ -2,6 +2,7 @@
 
 #include <GAS/ASAbilityTags.h>
 #include "Core/Combat/ASCombatDiagnostics.h"
+#include "Core/Combat/ASCombatEvents.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Core/Combat/ASPhysicsAssetHitZones.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
@@ -286,6 +287,10 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 
 	if (AppliedSpecCount > 0)
 	{
+		if (IsValid(Target) && Target->HasAuthority())
+		{
+			ASCombatEvents::ReportAmmoImpact(ImpactContext, *Target);
+		}
 		// 속성: 대지 경직·넉백 보정과 상태이상 적용. 규칙은 ASElementStatusLibrary 안에서만 정한다.
 		AActor* ElementInstigator = nullptr;
 		for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
@@ -301,8 +306,12 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 		{
 			const FASCombatImpactContext ElementImpact = UASElementStatusLibrary::ResolveElementImpact(ImpactContext,
 				TargetDefinition ? TargetDefinition->StaggerResistance : EASStaggerResistance::Normal, false);
-			Monster->ApplyImpactReaction(ElementImpact);
+			if (!Monster->TryApplyAmmoStun(ElementImpact))
+			{
+				Monster->ApplyImpactReaction(ElementImpact);
+			}
 			Monster->ApplyImpactKnockback(ElementImpact);
+			UASElementStatusLibrary::ApplyAmmoSlowToActor(*Monster, ImpactContext.AmmoControl);
 		}
 		else if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target))
 		{
@@ -310,7 +319,7 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, EASStaggerResistance::Normal, true));
 		}
 
-		UASElementStatusLibrary::ApplyElementStatusToActor(Target, ElementInstigator, ImpactContext.Element);
+		UASElementStatusLibrary::ApplyElementStatusToActor(Target, ElementInstigator, ImpactContext.GetStatusElement());
 	}
 	return AppliedSpecCount;
 }
@@ -751,6 +760,11 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApplyBestTarget(
 		return Result;
 	}
 
+	if (ImpactContext.HasAmmoSplash())
+	{
+		return ApplyEffectSpecsToTarget(BestTarget, EffectSpecs, const_cast<AActor*>(Query.Instigator), ImpactContext);
+	}
+
 	if (AActor* Actor = BestTarget.GetActor())
 	{
 		if (ApplyEffectSpecsToActor(EffectSpecs, Actor, ImpactContext) > 0)
@@ -807,6 +821,7 @@ FASCombatApplyResult UASCombatTargetSubsystem::ApplyEffectSpecsToTarget(
 		if (ApplyEffectSpecsToActor(EffectSpecs, Actor, ImpactContext) > 0)
 		{
 			Result.ActorTargets.Add(Actor);
+			ApplyAmmoSplash(Target, EffectSpecs, Instigator, ImpactContext);
 		}
 		return Result;
 	}
@@ -823,11 +838,131 @@ FASCombatApplyResult UASCombatTargetSubsystem::ApplyEffectSpecsToTarget(
 		{
 			MassMonsters->ApplyImpactKnockbackToTarget(
 				RefreshedTarget.GetMassTargetId(), ImpactContext);
+			ApplyAmmoSplash(Target, EffectSpecs, Instigator, ImpactContext);
 		}
 	}
 	if (ASCombatDiagnostics::IsEnabled())
 	{
 		ASCombatDiagnostics::Record(this, FString::Printf(TEXT("Target.MassResult Damage=%.3f Hits=%d"), Damage, Result.NonActorHitCount));
+	}
+	return Result;
+}
+
+void UASCombatTargetSubsystem::ApplyAmmoSplash(const FASCombatTargetRef& DirectTarget,
+	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, AActor* Instigator,
+	const FASCombatImpactContext& ImpactContext)
+{
+	if (!ImpactContext.HasAmmoSplash() || !IsValid(Instigator) || !Instigator->HasAuthority())
+	{
+		return;
+	}
+
+	TArray<FGameplayEffectSpecHandle> SplashSpecs;
+	for (const FGameplayEffectSpecHandle& Spec : EffectSpecs)
+	{
+		if (Spec.IsValid())
+		{
+			const float Damage = Spec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f);
+			if (Damage < 0.0f)
+			{
+				FGameplayEffectSpecHandle Splash(new FGameplayEffectSpec(*Spec.Data.Get()));
+				Splash.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, Damage * ImpactContext.AmmoSplashDamageMultiplier);
+				SplashSpecs.Add(MoveTemp(Splash));
+			}
+		}
+	}
+	if (SplashSpecs.IsEmpty())
+	{
+		return;
+	}
+
+	FASCombatTargetQuery SplashQuery;
+	SplashQuery.SearchOrigin = DirectTarget.GetLocation();
+	SplashQuery.SearchRadius = ImpactContext.AmmoSplashRadius;
+	SplashQuery.Instigator = Instigator;
+	SplashQuery.ExcludedMassTargetId = DirectTarget.GetMassTargetId();
+	FASCombatTargetHitSet DirectHit;
+	DirectHit.AddActor(DirectTarget.GetActor());
+	FASCombatImpactContext SplashImpact;
+	SplashImpact.HitLocation = SplashQuery.SearchOrigin;
+	ResolveAndApply(SplashQuery, SplashSpecs, SplashImpact, &DirectHit);
+}
+
+FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApplyAmmoHits(const FASCombatTargetQuery& Query,
+	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, const FASCombatImpactContext& ImpactContext,
+	FASCombatTargetHitSet* InOutHitTargets)
+{
+	// Keep the actual direct contacts so that damage from the blast can't count as projectile hits.
+	TArray<FASCombatTargetRef> Targets;
+	const bool bAllowMass = Query.Domain != EASCombatTargetDomain::ActorOnly && !Query.ExplicitActor
+		&& (!Query.bCanHitPlayers || Query.bHitAllTeams) && Query.Shape != EASCombatTargetShape::Box;
+	if (Query.Shape == EASCombatTargetShape::Segment)
+	{
+		FASCombatTargetQuery Contacts = Query;
+		Contacts.Domain = bAllowMass ? Query.Domain : EASCombatTargetDomain::ActorOnly;
+		Contacts.MaxTargets = 0;
+		FindTargetsAlongSegment(Contacts, Targets);
+	}
+	else
+	{
+		if (Query.Domain != EASCombatTargetDomain::MassOnly)
+		{
+			TMap<AActor*, FVector> HitZones;
+			for (AActor* Actor : FindActorTargetsInternal(Query, &Query, HitZones))
+			{
+				FASCombatTargetRef& Target = Targets.AddDefaulted_GetRef();
+				Target.Actor = Actor;
+				const FVector* HitLocation = HitZones.Find(Actor);
+				Target.Location = HitLocation ? *HitLocation : Actor->GetActorLocation();
+			}
+		}
+		if (const auto* Monsters = bAllowMass ? GetWorld()->GetSubsystem<UASMassMonsterSubsystem>() : nullptr)
+		{
+			TArray<FASMassMonsterTargetSnapshot> Nearby;
+			Monsters->FindAliveMonsterTargetsAlongSegment(Query.SearchOrigin, Query.SearchOrigin, Query.SearchRadius, Nearby);
+			for (const FASMassMonsterTargetSnapshot& Candidate : Nearby)
+			{
+				if (MatchesQueryShape(Query, Candidate.Location, Candidate.HitRadius))
+				{
+					FASCombatTargetRef& Target = Targets.AddDefaulted_GetRef();
+					Target.MassTargetId = Candidate.TargetId;
+					Target.Location = Candidate.Location;
+				}
+			}
+		}
+	}
+
+	FASCombatApplyResult Result;
+	for (const FASCombatTargetRef& Target : Targets)
+	{
+		const int32 MassIndex = Target.IsMass() ? FMassEntityHandle::FromNumber(Target.GetMassTargetId()).Index : INDEX_NONE;
+		if (InOutHitTargets && (InOutHitTargets->ContainsActor(Target.GetActor()) ||
+			InOutHitTargets->NonActorTargetIds.Contains(MassIndex)))
+		{
+			continue;
+		}
+		FASCombatImpactContext DirectImpact = ImpactContext;
+		DirectImpact.HitLocation = Target.GetLocation();
+		if (Query.Shape == EASCombatTargetShape::Segment)
+		{
+			DirectImpact.SetAmmoVisualTrace(Query.SearchOrigin, Query.EndLocation);
+		}
+		FASCombatApplyResult Hit = ApplyEffectSpecsToTarget(Target, EffectSpecs, const_cast<AActor*>(Query.Instigator), DirectImpact);
+		if (!Hit.HasAnyHit())
+		{
+			continue;
+		}
+		Result.ActorTargets.Append(Hit.ActorTargets);
+		Result.NonActorHitCount += Hit.NonActorHitCount;
+		if (InOutHitTargets)
+		{
+			if (Target.IsMass()) InOutHitTargets->NonActorTargetIds.Add(MassIndex);
+			else InOutHitTargets->AddActor(Target.GetActor());
+		}
+		if (Query.MaxTargets > 0 && Result.GetTotalHitCount() >= Query.MaxTargets)
+		{
+			break;
+		}
 	}
 	return Result;
 }
@@ -976,6 +1111,16 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApply(
 	{
 		return Result;
 	}
+	if (ImpactContext.HasAmmoSplash())
+	{
+		return ResolveAndApplyAmmoHits(Query, EffectSpecs, ImpactContext, InOutHitTargets);
+	}
+
+	FASCombatImpactContext QueryImpact = ImpactContext;
+	if (Query.Shape == EASCombatTargetShape::Segment)
+	{
+		QueryImpact.SetAmmoVisualTrace(Query.SearchOrigin, Query.EndLocation);
+	}
 
 	if (Query.Domain != EASCombatTargetDomain::MassOnly)
 	{
@@ -991,7 +1136,7 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApply(
 				break;
 			}
 
-			FASCombatImpactContext TargetImpact = ImpactContext;
+			FASCombatImpactContext TargetImpact = QueryImpact;
 			if (const FVector* HitLocation = HitZones.Find(Actor))
 			{
 				TargetImpact.HitLocation = *HitLocation;
@@ -1035,7 +1180,7 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApply(
 	case EASCombatTargetShape::Radius:
 		Result.NonActorHitCount = MassMonsters->ApplyDamageInRadiusWithImpact(
 			Query.SearchOrigin, Query.SearchRadius, Damage, const_cast<AActor*>(Query.Instigator), RemainingTargets,
-			ImpactContext);
+			ImpactContext, Query.ExcludedMassTargetId);
 		break;
 	case EASCombatTargetShape::Cone:
 		Result.NonActorHitCount = MassMonsters->ApplyDamageInConeWithImpact(
@@ -1048,13 +1193,13 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApply(
 			Result.NonActorHitCount = MassMonsters->ApplyDamageAlongSegmentUnique(
 				Query.SearchOrigin, Query.EndLocation, Query.SearchRadius, Damage,
 				const_cast<AActor*>(Query.Instigator), InOutHitTargets->NonActorTargetIds, RemainingTargets,
-				ImpactContext);
+				QueryImpact);
 		}
 		else
 		{
 			Result.NonActorHitCount = MassMonsters->ApplyDamageAlongSegmentWithImpact(
 				Query.SearchOrigin, Query.EndLocation, Query.SearchRadius, Damage,
-				const_cast<AActor*>(Query.Instigator), RemainingTargets, ImpactContext);
+				const_cast<AActor*>(Query.Instigator), RemainingTargets, QueryImpact);
 		}
 		break;
 	default:

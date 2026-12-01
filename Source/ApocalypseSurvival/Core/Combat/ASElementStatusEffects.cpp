@@ -1,6 +1,7 @@
 ﻿#include "Core/Combat/ASElementStatusEffects.h"
 
 #include "Core/Combat/ASElementTags.h"
+#include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "Skills/ASSkillTags.h"
 
@@ -54,4 +55,14 @@ UASElementWeakenedEffect::UASElementWeakenedEffect()
 UASElementFreezeCooldownEffect::UASElementFreezeCooldownEffect()
 {
 	SetupStatus(ASGameplayTags::Cooldown_Element_Freeze, FGameplayTag());
+}
+
+UASAmmoSlowEffect::UASAmmoSlowEffect()
+{
+	FGameplayModifierInfo& Slow = Modifiers.AddDefaulted_GetRef();
+	Slow.Attribute = UASCombatAttributeSet::GetMoveSpeedAttribute();
+	Slow.ModifierOp = EGameplayModOp::Multiplicitive;
+	FSetByCallerFloat Multiplier;
+	Multiplier.DataTag = ASGameplayTags::Data_AmmoSlowMultiplier;
+	Slow.ModifierMagnitude = FGameplayEffectModifierMagnitude(Multiplier);
 }

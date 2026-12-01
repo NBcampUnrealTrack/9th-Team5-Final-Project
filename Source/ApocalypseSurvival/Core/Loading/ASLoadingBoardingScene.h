@@ -12,6 +12,7 @@ class USkeletalMeshComponent;
 class USoundBase;
 class UStaticMeshComponent;
 struct FStreamableHandle;
+struct FASLoadingBoardingCamera;
 
 /** Local loading-level set. Place one in the loading map to override the helicopter, shot, or boarding path. */
 UCLASS(Blueprintable)
@@ -101,6 +102,8 @@ private:
 	TSharedPtr<FStreamableHandle> RotorAudioHandle;
 
 	void UpdateAircraftVisibility();
+	const FASLoadingBoardingCamera& GetCameraTuning() const;
+	void ApplyCameraTuning();
 	void UpdateRotorAudio(double SecondsRemaining);
 	bool UpdateCameraAndAircraft(double Elapsed, const FVector& FollowPosition, double LastWalkStart);
 };

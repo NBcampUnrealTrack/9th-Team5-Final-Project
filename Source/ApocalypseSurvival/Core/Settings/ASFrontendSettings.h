@@ -32,6 +32,7 @@ class UASRunModuleRewardWidget;
 class UASModuleTooltipWidget;
 class UASEncyclopediaWidget;
 class USoundBase;
+class UASAmmoCatalog;
 
 UENUM(BlueprintType)
 enum class EASMenuShortcut : uint8 { ToggleModules, ActivateModule, ToggleCrafting, ToggleQuestJournal, CraftSelectedRecipe, ToggleEncyclopedia };
@@ -70,6 +71,7 @@ public:
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingEntryWidget> CraftingRecipeEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Crafting") TSoftClassPtr<UASCraftingEntryWidget> CraftingMaterialEntryClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Inventory") TSoftClassPtr<UASInventorySlotWidget> InventorySlotWidgetClass;
+ UPROPERTY(Config, EditAnywhere, Category="Inventory") TSoftObjectPtr<UASAmmoCatalog> AmmoCatalog;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Inventory") TSoftClassPtr<UASLootEntryWidget> LootEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Quests") TSoftClassPtr<UASQuestEntryWidget> QuestEntryWidgetClass;
  UPROPERTY(Config, EditAnywhere, Category="Widgets|Quests") TSoftClassPtr<UASQuestDialogueWidget> QuestDialogueWidgetClass;

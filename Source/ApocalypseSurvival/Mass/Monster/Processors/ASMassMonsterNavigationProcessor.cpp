@@ -9,6 +9,7 @@
 #include "Mass/Monster/Crowd/ASMassCrowdSettings.h"
 #include "Mass/Monster/Crowd/ASMassCrowdTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
@@ -357,6 +358,7 @@ void UASMassMonsterNavigationProcessor::ConfigureQueries(const TSharedRef<FMassE
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterModifierFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassElementStatusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHomeFragment>(EMassFragmentAccess::ReadOnly);
@@ -412,6 +414,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 		const TConstArrayView<FASMassMonsterCombatFragment> Combats = Context.GetFragmentView<FASMassMonsterCombatFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const TConstArrayView<FASMassMonsterModifierFragment> Modifiers = Context.GetFragmentView<FASMassMonsterModifierFragment>();
+		const auto ElementStatuses = Context.GetFragmentView<FASMassElementStatusFragment>();
 		const TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 		const TArrayView<FASMassMonsterTargetFragment> Targets = Context.GetMutableFragmentView<FASMassMonsterTargetFragment>();
 		const TConstArrayView<FASMassMonsterHomeFragment> Homes = Context.GetFragmentView<FASMassMonsterHomeFragment>();
@@ -563,7 +566,10 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			// 버프 지속 중에는 이미 잡힌 경로를 다시 요청하지 않아도 속도를 즉시 반영한다.
 			// 라운드 성장으로 확정한 기본 속도에 일시 버프 배율만 추가한다.
 			const float EffectiveMoveSpeed = RuntimeStats[EntityIt].MoveSpeed * FMath::Max(1.0f, Modifiers[EntityIt].MoveSpeedMultiplier);
-			const float ChaseSpeed = FMath::Min3(EffectiveMoveSpeed, DesiredMovement.DesiredMaxSpeedOverride, MovementParameters.MaxSpeed);
+			const float SlowMultiplier = ElementStatuses.IsEmpty() ? 1.0f
+				: ElementStatuses[EntityIt].GetMoveSpeedMultiplier(CurrentTime);
+			const float ChaseSpeed = FMath::Min3(EffectiveMoveSpeed, DesiredMovement.DesiredMaxSpeedOverride,
+				MovementParameters.MaxSpeed) * SlowMultiplier;
 			const bool bWasFlowActive = Crowd && Crowd->bFlowActive;
 			const auto RequiresBlockingContact = [&]()
 			{

@@ -949,7 +949,8 @@ void AASMonsterCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impa
    }
 
    const double CurrentTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-   if (ImpactContext.Preset == EASImpactPreset::Rapid && CurrentTime < NextRapidImpactReactionTime)
+   if (CurrentTime < AmmoStunEndTimeSeconds
+      || (ImpactContext.Preset == EASImpactPreset::Rapid && CurrentTime < NextRapidImpactReactionTime))
    {
      return;
    }
@@ -958,6 +959,34 @@ void AASMonsterCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impa
    {
      NextRapidImpactReactionTime = CurrentTime + FMath::Max(0.0f, ImpactSettings->RapidReapplyInterval);
    }
+}
+
+bool AASMonsterCharacter::TryApplyAmmoStun(const FASCombatImpactContext& ImpactContext)
+{
+   if (ImpactContext.AmmoControl.Kind != EASAmmoControlKind::Stun || !HasAuthority() || IsDead()
+      || !MonsterDefinition || MonsterDefinition->StaggerResistance != EASStaggerResistance::Normal || !GetWorld())
+   {
+      return false;
+   }
+
+   const auto* ImpactSettings = GetDefault<UASCombatImpactSettings>();
+   const double Now = GetWorld()->GetTimeSeconds();
+   if (!ImpactSettings || !ImpactContext.AmmoControl.RollStun(Now, NextAmmoStunTimeSeconds))
+   {
+      return false;
+   }
+
+   const EASResolvedHitReaction Reaction = ImpactSettings->ResolveMonsterReaction(
+      ImpactContext.Preset, MonsterDefinition->StaggerResistance);
+   const float Duration = FMath::Max(ImpactContext.AmmoControl.Duration, ImpactSettings->GetMonsterReactionDuration(Reaction));
+   if (!ApplyHitReactForDuration(Duration))
+   {
+      return false;
+   }
+
+   AmmoStunEndTimeSeconds = Now + Duration;
+   NextAmmoStunTimeSeconds = AmmoStunEndTimeSeconds + FMath::Max(0.0f, ImpactContext.AmmoControl.StunReapplyCooldown);
+   return true;
 }
 
 void AASMonsterCharacter::ApplyImpactKnockback(const FASCombatImpactContext& ImpactContext)
@@ -987,13 +1016,17 @@ void AASMonsterCharacter::ApplyImpactKnockback(const FASCombatImpactContext& Imp
 
 bool AASMonsterCharacter::ApplyHitReact(const EASResolvedHitReaction Reaction)
 {
+   const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
+   return ApplyHitReactForDuration(ImpactSettings ? ImpactSettings->GetMonsterReactionDuration(Reaction) : 0.0f);
+}
+
+bool AASMonsterCharacter::ApplyHitReactForDuration(const float Duration)
+{
    if (!HasAuthority() || IsDead() || !MonsterDefinition || !MonsterDefinition->HitReactEffect)
    {
      return false;
    }
 
-   const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
-   const float Duration = ImpactSettings ? ImpactSettings->GetMonsterReactionDuration(Reaction) : 0.0f;
    if (Duration <= 0.0f)
    {
      return false;

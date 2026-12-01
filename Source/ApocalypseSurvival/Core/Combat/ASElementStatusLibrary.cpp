@@ -160,6 +160,26 @@ void UASElementStatusLibrary::ApplyElementStatusToActor(AActor* Target, AActor* 
 	}
 }
 
+void UASElementStatusLibrary::ApplyAmmoSlowToActor(AASMonsterCharacter& Target, const FASAmmoMonsterControl& Control)
+{
+	const UASMonsterDefinition* Definition = Target.GetMonsterDefinition();
+	if (!Control.AppliesSlow() || !Target.HasAuthority() || Target.IsDead() || !Definition
+		|| Definition->StaggerResistance != EASStaggerResistance::Normal)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = Target.GetAbilitySystemComponent();
+	if (!ASC) return;
+	const FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UASAmmoSlowEffect::StaticClass(), 1.0f, ASC->MakeEffectContext());
+	if (!Spec.IsValid()) return;
+	Spec.Data->SetDuration(Control.Duration, true);
+	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_AmmoSlowMultiplier,
+		FMath::Clamp(Control.MoveSpeedMultiplier, 0.01f, 1.0f));
+	ASC->RemoveActiveGameplayEffectBySourceEffect(UASAmmoSlowEffect::StaticClass(), nullptr);
+	ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+}
+
 void UASElementStatusLibrary::HandleDamageEffectExecuted(const FGameplayEffectSpec& DamageSpec, AActor* TargetAvatar)
 {
 	if (!IsValid(TargetAvatar) || !TargetAvatar->HasAuthority())
@@ -237,8 +257,11 @@ void UASElementStatusLibrary::ApplyElementStatusToMass(FMassEntityManager& Entit
 	switch (Element)
 	{
 	case EASElement::Fire:
+	{
 		// 화상 중에 다시 맞으면 끝나는 시간만 늘리고 피해 주기는 유지한다.
 		Status->BurnEndTimeSeconds = CurrentTimeSeconds + Settings->BurnDuration;
+		const auto* Health = EntityManager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Entity);
+		Status->BurnInstigator = Health ? Health->LastDamageInstigator : FASTargetHandle();
 		if (Status->NextBurnTickTimeSeconds <= CurrentTimeSeconds)
 		{
 			Status->NextBurnTickTimeSeconds = CurrentTimeSeconds + 1.0;
@@ -251,6 +274,7 @@ void UASElementStatusLibrary::ApplyElementStatusToMass(FMassEntityManager& Entit
 			}
 		}
 		break;
+	}
 
 	case EASElement::Ice:
 	{
@@ -290,6 +314,20 @@ void UASElementStatusLibrary::ApplyElementStatusToMass(FMassEntityManager& Entit
 	case EASElement::None:
 	default:
 		break;
+	}
+}
+
+void UASElementStatusLibrary::ApplyHitStatusToMass(FMassEntityManager& EntityManager, const FMassEntityHandle& Entity,
+	const FASCombatImpactContext& Impact, const EASStaggerResistance Resistance, const double CurrentTimeSeconds)
+{
+	ApplyElementStatusToMass(EntityManager, Entity, Impact.GetStatusElement(), Resistance, CurrentTimeSeconds);
+	if (Resistance == EASStaggerResistance::Normal && Impact.AmmoControl.AppliesSlow())
+	{
+		if (auto* Status = EntityManager.GetFragmentDataPtr<FASMassElementStatusFragment>(Entity))
+		{
+			Status->AmmoSlowEndTimeSeconds = CurrentTimeSeconds + Impact.AmmoControl.Duration;
+			Status->AmmoSlowMultiplier = FMath::Clamp(Impact.AmmoControl.MoveSpeedMultiplier, 0.01f, 1.0f);
+		}
 	}
 }
 

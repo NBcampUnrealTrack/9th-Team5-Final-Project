@@ -14,6 +14,7 @@
 #include "MassSpawnerSubsystem.h"
 #include "MassSpawnerTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
@@ -771,8 +772,19 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 		return;
 	}
 
-	const EASResolvedHitReaction Reaction = ImpactSettings->ResolveMonsterReaction(
+	EASResolvedHitReaction Reaction = ImpactSettings->ResolveMonsterReaction(
 		ImpactContext.Preset, Config.StaggerResistance);
+	float Duration = ImpactSettings->GetMonsterReactionDuration(Reaction);
+	FASMassElementStatusFragment* Status = Config.StaggerResistance == EASStaggerResistance::Normal
+		&& ImpactContext.AmmoControl.Kind == EASAmmoControlKind::Stun
+		? EntityManager.GetFragmentDataPtr<FASMassElementStatusFragment>(Entity) : nullptr;
+	const bool bAmmoStun = Status && ImpactContext.AmmoControl.RollStun(
+		CurrentTimeSeconds, Status->NextAmmoStunTimeSeconds);
+	if (bAmmoStun)
+	{
+		if (Reaction != EASResolvedHitReaction::Knockdown) Reaction = EASResolvedHitReaction::StrongStagger;
+		Duration = FMath::Max(Duration, ImpactContext.AmmoControl.Duration);
+	}
 	if (Reaction != EASResolvedHitReaction::WeakStagger
 		&& Reaction != EASResolvedHitReaction::StrongStagger
 		&& Reaction != EASResolvedHitReaction::Knockdown)
@@ -780,7 +792,7 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 		return;
 	}
 
-	if (ImpactContext.Preset == EASImpactPreset::Rapid)
+	if (!bAmmoStun && ImpactContext.Preset == EASImpactPreset::Rapid)
 	{
 		if (CurrentTimeSeconds < HitReaction->NextRapidReactionTimeSeconds)
 		{
@@ -790,8 +802,7 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 			+ ImpactSettings->RapidReapplyInterval;
 	}
 
-	const double ReactionEndTime = CurrentTimeSeconds
-		+ ImpactSettings->GetMonsterReactionDuration(Reaction);
+	const double ReactionEndTime = CurrentTimeSeconds + Duration;
 	if (ReactionEndTime <= CurrentTimeSeconds)
 	{
 		return;
@@ -799,6 +810,11 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 
 	const bool bWasControlActive = HitReaction->IsControlActive(CurrentTimeSeconds);
 	HitReaction->ReactionEndTimeSeconds = FMath::Max(HitReaction->ReactionEndTimeSeconds, ReactionEndTime);
+	if (bAmmoStun)
+	{
+		Status->NextAmmoStunTimeSeconds = HitReaction->ReactionEndTimeSeconds
+			+ FMath::Max(0.0f, ImpactContext.AmmoControl.StunReapplyCooldown);
+	}
 	if (!bWasControlActive
 		|| static_cast<uint8>(Reaction) >= static_cast<uint8>(HitReaction->Reaction))
 	{
@@ -843,14 +859,16 @@ int32 UASMassMonsterSubsystem::ApplyDamageInRadiusWithImpact(
 	const float Damage,
 	AActor* DamageInstigator,
 	const int32 MaxTargets,
-	const FASCombatImpactContext& ImpactContext)
+	const FASCombatImpactContext& ImpactContext,
+	const uint64 ExcludedTargetId)
 {
 	const float SafeRadius = FMath::Max(0.0f, Radius);
 	return ApplyDamageToMatchingMonsters(Damage, DamageInstigator, MaxTargets, ImpactContext,
-		[Center, SafeRadius](FMassEntityHandle, const FVector& Location,
+		[Center, SafeRadius, ExcludedTargetId](FMassEntityHandle Entity, const FVector& Location,
 			const FASMassMonsterConfigFragment& Config)
 		{
-			return FVector::DistSquared2D(Center, Location) <= FMath::Square(SafeRadius + Config.HitRadius);
+			return Entity.AsNumber() != ExcludedTargetId
+				&& FVector::DistSquared2D(Center, Location) <= FMath::Square(SafeRadius + Config.HitRadius);
 		});
 }
 
@@ -1138,7 +1156,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		{
 			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config,
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
-			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Candidate.Entity, ImpactContext.Element,
+			UASElementStatusLibrary::ApplyHitStatusToMass(EntityManager, Candidate.Entity, ImpactContext,
 				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
@@ -1169,6 +1187,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		{
 			ReportMassDamageNumber(DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
 				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Candidate.Entity, Candidate.Location, Config->HitRadius * 2.0f);
 		}
 		InOutHitEntityIndices.Add(Candidate.Entity.Index);
 		++DamagedCount;
@@ -1265,7 +1284,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 		{
 			ApplyImpactReactionToMonster(EntityManager, Entity, *Config,
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
-			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Entity, ImpactContext.Element,
+			UASElementStatusLibrary::ApplyHitStatusToMass(EntityManager, Entity, ImpactContext,
 				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
@@ -1301,6 +1320,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 		{
 			ReportMassDamageNumber(DamageInstigator, EntityManager, Entity, RelicTargetLocation,
 				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Entity, RelicTargetLocation, Config->HitRadius * 2.0f);
 		}
 		++DamagedCount;
 		if (MaxTargets > 0 && DamagedCount >= MaxTargets)

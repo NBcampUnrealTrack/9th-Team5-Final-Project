@@ -14,6 +14,7 @@
 #include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASElementTags.h"
+#include "Engine/StreamableManager.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASClickMoveGoal.h"
 #include "Core/Framework/ASClickMovePathFollowingComponent.h"
@@ -49,6 +50,7 @@
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Crafting/ASCraftingComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -72,11 +74,12 @@
 namespace
 {
 	constexpr int32 MaxDamageNumbersPerBatch = 24;
-	constexpr double AmmoWheelHoldSeconds = .32;
 }
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (AmmoImpactVisualLoad) AmmoImpactVisualLoad->CancelHandle();
+	AmmoImpactVisualLoad.Reset();
 	ResetAmmoShortcut();
 	ResetDamageNumberBatch();
 	if (UASLocalSettingsSubsystem* Settings = DamageNumberSettings.Get())
@@ -322,12 +325,14 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		ResetAmmoShortcut();
 		return true;
 	}
-	if (IsLocalController() && Params.Key == EKeys::T && (AmmoKeyPressedAt >= 0 || CanUseAmmoShortcut()))
+	const UASAmmoCatalog* AmmoSettings = InventoryComponent ? InventoryComponent->GetAmmoCatalog() : nullptr;
+	if (IsLocalController() && AmmoSettings && AmmoSettings->ShortcutKey.IsValid()
+		&& Params.Key == AmmoSettings->ShortcutKey && (AmmoKeyPressedAt >= 0 || CanUseAmmoShortcut()))
 	{
 		if (Params.Event == IE_Pressed && AmmoKeyPressedAt < 0) AmmoKeyPressedAt = FPlatformTime::Seconds();
 		if (Params.Event == IE_Released && AmmoKeyPressedAt >= 0)
 		{
-			const bool bCycle = !bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt < AmmoWheelHoldSeconds && CanUseAmmoShortcut();
+			const bool bCycle = !bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt < AmmoSettings->HoldSeconds && CanUseAmmoShortcut();
 			if (bAmmoHoldProcessed && CanUseAmmoShortcut()) ItemInteractionComponent->ConfirmAmmoWheel();
 			ResetAmmoShortcut();
 			if (bCycle) ItemInteractionComponent->RequestCycleAmmo();
@@ -406,12 +411,13 @@ void AASPlayerController::ResetAmmoShortcut()
 void AASPlayerController::UpdateAmmoShortcut()
 {
 	if (AmmoKeyPressedAt < 0) return;
-	if (!CanUseAmmoShortcut() || (FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsActive()))
+	const UASAmmoCatalog* AmmoSettings = InventoryComponent ? InventoryComponent->GetAmmoCatalog() : nullptr;
+	if (!AmmoSettings || !CanUseAmmoShortcut() || (FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsActive()))
 	{
 		ResetAmmoShortcut();
 		return;
 	}
-	if (!bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt >= AmmoWheelHoldSeconds)
+	if (!bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt >= AmmoSettings->HoldSeconds)
 	{
 		bAmmoHoldProcessed = true;
 		if (ItemInteractionComponent->OpenAmmoWheel())
@@ -911,6 +917,7 @@ void AASPlayerController::ReceivedPlayer()
 		return;
 	}
 
+	PreloadAmmoImpactVisuals();
 	if (UASLocalSettingsSubsystem* PreviousSettings = DamageNumberSettings.Get())
 	{
 		PreviousSettings->OnDamageNumberModeChanged.RemoveAll(this);

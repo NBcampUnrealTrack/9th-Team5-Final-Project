@@ -88,10 +88,29 @@ public:
 		meta = (EditCondition = "ItemType == EASItemType::Weapon", EditConditionHides))
 	TSoftObjectPtr<UASWeaponAttackProfile> AttackProfile;
 	
-	/** 무기 공격 속성. 몬스터의 약점 속성이면 추가 피해, 상태이상 종류도 이 값으로 정한다. */
+	/** 무기 또는 특수탄의 공격 속성. 약점 피해와 상태이상을 결정한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Weapon|Attack",
-		meta = (EditCondition = "ItemType == EASItemType::Weapon", EditConditionHides))
+		meta = (EditCondition = "ItemType == EASItemType::Weapon || ItemType == EASItemType::Ammo", EditConditionHides))
 	EASElement Element = EASElement::None;
+
+	/** 0이면 탄착에 범위 피해를 적용하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Ammo",
+		meta = (ClampMin = "0.0", Units = "cm", EditCondition = "ItemType == EASItemType::Ammo", EditConditionHides))
+	float AmmoSplashRadius = 0.0f;
+
+	/** 직격 피해에 곱해 주변 적에게 적용하는 피해 계수. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Ammo",
+		meta = (ClampMin = "0.0", EditCondition = "ItemType == EASItemType::Ammo", EditConditionHides))
+	float AmmoSplashDamageMultiplier = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Ammo",
+		meta = (EditCondition = "ItemType == EASItemType::Ammo", EditConditionHides))
+	FASAmmoMonsterControl AmmoControl;
+
+	/** Whether this round applies its element's default status effect. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Ammo",
+		meta = (EditCondition = "ItemType == EASItemType::Ammo", EditConditionHides))
+	bool bAmmoAppliesElementStatus = true;
 
 	/** Must derive from ASItemUseAbility; CommitAbility consumes UseQuantity. Null uses the default data-driven ability. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Consumable|GAS",
