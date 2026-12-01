@@ -20,6 +20,7 @@
 #include "Items/Combat/ASShotgunAttackSequence.h"
 #include "Items/Combat/ASSniperPiercingProjectile.h"
 #include "Skills/Projectile/ASSkillProjectileActor.h"
+#include "Items/Combat/ASBoomerangProjectile.h"
 
 namespace ASWeaponAttackExecutionPrivate
 {
@@ -119,6 +120,48 @@ namespace ASWeaponAttackExecutionPrivate
 		Projectile->FinishSpawning(SpawnTransform);
 	}
 	
+	void SpawnThrownProjectile(const FASWeaponAttackExecutionContext& Context, const UASMeleeAttackProfile& Profile)
+	{
+		UWorld* World = Context.Avatar ? Context.Avatar->GetWorld() : nullptr;
+		UClass* ProjectileClass = Profile.ThrownProjectileClass.LoadSynchronous();
+		if (!World || !ProjectileClass)
+		{
+			return;
+		}
+
+		FVector Direction = Context.AimDirection.GetSafeNormal2D();
+		if (Direction.IsNearlyZero())
+		{
+			Direction = Context.Avatar->GetActorForwardVector().GetSafeNormal2D();
+		}
+		if (Direction.IsNearlyZero())
+		{
+			return;
+		}
+
+		const FVector SpawnLocation = Context.Avatar->GetActorLocation() + Direction * 60.0f;
+		const FTransform SpawnTransform(Direction.Rotation(), SpawnLocation);
+		AASSkillProjectileActor* Projectile = World->SpawnActorDeferred<AASSkillProjectileActor>(
+			ProjectileClass, SpawnTransform, Context.Avatar, Context.Avatar,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Projectile)
+		{
+			return;
+		}
+
+		const TArray<FGameplayEffectSpecHandle> DamageSpecs = MakeDamageSpecs(Context);
+		const FASCombatImpactContext ImpactContext = MakeImpactContext(Context, SpawnLocation, Direction);
+		// 최대 비행 거리는 돌아오는 길까지 넉넉히 잡는다. 실제로는 던진 사람에게 닿으면 사라진다.
+		// 관통 -1 = 지나가는 적 전부.
+		Projectile->InitProjectile(DamageSpecs, Context.Avatar, Direction, Profile.ThrowSpeed,
+			Profile.ThrowDistance * 3.0f, -1, false, ImpactContext);
+		if (AASBoomerangProjectile* Boomerang = Cast<AASBoomerangProjectile>(Projectile))
+		{
+			Boomerang->SetOutDistance(Profile.ThrowDistance);
+		}
+		Projectile->FinishSpawning(SpawnTransform);
+	}
+	
 	void SpawnHomingProjectile(const FASWeaponAttackExecutionContext& Context, const UASRangedAttackProfile& Profile,
 	const FASCombatTargetRef& Target)
 	{
@@ -208,6 +251,13 @@ void UASMeleeAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext& 
 	if (!Context.Avatar || !Context.Definition || !Context.Avatar->GetWorld()) return;
 	const UASMeleeAttackProfile* Profile = Cast<UASMeleeAttackProfile>(Context.Profile);
 	if (!Profile) return;
+
+	// 던지기 무기(도끼): 부채꼴 판정 대신 부메랑 투사체를 던진다.
+	if (!Profile->ThrownProjectileClass.IsNull())
+	{
+		ASWeaponAttackExecutionPrivate::SpawnThrownProjectile(Context, *Profile);
+		return;
+	}
 
 	UASCombatTargetSubsystem* CombatTargets =
 		Context.Avatar->GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
