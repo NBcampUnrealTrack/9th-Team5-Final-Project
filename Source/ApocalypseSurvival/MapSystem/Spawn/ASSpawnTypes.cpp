@@ -114,6 +114,16 @@ int32 ASSpawnRules::PickWeightedIndex(TConstArrayView<float> Weights, FRandomStr
 	return LastPositiveIndex;
 }
 
+int32 ASSpawnRules::CountWaveRounds(float NightDuration, float StopBeforeEnd, float FirstDelay, float Interval)
+{
+	const double AvailableTime = static_cast<double>(NightDuration) - StopBeforeEnd - FirstDelay;
+	if (!FMath::IsFinite(Interval) || Interval <= 0.0f || !FMath::IsFinite(AvailableTime) || AvailableTime < 0.0)
+	{
+		return 1;
+	}
+	return 1 + FMath::FloorToInt32(FMath::Min(AvailableTime / Interval, static_cast<double>(MAX_int32 - 1)));
+}
+
 TArray<int32> ASSpawnRules::CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
 	TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen, TArray<int32>* OutCoverage)
 {

@@ -79,15 +79,13 @@ struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn")
 	TArray<FASMonsterSpawnGroupUnitEntry> Units;
 
+	/** 밤 시작부터 첫 회차까지 기다리는 시간. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0", Units = "s"))
 	float FirstSpawnDelay = 10.0f;
 
+	/** 이 간격마다 내보낸다. 회차 수는 밤 길이에서 정한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0.1", Units = "s"))
 	float IntervalSeconds = 20.0f;
-
-	/** 회차 수. 첫 지연 후 일정 간격으로 이 횟수만큼 몫을 배정한다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "1", DisplayName = "회차 수"))
-	int32 ReleaseCount = 4;
 };
 
 namespace ASSpawnRules
@@ -109,6 +107,8 @@ namespace ASSpawnRules
 	APOCALYPSESURVIVAL_API bool IsDangerInRange(int32 Danger, int32 Min, int32 Max);
 	/** 위험도 필터링을 마친 후보들에서 가중치로 선택한다. 양수 가중치가 없으면 INDEX_NONE. */
 	APOCALYPSESURVIVAL_API int32 PickWeightedIndex(TConstArrayView<float> Weights, FRandomStream& Random);
+	/** 마감 시각까지 들어가는 예정 회차 수. 최소 한 회차의 몫을 배정한다. */
+	APOCALYPSESURVIVAL_API int32 CountWaveRounds(float NightDuration, float StopBeforeEnd, float FirstDelay, float Interval);
 	/** 시야 밖이며 플레이어 원 안에 있는 지점의 원본 인덱스를 한 번씩 반환한다. OutCoverage에는 각 후보를 덮는 원의 수를 같은 순서로 담는다. */
 	APOCALYPSESURVIVAL_API TArray<int32> CollectNightCandidatePoints(TConstArrayView<FTransform> Points,
 		TConstArrayView<FVector> Players, float Radius, TFunctionRef<bool(const FVector&)> IsSeen, TArray<int32>* OutCoverage = nullptr);

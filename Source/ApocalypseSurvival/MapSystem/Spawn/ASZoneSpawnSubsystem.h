@@ -96,6 +96,7 @@ private:
 		int32 PointIndex;
 		FTransform Transform;
 		int32 Coverage = 1;
+		double DistanceSquared = 0.0;
 	};
 
 	void Activate();
@@ -114,9 +115,17 @@ private:
 	/** 밤 웨이브 행에서 생성 가능한 유닛 목록을 구성한다. */
 	void BuildWaveUnits(const FASZoneNightWaveRow& Wave);
 	void SpawnWaveTick();
-	void FinishWaveTick(int32 FailedUnits, bool bRetryTick);
+	void FlushWave(bool bNightEnding);
+	void FinishWaveTick();
+	void FinishWave(bool bNightEnding);
+	TArray<FCandidate> CollectWaveCandidates(TConstArrayView<FVector> Players) const;
+	TArray<FCandidate> CollectFallbackWaveCandidates(TConstArrayView<FVector> Players) const;
 	/** 지점별 누적 몫을 갱신하고 후보와 생성할 정수 수량을 반환한다. */
-	TArray<int32> ComputeWaveQuotas(const TArray<FCandidate>& Candidates, TArray<FCandidate>& QuotaCandidates);
+	TArray<int32> ComputeWaveQuotas(TConstArrayView<FCandidate> Candidates, TArray<FCandidate>& QuotaCandidates, bool bFlush);
+	int32 SpawnWaveQuotas(TConstArrayView<FCandidate> Candidates, TConstArrayView<int32> DueCounts,
+		TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits = nullptr);
+	int32 SpawnWaveUnitsAtPoint(const FCandidate& Candidate, int32 Due, TArray<FVector>& UsedLocations,
+		TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits);
 	void StopWave();
 	FSpawnPack SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
 		const FTransform& Anchor, const FASZoneSpawnSettings& Settings,
@@ -157,7 +166,9 @@ private:
 	bool bCampMarkersDirty = false;
 	FRandomStream Random;
 	FTimerHandle WaveSpawnTimer;
+	FTimerHandle WaveDeadlineTimer;
 	FTimerHandle CampWakeTimer;
+	double WaveDeadlineWorldTime = -1.0;
 	/** 밤 웨이브 에셋을 매치 동안 붙잡아 두는 비동기 로드 핸들. */
 	TSharedPtr<FStreamableHandle> WavePreloadHandle;
 	/** 행의 총량과 구성 비율을 보존하며 소진할 때마다 다시 섞는 순환 목록. */
@@ -166,9 +177,6 @@ private:
 	int32 WaveReleaseCount = 0;
 	int32 WaveRoundsRemaining = 0;
 	int32 WavePendingRounds = 0;
-	int32 WaveRetryTicksRemaining = 0;
-	// 후보가 없는 재시도에서도 마지막 실패 수량을 보존한다.
-	int32 WaveFailedUnits = 0;
 	/** 밤 시작 시 GameState->PlayerArray.Num(): 생존 여부와 무관한 접속 인원. */
 	int32 WavePlayerCount = 0;
 	/** 생성 성공분을 뺀 웨이브 전체 잔량. */

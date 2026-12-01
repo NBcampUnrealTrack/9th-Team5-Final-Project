@@ -20,6 +20,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "cm"))
 	float NightCircleRadius = 6000.0f;
 
+	/** 밤이 이만큼 남은 뒤에는 웨이브를 내보내지 않는다. 그 전에 그날 목표 수를 모두 내보낸다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "s"))
+	float NightSpawnStopBeforeEndSeconds = 30.0f;
+
 	/** 깨어난 캠프가 낮 시작 후 다시 나타나기까지 걸리는 시간. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "s"))
 	float AwakenedCampRespawnSeconds = 50.0f;
