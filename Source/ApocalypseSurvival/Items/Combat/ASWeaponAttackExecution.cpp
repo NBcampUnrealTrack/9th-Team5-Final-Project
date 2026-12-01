@@ -235,8 +235,19 @@ void UASMeleeAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext& 
 	Query.SearchRadius = AttackRange;
 	Query.AngleDegrees = Profile->HitAngle;
 	Query.Instigator = Context.Avatar;
+	
+	// 단일 대상(단검): 1명만 맞힌다. 적을 클릭해서 공격하면 그 적에 가까운 대상을 먼저 고른다.
+	if (Profile->TargetMode == EASAttackTargetMode::Single)
+	{
+		Query.MaxTargets = 1;
+		if (Context.RequestedTarget.IsValid() || Context.RequestedMassTargetNetworkId != 0)
+		{
+			Query.SortPolicy = EASCombatTargetSortPolicy::NearestToPriorityLocation;
+			Query.PriorityLocation = Context.TargetLocation;
+		}
+	}
 
-	// 부채꼴 안의 적 전부 (일반 몬스터 + Mass 몬스터)
+	// 부채꼴 안의 적 (일반 몬스터 + Mass 몬스터). Area면 전부, Single이면 1명
 	const TArray<FGameplayEffectSpecHandle> DamageSpecs = ASWeaponAttackExecutionPrivate::MakeDamageSpecs(Context);
 	const FASCombatImpactContext ImpactContext = ASWeaponAttackExecutionPrivate::MakeImpactContext(Context, Origin, Direction);
 	const FASCombatApplyResult ApplyResult = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext);
