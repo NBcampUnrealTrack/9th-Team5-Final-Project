@@ -103,10 +103,15 @@ public:
 	/** 메뉴 위젯이 Esc 를 가로채기 전에 호출한다. 플레이어가 없으면 false. */
 	static bool IsLocalPlayerCapturingKey(const ULocalPlayer* Player);
 
+	/** 결과창이 떠 있는 동안 게임 효과음 클래스를 줄인다. 맵이 바뀌면 자동으로 풀린다. 로컬 재생에만 영향. */
+	void SetResultAudioDucked(bool bDucked);
+	/** 마스터·SFX 슬라이더와 결과창 감쇠를 합친 효과음 클래스 볼륨. */
+	static float ComputeEffectsVolume(float Master, float SFX, bool bDucked, float DuckScale);
+
 private:
 	FString GetMappingId(const UInputMappingContext* Source, int32 MappingIndex) const;
 	void RebuildMappingContext(UInputMappingContext* Source, UInputMappingContext* Runtime);
-	void ApplyMasterVolume();
+	void ApplyMasterVolume(float FadeTime = 0.0f);
 	/** 밝기와 창 밖 음소거처럼 프로세스 전체에 걸리는 값을 엔진에 적용한다. */
 	void ApplyEngineSettings() const;
 	void HandleMapLoaded(UWorld* World);
@@ -124,4 +129,5 @@ private:
 	float OriginalDisplayGamma = DefaultDisplayGamma;
 	float OriginalUnfocusedVolume = 0.0f;
 	bool bCapturingKey = false;
+	bool bResultAudioDucked = false;
 };

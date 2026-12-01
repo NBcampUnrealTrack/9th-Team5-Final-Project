@@ -13,6 +13,7 @@
 #include "MassSpawnLocationProcessor.h"
 #include "MassSpawnerSubsystem.h"
 #include "MassSpawnerTypes.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
@@ -58,6 +59,17 @@ namespace
 		const bool bCombatRevealed = bPlayerDamageRevealed
 			|| (Combat && Combat->AttackState != EASMassMonsterAttackState::Ready);
 		ASCombatEvents::ReportMonsterDamageNumber(Instigator, Target, Position, HitRadius * 2.0f, Damage, bCombatRevealed);
+	}
+
+	void PlayNonlethalDamageAudio(UWorld* World, FASMassMonsterHealthFragment& Health,
+		const FASMassMonsterConfigFragment& Config, const FVector& Location)
+	{
+		const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get();
+		if (Health.CurrentHealth > 0.0f && Profile)
+		{
+			++Health.AudioHitSequence;
+			Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::Hit, Location);
+		}
 	}
 
 	float GetPlayerDamageRevealSeconds(UWorld* World)
@@ -1185,6 +1197,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 
 		if (Health->CurrentHealth < HealthBeforeDamage)
 		{
+			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, Candidate.Location);
 			ReportMassDamageNumber(DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
 				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
 			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Candidate.Entity, Candidate.Location, Config->HitRadius * 2.0f);
@@ -1318,6 +1331,7 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 
 		if (Health->CurrentHealth < HealthBeforeDamage)
 		{
+			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, RelicTargetLocation);
 			ReportMassDamageNumber(DamageInstigator, EntityManager, Entity, RelicTargetLocation,
 				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
 			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Entity, RelicTargetLocation, Config->HitRadius * 2.0f);

@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Core/Audio/ASSoundSubsystem.h"
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundConcurrency.h"
@@ -50,6 +51,19 @@ bool FASBGMSettingsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Oldest sound is replaced"), Rule->Concurrency.ResolutionRule, EMaxConcurrentResolutionRule::StopOldest);
 		TestEqual(TEXT("Voice stealing fades briefly"), Rule->Concurrency.VoiceStealReleaseTime, 0.05f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASResultAudioDuckTest,
+	"ApocalypseSurvival.Audio.ResultSfxDuck",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASResultAudioDuckTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Not ducked keeps master*SFX"), UASLocalSettingsSubsystem::ComputeEffectsVolume(0.5f, 0.4f, false, 0.0f), 0.2f);
+	TestEqual(TEXT("Ducked to zero is silent"), UASLocalSettingsSubsystem::ComputeEffectsVolume(0.5f, 0.4f, true, 0.0f), 0.0f);
+	TestEqual(TEXT("Duck scale multiplies"), UASLocalSettingsSubsystem::ComputeEffectsVolume(1.0f, 0.5f, true, 0.5f), 0.25f);
+	TestEqual(TEXT("Duck scale is clamped"), UASLocalSettingsSubsystem::ComputeEffectsVolume(1.0f, 1.0f, true, 3.0f), 1.0f);
 	return true;
 }
 

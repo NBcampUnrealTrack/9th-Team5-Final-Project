@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "ASFogDisplayComponent.generated.h"
 
+class APawn;
 class APostProcessVolume;
 class UASVisionDefinition;
 class AASFogOfWarManager;
@@ -119,6 +120,8 @@ private:
 	void UpdateEventScreen(float DeltaTime);
 	void ApplyRadiationScreenParameters();
 	void UpdateRadiationScreen(float DeltaTime);
+	/** 폰이 방사능을 쌓는 구역 이벤트가 진행 중인 구역 안에 있으면 true. */
+	bool IsInActiveRadiationEvent(const APawn* Pawn) const;
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
 	void UploadLogicalChanges();

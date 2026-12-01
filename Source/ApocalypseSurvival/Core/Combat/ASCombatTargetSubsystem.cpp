@@ -753,6 +753,16 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApplyBestTarget(
 	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
 	const FASCombatImpactContext& ImpactContext)
 {
+	const FASCombatApplyResult Result = ResolveAndApplyBestTargetInternal(Query, EffectSpecs, ImpactContext);
+	ReportBasicAttackHits(EffectSpecs, Result);
+	return Result;
+}
+
+FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApplyBestTargetInternal(
+	const FASCombatTargetQuery& Query,
+	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+	const FASCombatImpactContext& ImpactContext)
+{
 	FASCombatApplyResult Result;
 	FASCombatTargetRef BestTarget;
 	if (!FindBestTarget(Query, BestTarget))
@@ -799,6 +809,17 @@ FASCombatApplyResult UASCombatTargetSubsystem::ApplyEffectSpecsToTarget(
 }
 
 FASCombatApplyResult UASCombatTargetSubsystem::ApplyEffectSpecsToTarget(
+	const FASCombatTargetRef& Target,
+	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+	AActor* Instigator,
+	const FASCombatImpactContext& ImpactContext)
+{
+	const FASCombatApplyResult Result = ApplyEffectSpecsToTargetInternal(Target, EffectSpecs, Instigator, ImpactContext);
+	ReportBasicAttackHits(EffectSpecs, Result);
+	return Result;
+}
+
+FASCombatApplyResult UASCombatTargetSubsystem::ApplyEffectSpecsToTargetInternal(
 	const FASCombatTargetRef& Target,
 	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
 	AActor* Instigator,
@@ -1099,6 +1120,17 @@ FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApply(
 	const FASCombatImpactContext& ImpactContext,
 	FASCombatTargetHitSet* InOutHitTargets)
 {
+	const FASCombatApplyResult Result = ResolveAndApplyInternal(Query, EffectSpecs, ImpactContext, InOutHitTargets);
+	ReportBasicAttackHits(EffectSpecs, Result);
+	return Result;
+}
+
+FASCombatApplyResult UASCombatTargetSubsystem::ResolveAndApplyInternal(
+	const FASCombatTargetQuery& Query,
+	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+	const FASCombatImpactContext& ImpactContext,
+	FASCombatTargetHitSet* InOutHitTargets)
+{
 	if (ASCombatDiagnostics::IsEnabled())
 	{
 		ASCombatDiagnostics::Record(this, FString::Printf(TEXT("Query.Begin Shape=%d Domain=%d Origin=%s End=%s Aim=%s Radius=%.2f Angle=%.2f Specs=%d Damage=%.3f"),
@@ -1288,6 +1320,50 @@ float UASCombatTargetSubsystem::GetQuerySortKey(
 		? Query.PriorityLocation
 		: Query.SearchOrigin;
 	return FVector::DistSquared2D(Location, SortOrigin);
+}
+
+void UASCombatTargetSubsystem::ReportBasicAttackHits(
+	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+	const FASCombatApplyResult& Result)
+{
+	const int32 HitCount = Result.GetTotalHitCount();
+	if (HitCount <= 0)
+	{
+		return;
+	}
+
+	// 평타 피해 GE(ASItemAbilityLibrary::MakeWeaponHitEffectSpecs가 Attack.Basic을 붙임)만 대상. 스킬 피해는 무시
+	const FGameplayEffectSpec* BasicAttackSpec = nullptr;
+	float BaseDamage = 0.0f;
+	for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
+	{
+		if (!EffectSpec.IsValid() || !EffectSpec.Data->GetDynamicAssetTags().HasTagExact(ASGameplayTags::Attack_Basic))
+		{
+			continue;
+		}
+		BasicAttackSpec = BasicAttackSpec ? BasicAttackSpec : EffectSpec.Data.Get();
+		BaseDamage += FMath::Max(0.0f, -EffectSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f));
+	}
+	if (!BasicAttackSpec)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* SourceASC = BasicAttackSpec->GetEffectContext().GetOriginalInstigatorAbilitySystemComponent();
+	const AActor* SourceOwner = SourceASC ? SourceASC->GetOwnerActor() : nullptr;
+	if (!SourceOwner || !SourceOwner->HasAuthority())
+	{
+		return;
+	}
+
+	// 판정 1번당 이벤트 1번 (여러 마리를 맞혀도 1번, 크기만 맞힌 수만큼)
+	FGameplayEventData Payload;
+	Payload.EventTag = ASGameplayTags::Event_Hit_Dealt;
+	Payload.Instigator = SourceASC->GetAvatarActor();
+	Payload.Target = Result.ActorTargets.Num() > 0 ? Result.ActorTargets[0] : nullptr;
+	Payload.EventMagnitude = BaseDamage * HitCount;
+	Payload.InstigatorTags.AddTag(ASGameplayTags::Attack_Basic);
+	SourceASC->HandleGameplayEvent(ASGameplayTags::Event_Hit_Dealt, &Payload);
 }
 
 float UASCombatTargetSubsystem::CalculateDamageMagnitude(

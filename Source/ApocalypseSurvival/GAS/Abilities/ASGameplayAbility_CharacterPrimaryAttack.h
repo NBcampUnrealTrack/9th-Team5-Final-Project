@@ -69,6 +69,9 @@ private:
 	float GetMontagePlayRate(const UAnimMontage* Montage, const UASItemDefinition* Definition,
 		bool bScaleToInterval, FName SectionName = NAME_None) const;
 
+	/** 무기 공격 간격 ÷ 공격속도(AttackSpeed 어트리뷰트). 쿨다운과 몽타주 재생속도는 이 값을 쓴다 */
+	float GetEffectiveAttackInterval(const UASItemDefinition* Definition) const;
+
 	/** 섹션이 여러 개인 몽타주에서 이번 공격에 재생할 섹션을 고른다. 섹션이 1개 이하면 NAME_None */
 	FName PickAttackSection(const UAnimMontage* Montage) const;
 

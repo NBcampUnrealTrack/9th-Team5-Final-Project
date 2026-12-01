@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
@@ -58,6 +59,8 @@ void AASMonsterSlowFieldActor::BeginPlay()
 	SetupGroundFieldPresentation();
 	BP_OnSlowFieldInitialized();
 	UpdateGroundFieldPresentation();
+	// Every pool of one monster kind shares a single loop at the pool nearest the player.
+	UASMonsterAudioDirector::RegisterActorLoop(this, EASMassMonsterAudioEvent::FieldLoop);
 
 	if (GroundFieldMaterial)
 	{
@@ -84,6 +87,7 @@ void AASMonsterSlowFieldActor::BeginPlay()
 void AASMonsterSlowFieldActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(GroundFieldTimerHandle);
+	UASMonsterAudioDirector::UnregisterActorLoop(this);
 	if (HasAuthority())
 	{
 		ReleaseAllAffectedTargets();

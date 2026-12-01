@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "MapSystem/Vision/ASFogMaterialBinding.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
@@ -119,6 +120,7 @@ void AASMonsterBeamTelegraphActor::MulticastBeamFired_Implementation(const FVect
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// The final tracking movement may not have replicated before this event.
 	SetActorLocationAndRotation(Location, Rotation);
+	UASMonsterAudioDirector::PlayActorEvent(this, EASMassMonsterAudioEvent::BeamFire, Location);
 	Length = FinalLength;
 	Width = FinalWidth;
 	// 마지막 Tick이 100% 미만이어도 발사 프레임은 반드시 완료 상태로 표시한다.
@@ -192,6 +194,13 @@ void AASMonsterBeamTelegraphActor::NotifyBeamInitialized()
 	}
 
 	bInitialized = true;
+	if (!bChargeSoundPlayed && !bFiredFeedbackPlayed && StartServerTime > 0.0f && GetNetMode() != NM_DedicatedServer)
+	{
+		// The build-up ends on the shot even when this machine sees the telegraph late.
+		bChargeSoundPlayed = true;
+		UASMonsterAudioDirector::PlayActorEventEndingIn(this, EASMassMonsterAudioEvent::BeamCharge, GetActorLocation(),
+			TotalDuration * (1.0f - GetProgress()));
+	}
 	BP_OnBeamInitialized();
 	BP_OnBeamProgress(GetProgress());
 	UpdateGroundProjection();
