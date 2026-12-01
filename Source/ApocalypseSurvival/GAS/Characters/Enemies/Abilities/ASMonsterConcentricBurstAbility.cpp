@@ -9,6 +9,7 @@
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -119,6 +120,8 @@ void UASMonsterConcentricBurstAbility::ExplodeCurrentRing()
 	}
 
 	DestroyCurrentRingIndicator();
+	// One sound per ring at the center, whatever the ring presentation is (stone rupture or ground cues).
+	PlayPresentationAudio(ASMonsterAudioTags::Attack_RingBurst, BurstOrigin, GetCurrentRingRadius(), CurrentRingIndex);
 	ApplyCurrentRingDamage();
 	++CurrentRingIndex;
 	if (CurrentRingIndex >= FMath::Max(1, RingCount))

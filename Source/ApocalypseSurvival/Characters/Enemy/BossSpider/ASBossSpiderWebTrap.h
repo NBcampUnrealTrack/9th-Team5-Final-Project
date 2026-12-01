@@ -94,6 +94,8 @@ private:
 	void RegisterBossCaptureState();
 	void ReleaseBossCaptureState();
     void SetTrapState(EASBossSpiderWebTrapState NewState);
+    /** 포획 · 해제 · 만료 소리. 상태가 바뀐 모든 머신에서 한 번씩. */
+    void PlayTrapStateAudio();
     void RefreshGroundFieldVisual();
     bool IsPlayerEligible(const AASPlayerCharacter& Player) const;
     double GetWorldTimeSeconds() const;
@@ -134,6 +136,9 @@ private:
     FASBossSpiderWebTrapConfig ActiveConfig;
     TWeakObjectPtr<AASMonsterCharacter> BossMonster;
     TWeakObjectPtr<AASPlayerCharacter> CapturedPlayer;
+    TOptional<EASBossSpiderWebTrapState> LastAudioTrapState;
+    /** 탈출 입력 소리를 낸 마지막 입력 수. 입력이 늘 때만 소리를 낸다. */
+    int32 LastAudioEscapeInputCount = 0;
     FActiveGameplayEffectHandle BoundEffectHandle;
     FTimerHandle ArmTimerHandle;
     FTimerHandle MonitorTimerHandle;

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Characters/ASCharacterBase.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "ASMonsterCharacter.generated.h"
 
 class UASAbilitySystemComponent;
@@ -185,6 +186,21 @@ protected:
 
     UFUNCTION(NetMulticast, Unreliable)
     void MulticastSetMonsterMeshShadowEnabled(bool bEnabled);
+
+public:
+    /**
+     * 서버 전용. 패턴의 소리 태그를 모든 머신에 보낸다.
+     * 이 몬스터의 오디오 프로필에 그 태그 소리가 없으면 RPC를 보내지 않는다.
+     */
+    void SendMonsterAudioCue(const FGameplayTag& Tag, EASMonsterAudioCueKind Kind, const FVector& Location,
+        float Magnitude = 0.0f, int32 Index = 0);
+
+protected:
+    /** 예고음이 빠지면 안 되므로 Reliable. 프로필에 있는 태그만 보내서 빈도는 패턴당 몇 번이다. */
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastPlayMonsterAudioCue(FGameplayTag Tag, EASMonsterAudioCueKind Kind, FVector_NetQuantize Location,
+        float Magnitude, int32 Index);
+
 
     /** 자기 체력 변화를 구독한다. 베이스가 ASC 연결을 마친 뒤 모든 머신에서 불린다. */
     virtual void OnAbilitySystemInitialized() override;

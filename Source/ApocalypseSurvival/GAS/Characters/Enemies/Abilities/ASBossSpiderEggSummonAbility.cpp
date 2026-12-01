@@ -75,6 +75,7 @@ void UASBossSpiderEggSummonAbility::ActivateAbility(const FGameplayAbilitySpecHa
     }
 
     StartWindupPresentation();
+    PlayPresentationAudio(ASBossSpiderAudioTags::EggSummon_WindupVoice);
     OnEggSummonStarted();
     if (ActiveConfig.CastWindupTime <= 0.0f)
     {

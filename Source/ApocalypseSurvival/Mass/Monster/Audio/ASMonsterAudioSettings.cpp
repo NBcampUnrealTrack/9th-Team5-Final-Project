@@ -35,7 +35,8 @@ UASMonsterAudioSettings::UASMonsterAudioSettings()
 	ExplosionRule.Importance = 1.0f;
 	ExplosionRule.bAllowStartJitter = false;
 	for (FASMonsterAudioEventRule* Rule : {&FootstepRule, &ChargeWindupRule, &ChargeLaunchRule, &ChargeRecoveryRule, &ChargeWallRule,
-		&BeamChargeRule, &BeamFireRule, &FieldThrowRule, &FieldImpactRule, &FieldLoopRule})
+		&BeamChargeRule, &BeamFireRule, &FieldThrowRule, &FieldImpactRule, &FieldLoopRule, &ChargeStepRule,
+		&PatternTelegraphRule, &PatternStrikeRule, &PatternBodyRule, &PatternSustainRule})
 	{
 		Rule->bAllowMerge = false;
 		Rule->bAllowStartJitter = false;
@@ -65,6 +66,21 @@ UASMonsterAudioSettings::UASMonsterAudioSettings()
 	FieldImpactRule.MaxActive = 3;
 	FieldImpactRule.Importance = 0.8f;
 	FieldLoopRule.MaxActive = 3;
+	ChargeStepRule.MaxActive = 3;
+	ChargeStepRule.MinInterval = 0.05f;
+	ChargeStepRule.Importance = 0.4f;
+	PatternTelegraphRule.MaxActive = 2;
+	PatternTelegraphRule.Importance = 1.0f;
+	PatternTelegraphRule.bIgnoreCullDistance = true;
+	PatternTelegraphRule.bAllowPitchVariation = false;
+	PatternStrikeRule.MaxActive = 4;
+	PatternStrikeRule.MinInterval = 0.03f;
+	PatternStrikeRule.Importance = 1.0f;
+	PatternBodyRule.MaxActive = 3;
+	PatternBodyRule.Importance = 0.5f;
+	PatternSustainRule.MaxActive = 3;
+	PatternSustainRule.Importance = 0.3f;
+	PatternSustainRule.bAllowPitchVariation = false;
 }
 
 const FASMonsterAudioEventRule& UASMonsterAudioSettings::GetRule(const EASMassMonsterAudioEvent Event) const
@@ -86,6 +102,11 @@ const FASMonsterAudioEventRule& UASMonsterAudioSettings::GetRule(const EASMassMo
 	case EASMassMonsterAudioEvent::FieldThrow: return FieldThrowRule;
 	case EASMassMonsterAudioEvent::FieldImpact: return FieldImpactRule;
 	case EASMassMonsterAudioEvent::FieldLoop: return FieldLoopRule;
+	case EASMassMonsterAudioEvent::ChargeStep: return ChargeStepRule;
+	case EASMassMonsterAudioEvent::PatternTelegraph: return PatternTelegraphRule;
+	case EASMassMonsterAudioEvent::PatternStrike: return PatternStrikeRule;
+	case EASMassMonsterAudioEvent::PatternBody: return PatternBodyRule;
+	case EASMassMonsterAudioEvent::PatternSustain: return PatternSustainRule;
 	}
 	return HitRule;
 }

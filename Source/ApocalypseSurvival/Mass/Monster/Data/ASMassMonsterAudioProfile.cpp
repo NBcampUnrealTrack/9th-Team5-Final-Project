@@ -10,6 +10,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterAudioProfile)
 
+namespace ASMonsterAudioTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(Body_Hit, "MonsterAudio.Body.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(Body_HurtVoice, "MonsterAudio.Body.HurtVoice");
+	UE_DEFINE_GAMEPLAY_TAG(Body_Death, "MonsterAudio.Body.Death");
+	UE_DEFINE_GAMEPLAY_TAG(Body_Footstep, "MonsterAudio.Body.Footstep");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_RingBurst, "MonsterAudio.Attack.RingBurst");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_FissureTelegraph, "MonsterAudio.Attack.FissureTelegraph");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_FissureBurst, "MonsterAudio.Attack.FissureBurst");
+}
+
 USoundBase* UASMassMonsterAudioProfile::GetSound(const EASMassMonsterAudioEvent EventType) const
 {
 	switch (EventType)
@@ -31,8 +42,92 @@ USoundBase* UASMassMonsterAudioProfile::GetSound(const EASMassMonsterAudioEvent 
 	case EASMassMonsterAudioEvent::FieldThrow: return FieldThrowSound.Get();
 	case EASMassMonsterAudioEvent::FieldImpact: return FieldImpactSound.Get();
 	case EASMassMonsterAudioEvent::FieldLoop: return FieldLoopSound.Get();
+	case EASMassMonsterAudioEvent::ChargeStep: return ChargeStepSound.Get();
+	case EASMassMonsterAudioEvent::PatternTelegraph:
+	case EASMassMonsterAudioEvent::PatternStrike:
+	case EASMassMonsterAudioEvent::PatternBody:
+	case EASMassMonsterAudioEvent::PatternSustain:
+		// Pattern events resolve their sound by tag.
+		return nullptr;
 	}
 	return nullptr;
+}
+
+const FASMonsterTagSound* UASMassMonsterAudioProfile::FindTagSound(const FGameplayTag& Tag) const
+{
+	const FASMonsterTagSound* Entry = Tag.IsValid() ? TagSounds.Find(Tag) : nullptr;
+	return Entry && Entry->Sound ? Entry : nullptr;
+}
+
+bool UASMassMonsterAudioProfile::SetProfileTagSound(UASMassMonsterAudioProfile* Profile, const FName TagName,
+	const FASMonsterTagSound& Entry)
+{
+	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
+	if (!Profile || !Tag.IsValid())
+	{
+		return false;
+	}
+	Profile->Modify();
+	Profile->TagSounds.Add(Tag, Entry);
+	return true;
+}
+
+bool UASMassMonsterAudioProfile::RemoveProfileTagSound(UASMassMonsterAudioProfile* Profile, const FName TagName)
+{
+	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
+	if (!Profile || !Tag.IsValid())
+	{
+		return false;
+	}
+	if (Profile->TagSounds.Contains(Tag))
+	{
+		Profile->Modify();
+		Profile->TagSounds.Remove(Tag);
+	}
+	return true;
+}
+
+bool UASMassMonsterAudioProfile::GetProfileTagSound(const UASMassMonsterAudioProfile* Profile, const FName TagName,
+	FASMonsterTagSound& OutEntry)
+{
+	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
+	const FASMonsterTagSound* Entry = Profile && Tag.IsValid() ? Profile->TagSounds.Find(Tag) : nullptr;
+	if (Entry)
+	{
+		OutEntry = *Entry;
+	}
+	return Entry != nullptr;
+}
+
+TArray<FName> UASMassMonsterAudioProfile::GetProfileTagNames(const UASMassMonsterAudioProfile* Profile)
+{
+	TArray<FName> Names;
+	if (Profile)
+	{
+		for (const TPair<FGameplayTag, FASMonsterTagSound>& Pair : Profile->TagSounds)
+		{
+			Names.Add(Pair.Key.GetTagName());
+		}
+	}
+	return Names;
+}
+
+EASMassMonsterAudioEvent ASMonsterAudio::GetLayerEvent(const EASMonsterAudioLayer Layer)
+{
+	switch (Layer)
+	{
+	case EASMonsterAudioLayer::Telegraph: return EASMassMonsterAudioEvent::PatternTelegraph;
+	case EASMonsterAudioLayer::Strike: return EASMassMonsterAudioEvent::PatternStrike;
+	case EASMonsterAudioLayer::Body: return EASMassMonsterAudioEvent::PatternBody;
+	case EASMonsterAudioLayer::Sustain: return EASMassMonsterAudioEvent::PatternSustain;
+	}
+	return EASMassMonsterAudioEvent::PatternStrike;
+}
+
+bool ASMonsterAudio::IsPatternEvent(const EASMassMonsterAudioEvent Event)
+{
+	return Event == EASMassMonsterAudioEvent::PatternTelegraph || Event == EASMassMonsterAudioEvent::PatternStrike
+		|| Event == EASMassMonsterAudioEvent::PatternBody || Event == EASMassMonsterAudioEvent::PatternSustain;
 }
 
 USoundConcurrency* UASMassMonsterAudioProfile::GetConcurrency(const EASMassMonsterAudioEvent EventType) const
@@ -72,6 +167,13 @@ float UASMassMonsterAudioProfile::GetVolumeDb(const EASMassMonsterAudioEvent Eve
 	case EASMassMonsterAudioEvent::FieldThrow: return FieldThrowVolumeDb;
 	case EASMassMonsterAudioEvent::FieldImpact: return FieldImpactVolumeDb;
 	case EASMassMonsterAudioEvent::FieldLoop: return FieldLoopVolumeDb;
+	case EASMassMonsterAudioEvent::ChargeStep: return ChargeStepVolumeDb;
+	case EASMassMonsterAudioEvent::PatternTelegraph:
+	case EASMassMonsterAudioEvent::PatternStrike:
+	case EASMassMonsterAudioEvent::PatternBody:
+	case EASMassMonsterAudioEvent::PatternSustain:
+		// Pattern levels live on each tag sound.
+		return 0.0f;
 	}
 	return 0.0f;
 }
