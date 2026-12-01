@@ -66,6 +66,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Loot|Appearance")
 	EASLootRarity GetLootRarity() const { return LootRarity; }
+	EASLootChestContents GetLootContents() const { return LootContents; }
+	void SetLootContents(EASLootChestContents InContents);
 	/** Resolve configured appearance asynchronously while preserving the immediate spawn API. */
 	void SetLootRarityFromSettings(EASLootRarity Rarity);
 	
@@ -173,6 +175,8 @@ private:
 	
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Loot", meta = (AllowPrivateAccess = "true"))
 	FText LootDisplayName;
+	UPROPERTY(Replicated)
+	EASLootChestContents LootContents = EASLootChestContents::Mixed;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction", meta = (AllowPrivateAccess = "true", ClampMin = "0.0", Units = "cm"))
 	float InteractionRange = 250.0f;
