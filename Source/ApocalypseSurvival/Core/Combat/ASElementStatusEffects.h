@@ -67,3 +67,13 @@ class APOCALYPSESURVIVAL_API UASElementFreezeCooldownEffect : public UASElementS
 public:
 	UASElementFreezeCooldownEffect();
 };
+
+/** Temporary multiplicative movement penalty from a cryogenic round. */
+UCLASS()
+class APOCALYPSESURVIVAL_API UASAmmoSlowEffect : public UASElementStatusEffectBase
+{
+	GENERATED_BODY()
+
+public:
+	UASAmmoSlowEffect();
+};

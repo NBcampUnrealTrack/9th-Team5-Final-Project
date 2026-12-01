@@ -97,6 +97,7 @@ void AASWeaponProjectile::Tick(const float DeltaSeconds)
 
 	if (Distance <= HitDistance + Step)
 	{
+		ImpactContext.SetAmmoVisualTrace(CurrentLocation, Goal);
 		SetActorLocation(Goal);
 		Impact(bTargetAlive);
 		return;

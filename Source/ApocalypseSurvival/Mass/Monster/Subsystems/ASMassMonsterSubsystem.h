@@ -186,7 +186,8 @@ public:
 	int32 ApplyDamageInRadius(const FVector& Center, float Radius, float Damage,
 		AActor* DamageInstigator, int32 MaxTargets = 0);
 	int32 ApplyDamageInRadiusWithImpact(const FVector& Center, float Radius, float Damage,
-		AActor* DamageInstigator, int32 MaxTargets, const FASCombatImpactContext& ImpactContext);
+		AActor* DamageInstigator, int32 MaxTargets, const FASCombatImpactContext& ImpactContext,
+		uint64 ExcludedTargetId = 0);
 
 	/** AimDirection을 중심으로 한 부채꼴 서버 피해. AngleDegrees가 360이면 원형 판정과 같다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Mass|Monster|Combat")

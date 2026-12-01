@@ -11,6 +11,7 @@ class UASInventoryComponent;
 class UASItemDefinition;
 class UASItemInstance;
 class UASWeaponAttackProfile;
+struct FASCombatImpactContext;
 
 /** 일반 공격에서 조준 방향을 만드는 방식. 무기의 피해·탄약 규칙과는 독립적이다. */
 UENUM()
@@ -20,7 +21,7 @@ enum class EASPrimaryAttackMode : uint8
 	Directional
 };
 
-struct FASWeaponAttackExecutionContext
+struct APOCALYPSESURVIVAL_API FASWeaponAttackExecutionContext
 {
 	APawn* Avatar = nullptr;
 	UAbilitySystemComponent* AbilitySystem = nullptr;
@@ -28,6 +29,8 @@ struct FASWeaponAttackExecutionContext
 	UASItemInstance* Weapon = nullptr;
 	const UASItemDefinition* Definition = nullptr;
 	const UASWeaponAttackProfile* Profile = nullptr;
+	/** Selection at the start of the attack, shared by every projectile paid for by this attack. */
+	TWeakObjectPtr<UASItemDefinition> Ammo;
 	EASPrimaryAttackMode AttackMode = EASPrimaryAttackMode::AttackMove;
 	FVector AimDirection = FVector::ForwardVector;
 	/** 서버가 검증한 명시적 타깃. 방향성 투사체는 비어 있다. */
@@ -35,6 +38,8 @@ struct FASWeaponAttackExecutionContext
 	/** 클라이언트가 제안하고 서버가 검증한 Mass replication ID. */
 	uint32 RequestedMassTargetNetworkId = 0;
 	FVector TargetLocation = FVector::ZeroVector;
+
+	FASCombatImpactContext MakeBaseImpactContext() const;
 };
 
 /** Stateless strategy selected by the equipped weapon's attack profile. */

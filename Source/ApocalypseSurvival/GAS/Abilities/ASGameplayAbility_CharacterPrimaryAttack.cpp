@@ -374,6 +374,10 @@ bool UASGameplayAbility_CharacterPrimaryAttack::BuildExecutionContext(
 	OutContext.Weapon = Weapon;
 	OutContext.Definition = Definition;
 	OutContext.Profile = Profile;
+	if (const auto* Ranged = Cast<UASRangedAttackProfile>(Profile))
+	{
+		OutContext.Ammo = Inventory->ResolveWeaponAmmo(*Ranged);
+	}
 	OutContext.AttackMode = GetAttackMode();
 	return true;
 }

@@ -16,6 +16,7 @@ class APOCALYPSESURVIVAL_API UASAmmoWheelWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	static constexpr int32 AuthoredSectorCount = 5;
 	void SetInventory(UASInventoryComponent* Inventory, UASItemInteractionComponent* Interaction);
 	void PlaceAtCursor(FVector2D ScreenPosition);
 	void SelectAt(FVector2D ScreenPosition);
@@ -31,6 +32,11 @@ private:
 	void Render();
 	FVector2D GetWheelPosition(FVector2D ScreenPosition) const;
 	TOptional<FVector2D> OpeningCursor;
+	float InitialPointerMovement = 0.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float UnavailableIconOpacity = 0.32f;
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float UnavailableCountOpacity = 0.48f;
 
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<USizeBox> WheelArea;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> AmmoNameText;

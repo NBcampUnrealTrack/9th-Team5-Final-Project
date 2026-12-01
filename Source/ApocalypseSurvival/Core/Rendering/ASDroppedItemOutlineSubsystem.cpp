@@ -7,22 +7,20 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/Loot/ASLootChest.h"
+#include "Items/Loot/ASLootOutlineDefinition.h"
+#include "Items/Loot/ASLootSettings.h"
 #include "Materials/MaterialInterface.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
 	// 1 and 2 are reserved for character silhouettes. Match M_DroppedItemOutline.
 	constexpr int32 DroppedItemStencil = 3;
-	constexpr float RefreshInterval = 0.1f;
-	constexpr double OutlineRange = 2000.0; // cm from the camera's ground focus
 }
 
-UASDroppedItemOutlineSubsystem::UASDroppedItemOutlineSubsystem()
+void UASDroppedItemOutlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-		TEXT("/Game/ApocalypseSurvival/Art/PostProcess/M_DroppedItemOutline.M_DroppedItemOutline"));
-	OutlineMaterial = Material.Object;
+	Super::Initialize(Collection);
+	Outline = GetDefault<UASLootSettings>()->OutlineDefinition.LoadSynchronous();
 }
 
 bool UASDroppedItemOutlineSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -33,7 +31,7 @@ bool UASDroppedItemOutlineSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UASDroppedItemOutlineSubsystem::RegisterMesh(UStaticMeshComponent& Mesh)
 {
-	if (OutlineMaterial && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	if (Outline && Outline->Material && GetWorld()->GetNetMode() != NM_DedicatedServer)
 	{
 		Mesh.SetCustomDepthStencilValue(DroppedItemStencil);
 		LootMeshes.Add(&Mesh);
@@ -54,7 +52,7 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	UWorld* World = GetWorld();
-	if (!World->HasBegunPlay() || World->bIsTearingDown)
+	if (!Outline || !Outline->Material || !World->HasBegunPlay() || World->bIsTearingDown)
 	{
 		return;
 	}
@@ -71,7 +69,7 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
-	RefreshCountdown = RefreshInterval;
+	RefreshCountdown = FMath::Max(0.01f, Outline->RefreshInterval);
 
 	const UGameInstance* GameInstance = World->GetGameInstance();
 	const APlayerController* Controller = GameInstance ? GameInstance->GetFirstLocalPlayerController(World) : nullptr;
@@ -88,7 +86,7 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 			continue;
 		}
 		const bool bInRange = ViewTarget && Mesh->IsVisible() && Mesh->GetStaticMesh()
-			&& FVector::DistSquared2D(Mesh->GetComponentLocation(), Focus) <= FMath::Square(OutlineRange);
+			&& FVector::DistSquared2D(Mesh->GetComponentLocation(), Focus) <= FMath::Square(FMath::Max(0.f, Outline->Range));
 		const AASLootChest* Chest = bInRange ? Cast<AASLootChest>(Mesh->GetOwner()) : nullptr;
 		const bool bOutline = bInRange && (!Chest || Chest->HasRemainingLoot());
 		if (Mesh->bRenderCustomDepth != bOutline)
@@ -106,7 +104,7 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 		if (OutlineVolume)
 		{
 			OutlineVolume->bUnbound = true;
-			OutlineVolume->Settings.AddBlendable(OutlineMaterial, 1.0f);
+			OutlineVolume->Settings.AddBlendable(Outline->Material, 1.0f);
 		}
 	}
 	if (IsValid(OutlineVolume))

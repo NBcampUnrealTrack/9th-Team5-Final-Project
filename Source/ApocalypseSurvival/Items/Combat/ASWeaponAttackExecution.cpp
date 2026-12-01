@@ -37,6 +37,10 @@ namespace ASWeaponAttackExecutionPrivate
 
 	UASItemDefinition* GetAmmoDefinition(const FASWeaponAttackExecutionContext& Context)
 	{
+		if (UASItemDefinition* CapturedAmmo = Context.Ammo.Get())
+		{
+			return CapturedAmmo;
+		}
 		const UASRangedAttackProfile* Profile = Cast<UASRangedAttackProfile>(Context.Profile);
 		return Profile && Context.Inventory ? Context.Inventory->ResolveWeaponAmmo(*Profile) : nullptr;
 	}
@@ -55,11 +59,10 @@ namespace ASWeaponAttackExecutionPrivate
 	FASCombatImpactContext MakeImpactContext(const FASWeaponAttackExecutionContext& Context,
 		const FVector& HitLocation, const FVector& HitDirection)
 	{
-		FASCombatImpactContext Result;
-		Result.Preset = Context.Profile ? Context.Profile->ImpactPreset : EASImpactPreset::None;
-		Result.Element = Context.Definition ? Context.Definition->Element : EASElement::None;
+		FASCombatImpactContext Result = Context.MakeBaseImpactContext();
 		Result.HitLocation = HitLocation;
 		Result.HitDirection = HitDirection.GetSafeNormal();
+		Result.SetAmmoVisualTrace(HitLocation, HitLocation + HitDirection);
 		return Result;
 	}
 
@@ -162,6 +165,26 @@ namespace ASWeaponAttackExecutionPrivate
 		Projectile->InitHoming(MakeDamageSpecs(Context), Context.Avatar, Target, Profile.HomingProjectileSpeed, ImpactContext);
 		Projectile->FinishSpawning(SpawnTransform);
 	}
+}
+
+FASCombatImpactContext FASWeaponAttackExecutionContext::MakeBaseImpactContext() const
+{
+	FASCombatImpactContext Result;
+	Result.Preset = Profile ? Profile->ImpactPreset : EASImpactPreset::None;
+	Result.Element = Definition ? Definition->Element : EASElement::None;
+	if (const UASItemDefinition* AmmoDefinition = Ammo.Get())
+	{
+		if (AmmoDefinition->Element != EASElement::None)
+		{
+			Result.Element = AmmoDefinition->Element;
+			Result.bElementalAmmo = true;
+		}
+		Result.AmmoSplashRadius = AmmoDefinition->AmmoSplashRadius;
+		Result.AmmoSplashDamageMultiplier = AmmoDefinition->AmmoSplashDamageMultiplier;
+		Result.bApplyElementStatus = AmmoDefinition->bAmmoAppliesElementStatus;
+		Result.AmmoControl = AmmoDefinition->AmmoControl;
+	}
+	return Result;
 }
 
 bool UASMeleeAttackExecution::CanPayCost(const FASWeaponAttackExecutionContext& Context) const

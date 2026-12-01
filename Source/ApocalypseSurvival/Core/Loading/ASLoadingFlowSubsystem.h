@@ -150,6 +150,10 @@ private:
 	void StartGrenadePreload();
 	/** Keeps grenade dependencies resident across seamless travel and throughout the match. */
 	FASItemAssetRequest GrenadePreload;
+	void StartAmmoImpactPreload();
+	void ReleaseAmmoImpactPreload();
+	FASItemAssetRequest AmmoCatalogPreload;
+	FASItemAssetRequest AmmoImpactPreload;
 
 	// The same task barrier gates monster assets, but their handles outlive the map read-ahead.
 	void StartMonsterPreload();

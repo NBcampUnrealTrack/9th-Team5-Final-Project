@@ -7,6 +7,7 @@
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Loot/ASLootChest.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
@@ -163,11 +164,13 @@ void UASInventoryViewModel::UpdateWeaponAmmo(FASInventoryPresentation& Value) co
 	if (!Ammo || Ammo->ItemType != EASItemType::Ammo || Profile->AmmoPerShot <= 0) return;
 	Value.bShowWeaponAmmo = true;
 	const auto& Choices = Inventory->GetAmmoChoices();
-	Value.WeaponAmmoName = !Choices.IsEmpty() && Ammo == Choices[0]
-		? NSLOCTEXT("ASInventory", "StandardAmmo", "기본탄") : Ammo->DisplayName;
+	const UASAmmoCatalog* Catalog = Inventory->GetAmmoCatalog();
+	Value.WeaponAmmoName = !Choices.IsEmpty() && Ammo == Choices[0] && Catalog && !Catalog->StandardAmmoLabel.IsEmpty()
+		? Catalog->StandardAmmoLabel : Ammo->DisplayName;
 	Value.WeaponAmmoIcon = Ammo->Icon.Get();
-	if (Inventory->SupportsAmmoSelection(*Profile))
-		Value.ChangeAmmoHint = NSLOCTEXT("ASInventory", "ChangeAmmoHint", "T로 탄약 변경");
+	if (Catalog && Catalog->ShortcutKey.IsValid() && Inventory->SupportsAmmoSelection(*Profile))
+		Value.ChangeAmmoHint = FText::Format(NSLOCTEXT("ASInventory", "ChangeAmmoHintWithKey", "{0}로 탄약 변경"),
+			Catalog->ShortcutKey.GetDisplayName());
 	Value.WeaponAmmoCount = Inventory->GetItemCount(Ammo);
 	Value.bInsufficientWeaponAmmo = Value.WeaponAmmoCount < Profile->AmmoPerShot;
 	Value.bLowWeaponAmmo = int64(Value.WeaponAmmoCount) <= int64(Profile->AmmoPerShot) * 3;

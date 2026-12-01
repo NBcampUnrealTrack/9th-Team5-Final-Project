@@ -68,6 +68,45 @@ namespace
 			}
 		}
 	}
+
+	FVector ResolveAmmoImpactPosition(const FASCombatImpactContext& Impact, const FVector& Center,
+		const double Radius, const double HalfHeight)
+	{
+		if (!Impact.AmmoTraceOrigin.IsSet())
+		{
+			const bool bGroundEffect = Impact.Element == EASElement::Fire || Impact.Element == EASElement::Ice;
+			return Center - FVector(0.0, 0.0, bGroundEffect ? HalfHeight : 0.0);
+		}
+
+		const FVector& Origin = Impact.AmmoTraceOrigin.GetValue();
+		const FVector Forward = Impact.AmmoTraceDirection.IsNearlyZero()
+			? FVector(Impact.HitDirection).GetSafeNormal2D() : Impact.AmmoTraceDirection;
+		const FVector Right(-Forward.Y, Forward.X, 0.0);
+		const double CrossTrack = FVector::DotProduct(Origin - Center, Right) + Impact.AmmoVisualOffset.X;
+		const double Side = FMath::Clamp(CrossTrack, -Radius, Radius);
+		const double Depth = FMath::Sqrt(FMath::Max(0.0, FMath::Square(Radius) - FMath::Square(Side)));
+		FVector Position = Center + Right * Side - Forward * Depth;
+		Position.Z = FMath::Clamp(Origin.Z + Impact.AmmoVisualOffset.Y,
+			Center.Z - HalfHeight * 0.5, Center.Z + HalfHeight * 0.5);
+		return Position;
+	}
+
+	void SendAmmoImpact(UWorld* World, const FASCombatImpactContext& Impact, const FVector& Position,
+		TFunctionRef<bool(const AASPlayerController&)> CanSeeTarget)
+	{
+		if (!World || World->GetNetMode() == NM_Client || !Impact.RequestsAmmoVisual())
+		{
+			return;
+		}
+
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (AASPlayerController* Viewer = Cast<AASPlayerController>(It->Get()); IsValid(Viewer) && CanSeeTarget(*Viewer))
+			{
+				Viewer->ClientPlayAmmoImpact(Impact.Element, Position, Impact.AmmoSplashRadius);
+			}
+		}
+	}
 }
 
 namespace ASCombatEvents
@@ -137,5 +176,36 @@ void ReportEnemyKilled(AController* Killer)
 	Payload.EventMagnitude = 1.0f;
 	// 유물 5·6·10번 GA 가 이 이벤트를 WaitGameplayEvent 로 받는다 (Actor·Mass 몬스터 공통).
 	ASC->HandleGameplayEvent(EnemyKilled, &Payload);
+}
+
+void ReportAmmoImpact(const FASCombatImpactContext& Impact, const AActor& Target)
+{
+	if (!Impact.RequestsAmmoVisual()) return;
+	const auto* Capsule = Target.FindComponentByClass<UCapsuleComponent>();
+	const FVector Position = ResolveAmmoImpactPosition(Impact,
+		Capsule ? Capsule->GetComponentLocation() : Target.GetActorLocation(),
+		Capsule ? Capsule->GetScaledCapsuleRadius() : 0.0f,
+		Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0f);
+	const auto* Visibility = Target.FindComponentByClass<UASVisibilityComponent>();
+	SendAmmoImpact(Target.GetWorld(), Impact, Position, [Visibility](const AASPlayerController& Viewer)
+	{
+		const APawn* Pawn = Viewer.GetPawn();
+		const auto* Source = Pawn ? Pawn->FindComponentByClass<UASVisionSourceComponent>() : nullptr;
+		return !Visibility || Visibility->IsVisibleToTeam(Source ? Source->GetTeamId() : 0);
+	});
+}
+
+void ReportAmmoImpact(const FASCombatImpactContext& Impact, UWorld* World, const FMassEntityHandle& Target,
+	const FVector& GroundPosition, const float BodyHeight)
+{
+	if (!World || !Impact.RequestsAmmoVisual()) return;
+	const auto* Replication = World->GetSubsystem<UASMassMonsterReplicationSubsystem>();
+	const float HalfHeight = BodyHeight * 0.5f;
+	const FVector Position = ResolveAmmoImpactPosition(Impact, GroundPosition + FVector(0.0, 0.0, HalfHeight),
+		HalfHeight, HalfHeight);
+	SendAmmoImpact(World, Impact, Position, [Replication, &Target](const AASPlayerController& Viewer)
+	{
+		return Viewer.IsLocalController() || (Replication && Replication->IsMonsterRelevantToPlayer(Target, Viewer));
+	});
 }
 }

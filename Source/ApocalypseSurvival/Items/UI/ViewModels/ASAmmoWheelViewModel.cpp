@@ -2,8 +2,10 @@
 
 #include "Engine/Texture2D.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/UI/ASAmmoWheelWidget.h"
 
 bool FASAmmoWheelOption::operator==(const FASAmmoWheelOption& Other) const
 {
@@ -36,14 +38,17 @@ void UASAmmoWheelViewModel::Shutdown()
 int32 UASAmmoWheelViewModel::FindSector(FVector2D Position, int32 Count)
 {
 	const double RadiusSquared = Position.SizeSquared();
-	if (Count <= 0 || !FMath::IsFinite(RadiusSquared) || RadiusSquared < FMath::Square(.095)) return INDEX_NONE;
+	const UASAmmoCatalog* Catalog = UASAmmoCatalog::LoadConfigured();
+	const double DeadZone = Catalog ? FMath::Clamp(Catalog->SelectionDeadZone, 0.f, 1.f) : 0.0;
+	if (Count <= 0 || !FMath::IsFinite(RadiusSquared) || RadiusSquared <= FMath::Square(DeadZone)) return INDEX_NONE;
 	const double Turn = FMath::Atan2(Position.X, -Position.Y) / (2.0 * UE_DOUBLE_PI);
 	return FMath::FloorToInt((Turn + 1) * Count + .5) % Count;
 }
 
 void UASAmmoWheelViewModel::Hover(FVector2D Position)
 {
-	const int32 Index = FindSector(Position, Presentation.Options.Num());
+	const int32 Sector = FindSector(Position, UASAmmoWheelWidget::AuthoredSectorCount);
+	const int32 Index = Presentation.Options.IsValidIndex(Sector) ? Sector : INDEX_NONE;
 	if (HoveredIndex == Index) return;
 	HoveredIndex = Index;
 	Refresh();
@@ -64,6 +69,7 @@ void UASAmmoWheelViewModel::Refresh()
 	if (const UASInventoryComponent* Source = Inventory.Get())
 	{
 		const auto& Choices = Source->GetAmmoChoices();
+		const UASAmmoCatalog* Catalog = Source->GetAmmoCatalog();
 		Next.Selected = Choices.IndexOfByKey(Source->GetSelectedAmmo());
 		Next.Hovered = HoveredIndex;
 		for (const UASItemDefinition* Ammo : Choices)
@@ -71,7 +77,8 @@ void UASAmmoWheelViewModel::Refresh()
 			FASAmmoWheelOption& Option = Next.Options.AddDefaulted_GetRef();
 			if (!Ammo) continue;
 			const int32 Count = Source->GetItemCount(Ammo);
-			Option.Name = Ammo == Choices[0] ? NSLOCTEXT("ASInventory", "StandardAmmo", "기본탄") : Ammo->DisplayName;
+			Option.Name = Ammo == Choices[0] && Catalog && !Catalog->StandardAmmoLabel.IsEmpty()
+				? Catalog->StandardAmmoLabel : Ammo->DisplayName;
 			Option.Icon = Ammo->Icon.Get();
 			Option.Count = Count > 999 ? NSLOCTEXT("ASAmmoWheel", "Overflow", "999+") : FText::AsNumber(Count);
 			Option.bAvailable = Count > 0;
@@ -83,7 +90,8 @@ void UASAmmoWheelViewModel::Refresh()
 			Next.Name = Option.Name;
 			if (!Option.bAvailable) Next.Status = NSLOCTEXT("ASAmmoWheel", "Empty", "보유 없음");
 			else if (Focused == Next.Selected) Next.Status = NSLOCTEXT("ASAmmoWheel", "Selected", "사용 중");
-			else Next.Status = NSLOCTEXT("ASAmmoWheel", "Choose", "T를 놓아 선택");
+			else if (Catalog) Next.Status = FText::Format(NSLOCTEXT("ASAmmoWheel", "ChooseWithKey", "{0}를 놓아 선택"),
+				Catalog->ShortcutKey.GetDisplayName());
 		}
 	}
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, MoveTemp(Next));
