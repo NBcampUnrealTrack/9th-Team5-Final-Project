@@ -39,6 +39,7 @@ UASGameplayAbility_CharacterPrimaryAttack::UASGameplayAbility_CharacterPrimaryAt
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_UsingItem);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_WeaponSwapping);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_AttackLocked);
 }
 
 float UASGameplayAbility_CharacterPrimaryAttack::GetCurrentAttackRange() const
@@ -373,6 +374,10 @@ bool UASGameplayAbility_CharacterPrimaryAttack::BuildExecutionContext(
 	OutContext.Weapon = Weapon;
 	OutContext.Definition = Definition;
 	OutContext.Profile = Profile;
+	if (const auto* Ranged = Cast<UASRangedAttackProfile>(Profile))
+	{
+		OutContext.Ammo = Inventory->ResolveWeaponAmmo(*Ranged);
+	}
 	OutContext.AttackMode = GetAttackMode();
 	return true;
 }

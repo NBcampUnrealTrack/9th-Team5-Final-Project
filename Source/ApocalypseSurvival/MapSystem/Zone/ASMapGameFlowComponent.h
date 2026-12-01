@@ -75,6 +75,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "AS|Map")
 	void RestartMap(int32 NewSeed);
 
+#if !UE_BUILD_SHIPPING
+	bool DebugSetZoneDanger(FName ZoneId, int32 DangerLevel);
+#endif
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

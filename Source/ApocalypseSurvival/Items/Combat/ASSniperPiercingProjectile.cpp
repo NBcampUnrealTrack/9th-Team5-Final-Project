@@ -109,6 +109,7 @@ void AASSniperPiercingProjectile::ResolvePierceHits(const FVector& CurrentLocati
 
 		FASCombatImpactContext PerTargetImpact = ImpactContext;
 		PerTargetImpact.HitLocation = CurrentLocation;
+		PerTargetImpact.SetAmmoVisualTrace(Query.SearchOrigin, Query.EndLocation);
 		const FASCombatApplyResult Result = CombatTargets->ApplyEffectSpecsToTarget(
 			Target, pDamageSpecs, InstigatorAvatar.Get(), PerTargetImpact);
 		if (!Result.HasAnyHit())

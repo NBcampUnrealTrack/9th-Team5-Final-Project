@@ -188,6 +188,8 @@ Plugins/**/Intermediate/*
 /Docs/
 
 /Content/FAB/
+/Content/CharacterTrail/
+/Content/CharacterTrail/*
 
 # Local module authoring tools, design references and source artwork.
 # Runtime DataTables and imported icon assets remain versioned.

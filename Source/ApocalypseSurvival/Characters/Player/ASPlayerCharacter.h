@@ -23,6 +23,8 @@ class UInputMappingContext;
 class UGameplayAbility;
 class USkeletalMesh;
 class UAnimInstance;
+class UDecalComponent;
+class UCameraShakeBase;
 class UAnimMontage;
 class UASItemDefinition;
 class AASBossSpiderWebTrap;
@@ -76,6 +78,12 @@ public:
 	
 	/** 서버: 빙의되는 시점에는 PlayerState 가 이미 있다. 기본 어빌리티도 여기서 부여한다. */
 	virtual void PossessedBy(AController* NewController) override;
+	
+	/** 컨트롤러가 바뀔 때 (서버·클라이언트 모두). 발밑 원 표시를 갱신한다. */
+	virtual void NotifyControllerChanged() override;
+
+	/** 내 클라이언트에서 폰이 준비될 때. 발밑 원 표시를 갱신한다. */
+	virtual void PawnClientRestart() override;
 
 	/** 클라이언트: PlayerState 는 복제로 도착한다. */
 	virtual void OnRep_PlayerState() override;
@@ -389,6 +397,26 @@ protected:
 	/** 맞은 본인 화면 가장자리에 띄우는 붉은 효과 위젯. 비워 두면 효과 없음 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
 	TSubclassOf<UUserWidget> HitVignetteWidgetClass;
+	
+	/** 맞았을 때 본인에게만 들리는 피격음. 비워 두면 소리 없음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TObjectPtr<USoundBase> HitSound;
+
+	/** 도트 피해(화상 등 주기 피해)일 때 피격음 볼륨 배율 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DotHitSoundVolume = 0.4f;
+	
+	/** 보스한테 맞았을 때 맞은 본인 화면에 재생할 카메라 쉐이크. 비워 두면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TSubclassOf<UCameraShakeBase> BossHitCameraShake;
+	
+	/** 보스한테 맞았을 때 입력을 막는 시간 (임시값). 0이면 막지 않음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float BossHitLockDuration = 0.3f;
+	
+	/** 잡몹한테 맞았을 때 공격·스킬을 막는 시간 (임시값). 이동·회피는 막지 않는다. 0이면 막지 않음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float MobHitAttackLockDuration = 0.1f;
 
 	/** 붉은 효과가 완전히 사라질 때까지 걸리는 시간 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.05", Units = "s"))
@@ -438,6 +466,34 @@ private:
 	void PlayLocalHitVignette();
 	/** 피격 가장자리 효과를 서서히 투명하게 만든다 */
 	void TickHitVignetteFade();
+	
+	/** 피격음을 본인 화면에서만 재생한다. bPeriodic 이면 도트 피해라 작게 낸다. */
+	void PlayLocalHitSound(bool bPeriodic);
+
+	/** 서버 → 맞은 본인 클라이언트. 도트 여부는 서버만 알 수 있어서 서버가 정해 보낸다. */
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayHitSound(bool bPeriodic);
+	
+	/** 서버 전용. 이번 체력 감소가 보스(StaggerResistance = Boss) 공격인지 */
+	bool IsHitFromBoss(const FOnAttributeChangeData& Data) const;
+	
+	/** 서버 전용. 보스 피격 입력 제한을 걸거나 시간을 다시 시작한다. */
+	void ApplyBossHitLock();
+
+	/** 서버 전용. 보스 피격 입력 제한을 푼다. */
+	void ClearBossHitLock();
+
+	FTimerHandle BossHitLockTimerHandle;
+	bool bBossHitLocked = false;
+	
+	/** 서버 전용. 잡몹 피격 공격 제한을 건다. 이미 걸려 있으면 시간을 늘리지 않는다. */
+	void ApplyMobHitAttackLock();
+
+	/** 서버 전용. 잡몹 피격 공격 제한을 푼다. */
+	void ClearMobHitAttackLock();
+
+	FTimerHandle MobHitAttackLockTimerHandle;
+	bool bMobHitAttackLocked = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> HitVignetteWidget;
@@ -461,6 +517,13 @@ private:
 
 	/** 피격 경직 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleStaggeredTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 보스 피격 입력 제한 태그가 붙거나 떨어졌을 때. 붙는 순간 진행 중인 이동을 멈춘다. */
+	void HandleHitLockedTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 진행 중인 이동만 멈추고, 우클릭 홀드는 살려 둔다. 막힘이 풀리면 홀드한 방향으로 다시 움직인다. */
+	void StopMovementKeepHeldMove();
+	
 	void HandleKnockdownPhaseTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void HandleKnockdownPhaseTransition();
 	void ClearKnockdownPhase(bool bRemoveReactionTags, bool bStopMontage);
@@ -497,6 +560,7 @@ private:
 
 	FDelegateHandle DownedTagChangedHandle;
 	FDelegateHandle StaggeredTagChangedHandle;
+	FDelegateHandle HitLockedTagChangedHandle;
 	FDelegateHandle KnockdownFallingTagChangedHandle;
 	FDelegateHandle KnockdownLyingTagChangedHandle;
 	FDelegateHandle KnockdownGettingUpTagChangedHandle;
@@ -636,6 +700,13 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASEquipmentComponent> EquipmentComponent;
+	
+	/** 내 캐릭터 발밑 원. 내가 조종하는 캐릭터일 때만 보인다. 머티리얼·크기는 BP에서 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UDecalComponent> FootRingDecal;
+
+	/** 내가 조종하는 캐릭터면 발밑 원을 켜고, 아니면 끈다 */
+	void UpdateFootRingVisibility();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASOverheadActivityComponent> OverheadActivityComponent;
@@ -669,9 +740,13 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	UPROPERTY(EditDefaultsOnly, Category = "Progression|LevelUp")
 	TObjectPtr<USoundBase> LevelUpSound;
 	
-	// 부활해서 일어설 때 이펙트 (사운드 포함 NS). 비어 있으면 생략
+	// 부활해서 일어설 때 이펙트. 비어 있으면 생략
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")
 	TObjectPtr<UNiagaraSystem> ReviveEffect;
+	
+	/** 부활해서 일어설 때 소리. 비어 있으면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<USoundBase> ReviveSound;
 	
 	/** 부활시키는 쪽 동작 몽타주. 섹션 Kneel → Loop(반복) → Stand. 비어 있으면 생략 */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")

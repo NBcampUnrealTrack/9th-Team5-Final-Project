@@ -6,6 +6,7 @@
 class AController;
 class AASMonsterCharacter;
 struct FMassEntityHandle;
+struct FASCombatImpactContext;
 
 namespace ASCombatEvents
 {
@@ -20,6 +21,10 @@ namespace ASCombatEvents
 		const AASMonsterCharacter& Target, float Damage);
 	APOCALYPSESURVIVAL_API void ReportMonsterDamageNumber(const AActor* Instigator,
 		const FMassEntityHandle& Target, const FVector& WorldPosition, float Height, float Damage, bool bCombatRevealed);
+
+	APOCALYPSESURVIVAL_API void ReportAmmoImpact(const FASCombatImpactContext& Impact, const AActor& Target);
+	APOCALYPSESURVIVAL_API void ReportAmmoImpact(const FASCombatImpactContext& Impact, UWorld* World,
+		const FMassEntityHandle& Target, const FVector& GroundPosition, float BodyHeight);
 
 	/** Report one confirmed player kill on the server game thread, outside Mass iteration.
 	 * Consumers decide whether their own conditions (health, cooldown, etc.) allow a reaction.

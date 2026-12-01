@@ -1,4 +1,4 @@
-#include "Core/UI/ASDeveloperMenuWidget.h"
+﻿#include "Core/UI/ASDeveloperMenuWidget.h"
 
 #include "AbilitySystemComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
@@ -6,11 +6,13 @@
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "Core/Cheats/ASCheatManager.h"
 #include "Core/Settings/ASFrontendSettings.h"
 #include "GAS/ASAbilityTags.h"
 #include "GameFramework/PlayerController.h"
+#include "MapSystem/Debug/ASDeveloperZoneEventViewModel.h"
 
 #define LOCTEXT_NAMESPACE "ASDeveloperMode"
 
@@ -65,6 +67,47 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 	KillBossButton->OnClicked.AddUniqueDynamic(this, &ThisClass::KillBoss);
 	ConfirmAmountButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ConfirmAmount);
 	BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GoBack);
+
+#if !UE_BUILD_SHIPPING
+	if (ZoneEventSection && OpenZoneEventPopupButton && StopCurrentZoneEventsButton && ZoneEventResultText
+		&& ZoneEventPopup && ZoneEventPopupList && ZoneEventPopupStatusText && ZoneEventPopupCloseButton)
+	{
+		ZoneEventViewModel = NewObject<UASDeveloperZoneEventViewModel>(this);
+		ZoneEventViewModel->Initialize(GetOwningPlayer());
+
+		using FFields = UASDeveloperZoneEventViewModel::FFieldNotificationClassDescriptor;
+		using FDelegate = INotifyFieldValueChanged::FFieldValueChangedDelegate;
+		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::Entries, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventEntries(); }));
+		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::bPickerOpen, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventPopup(); }));
+		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::StatusText, FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventStatus(); }));
+
+		if (ZoneEventPopupTitle)
+		{
+			ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::PickerTitle, FDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { ZoneEventPopupTitle->SetText(ZoneEventViewModel->GetPickerTitle()); }));
+		}
+
+		OpenZoneEventPopupButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenZoneEventPopup);
+		if (OpenZoneDangerPopupButton)
+		{
+			OpenZoneDangerPopupButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenZoneDangerPopup);
+		}
+		ZoneEventPopupCloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseZoneEventPopup);
+		StopCurrentZoneEventsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::StopZoneEvents);
+	}
+#endif
+	if (ZoneEventPopup)
+	{
+		ZoneEventPopup->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (ZoneEventSection && !ZoneEventViewModel)
+	{
+		ZoneEventSection->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
 	ShowCommands();
 }
 
@@ -77,7 +120,11 @@ void UASDeveloperMenuWidget::NativeConstruct()
 void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	if (Page == EPage::Commands) RefreshGodStatus();
+	if (Page == EPage::Commands)
+	{
+		RefreshGodStatus();
+		if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
+	}
 }
 
 UASCheatManager* UASDeveloperMenuWidget::GetCheats() const
@@ -123,6 +170,76 @@ void UASDeveloperMenuWidget::KillBoss()
 	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugKillBoss();
 }
 
+void UASDeveloperMenuWidget::OpenZoneEventPopup()
+{
+	ZoneEventViewModel->OpenPicker(UASDeveloperZoneEventViewModel::EPickerMode::Events);
+}
+
+void UASDeveloperMenuWidget::OpenZoneDangerPopup()
+{
+	ZoneEventViewModel->OpenPicker(UASDeveloperZoneEventViewModel::EPickerMode::Danger);
+}
+
+void UASDeveloperMenuWidget::CloseZoneEventPopup()
+{
+	ZoneEventViewModel->ClosePicker();
+}
+
+void UASDeveloperMenuWidget::StopZoneEvents()
+{
+	ZoneEventViewModel->StopEvents();
+}
+
+void UASDeveloperMenuWidget::RenderZoneEventEntries()
+{
+	ZoneEventPopupList->ClearChildren();
+	const TSubclassOf<UASDeveloperItemEntryWidget> EntryClass = GetDefault<UASFrontendSettings>()->DeveloperItemEntryWidgetClass.LoadSynchronous();
+	if (!EntryClass) return;
+
+	for (const FASDeveloperZoneEventEntry& Choice : ZoneEventViewModel->GetEntries())
+	{
+		if (UASDeveloperItemEntryWidget* Entry = CreateWidget<UASDeveloperItemEntryWidget>(this, EntryClass))
+		{
+			Entry->SetItem(Choice.Label, FSimpleDelegate::CreateUObject(
+				ZoneEventViewModel.Get(), &UASDeveloperZoneEventViewModel::SelectEntry, Choice.EventId, Choice.DangerLevel));
+			ZoneEventPopupList->AddChild(Entry);
+		}
+	}
+}
+
+void UASDeveloperMenuWidget::RenderZoneEventPopup()
+{
+	const bool bOpen = ZoneEventViewModel->IsPickerOpen();
+	ZoneEventPopup->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	DeveloperPages->SetIsEnabled(!bOpen);
+	BackButton->SetIsEnabled(!bOpen);
+
+	if (bOpen)
+	{
+		ZoneEventPopupList->ScrollToStart();
+		ZoneEventPopupCloseButton->SetFocus();
+	}
+	else if (ZoneEventViewModel->IsDangerPicker() && OpenZoneDangerPopupButton)
+	{
+		OpenZoneDangerPopupButton->SetFocus();
+	}
+	else
+	{
+		OpenZoneEventPopupButton->SetFocus();
+	}
+}
+
+void UASDeveloperMenuWidget::RenderZoneEventStatus()
+{
+	const FText& Status = ZoneEventViewModel->GetStatusText();
+	const ESlateVisibility StatusVisibility = Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible;
+	for (UTextBlock* Text : { ZoneEventResultText.Get(), ZoneEventPopupStatusText.Get() })
+	{
+		Text->SetText(Status);
+		Text->SetVisibility(StatusVisibility);
+	}
+}
+
 void UASDeveloperMenuWidget::OpenWeapons()
 {
 	ShowItemList(true);
@@ -143,6 +260,7 @@ void UASDeveloperMenuWidget::ShowCommands()
 	Page = EPage::Commands;
 	DeveloperPages->SetActiveWidget(CommandsPage);
 	RefreshGodStatus();
+	if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 }
 
 void UASDeveloperMenuWidget::ShowItemList(bool bWeapons)
@@ -214,6 +332,8 @@ void UASDeveloperMenuWidget::ConfirmAmount()
 
 void UASDeveloperMenuWidget::GoBack()
 {
+	if (ZoneEventViewModel && ZoneEventViewModel->ClosePicker()) return;
+
 	switch (Page)
 	{
 	case EPage::Commands:

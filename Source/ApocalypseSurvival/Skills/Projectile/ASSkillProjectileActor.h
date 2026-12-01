@@ -46,6 +46,8 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	/** 클라이언트에서 복제된 속도를 받는다. 받은 속도로 ProjectileMovement를 맞춘다. */
+	virtual void PostNetReceiveVelocity(const FVector& NewVelocity) override;
 
 	//사라질 때 각 화면에서 재생할 이펙트 (Niagara·Cascade, 비우면 안 함). 적중·사거리 끝 모두
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Projectile|VFX")

@@ -80,6 +80,7 @@ public:
 
     /** 서버 전용. 공격이 명시적으로 전달한 충격 프리셋으로 실제 경직 여부를 판정한다. */
     void ApplyImpactReaction(const FASCombatImpactContext& ImpactContext);
+    bool TryApplyAmmoStun(const FASCombatImpactContext& ImpactContext);
 
     /** Normal 저항 몬스터만 충돌을 고려해 HitDirection 방향으로 실제 이동시킨다. */
     void ApplyImpactKnockback(const FASCombatImpactContext& ImpactContext);
@@ -225,6 +226,7 @@ protected:
 
     /** 서버 전용. Definition의 HitReactEffect에 전역 지속 시간을 주입하고 진행 중인 공격을 취소한다. */
     bool ApplyHitReact(EASResolvedHitReaction Reaction);
+    bool ApplyHitReactForDuration(float Duration);
 
     /** 처치 집계 후 추가로 GameMode에 보고한다. 기본 구현은 보스 처치만 보고한다. (처치 수 집계는 HandleDeath에서 항상 처리) */
     UFUNCTION(BlueprintNativeEvent, Category = "Enemy|Death")
@@ -303,6 +305,8 @@ private:
     
     /** Rapid 프리셋의 다음 실제 경직 허용 시각. 피해와 피격 플래시는 이 제한을 받지 않는다. */
     double NextRapidImpactReactionTime = 0.0;
+    double AmmoStunEndTimeSeconds = 0.0;
+    double NextAmmoStunTimeSeconds = 0.0;
     TWeakObjectPtr<AController> LastDamageKillerController;
     TSet<TWeakObjectPtr<AController>> BossDamageContributors;
 

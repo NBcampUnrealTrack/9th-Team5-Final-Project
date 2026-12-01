@@ -11,6 +11,7 @@
 #include "Core/Framework/ASGameState.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilitySystemComponent.h"
+#include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -558,7 +559,10 @@ void AASMonsterAIController::RestoreMoveSpeed()
     {
        if (UCharacterMovementComponent* Movement = Monster->GetCharacterMovement())
        {
-          Movement->MaxWalkSpeed = CachedMoveSpeedForReturn;
+          const UAbilitySystemComponent* ASC = Monster->GetAbilitySystemComponent();
+          const FGameplayAttribute MoveSpeed = UASCombatAttributeSet::GetMoveSpeedAttribute();
+          Movement->MaxWalkSpeed = ASC && ASC->HasAttributeSetForAttribute(MoveSpeed)
+             ? ASC->GetNumericAttribute(MoveSpeed) : CachedMoveSpeedForReturn;
        }
     }
 

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/Navigation/NavigationTypes.h"
+#include "Core/Combat/ASCombatImpactTypes.h"
 #include "Core/Combat/ASDamageNumberTypes.h"
 #include "Engine/TimerHandle.h"
 #include "GameFramework/PlayerController.h"
@@ -33,11 +34,13 @@ class UASSettingsWidget;
 class UMaterialInterface;
 class UDecalComponent;
 struct FInputActionValue;
+struct FStreamableHandle;
 struct FASPrimaryAttackRequest;
 namespace ASClickMove { struct FGoal; }
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLocalPawnChangedSignature, APawn*, NewPawn);
 DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberBatchSignature, const TArray<FASDamageNumberEntry>&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FASDebugZoneEventResultSignature, const FText&);
 
 /**
  * 클릭 이동 방식의 플레이어 컨트롤러.
@@ -151,7 +154,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	UASPlayerAttackMoveComponent* GetAttackMoveComponent() const { return AttackMoveComponent; }
 
-	/** 실제 시전이 확정된 어빌리티가 기존 클릭 이동·공격 이동을 넘겨받는다. */
+	/**
+	* 기존 클릭 이동·공격 이동을 멈춘다. 시전이 확정된 어빌리티와 경직·넉백·빙결에서 쓴다.
+	* bKeepHeldMove 면 우클릭 홀드는 유지해서, 막힘이 풀리면 홀드한 방향으로 다시 움직인다.
+	*/
 	void CancelMovementForCommittedAbility(bool bKeepHeldMove = false);
 
 	/** 공격 이동이 준비한 요청을 Primary Attack Ability가 한 번 소비한다. */
@@ -190,6 +196,20 @@ public:
 	void ServerDebugKillBoss();
 
 	UFUNCTION(Server, Reliable)
+	void ServerDebugStartZoneEvent(FName EventId);
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugStopZoneEvents();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugSetZoneDanger(int32 DangerLevel);
+
+	UFUNCTION(Client, Reliable)
+	void ClientDebugZoneEventResult(const FText& Message);
+
+	FASDebugZoneEventResultSignature OnDebugZoneEventResult;
+
+	UFUNCTION(Server, Reliable)
 	void ServerDebugNoDamage();
 
 	UFUNCTION(Server, Reliable)
@@ -217,6 +237,9 @@ public:
 	UFUNCTION(Exec)
 	void DebugUnlockZoom(bool bEnabled);
 
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayAmmoImpact(EASElement Element, FVector_NetQuantize Location, float SplashRadius);
+
 protected:
 	virtual void PostInitializeComponents() override;
 	virtual void SetupInputComponent() override;
@@ -225,6 +248,9 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	TSharedPtr<FStreamableHandle> AmmoImpactVisualLoad;
+	void PreloadAmmoImpactVisuals();
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetDamageNumberMode(EASDamageNumberMode Mode);
 

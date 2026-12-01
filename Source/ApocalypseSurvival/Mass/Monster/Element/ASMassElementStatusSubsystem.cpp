@@ -2,6 +2,7 @@
 
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Engine/World.h"
+#include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
 #include "MassEntityManager.h"
@@ -40,7 +41,7 @@ void UASMassElementStatusSubsystem::Tick(const float DeltaTime)
 
 	// 이번 Tick에 피해를 줄 개체를 먼저 모은다. 피해 중 개체가 죽어도 목록 순회가 안전하다.
 	const double CurrentTime = World->GetTimeSeconds();
-	TArray<FMassEntityHandle> TickTargets;
+	TArray<TPair<FMassEntityHandle, FASTargetHandle>> TickTargets;
 	for (auto It = BurningEntities.CreateIterator(); It; ++It)
 	{
 		const FMassEntityHandle Entity = *It;
@@ -57,7 +58,7 @@ void UASMassElementStatusSubsystem::Tick(const float DeltaTime)
 			&& Status->NextBurnTickTimeSeconds <= Status->BurnEndTimeSeconds)
 		{
 			Status->NextBurnTickTimeSeconds += 1.0;
-			TickTargets.Add(Entity);
+			TickTargets.Emplace(Entity, Status->BurnInstigator);
 		}
 		if (Status->NextBurnTickTimeSeconds > Status->BurnEndTimeSeconds)
 		{
@@ -66,9 +67,14 @@ void UASMassElementStatusSubsystem::Tick(const float DeltaTime)
 	}
 
 	// 화상 피해는 무속성: 다시 상태이상·약점 배율이 붙지 않는다. 표식 배율은 적용된다.
-	for (const FMassEntityHandle& Entity : TickTargets)
+	for (const auto& [Entity, Instigator] : TickTargets)
 	{
-		MonsterSubsystem->ApplyDamageToTarget(Entity.AsNumber(), Settings->BurnDamagePerTick, nullptr);
+		if (MonsterSubsystem->ApplyDamageToTarget(Entity.AsNumber(), Settings->BurnDamagePerTick, nullptr) > 0
+			&& Instigator.IsValid() && EntityManager.IsEntityValid(Entity))
+		{
+			// Preserve kill credit without applying benefits that require a direct hit.
+			EntityManager.GetFragmentDataChecked<FASMassMonsterHealthFragment>(Entity).LastDamageInstigator = Instigator;
+		}
 	}
 }
 

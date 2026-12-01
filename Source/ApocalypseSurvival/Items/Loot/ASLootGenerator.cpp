@@ -48,6 +48,12 @@ bool FASLootGenerator::Generate(const FASLootChestPresetRow& Preset, FRandomStre
 	{
 		TArray<FASLootPoolEntry> Entries;
 		if (!Definition->ResolveRandomEntries(Entries, OutError)) return false;
+		if (Definition->Contents == EASLootChestContents::Weapon)
+		{
+			const EASLootRarity SelectedRarity = Definition->WeaponUpgradeChance > 0.0f
+				&& Stream.FRand() < Definition->WeaponUpgradeChance ? Definition->GetWeaponUpgradeRarity() : Definition->Rarity;
+			Entries.RemoveAll([SelectedRarity](const FASLootPoolEntry& Entry) { return Entry.ItemDefinition->Rarity != SelectedRarity; });
+		}
 		TArray<double> Weights;
 		double LargestWeight = 0.0;
 		bool bHadPositiveCandidate = false;

@@ -62,6 +62,47 @@ enum class EASElement : uint8
 	Dark UMETA(DisplayName = "Dark")
 };
 
+UENUM(BlueprintType)
+enum class EASAmmoControlKind : uint8
+{
+	None,
+	Slow,
+	Stun
+};
+
+/** Control applied to normal monsters by an ammunition hit. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASAmmoMonsterControl
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo")
+	EASAmmoControlKind Kind = EASAmmoControlKind::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo",
+		meta = (ClampMin = "0.0", Units = "s", EditCondition = "Kind != EASAmmoControlKind::None", EditConditionHides))
+	float Duration = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo",
+		meta = (ClampMin = "0.01", ClampMax = "1.0", EditCondition = "Kind == EASAmmoControlKind::Slow", EditConditionHides))
+	float MoveSpeedMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo",
+		meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "Kind == EASAmmoControlKind::Stun", EditConditionHides))
+	float StunChance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo",
+		meta = (ClampMin = "0.0", Units = "s", EditCondition = "Kind == EASAmmoControlKind::Stun", EditConditionHides))
+	float StunReapplyCooldown = 0.0f;
+
+	bool AppliesSlow() const { return Kind == EASAmmoControlKind::Slow && Duration > 0.0f; }
+	bool RollStun(double CurrentTime, double NextStunTime) const
+	{
+		return Kind == EASAmmoControlKind::Stun && Duration > 0.0f && CurrentTime >= NextStunTime
+			&& (StunChance >= 1.0f || (StunChance > 0.0f && FMath::FRand() < StunChance));
+	}
+};
+
 /**
  * 피해 Effect와 별개로 한 공격의 경직 의도를 전달하는 런타임 정보다.
  * Actor와 Mass 대상이 동일한 프리셋으로 판정하도록 CombatTargetSubsystem 경로에서 사용한다.
@@ -105,5 +146,38 @@ struct APOCALYPSESURVIVAL_API FASCombatImpactContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Element")
 	EASElement Element = EASElement::None;
 
+	/** Additional damage around a confirmed ammunition hit, excluding the direct target. */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Ammo")
+	float AmmoSplashRadius = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Ammo")
+	float AmmoSplashDamageMultiplier = 0.0f;
+
+	bool bApplyElementStatus = true;
+	FASAmmoMonsterControl AmmoControl;
+
+	/** Confirmed hits from this attack can play the selected ammunition's cosmetic. */
+	bool bElementalAmmo = false;
+
+	/** Projectile approach and per-shot variation used only for the impact visual. */
+	TOptional<FVector> AmmoTraceOrigin;
+	FVector AmmoTraceDirection = FVector::ZeroVector;
+	FVector2D AmmoVisualOffset = FVector2D::ZeroVector;
+
 	bool RequestsControlReaction() const { return Preset != EASImpactPreset::None; }
+	bool HasAmmoSplash() const { return AmmoSplashRadius > 0.0f && AmmoSplashDamageMultiplier > 0.0f; }
+	EASElement GetStatusElement() const { return bApplyElementStatus ? Element : EASElement::None; }
+	bool RequestsAmmoVisual() const
+	{
+		return bElementalAmmo && Element != EASElement::None && (Element != EASElement::Fire || HasAmmoSplash());
+	}
+
+	void SetAmmoVisualTrace(const FVector& Start, const FVector& End)
+	{
+		if (RequestsAmmoVisual())
+		{
+			AmmoTraceOrigin = Start;
+			AmmoTraceDirection = (End - Start).GetSafeNormal2D();
+		}
+	}
 };

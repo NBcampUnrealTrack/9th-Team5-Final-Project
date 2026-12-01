@@ -45,6 +45,7 @@ namespace ASGameplayTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_BreakRush);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Overclock);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Redline);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_ShockTime);
 
 	//재이 스킬 쿨타임 태그
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_ForceRepulse);
@@ -58,6 +59,9 @@ namespace ASGameplayTags
 	//강태오 오버클록 버프 중 (GE_Taeo_Overclock이 붙임)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_Overclock);
 
+	//강태오 E 쇼크타임 다음 킥 입력 대기 중 (로컬 태그, 스킬바 표시 등에 사용)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_ShockTime);
+
 	//강태오 데드 앵글 발동 중 (GE_Taeo_DeadAngle이 붙임, 표시·조건용 - 감소량은 DamageReduction 어트리뷰트)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_DeadAngle);
 
@@ -70,4 +74,5 @@ namespace ASGameplayTags
 	//GameplayCue
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Overclock);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Redline);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_ShockTime);
 }

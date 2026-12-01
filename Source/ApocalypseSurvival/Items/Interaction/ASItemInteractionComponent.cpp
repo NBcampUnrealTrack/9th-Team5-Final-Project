@@ -16,6 +16,7 @@
 #include "Items/UI/ASAmmoWheelWidget.h"
 #include "Items/UI/ASInventoryPanelWidget.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/GAS/ASTargetedItemUseAbility.h"
 #include "Components/InputComponent.h"
 #include "InputCoreTypes.h"
@@ -432,14 +433,16 @@ bool UASItemInteractionComponent::OpenAmmoWheel()
 	AASPlayerController* PC = GetASController();
 	if (!PC || !PC->IsLocalController() || !HasSelectableRangedWeapon() || IsAmmoWheelOpen()
 		|| !FSlateApplication::IsInitialized()) return false;
+	UASInventoryComponent* Inventory = GetPlayerInventory();
+	const UASAmmoCatalog* Catalog = Inventory ? Inventory->GetAmmoCatalog() : nullptr;
+	if (!Catalog) return false;
 	const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
-	const TSubclassOf<UASAmmoWheelWidget> Class = LoadClass<UASAmmoWheelWidget>(nullptr,
-		TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_AmmoWheel.WBP_AmmoWheel_C"));
+	const auto Class = Catalog->WheelClass.LoadSynchronous();
 	if (!Class) return false;
 	AmmoWheel = CreateWidget<UASAmmoWheelWidget>(PC, Class);
 	if (!AmmoWheel) return false;
-	AmmoWheel->SetInventory(GetPlayerInventory(), this);
-	if (!AmmoWheel->AddToPlayerScreen(20))
+	AmmoWheel->SetInventory(Inventory, this);
+	if (!AmmoWheel->AddToPlayerScreen(Catalog->WheelZOrder))
 	{
 		AmmoWheel = nullptr;
 		return false;

@@ -78,6 +78,12 @@ namespace ASGameplayTags
 	/** 무기 교체 동작 중. 공격·스킬·회피·아이템 사용·교체·줍기를 막는다. 서버가 붙이고 모든 머신에 복제된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_WeaponSwapping);
 	
+	/** 보스한테 맞은 직후 짧은 입력 제한. 서버가 붙이고 모든 머신에 복제된다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_HitLocked);
+	
+	/** 잡몹한테 맞은 직후 짧은 공격·스킬 제한. 이동·회피는 막지 않는다. 서버가 붙이고 모든 머신에 복제된다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_AttackLocked);
+	
 	/** 바닥 아이템을 주웠을 때 줍기 동작 GameplayCue. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Player_Pickup);
 	

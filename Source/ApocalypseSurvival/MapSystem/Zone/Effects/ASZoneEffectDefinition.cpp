@@ -1,7 +1,11 @@
 ﻿#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 
 #include "Core/Team/ASTeamTypes.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "GameplayEffect.h"
+#include "GenericTeamAgentInterface.h"
+#include "MapSystem/Zone/Effects/ASZoneStrikeMarker.h"
 #include "MapSystem/Zone/Effects/ASZoneStaminaRegenCalculation.h"
 #include "NativeGameplayTags.h"
 #include "Templates/Tuple.h"
@@ -104,6 +108,34 @@ EASZoneEffectTarget UASZoneEffectDefinition::GetTargetForTeam(uint8 TeamId)
 		return EASZoneEffectTarget::Monsters;
 	}
 	return EASZoneEffectTarget::All;
+}
+
+EASZoneEffectTarget UASZoneEffectDefinition::GetTargetForPawn(const APawn* Pawn)
+{
+	const IGenericTeamAgentInterface* TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn);
+	if (!TeamAgent && Pawn)
+	{
+		TeamAgent = Cast<IGenericTeamAgentInterface>(Pawn->GetController());
+	}
+	return GetTargetForTeam(TeamAgent ? TeamAgent->GetGenericTeamId().GetId() : FGenericTeamId::NoTeam.GetId());
+}
+
+float FASZoneStrikeSettings::GetMarkIntervalForLevel(int32 DangerLevel) const
+{
+	// 감소량을 설정하지 않은 기존 에셋은 위험도와 관계없이 기존 간격을 유지한다.
+	if (MarkIntervalStepSeconds == 0.0f || DangerLevel <= ASMap::MinDangerLevel || DangerLevel > ASMap::MaxDangerLevel)
+	{
+		return MarkIntervalSeconds;
+	}
+	return FMath::Max(MinMarkIntervalSeconds,
+		MarkIntervalSeconds - MarkIntervalStepSeconds * (DangerLevel - ASMap::MinDangerLevel));
+}
+
+float FASZoneStrikeSettings::GetDamageForLevel(int32 DangerLevel) const
+{
+	const float Values[] = { Level1, Level2, Level3, Level4, Level5 };
+	return DangerLevel >= ASMap::MinDangerLevel && DangerLevel <= ASMap::MaxDangerLevel
+		? Values[DangerLevel - ASMap::MinDangerLevel] : 0.0f;
 }
 
 const FASZoneEventSettings* UASZoneEffectDefinition::FindEvent(FName EventId) const
@@ -248,6 +280,13 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 {
 	const int32 InitialErrorCount = OutErrors.Num();
 	const FString AssetName = GetName();
+	const auto ValidateAudioVolume = [&OutErrors](const FString& Path, const TCHAR* Field, float Volume)
+	{
+		if (!FMath::IsFinite(Volume) || Volume < 0.0f || Volume > 1.0f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s must be finite and between 0 and 1."), *Path, Field));
+		}
+	};
 	if (ZoneEffectTable)
 	{
 		if (ZoneEffectTable->GetRowStruct() != FASZoneEffectRow::StaticStruct())
@@ -417,6 +456,10 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 	{
 		OutErrors.Add(AssetName + TEXT(": UpdateInterval must be finite and greater than 0."));
 	}
+	if (!FMath::IsFinite(ZoneEventGapSeconds) || ZoneEventGapSeconds < 0.0f)
+	{
+		OutErrors.Add(AssetName + TEXT(": ZoneEventGapSeconds must be finite and non-negative."));
+	}
 	const auto IsValidFogValue = [](float Value)
 	{
 		return FMath::IsFinite(Value) && Value >= 0.0f && Value <= 1.0f;
@@ -442,6 +485,38 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 				OutErrors.Add(FString::Printf(TEXT("%s.%s must be finite and greater than 0."), *EventPath, Field));
 			}
 		};
+		const FASZoneStrikeSettings& Strike = Event.Strike;
+		if (Strike.bEnabled)
+		{
+			ValidateEventTime(TEXT("Strike.MarkIntervalSeconds"), Strike.MarkIntervalSeconds);
+			if (!FMath::IsFinite(Strike.MarkIntervalStepSeconds) || Strike.MarkIntervalStepSeconds < 0.0f)
+			{
+				OutErrors.Add(EventPath + TEXT(".Strike.MarkIntervalStepSeconds must be finite and non-negative."));
+			}
+			ValidateEventTime(TEXT("Strike.MinMarkIntervalSeconds"), Strike.MinMarkIntervalSeconds);
+			ValidateEventTime(TEXT("Strike.StrikeDelaySeconds"), Strike.StrikeDelaySeconds);
+			ValidateEventTime(TEXT("Strike.StrikeRadius"), Strike.StrikeRadius);
+			for (int32 Level = ASMap::MinDangerLevel; Level <= ASMap::MaxDangerLevel; ++Level)
+			{
+				const float Damage = Strike.GetDamageForLevel(Level);
+				if (!FMath::IsFinite(Damage) || Damage < 0.0f)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s.Strike.Level%d must be finite and non-negative."), *EventPath, Level));
+				}
+			}
+			if (!Strike.DamageEffect)
+			{
+				OutErrors.Add(EventPath + TEXT(".Strike.DamageEffect must be set."));
+			}
+			if (!Strike.MarkerClass)
+			{
+				OutErrors.Add(EventPath + TEXT(".Strike.MarkerClass must be set."));
+			}
+			if (bIncludePresentation)
+			{
+				ValidateEventTime(TEXT("Strike.StrikeVFXScale"), Strike.StrikeVFXScale);
+			}
+		}
 		ValidateEventTime(TEXT("MinIntervalSeconds"), Event.MinIntervalSeconds);
 		ValidateEventTime(TEXT("MaxIntervalSeconds"), Event.MaxIntervalSeconds);
 		ValidateEventTime(TEXT("DurationSeconds"), Event.DurationSeconds);
@@ -457,6 +532,29 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 		}
 		if (bIncludePresentation)
 		{
+			const FASZoneEventAudioSettings& Audio = Event.Audio;
+			ValidateAudioVolume(EventPath, TEXT("Audio.AmbientVolume"), Audio.AmbientVolume);
+			ValidateAudioVolume(EventPath, TEXT("Audio.ExtraAmbientVolume"), Audio.ExtraAmbientVolume);
+			ValidateAudioVolume(EventPath, TEXT("Audio.StartVolume"), Audio.StartVolume);
+			ValidateAudioVolume(EventPath, TEXT("Audio.WarningVolume"), Audio.WarningVolume);
+			ValidateAudioVolume(EventPath, TEXT("Strike.StrikeVolume"), Strike.StrikeVolume);
+			ValidateAudioVolume(EventPath, TEXT("Strike.PlayerHitVolume"), Strike.PlayerHitVolume);
+			for (const float StartSeconds : Strike.StrikeSoundStartSeconds)
+			{
+				if (!FMath::IsFinite(StartSeconds) || StartSeconds < 0.0f)
+				{
+					OutErrors.Add(EventPath + TEXT(".Strike.StrikeSoundStartSeconds must be finite and non-negative."));
+					break;
+				}
+			}
+			for (const float FadeSeconds : {Audio.FadeInSeconds, Audio.FadeOutSeconds})
+			{
+				if (!FMath::IsFinite(FadeSeconds) || FadeSeconds < 0.0f)
+				{
+					OutErrors.Add(EventPath + TEXT(".Audio fade times must be finite and non-negative."));
+					break;
+				}
+			}
 			if (!FMath::IsFinite(Event.MapPatternTileSize) || Event.MapPatternTileSize <= 0.0f)
 			{
 				OutErrors.Add(EventPath + TEXT(".MapPatternTileSize must be finite and greater than 0."));
