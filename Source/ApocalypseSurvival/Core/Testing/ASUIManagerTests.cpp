@@ -6,7 +6,6 @@
 #include "Components/CheckBox.h"
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
-#include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Core/Cheats/ASCheatManager.h"
@@ -36,7 +35,6 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -46,7 +44,6 @@
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "Items/Loot/ASDroppedItem.h"
-#include "Items/Loot/ASLootSettings.h"
 #include "Slate/SGameLayerManager.h"
 #include "TimerManager.h"
 
@@ -339,25 +336,6 @@ bool FASDroppedItemNameTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The label preserves stacked quantities"), Name->GetText().ToString(), FString(TEXT("Test item x2")));
 	TestEqual(TEXT("The label is visible once populated"), Label->GetVisibility(), ESlateVisibility::Visible);
 	TestTrue(TEXT("Uncommon names remain white"), Name->GetColorAndOpacity().GetSpecifiedColor() == FLinearColor::White);
-	const auto* DropMesh = Drop->FindComponentByClass<UStaticMeshComponent>();
-	if (!TestNotNull(TEXT("The drop has a mesh"), DropMesh)) return false;
-	TestTrue(TEXT("The small fallback keeps its authored scale"), DropMesh->GetRelativeScale3D().Equals(FVector(0.2)));
-
-	UStaticMesh* OversizedMesh = LoadObject<UStaticMesh>(nullptr,
-		TEXT("/Game/Resources/Items/Mesh/Weapons/SM_Item_SniperRifle.SM_Item_SniperRifle"));
-	if (!TestNotNull(TEXT("The oversized rifle mesh loads"), OversizedMesh)) return false;
-	const FBox RifleBounds = OversizedMesh->GetBoundingBox();
-	const double Limit = GetDefault<UASLootSettings>()->MaxDroppedItemDimension;
-	TestTrue(TEXT("The rifle exceeds the limit at the original 2x scale"), RifleBounds.GetSize().GetMax() * 2.0 > Limit);
-	Item->WorldMesh = OversizedMesh;
-	Drop->GetLootInventory()->AddItem(Item);
-	const FVector CappedScale = DropMesh->GetRelativeScale3D();
-	const FBox CappedBounds = RifleBounds.TransformBy(DropMesh->GetComponentTransform());
-	TestTrue(TEXT("The longest dropped mesh dimension equals the configured world limit"),
-		FMath::IsNearlyEqual(CappedBounds.GetSize().GetMax(), Limit, 0.01));
-	TestTrue(TEXT("The drop retains its aspect ratio"), CappedScale.Equals(FVector(CappedScale.X)));
-	Drop->GetLootInventory()->AddItem(Item);
-	TestTrue(TEXT("Refreshing a stack keeps its capped scale"), DropMesh->GetRelativeScale3D().Equals(CappedScale));
 
 	TArray<FLinearColor> Colors;
 	for (const EASLootRarity Rarity : {EASLootRarity::Rare, EASLootRarity::Epic, EASLootRarity::Legendary})

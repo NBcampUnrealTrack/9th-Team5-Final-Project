@@ -22,7 +22,6 @@
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Inventory/ASInventoryComponent.h"
-#include "Items/Loot/ASLootSettings.h"
 #include "Math/RotationMatrix.h"
 #include "Net/UnrealNetwork.h"
 #include "Rendering/DrawElements.h"
@@ -508,26 +507,21 @@ void AASDroppedItem::HandleInventoryChanged()
 	MeshAssetRequest.Request(Definition->WorldMesh.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this,
 		[this] { if (!IsActorBeingDestroyed()) HandleInventoryChanged(); }));
 	UStaticMesh* WorldMesh = Definition->WorldMesh.Get();
-	const UStaticMeshComponent* DefaultMesh = GetClass()->GetDefaultObject<AASDroppedItem>()->ItemMesh;
-	UStaticMesh* Mesh = WorldMesh;
-	if (!Mesh && Definition->WorldMesh.IsNull()) Mesh = DefaultMesh->GetStaticMesh();
-	if (Mesh)
+	if (WorldMesh)
 	{
-		ItemMesh->SetStaticMesh(Mesh);
+		ItemMesh->SetStaticMesh(WorldMesh);
+		ItemMesh->SetRelativeScale3D(FVector(2.0f));
+	}
+	const bool bMeshReady = WorldMesh || Definition->WorldMesh.IsNull();
+	if (const UStaticMesh* Mesh = bMeshReady ? ItemMesh->GetStaticMesh() : nullptr)
+	{
 		const FBox MeshBounds = Mesh->GetBoundingBox();
 		FQuat Rotation = DropMeshFacing.Quaternion();
 		if (WorldMesh && Definition->ItemType == EASItemType::Weapon)
 		{
 			Rotation = Rotation * GetWeaponRestRotation(MeshBounds.GetSize());
 		}
-		// Recompute from the authored scale on every refresh, including late mesh loads and stack changes.
-		const FVector BaseScale = WorldMesh ? FVector(2.0) : DefaultMesh->GetRelativeScale3D();
-		const FTransform BaseTransform(Rotation, FVector::ZeroVector, BaseScale);
-		const double LongestSide = MeshBounds.TransformBy(BaseTransform * GetActorTransform()).GetSize().GetMax();
-		const double Limit = FMath::Max(1.0, static_cast<double>(GetDefault<UASLootSettings>()->MaxDroppedItemDimension));
-		const FVector Scale = LongestSide > Limit ? BaseScale * (Limit / LongestSide) : BaseScale;
-		ItemMesh->SetRelativeScale3D(Scale);
-		const FBox Bounds = MeshBounds.TransformBy(FTransform(Rotation, FVector::ZeroVector, Scale));
+		const FBox Bounds = MeshBounds.TransformBy(FTransform(Rotation, FVector::ZeroVector, ItemMesh->GetRelativeScale3D()));
 		const FVector Center = Bounds.GetCenter();
 		// Keep the entire mesh clear of terrain detail, with extra height for the thinnest drops.
 		const double Clearance = FMath::GetMappedRangeValueClamped(FVector2D(2.0, 8.0),
@@ -536,7 +530,7 @@ void AASDroppedItem::HandleInventoryChanged()
 		SeparateFromNearbyDrops();
 		RefineGroundHeight(FVector2D(Bounds.GetExtent()));
 	}
-	ItemMesh->SetVisibility(Mesh != nullptr);
+	ItemMesh->SetVisibility(bMeshReady);
 	if (UASDroppedItemNameWidget* Label = Cast<UASDroppedItemNameWidget>(NameLabel->GetUserWidgetObject()))
 	{
 		Label->SetItem(this);
