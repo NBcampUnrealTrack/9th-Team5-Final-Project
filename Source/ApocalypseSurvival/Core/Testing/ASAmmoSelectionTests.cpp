@@ -5,6 +5,7 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
+#include "Components/TextBlock.h"
 #include "Components/UniformGridSlot.h"
 #include "Components/VerticalBox.h"
 #include "Core/Settings/ASFrontendSettings.h"
@@ -19,6 +20,7 @@
 #include "Items/Combat/ASWeaponAttackExecution.h"
 #include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "Items/UI/ASAmmoWheelWidget.h"
 #include "Items/UI/ASInventoryBarWidget.h"
@@ -78,6 +80,8 @@ bool FASAmmoSelectionTest::RunTest(const FString& Parameters)
 	Attack.Inventory = Inventory;
 	Attack.Definition = RangedWeapon;
 	Attack.Profile = Profile;
+	FASWeaponAttackExecutionContext FiredAttack = Attack;
+	FiredAttack.Ammo = Inventory->GetSelectedAmmo();
 	const auto* Execution = GetDefault<UASRangedAttackExecution>();
 	TestTrue(TEXT("A burst consumes the selected type"), Execution->CommitCost(Attack));
 	TestEqual(TEXT("The selected stack is exhausted"), Inventory->GetItemCount(Choices[2]), 0);
@@ -108,8 +112,10 @@ bool FASAmmoSelectionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Pointing inside the ring chooses its direction"), UASAmmoWheelViewModel::FindSector(FVector2D(0, -.25), 5), 0);
 	TestEqual(TEXT("Pointing past the ring chooses its direction"), UASAmmoWheelViewModel::FindSector(FVector2D(1.2, 0), 5), 1);
 
-	const auto WheelClass = LoadClass<UASAmmoWheelWidget>(nullptr,
-		TEXT("/Game/ApocalypseSurvival/Items/UI/WBP_AmmoWheel.WBP_AmmoWheel_C"));
+	const UASAmmoCatalog* Catalog = Inventory->GetAmmoCatalog();
+	if (!TestNotNull(TEXT("The configured ammo catalog loads"), Catalog)) return false;
+	TestTrue(TEXT("The catalog has a usable ammo shortcut"), Catalog->ShortcutKey.IsValid());
+	const auto WheelClass = Catalog->WheelClass.LoadSynchronous();
 	if (!TestNotNull(TEXT("The runtime wheel Blueprint loads"), WheelClass)) return false;
 	auto* Wheel = CreateWidget<UASAmmoWheelWidget>(World, WheelClass);
 	if (!TestNotNull(TEXT("The wheel can be instantiated"), Wheel)) return false;
@@ -121,7 +127,8 @@ bool FASAmmoSelectionTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("The updated HUD Blueprint loads"), HudClass)) return false;
 	auto* Hud = CreateWidget<UASInventoryBarWidget>(Player, HudClass);
 	if (!TestNotNull(TEXT("The HUD can be instantiated"), Hud)) return false;
-	TestNotNull(TEXT("The HUD has an authored T hint"), Hud->GetWidgetFromName(TEXT("AmmoChangeHintText")));
+	const auto* AmmoHint = Cast<UTextBlock>(Hud->GetWidgetFromName(TEXT("AmmoChangeHintText")));
+	if (!TestNotNull(TEXT("The HUD has an authored shortcut hint"), AmmoHint)) return false;
 	const UWidget* AmmoName = Hud->GetWidgetFromName(TEXT("AmmoNameText"));
 	const UWidget* AmmoCount = Hud->GetWidgetFromName(TEXT("AmmoCountText"));
 	const auto* AmmoIcon = Cast<UImage>(Hud->GetWidgetFromName(TEXT("AmmoIcon")));
@@ -178,10 +185,17 @@ bool FASAmmoSelectionTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("The shock icon loads"), ShockIcon) || !TestNotNull(TEXT("The standard icon loads"), StandardIcon)) return false;
 	const FVector2D AuthoredIconSize = AmmoIcon->GetBrush().GetImageSize();
 	Hud->SetInventory(Inventory);
+	TestTrue(TEXT("The HUD displays the catalog's shortcut"),
+		AmmoHint->GetText().ToString().Contains(Catalog->ShortcutKey.GetDisplayName().ToString()));
 	TestTrue(TEXT("The HUD shows the current shock icon"), AmmoIcon->GetBrush().GetResourceObject() == ShockIcon);
 	TestTrue(TEXT("Standard ammo can be selected again"), Inventory->TrySelectAmmo(Choices[0]));
 	TestTrue(TEXT("Changing ammo updates the HUD icon"), AmmoIcon->GetBrush().GetResourceObject() == StandardIcon);
 	TestEqual(TEXT("Changing ammo preserves the authored icon size"), FVector2D(AmmoIcon->GetBrush().GetImageSize()), AuthoredIconSize);
+	TestTrue(TEXT("An attack retains its ammunition effect after a selection change"),
+		FiredAttack.MakeBaseImpactContext().Element == EASElement::Light);
+	TestTrue(TEXT("The recorded ammo can still be paid for"), Execution->CommitCost(FiredAttack));
+	TestEqual(TEXT("The recorded ammo is consumed"), Inventory->GetItemCount(Choices[2]), 0);
+	TestEqual(TEXT("The new selection is not consumed"), Inventory->GetItemCount(Choices[0]), 5);
 	return true;
 }
 

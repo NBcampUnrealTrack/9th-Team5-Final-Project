@@ -12,6 +12,15 @@ class UASItemDefinition;
 class UMaterialInterface;
 class UStaticMesh;
 
+UENUM(BlueprintType)
+enum class EASLootChestContents : uint8
+{
+	Mixed,
+	Ammo,
+	Medical,
+	Weapon
+};
+
 /** Shared visual settings resolved by rarity from the configured appearance DataTable. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASLootRarityAppearanceRow : public FTableRowBase
@@ -81,6 +90,16 @@ struct APOCALYPSESURVIVAL_API FASLootChestPresetRow : public FTableRowBase
 	EASLootRarity Rarity = EASLootRarity::Uncommon;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot")
 	TSubclassOf<AASLootChest> ChestClass;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot")
+	EASLootChestContents Contents = EASLootChestContents::Mixed;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
+	FText DisplayName;
+	/** Specialized chests use the supplied mesh and its authored materials. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
+	TObjectPtr<UStaticMesh> MeshOverride = nullptr;
+	/** Weapon crate accent slot. Its material must expose RarityColor. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance", meta = (ClampMin = "0"))
+	int32 WeaponAccentSlot = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Fixed")
 	TArray<FASItemGrant> FixedItems;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Random",
@@ -90,6 +109,9 @@ struct APOCALYPSESURVIVAL_API FASLootChestPresetRow : public FTableRowBase
 	int32 MinRollCount = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Random", meta = (ClampMin = "0", ClampMax = "10000"))
 	int32 MaxRollCount = 0;
+	/** One roll per weapon chest. A success chooses from the next rarity instead. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Random", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WeaponUpgradeChance = 0.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Random")
 	TMap<EASItemType, float> CategoryWeights;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot|Random")
@@ -110,6 +132,7 @@ struct APOCALYPSESURVIVAL_API FASLootChestPresetRow : public FTableRowBase
 	/** Resolves candidate rows in name order and rejects duplicate ItemIds or invalid entries. */
 	bool ResolveRandomEntries(TArray<FASLootPoolEntry>& OutEntries, FString& OutError) const;
 	bool Validate(FString& OutError) const;
+	EASLootRarity GetWeaponUpgradeRarity() const;
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif

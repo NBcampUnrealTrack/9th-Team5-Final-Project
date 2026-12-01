@@ -8,6 +8,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterNavigationProcessor.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
@@ -75,6 +76,7 @@ void UASMassMonsterChargeAttackProcessor::ConfigureQueries(const TSharedRef<FMas
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterChargeRuntimeFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassElementStatusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::None);
@@ -117,6 +119,7 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 		const TArrayView<FASMassMonsterChargeRuntimeFragment> ChargeRuntimes =
 			Context.GetMutableFragmentView<FASMassMonsterChargeRuntimeFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
+		const auto ElementStatuses = Context.GetFragmentView<FASMassElementStatusFragment>();
 		const TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 
@@ -197,7 +200,10 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 			{
 				const float SafeDuration = FMath::Max(0.01f, Config.ChargeDuration);
 				const float RemainingDistance = FMath::Max(0.0f, Config.ChargeDistance - ChargeRuntime.DistanceTraveled);
-				const float StepDistance = FMath::Min(Config.ChargeDistance / SafeDuration * DeltaTime, RemainingDistance);
+				const float SlowMultiplier = ElementStatuses.IsEmpty() ? 1.0f
+					: ElementStatuses[EntityIt].GetMoveSpeedMultiplier(CurrentTime);
+				const float StepDistance = FMath::Min(
+					Config.ChargeDistance / SafeDuration * DeltaTime * SlowMultiplier, RemainingDistance);
 				const FVector Start = Transform.GetLocation();
 				const FVector End = Start + ChargeRuntime.LockedDirection * StepDistance;
 				Transform.SetLocation(End);

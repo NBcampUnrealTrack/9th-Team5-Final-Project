@@ -1,11 +1,11 @@
 #include "Items/Inventory/ASInventoryComponent.h"
 
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Items/Inventory/ASInventorySlotPolicy.h"
 #include "Items/ASItemInstance.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/ConstructorHelpers.h"
 #include "Engine/ActorChannel.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
@@ -23,20 +23,28 @@ UASInventoryComponent::UASInventoryComponent()
 
 	SetIsReplicatedByDefault(true);
 	bReplicateUsingRegisteredSubObjectList = true;
-	for (const TCHAR* Path : {
-		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo"),
-		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Explosive"),
-		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Shock"),
-		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Cryo"),
-		TEXT("/Game/ApocalypseSurvival/Items/Definitions/PDA_Item_Ammo_Corrosive")})
+}
+
+void UASInventoryComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (IsPlayerInventory())
 	{
-		AmmoChoices.Add(ConstructorHelpers::FObjectFinder<UASItemDefinition>(Path).Object);
+		UASAmmoCatalog* Configured = UASAmmoCatalog::LoadConfigured();
+		AmmoCatalog = Configured && Configured->HasValidChoices() ? Configured : nullptr;
 	}
+}
+
+const TArray<TObjectPtr<UASItemDefinition>>& UASInventoryComponent::GetAmmoChoices() const
+{
+	static const TArray<TObjectPtr<UASItemDefinition>> Empty;
+	return AmmoCatalog ? AmmoCatalog->Choices : Empty;
 }
 
 UASItemDefinition* UASInventoryComponent::GetSelectedAmmo() const
 {
-	return SelectedAmmo ? SelectedAmmo.Get() : AmmoChoices.IsEmpty() ? nullptr : AmmoChoices[0].Get();
+	const auto& Choices = GetAmmoChoices();
+	return SelectedAmmo ? SelectedAmmo.Get() : Choices.IsEmpty() ? nullptr : Choices[0].Get();
 }
 
 const UASRangedAttackProfile* UASInventoryComponent::GetEquippedRangedProfile() const
@@ -49,7 +57,8 @@ const UASRangedAttackProfile* UASInventoryComponent::GetEquippedRangedProfile() 
 
 bool UASInventoryComponent::SupportsAmmoSelection(const UASRangedAttackProfile& Profile) const
 {
-	return !AmmoChoices.IsEmpty() && AmmoChoices[0] && AmmoChoices[0] == Profile.AmmoDefinition.Get();
+	const auto& Choices = GetAmmoChoices();
+	return !Choices.IsEmpty() && Choices[0] == Profile.AmmoDefinition.Get();
 }
 
 UASItemDefinition* UASInventoryComponent::ResolveWeaponAmmo(const UASRangedAttackProfile& Profile) const
@@ -60,7 +69,7 @@ UASItemDefinition* UASInventoryComponent::ResolveWeaponAmmo(const UASRangedAttac
 bool UASInventoryComponent::TrySelectAmmo(UASItemDefinition* Definition)
 {
 	if (!HasInventoryAuthority() || !IsPlayerInventory() || !IsValid(Definition)
-		|| Definition->ItemType != EASItemType::Ammo || !AmmoChoices.Contains(Definition) || !HasItem(Definition)) return false;
+		|| Definition->ItemType != EASItemType::Ammo || !GetAmmoChoices().Contains(Definition) || !HasItem(Definition)) return false;
 	if (GetSelectedAmmo() != Definition)
 	{
 		SelectedAmmo = Definition;
@@ -72,6 +81,7 @@ bool UASInventoryComponent::TrySelectAmmo(UASItemDefinition* Definition)
 
 void UASInventoryComponent::CycleAmmo()
 {
+	const auto& AmmoChoices = GetAmmoChoices();
 	if (!HasInventoryAuthority() || AmmoChoices.IsEmpty()) return;
 	const int32 Current = AmmoChoices.IndexOfByKey(GetSelectedAmmo());
 	for (int32 Offset = 1; Offset < AmmoChoices.Num(); ++Offset)
@@ -525,7 +535,7 @@ void UASInventoryComponent::PreloadItemAssets()
 	TArray<FSoftObjectPath> Paths;
 	if (GetNetMode() != NM_DedicatedServer && IsPlayerInventory())
 	{
-		for (const UASItemDefinition* Ammo : AmmoChoices)
+		for (const UASItemDefinition* Ammo : GetAmmoChoices())
 			if (Ammo && !Ammo->Icon.IsNull()) Paths.AddUnique(Ammo->Icon.ToSoftObjectPath());
 	}
 	for (UASItemInstance* Item : Items)

@@ -12,6 +12,7 @@
 #include "Mass/Monster/Crowd/ASMassCrowdSolver.h"
 #include "Mass/Monster/Crowd/ASMassCrowdTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
@@ -207,6 +208,7 @@ void UASMassCrowdSolverProcessor::ConfigureQueries(const TSharedRef<FMassEntityM
 	EntityQuery.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FMassNavMeshCachedPathFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FMassNavMeshShortPathFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FASMassElementStatusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
@@ -277,6 +279,7 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 			const auto Targets = Chunk.GetFragmentView<FASMassMonsterTargetFragment>();
 			const auto RuntimeStats = Chunk.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 			const auto Modifiers = Chunk.GetFragmentView<FASMassMonsterModifierFragment>();
+			const auto ElementStatuses = Chunk.GetFragmentView<FASMassElementStatusFragment>();
 			const auto Summons = Chunk.GetFragmentView<FASMassMonsterSummonRuntimeFragment>();
 			const auto Desired = Chunk.GetFragmentView<FMassDesiredMovementFragment>();
 			const auto* MoveParams = Chunk.GetConstSharedFragmentPtr<FMassMovementParameters>();
@@ -309,9 +312,10 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 					: (Targets.IsEmpty() ? FASTargetHandle{} : Targets[It].GetActiveTarget());
 				const float MoveSpeed = RuntimeStats.IsEmpty() ? 0.0f : RuntimeStats[It].MoveSpeed;
 				const float SpeedFactor = Modifiers.IsEmpty() ? 1.0f : FMath::Max(1.0f, Modifiers[It].MoveSpeedMultiplier);
+				const float SlowMultiplier = ElementStatuses.IsEmpty() ? 1.0f : ElementStatuses[It].GetMoveSpeedMultiplier(Now);
 				Body.ChaseSpeed = FMath::Min3(MoveSpeed * SpeedFactor,
 					Desired.IsEmpty() ? TNumericLimits<float>::Max() : Desired[It].DesiredMaxSpeedOverride,
-					MoveParams ? MoveParams->MaxSpeed : TNumericLimits<float>::Max());
+					MoveParams ? MoveParams->MaxSpeed : TNumericLimits<float>::Max()) * SlowMultiplier;
 				Body.StableId = SolverId(Entity);
 				// Match ActorSeparation's exclusion. Melee locks still get the obstacle and wall checks.
 				Body.bObstacleExempt = Hits[It].IsControlActive(Now)

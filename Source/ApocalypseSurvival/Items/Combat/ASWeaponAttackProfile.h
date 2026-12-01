@@ -206,6 +206,11 @@ public:
 		meta = (ClampMin = "0.01", Units = "s"))
 	float BurstShotInterval = 0.08f;
 
+	/** Cosmetic separation between the impact effects of consecutive burst rounds. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Rifle Burst",
+		meta = (ClampMin = "0.0", Units = "cm"))
+	float BurstImpactVisualSpread = 16.0f;
+
 	/** The final projectile gains FocusedImpactPreset after this many total hits on the same target. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Rifle Burst",
 		meta = (ClampMin = "2", UIMin = "2"))
