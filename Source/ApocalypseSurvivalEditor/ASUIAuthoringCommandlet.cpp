@@ -16,6 +16,7 @@
 #include "UObject/SavePackage.h"
 #include "Animation/WidgetAnimation.h"
 #include "UObject/MetaData.h"
+#include "UObject/UObjectGlobals.h"
 #include "Misc/PackageName.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -1193,6 +1194,125 @@ void RepairQuestJournalTabs()
  Save(BP);
 }
 
+bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
+{
+ UWidgetTree* Tree = BP->WidgetTree;
+ const auto FindZoneWidget = [Tree](FName Name)
+ {
+  if (UWidget* Widget = Tree->FindWidget(Name)) return Widget;
+  return FindObjectFast<UWidget>(Tree, Name);
+ };
+ for (const TCHAR* Name : { TEXT("ZoneEventsButton"), TEXT("ZoneEventsPage"), TEXT("ZoneEventsTitle"),
+  TEXT("ZoneEventList"), TEXT("ZoneEventListSize"), TEXT("ZoneEventStatusText"), TEXT("StopZoneEventsButton"),
+  TEXT("ZoneEventZonePicker"), TEXT("ZoneEventButtons") })
+ {
+  if (FindZoneWidget(Name))
+  {
+   UE_LOG(LogTemp, Error, TEXT("Developer menu contains legacy zone event widget %s. Restore the original layout before migrating."), Name);
+   bFailed = true;
+   return false;
+  }
+ }
+
+ UCanvasPanel* Root = Cast<UCanvasPanel>(Tree->RootWidget);
+ UWidgetSwitcher* Pages = Tree->FindWidget<UWidgetSwitcher>(TEXT("DeveloperPages"));
+ USizeBox* CommandsPage = Tree->FindWidget<USizeBox>(TEXT("CommandsPage"));
+ UWidget* KillBoss = Tree->FindWidget(TEXT("KillBossButton"));
+ UVerticalBox* Commands = KillBoss ? Cast<UVerticalBox>(KillBoss->GetParent()) : nullptr;
+ UScrollBox* CommandsScroll = Commands ? Cast<UScrollBox>(Commands->GetParent()) : nullptr;
+
+ UWidget* Section = FindZoneWidget(TEXT("ZoneEventSection"));
+ UWidget* Heading = FindZoneWidget(TEXT("ZoneEventHeading"));
+ UWidget* Open = FindZoneWidget(TEXT("OpenZoneEventPopupButton"));
+ UWidget* Stop = FindZoneWidget(TEXT("StopCurrentZoneEventsButton"));
+ UWidget* Result = FindZoneWidget(TEXT("ZoneEventResultText"));
+ UWidget* Popup = FindZoneWidget(TEXT("ZoneEventPopup"));
+ UWidget* Title = FindZoneWidget(TEXT("ZoneEventPopupTitle"));
+ UWidget* List = FindZoneWidget(TEXT("ZoneEventPopupList"));
+ UWidget* Status = FindZoneWidget(TEXT("ZoneEventPopupStatusText"));
+ UWidget* Close = FindZoneWidget(TEXT("ZoneEventPopupCloseButton"));
+ const UBorder* PopupBackdrop = Cast<UBorder>(Popup);
+ if (Root && Pages && CommandsPage && CommandsPage->GetParent() == Pages
+  && Cast<UVerticalBox>(Section) && UWidgetTree::FindChildIndex(CommandsPage, Section) != INDEX_NONE
+  && Cast<UTextBlock>(Heading) && Heading->GetParent() == Section
+  && Cast<UButton>(Open) && Open->GetParent() == Section
+  && Cast<UButton>(Stop) && Stop->GetParent() == Section
+  && Cast<UTextBlock>(Result) && Result->GetParent() == Section
+  && PopupBackdrop && PopupBackdrop->GetParent() == Root
+  && Cast<UTextBlock>(Title) && UWidgetTree::FindChildIndex(PopupBackdrop, Title) != INDEX_NONE
+  && Cast<UScrollBox>(List) && UWidgetTree::FindChildIndex(PopupBackdrop, List) != INDEX_NONE
+  && Cast<UTextBlock>(Status) && UWidgetTree::FindChildIndex(PopupBackdrop, Status) != INDEX_NONE
+  && Cast<UButton>(Close) && UWidgetTree::FindChildIndex(PopupBackdrop, Close) != INDEX_NONE)
+ {
+  return false;
+ }
+ if (Section || Heading || Open || Stop || Result || Popup || Title || List || Status || Close)
+ {
+  UE_LOG(LogTemp, Error, TEXT("Developer menu has a partial zone event section or popup. Complete it in Designer or restore the original layout."));
+  bFailed = true;
+  return false;
+ }
+ if (!Root || !Pages || UWidgetTree::FindChildIndex(Root, Pages) == INDEX_NONE
+  || !CommandsPage || CommandsPage->GetParent() != Pages || !CommandsScroll
+  || CommandsScroll->GetParent() != CommandsPage || !CommandsPage->IsMaxDesiredHeightOverride())
+ {
+  UE_LOG(LogTemp, Error, TEXT("Developer menu layout has changed. Add the zone event section inside the command scroll box and the popup to the root canvas in Designer."));
+  bFailed = true;
+  return false;
+ }
+
+ FAuthor A(BP);
+ UVerticalBox* ZoneEventSection = A.Node<UVerticalBox>(TEXT("ZoneEventSection"));
+ Commands->AddChildToVerticalBox(ZoneEventSection);
+ CommandsScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
+
+ ZoneEventSection->AddChildToVerticalBox(A.Text(TEXT("ZoneEventHeading"), TEXT("구역 이벤트"), 14, ASMenuStyle::Accent))
+  ->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 4.0f));
+ ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("OpenZoneEventPopupButton"), TEXT("이벤트 실행")))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("StopCurrentZoneEventsButton"), TEXT("이벤트 종료")))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ UTextBlock* ResultText = A.Text(TEXT("ZoneEventResultText"), TEXT(""), 14, ASMenuStyle::Muted);
+ ResultText->SetVisibility(ESlateVisibility::Collapsed);
+ ZoneEventSection->AddChildToVerticalBox(ResultText)->SetPadding(FMargin(0.0f, 3.0f));
+
+ // 팝업은 명령 페이지의 스크롤 영역 밖에서 메뉴 전체를 덮는다.
+ UBorder* Backdrop = A.Border(TEXT("ZoneEventPopup"), FLinearColor(0.0f, 0.0f, 0.0f, 0.68f), FMargin(20.0f));
+ Backdrop->SetVisibility(ESlateVisibility::Collapsed);
+ UCanvasPanelSlot* PopupSlot = Root->AddChildToCanvas(Backdrop);
+ PopupSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+ PopupSlot->SetOffsets(FMargin(0.0f));
+ PopupSlot->SetZOrder(1);
+
+ UScaleBox* Scale = A.Node<UScaleBox>();
+ Scale->SetStretch(EStretch::ScaleToFit);
+ Scale->SetStretchDirection(EStretchDirection::DownOnly);
+ Backdrop->SetContent(Scale);
+ USizeBox* PopupSize = A.Node<USizeBox>();
+ PopupSize->SetWidthOverride(440.0f);
+ Scale->SetContent(PopupSize);
+ UScaleBoxSlot* ScaleSlot = CastChecked<UScaleBoxSlot>(PopupSize->Slot);
+ ScaleSlot->SetHorizontalAlignment(HAlign_Center);
+ ScaleSlot->SetVerticalAlignment(VAlign_Center);
+
+ UBorder* Frame = A.Border(NAME_None, ASMenuStyle::Background, FMargin(20.0f));
+ PopupSize->SetContent(Frame);
+ UVerticalBox* Body = A.Node<UVerticalBox>();
+ Frame->SetContent(Body);
+ Body->AddChildToVerticalBox(A.Text(TEXT("ZoneEventPopupTitle"), TEXT("실행할 구역 이벤트 선택"), 20));
+ USizeBox* ListSize = A.Node<USizeBox>();
+ ListSize->SetMaxDesiredHeight(300.0f);
+ Body->AddChildToVerticalBox(ListSize)->SetPadding(FMargin(0.0f, 8.0f));
+ UScrollBox* EventList = A.Node<UScrollBox>(TEXT("ZoneEventPopupList"));
+ EventList->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
+ ListSize->SetContent(EventList);
+ UTextBlock* StatusText = A.Text(TEXT("ZoneEventPopupStatusText"), TEXT(""), 14, ASMenuStyle::Muted);
+ StatusText->SetVisibility(ESlateVisibility::Collapsed);
+ Body->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+ Body->AddChildToVerticalBox(A.Button(TEXT("ZoneEventPopupCloseButton"), TEXT("닫기")));
+ return true;
+}
+
 void AuthorDeveloperMenu()
 {
  const FString Directory = TEXT("/Game/ApocalypseSurvival/Core/UI/Developer/");
@@ -1213,7 +1333,18 @@ void AuthorDeveloperMenu()
  }
 
  const FString MenuPath = Directory + TEXT("WBP_DeveloperMenu");
- if (FPackageName::DoesPackageExist(MenuPath)) return;
+ if (FPackageName::DoesPackageExist(MenuPath))
+ {
+  UWidgetBlueprint* BP = LoadObject<UWidgetBlueprint>(nullptr, *MenuPath);
+  if (!BP || !BP->WidgetTree)
+  {
+   UE_LOG(LogTemp, Error, TEXT("Could not load developer menu widget tree: %s"), *MenuPath);
+   bFailed = true;
+   return;
+  }
+  if (AddDeveloperZoneEventSection(BP)) Save(BP);
+  return;
+ }
  UWidgetBlueprint* BP = Asset(MenuPath, UASDeveloperMenuWidget::StaticClass());
  if (!BP) return;
 
@@ -1303,7 +1434,7 @@ void AuthorDeveloperMenu()
 
  Body->AddChildToVerticalBox(A.Button(TEXT("BackButton"), TEXT("뒤로 (ESC)")))
   ->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
- Save(BP);
+ if (AddDeveloperZoneEventSection(BP)) Save(BP);
 }
 
 void FixModuleArtRedirectors()

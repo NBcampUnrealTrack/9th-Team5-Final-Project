@@ -249,6 +249,26 @@ void UASCheatManager::DebugKillBoss()
 	}
 }
 
+void UASCheatManager::DebugStartZoneEvent(FName EventId, FName ZoneId)
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugStartZoneEvent(EventId, ZoneId);
+	}
+#endif
+}
+
+void UASCheatManager::DebugStopZoneEvents()
+{
+#if !UE_BUILD_SHIPPING
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugStopZoneEvents();
+	}
+#endif
+}
+
 void UASCheatManager::DebugNoDamage()
 {
 	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))

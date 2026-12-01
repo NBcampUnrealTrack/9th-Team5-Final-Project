@@ -6,6 +6,7 @@
 #include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/DefaultValueHelper.h"
+#include "MapSystem/Debug/ASZoneEventDebug.h"
 #include "MapSystem/Ping/ASPingSubsystem.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
@@ -31,8 +32,7 @@ namespace ASMapDebugCommandsPrivate
 
 	UASZoneEffectComponent* FindZoneEffects(UWorld* World)
 	{
-		const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
-		UASZoneEffectComponent* Component = GameMode ? GameMode->FindComponentByClass<UASZoneEffectComponent>() : nullptr;
+		UASZoneEffectComponent* Component = ASZoneEventDebug::FindZoneEffects(World);
 		if (!Component)
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: no zone effect component on the GameMode (server/host only)."));
@@ -143,8 +143,7 @@ namespace ASMapDebugCommandsPrivate
 
 	FName FindLocalPlayerZoneId(UWorld* World)
 	{
-		const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
-		return Pawn ? UASMapFunctionLibrary::FindZoneIdAtLocation(World, Pawn->GetActorLocation()) : NAME_None;
+		return ASZoneEventDebug::FindPawnZoneId(UASMapFunctionLibrary::GetLocalPlayerPawn(World));
 	}
 
 	void RunZoneEventCommand(const TArray<FString>& Args, UWorld* World)
