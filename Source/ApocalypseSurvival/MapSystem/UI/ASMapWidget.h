@@ -44,7 +44,8 @@ enum class EASMapIconType : uint8
 	LocalPlayer,
 	Ally,
 	DeadPlayer,
-	Boss
+	Boss,
+	AlertCamp
 };
 
 USTRUCT(BlueprintType)
@@ -117,6 +118,10 @@ public:
 	/** 발견한 캠프 위치. GetCampMarkerRespawnSeconds와 같은 순서다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
 	TArray<FVector> GetCampMarkerLocations() const;
+
+	/** 캠프 위치와 같은 순서의 각성 상태. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Map")
+	TArray<bool> GetCampMarkerAwakened() const;
 
 	/** 발견한 캠프의 남은 재등장 시간(초). 살아 있는 캠프는 음수다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
@@ -233,6 +238,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor AllyColor = FLinearColor(0.2f, 0.8f, 1.0f, 1.0f);
 
+	/** 로컬 플레이어의 밤 스폰 반경 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor NightSpawnRingColor = FLinearColor(1.0f, 0.25f, 0.2f, 0.85f);
+
+	/** 아군의 밤 스폰 반경 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor NightSpawnRingAllyColor = FLinearColor(1.0f, 0.25f, 0.2f, 0.45f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float NightSpawnRingThickness = 1.5f;
+
 	/** 플레이어 초상화 지름(픽셀). 로컬과 아군이 같다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "4.0"))
 	float PortraitSize = 33.0f;
@@ -277,6 +293,10 @@ public:
 	/** 발견한 캠프(몬스터가 있음). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor CampColor = FLinearColor(1.0f, 0.55f, 0.1f, 1.0f);
+
+	/** 밤에 깨어나 추격 중인 캠프. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor AlertCampColor = FLinearColor(1.0f, 0.12f, 0.08f, 1.0f);
 
 	/** 전멸해 재등장을 기다리는 캠프. 낮에는 재등장 진행률을 표시한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
@@ -483,6 +503,7 @@ private:
 	mutable bool bPaintedLocalJammed = false;
 	mutable bool bPaintedJamWarning = false;
 	mutable bool bPaintedJammedAllies = false;
+	mutable bool bPaintedNightSpawnRings = false;
 	bool bDraggingCamera = false;
 
 	bool MoveCameraToExpandedLocal(FVector2D Local);
@@ -519,7 +540,7 @@ private:
 	struct FPaintContext;
 	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
-		const FLinearColor& Color, int32 Layer) const;
+		const FLinearColor& Color, int32 Layer, bool bForceTint = false) const;
 	void DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,

@@ -131,10 +131,14 @@ struct APOCALYPSESURVIVAL_API FASCampMarkerState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	float RespawnServerTime = 0.0f;
 
+	/** 밤에 플레이어 반경에 들어와 깨어나 추격 중인 캠프. 낮이 시작되면 꺼진다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bAwakened = false;
+
 	bool operator==(const FASCampMarkerState& Other) const
 	{
 		return ZoneId == Other.ZoneId && CampId == Other.CampId && Location == Other.Location
-			&& RespawnServerTime == Other.RespawnServerTime;
+			&& RespawnServerTime == Other.RespawnServerTime && bAwakened == Other.bAwakened;
 	}
 };
 

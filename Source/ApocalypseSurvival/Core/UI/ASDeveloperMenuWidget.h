@@ -50,6 +50,7 @@ private:
 	enum class EPage : uint8 { Commands, Weapons, Items, ExperienceAmount, ItemAmount };
 
 	UFUNCTION() void ToggleGod();
+	UFUNCTION() void ToggleSpawnRing();
 	UFUNCTION() void GrantFixedExp();
 	UFUNCTION() void OpenExperienceInput();
 	UFUNCTION() void KillSelf();
@@ -68,6 +69,7 @@ private:
 	void SelectItem(FName ItemName, FText ItemLabel);
 	void ShowAmountInput(FName ItemName, const FText& ItemLabel);
 	void RefreshGodStatus();
+	void RefreshSpawnRingStatus();
 	void RenderZoneEventEntries();
 	void RenderZoneEventPopup();
 	void RenderZoneEventStatus();
@@ -79,6 +81,8 @@ private:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> AmountPage;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> GodButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> GodStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SpawnRingButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> SpawnRingStatusText;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> FixedExpButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CustomExpButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> KillSelfButton;

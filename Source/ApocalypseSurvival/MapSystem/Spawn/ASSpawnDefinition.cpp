@@ -52,6 +52,8 @@ bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 	};
 
 	CheckNonNegative(NightCircleRadius, AssetName + TEXT(": NightCircleRadius"));
+	CheckNonNegative(NightSpawnStopBeforeEndSeconds, AssetName + TEXT(": NightSpawnStopBeforeEndSeconds"));
+	CheckNonNegative(AwakenedCampRespawnSeconds, AssetName + TEXT(": AwakenedCampRespawnSeconds"));
 	for (int32 Index = 0; Index < NightPlayerCountMultipliers.Num(); ++Index)
 	{
 		CheckNonNegative(NightPlayerCountMultipliers[Index], FString::Printf(TEXT("%s: NightPlayerCountMultipliers[%d]"), *AssetName, Index));
@@ -83,10 +85,6 @@ bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 			if (!FMath::IsFinite(Row->IntervalSeconds) || Row->IntervalSeconds < 0.1f)
 			{
 				OutErrors.Add(Path + TEXT(" IntervalSeconds must be finite and >= 0.1."));
-			}
-			if (Row->ReleaseCount < 1)
-			{
-				OutErrors.Add(Path + TEXT(" ReleaseCount must be >= 1."));
 			}
 		}
 	}
