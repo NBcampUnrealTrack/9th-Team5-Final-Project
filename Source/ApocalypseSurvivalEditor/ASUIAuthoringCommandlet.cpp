@@ -1272,6 +1272,36 @@ bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
  return true;
 }
 
+bool AddDeveloperSpawnRingToggle(UWidgetBlueprint* BP)
+{
+ UWidgetTree* Tree = BP->WidgetTree;
+ if (Tree->FindWidget(TEXT("SpawnRingButton")))
+ {
+  return false;
+ }
+
+ UButton* GodButton = Tree->FindWidget<UButton>(TEXT("GodButton"));
+ UVerticalBox* Commands = GodButton ? Cast<UVerticalBox>(GodButton->GetParent()) : nullptr;
+ if (!Commands)
+ {
+  UE_LOG(LogTemp, Error, TEXT("Could not find GodButton in a developer menu vertical box."));
+  bFailed = true;
+  return false;
+ }
+
+ FAuthor A(BP);
+ UButton* Button = A.Button(TEXT("SpawnRingButton"), nullptr);
+ UHorizontalBox* Row = A.Node<UHorizontalBox>();
+ Button->SetContent(Row);
+ Row->AddChildToHorizontalBox(A.Text(TEXT("SpawnRingLabel"), TEXT("스폰 링 표시  ·  밤 스폰 반경")))
+  ->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ Row->AddChildToHorizontalBox(A.Text(TEXT("SpawnRingStatusText"), TEXT("OFF"), 14, ASMenuStyle::Accent))
+  ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+ CastChecked<UVerticalBoxSlot>(Commands->InsertChildAt(Commands->GetChildIndex(GodButton) + 1, Button))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ return true;
+}
+
 void AuthorDeveloperMenu()
 {
  const FString Directory = TEXT("/Game/ApocalypseSurvival/Core/UI/Developer/");
@@ -1301,7 +1331,7 @@ void AuthorDeveloperMenu()
    bFailed = true;
    return;
   }
-  if (AddDeveloperZoneEventSection(BP)) Save(BP);
+  if (AddDeveloperZoneEventSection(BP) | AddDeveloperSpawnRingToggle(BP)) Save(BP);
   return;
  }
  UWidgetBlueprint* BP = Asset(MenuPath, UASDeveloperMenuWidget::StaticClass());
@@ -1393,7 +1423,7 @@ void AuthorDeveloperMenu()
 
  Body->AddChildToVerticalBox(A.Button(TEXT("BackButton"), TEXT("뒤로 (ESC)")))
   ->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
- if (AddDeveloperZoneEventSection(BP)) Save(BP);
+ if (AddDeveloperZoneEventSection(BP) | AddDeveloperSpawnRingToggle(BP)) Save(BP);
 }
 
 void FixModuleArtRedirectors()

@@ -13,6 +13,7 @@
 #include "GAS/ASAbilityTags.h"
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Debug/ASDeveloperZoneEventViewModel.h"
+#include "MapSystem/UI/ASMapViewModelSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "ASDeveloperMode"
 
@@ -58,6 +59,7 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	GodButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleGod);
+	if (SpawnRingButton) SpawnRingButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleSpawnRing);
 	FixedExpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GrantFixedExp);
 	CustomExpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenExperienceInput);
 	KillSelfButton->OnClicked.AddUniqueDynamic(this, &ThisClass::KillSelf);
@@ -115,6 +117,7 @@ void UASDeveloperMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	RefreshGodStatus();
+	RefreshSpawnRingStatus();
 }
 
 void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -123,6 +126,7 @@ void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	if (Page == EPage::Commands)
 	{
 		RefreshGodStatus();
+		RefreshSpawnRingStatus();
 		if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 	}
 }
@@ -148,6 +152,24 @@ void UASDeveloperMenuWidget::ToggleGod()
 {
 	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugGod();
 	RefreshGodStatus();
+}
+
+void UASDeveloperMenuWidget::RefreshSpawnRingStatus()
+{
+	if (!SpawnRingStatusText) return;
+
+	const UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this);
+	const FText Status = Map && Map->IsNightSpawnRingShown() ? LOCTEXT("SpawnRingOn", "ON") : LOCTEXT("SpawnRingOff", "OFF");
+	if (!SpawnRingStatusText->GetText().EqualTo(Status)) SpawnRingStatusText->SetText(Status);
+}
+
+void UASDeveloperMenuWidget::ToggleSpawnRing()
+{
+	if (UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this))
+	{
+		Map->SetShowNightSpawnRing(!Map->IsNightSpawnRingShown());
+	}
+	RefreshSpawnRingStatus();
 }
 
 void UASDeveloperMenuWidget::GrantFixedExp()
@@ -260,6 +282,7 @@ void UASDeveloperMenuWidget::ShowCommands()
 	Page = EPage::Commands;
 	DeveloperPages->SetActiveWidget(CommandsPage);
 	RefreshGodStatus();
+	RefreshSpawnRingStatus();
 	if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 }
 
