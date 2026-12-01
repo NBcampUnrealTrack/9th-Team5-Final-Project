@@ -18,4 +18,8 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Appearance")
 	TSoftObjectPtr<UASLootOutlineDefinition> OutlineDefinition;
+
+	/** Maximum world-space side length of a dropped item's mesh bounds. Larger meshes shrink uniformly. */
+	UPROPERTY(Config, EditAnywhere, Category = "Appearance|Dropped Items", meta = (ClampMin = "1.0", Units = "cm"))
+	float MaxDroppedItemDimension = 100.0f;
 };

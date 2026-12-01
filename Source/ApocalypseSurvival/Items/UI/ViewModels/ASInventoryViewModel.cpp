@@ -142,6 +142,11 @@ void UASInventoryViewModel::Refresh()
 			case EASLootRarity::Legendary: Value.Title = NSLOCTEXT("ASInventory", "LegendaryChest", "전설 보급품 상자"); Value.TitleColor = FLinearColor(0.96f, 0.60f, 0.28f); break;
 			}
 			if (!Chest->GetLootDisplayName().IsEmpty()) Value.Title = Chest->GetLootDisplayName();
+			if (Chest->GetLootContents() != EASLootChestContents::Mixed)
+			{
+				Value.TitleColor = Chest->GetLootContents() == EASLootChestContents::Weapon
+					? GetLootRarityColor(Chest->GetLootRarity()) : FLinearColor::White;
+			}
 		}
 	}
 	for (auto It = SlotModels.CreateIterator(); It; ++It)
