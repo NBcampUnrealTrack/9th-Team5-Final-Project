@@ -33,14 +33,14 @@ TArray<ASSpawnRules::FASZoneChestPlacement> ASSpawnRules::PlanZoneChests(TConstA
 				Weights.Add(Row.Weight);
 			}
 		}
-		const int32 Selected = PickWeightedIndex(Weights, Random);
-		if (Selected == INDEX_NONE)
+		const int32 CountRowIndex = PickWeightedIndex(Weights, Random);
+		if (CountRowIndex == INDEX_NONE)
 		{
 			continue;
 		}
-		const FASZoneChestRow* Row = Candidates[Selected];
+		const FASZoneChestRow* CountRow = Candidates[CountRowIndex];
 		TArray<const FASZoneChestPointEntry*>& GroupPoints = Groups.FindChecked(GroupId);
-		const int32 Count = FMath::Clamp(Random.RandRange(Row->MinCount, Row->MaxCount), 0, GroupPoints.Num());
+		const int32 Count = FMath::Clamp(Random.RandRange(CountRow->MinCount, CountRow->MaxCount), 0, GroupPoints.Num());
 		if (Count <= 0)
 		{
 			continue;
@@ -49,13 +49,20 @@ TArray<ASSpawnRules::FASZoneChestPlacement> ASSpawnRules::PlanZoneChests(TConstA
 		{
 			GroupPoints.Swap(Index, Random.RandRange(0, Index));
 		}
-		FASZoneChestPlacement& Placement = Placements.AddDefaulted_GetRef();
-		Placement.Row = Row;
+		TArray<int32> PlacementIndices;
+		PlacementIndices.Init(INDEX_NONE, Candidates.Num());
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
+			const int32 RowIndex = PickWeightedIndex(Weights, Random);
+			int32& PlacementIndex = PlacementIndices[RowIndex];
+			if (PlacementIndex == INDEX_NONE)
+			{
+				PlacementIndex = Placements.AddDefaulted();
+				Placements[PlacementIndex].Row = Candidates[RowIndex];
+			}
 			// 월드 위치와 회전만 사용해 구역·지점 스케일을 제거한다.
 			const FTransform& Transform = GroupPoints[Index]->Transform;
-			Placement.Transforms.Emplace(Transform.GetRotation(), Transform.GetLocation());
+			Placements[PlacementIndex].Transforms.Emplace(Transform.GetRotation(), Transform.GetLocation());
 		}
 	}
 	return Placements;

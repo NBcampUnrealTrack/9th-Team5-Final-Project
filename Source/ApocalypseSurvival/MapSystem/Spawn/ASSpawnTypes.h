@@ -35,7 +35,7 @@ struct APOCALYPSESURVIVAL_API FASZoneCampRow : public FTableRowBase
 	TArray<FASMonsterSpawnGroupUnitEntry> Units;
 };
 
-/** 구역별 상자 후보. 같은 GroupId의 행을 현재 위험도로 필터링한 뒤 가중 추첨한다. */
+/** 같은 GroupId의 행을 현재 위험도로 거른 뒤, 가중 추첨한 한 행으로 개수를 정하고 상자마다 행을 가중 추첨한다. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneChestRow : public FTableRowBase
 {
@@ -57,11 +57,11 @@ struct APOCALYPSESURVIVAL_API FASZoneChestRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (RowType = "/Script/ApocalypseSurvival.ASLootChestPresetRow"))
 	FDataTableRowHandle LootPreset;
 
-	/** 이 그룹 지점 중 상자를 놓을 최소 개수. */
+	/** 개수 결정에 이 행이 뽑혔을 때 그룹의 최소 상자 수. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
 	int32 MinCount = 1;
 
-	/** 최대 개수. 그룹 지점 수보다 크면 지점 수만큼만 놓는다. */
+	/** 개수 결정에 이 행이 뽑혔을 때 그룹의 최대 상자 수. 실제 개수는 그룹 지점 수를 넘지 않는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
 	int32 MaxCount = 1;
 };
@@ -92,7 +92,7 @@ struct APOCALYPSESURVIVAL_API FASZoneNightWaveRow : public FTableRowBase
 
 namespace ASSpawnRules
 {
-	/** 한 구역의 그룹별 상자 배치 계획. Row는 입력 배열을 가리킨다. */
+	/** 그룹에서 같은 행을 뽑은 상자들의 배치 계획. 한 그룹에 여러 배치가 있을 수 있으며 Row는 입력 배열을 가리킨다. */
 	struct FASZoneChestPlacement
 	{
 		const FASZoneChestRow* Row = nullptr;
