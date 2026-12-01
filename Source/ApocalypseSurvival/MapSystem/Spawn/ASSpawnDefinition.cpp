@@ -52,6 +52,7 @@ bool UASSpawnDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 	};
 
 	CheckNonNegative(NightCircleRadius, AssetName + TEXT(": NightCircleRadius"));
+	CheckNonNegative(AwakenedCampRespawnSeconds, AssetName + TEXT(": AwakenedCampRespawnSeconds"));
 	for (int32 Index = 0; Index < NightPlayerCountMultipliers.Num(); ++Index)
 	{
 		CheckNonNegative(NightPlayerCountMultipliers[Index], FString::Printf(TEXT("%s: NightPlayerCountMultipliers[%d]"), *AssetName, Index));

@@ -455,6 +455,46 @@ int32 UASMassMonsterSubsystem::SetManagedMonsterWorldBehavior(
 	return UpdatedCount;
 }
 
+int32 UASMassMonsterSubsystem::SetMonstersWorldBehavior(
+	const TConstArrayView<FMassEntityHandle> Entities,
+	const EASMassMonsterWorldBehavior WorldBehavior)
+{
+	FString MutationError;
+	if (!CanMutateEntities(MutationError) || bMutationInProgress || Entities.IsEmpty())
+	{
+		return 0;
+	}
+
+	TGuardValue<bool> MutationGuard(bMutationInProgress, true);
+	CompactManagedEntities();
+	TSet<FMassEntityHandle> RequestedEntities;
+	RequestedEntities.Reserve(Entities.Num());
+	for (const FMassEntityHandle Entity : Entities)
+	{
+		RequestedEntities.Add(Entity);
+	}
+	FMassEntityManager& EntityManager = SpawnerSubsystem->GetEntityManagerChecked();
+	int32 UpdatedCount = 0;
+	for (const FMassEntityHandle Entity : ManagedEntities)
+	{
+		if (!RequestedEntities.Contains(Entity) || !EntityManager.IsEntityValid(Entity))
+		{
+			continue;
+		}
+
+		const FASMassMonsterHealthFragment* Health = EntityManager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Entity);
+		FASMassMonsterBehaviorFragment* Behavior = EntityManager.GetFragmentDataPtr<FASMassMonsterBehaviorFragment>(Entity);
+		if (!Health || Health->CurrentHealth <= 0.0f || !Behavior)
+		{
+			continue;
+		}
+
+		Behavior->WorldBehavior = WorldBehavior;
+		++UpdatedCount;
+	}
+	return UpdatedCount;
+}
+
 bool UASMassMonsterSubsystem::DestroyMonster(const FMassEntityHandle Entity)
 {
 	return DestroyMonsters(MakeArrayView(&Entity, 1)) == 1;

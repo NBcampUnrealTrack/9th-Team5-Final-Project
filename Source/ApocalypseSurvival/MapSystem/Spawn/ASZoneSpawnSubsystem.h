@@ -64,6 +64,7 @@ private:
 		TWeakObjectPtr<AASMonsterCharacter> Actor;
 		FMassEntityHandle Entity;
 		bool bDeathHandled = false;
+		bool bCountedInWave = false;
 	};
 
 	struct FSpawnPack
@@ -82,7 +83,8 @@ private:
 		float RespawnSeconds = 0.0f;
 		double SpawnAt = 0.0;
 		bool bDataWarningLogged = false;
-		/** 밤 시작에 살아 있어 구역을 떠나 추격한 캠프. 다시 생성될 때까지 위험도 하강 집계에서 뺀다. */
+		bool bAwakened = false;
+		/** 밤에 깨어난 캠프는 다시 생성될 때까지 위험도 하강 집계에서 뺀다. */
 		bool bChasedAtNight = false;
 		/** 직전 위험도 추첨 이후 낮에 정리한 캠프. 재등장이나 배치 실패와 관계없이 분모에 넣는다. */
 		bool bWipedSinceDraw = false;
@@ -99,7 +101,10 @@ private:
 	void Activate();
 	void GatherCamps();
 	void SettleCampDeathsInternal(bool bNight);
+	void ResetCampsAfterNight();
 	void SpawnDueCamps();
+	void CheckCampWake();
+	void WakeCamp(FCamp& Camp);
 	/** 캠프별 위치와 재등장 예상 시각(밤 대기 포함)을 MapState에 기록해 클라이언트 맵에 복제한다. */
 	void PublishCampMarkers();
 	/** 기존 몬스터를 밤 웨이브로 이월하고 Mass 행동을 전환한다. */
@@ -147,10 +152,12 @@ private:
 
 	bool bActivationAttempted = false;
 	bool bRunning = false;
+	bool bWasNight = false;
 	/** 캠프 전멸·재등장·단계 변경 뒤 다음 Tick에서 캠프 상태를 다시 기록한다. */
 	bool bCampMarkersDirty = false;
 	FRandomStream Random;
 	FTimerHandle WaveSpawnTimer;
+	FTimerHandle CampWakeTimer;
 	/** 밤 웨이브 에셋을 매치 동안 붙잡아 두는 비동기 로드 핸들. */
 	TSharedPtr<FStreamableHandle> WavePreloadHandle;
 	/** 행의 총량과 구성 비율을 보존하며 소진할 때마다 다시 섞는 순환 목록. */

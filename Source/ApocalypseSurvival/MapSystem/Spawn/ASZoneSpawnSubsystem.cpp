@@ -1,6 +1,7 @@
 ﻿#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 
 #include "ApocalypseSurvival.h"
+#include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
@@ -137,6 +138,11 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 	StopWave();
 	bRunning = true;
 	SettleCampDeaths();
+	if (bWasNight)
+	{
+		bWasNight = false;
+		ResetCampsAfterNight();
+	}
 	for (FCamp& Camp : Camps)
 	{
 		Camp.bDataWarningLogged = false;
@@ -184,6 +190,7 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	}
 	StopWave();
 	bRunning = true;
+	bWasNight = true;
 	// 밤 길이가 정해졌으므로 밤에 걸린 재등장 예상 시각을 다시 계산한다.
 	bCampMarkersDirty = true;
 	if (const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>())
@@ -191,6 +198,8 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 		WavePlayerCount = GameState->PlayerArray.Num();
 	}
 	CarryOverExistingMonsters();
+	GetWorld()->GetTimerManager().SetTimer(CampWakeTimer, this, &UASZoneSpawnSubsystem::CheckCampWake, 0.5f, true);
+	CheckCampWake();
 
 	const FASZoneNightWaveRow* Wave = ASMapDayRows::FindForDay<FASZoneNightWaveRow>(SpawnDefinition->NightWaveTable, Day);
 	if (!Wave)
@@ -226,28 +235,105 @@ void UASZoneSpawnSubsystem::CarryOverExistingMonsters()
 	}
 	if (UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
 	{
-		// 캠프 몬스터도 밤부터 사망할 때까지 거리 제한 없이 추격한다.
 		const int32 MassCount = Mass->SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior::NightAssault);
-		// 캠프 몬스터는 밤에 죽을 때만 웨이브 집계에 추가한다.
-		int32 LivingCampMassCount = 0;
-		for (FCamp& Camp : Camps)
+		// 캠프 구성원은 깨어날 때까지 구역을 지킨다.
+		TArray<FMassEntityHandle> CampHandles;
+		for (const FCamp& Camp : Camps)
 		{
 			for (const FPackMember& Member : Camp.Pack.Members)
 			{
 				if (Member.Entity.IsSet() && IsMemberAlive(Member))
 				{
-					++LivingCampMassCount;
-					// 구역을 떠나 추격하므로 다시 생성될 때까지 그 구역의 정리 비율에서 뺀다.
-					Camp.bChasedAtNight |= MassCount > 0;
+					CampHandles.Add(Member.Entity);
 				}
 			}
 		}
+		Mass->SetMonstersWorldBehavior(CampHandles, EASMassMonsterWorldBehavior::DayTerritory);
 		// 전환이 거절되어 0이 반환된 경우에도 캠프 차감이 Actor 수를 깎지 않게 한다.
-		ExistingCount += FMath::Max(0, MassCount - LivingCampMassCount);
+		ExistingCount += FMath::Max(0, MassCount - CampHandles.Num());
 	}
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
 		GameMode->ReportWaveSpawned(ExistingCount);
+	}
+}
+
+void UASZoneSpawnSubsystem::CheckCampWake()
+{
+	if (!IsActive() || !IsNight())
+	{
+		return;
+	}
+
+	const TArray<FVector> Players = GetLivingPlayerLocations();
+	if (Players.IsEmpty())
+	{
+		return;
+	}
+
+	for (FCamp& Camp : Camps)
+	{
+		if (!Camp.bAwakened && HasLivingMembers(Camp.Pack)
+			&& !ASSpawnRules::CollectNightCandidatePoints(MakeArrayView(&Camp.Anchor, 1), Players,
+				SpawnDefinition->NightCircleRadius, [](const FVector&) { return false; }).IsEmpty())
+		{
+			WakeCamp(Camp);
+		}
+	}
+}
+
+void UASZoneSpawnSubsystem::WakeCamp(FCamp& Camp)
+{
+	TArray<FMassEntityHandle> Handles;
+	TArray<TWeakObjectPtr<AASMonsterCharacter>> Actors;
+	for (FPackMember& Member : Camp.Pack.Members)
+	{
+		if (!IsMemberAlive(Member))
+		{
+			continue;
+		}
+		Member.bCountedInWave = true;
+		if (Member.Entity.IsSet())
+		{
+			Handles.Add(Member.Entity);
+		}
+		else
+		{
+			Actors.Add(Member.Actor);
+		}
+	}
+
+	const int32 LivingCount = Handles.Num() + Actors.Num();
+	if (LivingCount == 0)
+	{
+		return;
+	}
+	Camp.bAwakened = true;
+	Camp.bChasedAtNight = true;
+	bCampMarkersDirty = true;
+	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
+	{
+		GameMode->ReportWaveSpawned(LivingCount);
+	}
+	const AASMapZone* Zone = Camp.Zone.Get();
+	const FName ZoneId = Zone ? Zone->GetZoneId() : NAME_None;
+	UE_LOG(LogApocalypseSurvival, Log, TEXT("[ZoneSpawn] Camp %s#%d woke at night with %d monster(s)."),
+		*ZoneId.ToString(), Camp.CampId, LivingCount);
+
+	if (UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
+	{
+		Mass->SetMonstersWorldBehavior(Handles, EASMassMonsterWorldBehavior::NightAssault);
+	}
+	for (const TWeakObjectPtr<AASMonsterCharacter>& Actor : Actors)
+	{
+		if (AASMonsterCharacter* Monster = Actor.Get())
+		{
+			Monster->SetDeferNightAggression(false);
+			if (AASMonsterAIController* Controller = Cast<AASMonsterAIController>(Monster->GetController()))
+			{
+				Controller->WakeForNight();
+			}
+		}
 	}
 }
 
@@ -275,6 +361,7 @@ void UASZoneSpawnSubsystem::BuildWaveUnits(const FASZoneNightWaveRow& Wave)
 void UASZoneSpawnSubsystem::StopWave()
 {
 	GetWorld()->GetTimerManager().ClearTimer(WaveSpawnTimer);
+	GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
 	WaveUnits.Reset();
 	WaveUnitIndex = 0;
 	WaveReleaseCount = 0;
@@ -451,10 +538,12 @@ void UASZoneSpawnSubsystem::StopAll()
 		return;
 	}
 	bRunning = false;
+	bWasNight = false;
 	StopWave();
 	for (FCamp& Camp : Camps)
 	{
 		Camp.SpawnAt = -1.0;
+		Camp.bAwakened = false;
 	}
 	// 취소된 재등장 시각이 지도에 남지 않게 한다.
 	bCampMarkersDirty = true;
@@ -504,7 +593,9 @@ void UASZoneSpawnSubsystem::PublishCampMarkers()
 		Marker.ZoneId = Zone->GetZoneId();
 		Marker.CampId = Camp.CampId;
 		Marker.Location = Camp.Anchor.GetLocation();
-		if (Camp.SpawnAt >= 0.0 && !HasLivingMembers(Camp.Pack))
+		const bool bHasLivingMembers = HasLivingMembers(Camp.Pack);
+		Marker.bAwakened = Camp.bAwakened && bHasLivingMembers;
+		if (Camp.SpawnAt >= 0.0 && !bHasLivingMembers)
 		{
 			// 낮/밤이 아닌 단계(준비, 종료)에서는 예정 시각을 그대로 보여 준다.
 			const double At = bDay || IsNight()
@@ -805,8 +896,9 @@ void UASZoneSpawnSubsystem::SpawnActorUnit(TSubclassOf<AASMonsterCharacter> Mons
 	}
 	const FASMassMonsterHomeSettings& Home = Settings.Home;
 	Monster->SetDayBehavior(Role == EPackRole::Wave ? EASMonsterDayBehavior::NightOnly : EASMonsterDayBehavior::ProximityAggro);
-	if (Role != EPackRole::Wave)
+	if (Role == EPackRole::Camp)
 	{
+		Monster->SetDeferNightAggression(true);
 		Monster->ConfigureSpawnHome(Transform.GetLocation(), Home.LeashRadius, Home.ReturnAcceptanceRadius,
 			Home.ReturnHealthPercentPerSecond, Home.DetectionRadius, Home.LoseTargetRadius,
 			Home.ReturnMoveSpeedMultiplier);
@@ -913,6 +1005,56 @@ void UASZoneSpawnSubsystem::GatherCamps()
 			}
 			Camps.Add(MoveTemp(Camp));
 		}
+	}
+}
+
+void UASZoneSpawnSubsystem::ResetCampsAfterNight()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	TArray<FPackMember> MembersToRemove;
+	for (FCamp& Camp : Camps)
+	{
+		if (Camp.bAwakened)
+		{
+			for (FPackMember& Member : Camp.Pack.Members)
+			{
+				if (!Member.bDeathHandled && IsMemberAlive(Member))
+				{
+					WavePack.Members.Add(MoveTemp(Member));
+				}
+			}
+			Camp.Pack.Members.Reset();
+			Camp.bAwakened = false;
+			Camp.SpawnAt = Now + SpawnDefinition->AwakenedCampRespawnSeconds;
+		}
+		else if (HasLivingMembers(Camp.Pack))
+		{
+			MembersToRemove.Append(MoveTemp(Camp.Pack.Members));
+			Camp.bChasedAtNight = false;
+			Camp.SpawnAt = Now;
+		}
+	}
+
+	// 캠프에서 분리한 뒤 제거해야 전멸로 정산되지 않는다.
+	TArray<FMassEntityHandle> Handles;
+	for (const FPackMember& Member : MembersToRemove)
+	{
+		if (!IsMemberAlive(Member))
+		{
+			continue;
+		}
+		if (Member.Entity.IsSet())
+		{
+			Handles.Add(Member.Entity);
+		}
+		else if (AASMonsterCharacter* Monster = Member.Actor.Get())
+		{
+			Monster->Destroy();
+		}
+	}
+	if (UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
+	{
+		Mass->DestroyMonsters(Handles);
 	}
 }
 
@@ -1023,7 +1165,13 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 		if (!Camp.Pack.Members.IsEmpty() && !HasLivingMembers(Camp.Pack) && Camp.SpawnAt < 0.0 && bRunning)
 		{
 			Camp.SpawnAt = GetWorld()->GetTimeSeconds() + Camp.RespawnSeconds;
-			// 위험도 하강은 낮에 그 구역에서 정리한 캠프만 센다. 밤에는 캠프 몬스터가 추격해 와 다른 곳에서 죽기 때문이다.
+			// 밤에 전멸한 깨어난 캠프는 낮 시작 + AwakenedCampRespawnSeconds에 나온다. 지도 링도 그 시각으로 보여 준다.
+			const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+			if (bNight && Camp.bAwakened && GameState)
+			{
+				Camp.SpawnAt = GetWorld()->GetTimeSeconds() + GameState->GetPhaseRemainingTime() + SpawnDefinition->AwakenedCampRespawnSeconds;
+			}
+			// 위험도 하강은 낮에 구역을 지키던 캠프의 전멸만 센다.
 			// 밤에 추격을 시작한 캠프는 낮이 되어도 돌아가지 않으므로 다시 생성될 때까지 세지 않는다.
 			const AASMapZone* Zone = Camp.Zone.Get();
 			if (Zone && !bNight && !Camp.bChasedAtNight)
@@ -1043,7 +1191,7 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 					continue;
 				}
 				Member.bDeathHandled = true;
-				if (bNight && GameMode)
+				if (bNight && GameMode && !Member.bCountedInWave)
 				{
 					GameMode->ReportWaveSpawned(1);
 				}
