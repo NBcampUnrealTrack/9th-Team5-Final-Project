@@ -102,8 +102,11 @@ private:
 	/** 지금 화면 상태에서 카메라가 바라보는 지점. 보스 인트로 중에는 인트로 시점에서 구한다. */
 	FVector ComputeAudioFocusLocation() const;
 
-	/** 로컬 컨트롤러의 리스너 감쇠 위치를 포커스로 맞추거나, 설정이 꺼져 있으면 되돌린다. */
+	/** 로컬 컨트롤러일 때만 ApplyAudioListenerFocus를 부른다. 서버의 원격 플레이어 카메라는 건드리지 않는다. */
 	void UpdateAudioListenerFocus();
+
+	/** 컨트롤러의 리스너 감쇠 위치를 포커스로 맞추거나, 설정이 꺼져 있으면 되돌린다. 로컬 여부는 보지 않는다. */
+	void ApplyAudioListenerFocus();
 
 	/**
 	 * 켜면 소리의 거리 감쇠를 카메라 위치가 아니라 카메라가 보는 바닥 지점에서 잰다.

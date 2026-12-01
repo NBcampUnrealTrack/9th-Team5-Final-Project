@@ -41,6 +41,8 @@ bool FASCameraAudioFocusTest::RunTest(const FString& Parameters)
 	Camera->FocusInterpSpeed = 0.0f;
 	Camera->TargetCameraDistance = Camera->ViewCameraDistance = 2500.0f;
 
+	// 테스트 컨트롤러에는 ULocalPlayer가 없어 엔진 버전에 따라 IsLocalController()가 false다.
+	// 로컬 여부 판단은 UpdateAudioListenerFocus의 몫이므로, 여기서는 포커스 적용만 검증한다.
 	FTViewTarget View;
 	View.Target = Pawn;
 	FVector Override;
@@ -53,7 +55,7 @@ bool FASCameraAudioFocusTest::RunTest(const FString& Parameters)
 	// 자유 이동: 보고 있는 바닥, 높이는 폰 높이.
 	Camera->SetFreeFocusLocation(FVector(1500.0, -500.0, 0.0));
 	Camera->UpdateViewTargetInternal(View, 0.016f);
-	Camera->UpdateAudioListenerFocus();
+	Camera->ApplyAudioListenerFocus();
 	const FVector FreeFocus(1500.0, -500.0, 100.0);
 	TestTrue(TEXT("Free camera: focus is the viewed ground at pawn height"), Camera->GetAudioFocusLocation().Equals(FreeFocus, 0.1));
 	TestTrue(TEXT("Free camera: controller has the listener override"), Player->GetAudioListenerAttenuationOverridePosition(Override));
@@ -63,7 +65,7 @@ bool FASCameraAudioFocusTest::RunTest(const FString& Parameters)
 	Camera->SetLockedToPawn(true);
 	Pawn->SetActorLocation(FVector(-700.0, 900.0, 50.0));
 	Camera->UpdateViewTargetInternal(View, 0.016f);
-	Camera->UpdateAudioListenerFocus();
+	Camera->ApplyAudioListenerFocus();
 	TestTrue(TEXT("Locked camera: focus is the pawn"), Camera->GetAudioFocusLocation().Equals(Pawn->GetActorLocation(), 0.1));
 	const FVector LockedFocus = Camera->GetAudioFocusLocation();
 
@@ -72,10 +74,10 @@ bool FASCameraAudioFocusTest::RunTest(const FString& Parameters)
 	const FVector Boss(-4000.0, 4000.0, 300.0);
 	Camera->BeginBossIntro(Boss);
 	Camera->SetBossIntroBlend(0.0f);
-	Camera->UpdateAudioListenerFocus();
+	Camera->ApplyAudioListenerFocus();
 	TestTrue(TEXT("Boss intro start: focus is unchanged"), Camera->GetAudioFocusLocation().Equals(LockedFocus, 0.1));
 	Camera->SetBossIntroBlend(1.0f);
-	Camera->UpdateAudioListenerFocus();
+	Camera->ApplyAudioListenerFocus();
 	TestTrue(TEXT("Boss intro end of blend: focus is the boss"), Camera->GetAudioFocusLocation().Equals(Boss, 0.1));
 	Player->GetAudioListenerAttenuationOverridePosition(Override);
 	TestTrue(TEXT("Boss intro: override follows the intro view"), Override.Equals(Boss, 0.1));
@@ -83,7 +85,7 @@ bool FASCameraAudioFocusTest::RunTest(const FString& Parameters)
 
 	// 끄는 설정: 엔진 기본(카메라 위치)으로 되돌린다.
 	Camera->bUseFocusAsAudioListener = false;
-	Camera->UpdateAudioListenerFocus();
+	Camera->ApplyAudioListenerFocus();
 	TestFalse(TEXT("Disabled: controller override is cleared"), Player->GetAudioListenerAttenuationOverridePosition(Override));
 
 	Cleanup();

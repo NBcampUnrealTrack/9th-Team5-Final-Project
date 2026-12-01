@@ -202,7 +202,15 @@ void AASPlayerCameraManager::UpdateCamera(const float DeltaTime)
 void AASPlayerCameraManager::UpdateAudioListenerFocus()
 {
 	// 서버에는 원격 플레이어의 카메라 매니저도 있다. 소리는 이 화면을 보는 사람 것만 바꾼다.
-	if (!IsValid(PCOwner) || !PCOwner->IsLocalController())
+	if (IsValid(PCOwner) && PCOwner->IsLocalController())
+	{
+		ApplyAudioListenerFocus();
+	}
+}
+
+void AASPlayerCameraManager::ApplyAudioListenerFocus()
+{
+	if (!IsValid(PCOwner))
 	{
 		return;
 	}
