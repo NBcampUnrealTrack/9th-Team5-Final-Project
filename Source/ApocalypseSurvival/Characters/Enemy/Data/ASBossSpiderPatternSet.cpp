@@ -438,6 +438,10 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
             {
                 AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires OrbVFX and BeamVFX."), *PatternId));
             }
+            if (!FMath::IsFinite(PoisonOrbConfig->OrbWindupHotTime) || PoisonOrbConfig->OrbWindupHotTime < 0.0f)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires a finite OrbWindupHotTime >= 0 s."), *PatternId));
+            }
             if (!PoisonOrbConfig->PuddleFieldClass || !PoisonOrbConfig->PuddleMaterial || PoisonOrbConfig->PuddleRadius < 1.0f)
             {
                 AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires PuddleFieldClass, PuddleMaterial and PuddleRadius >= 1 cm."),

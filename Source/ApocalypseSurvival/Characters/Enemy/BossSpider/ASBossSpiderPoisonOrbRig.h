@@ -91,6 +91,9 @@ struct FASPoisonOrbRigSetup
     UPROPERTY()
     float ChargeDuration = 0.0f;
 
+    UPROPERTY()
+    float OrbWindupHotTime = 0.0f;
+
     /** 웅덩이 표면 높이 (보스 발 높이). 구슬은 여기서 BeamZ까지 떠오른다. */
     UPROPERTY()
     float FeetZ = 0.0f;
@@ -104,6 +107,12 @@ struct FASPoisonOrbRigSetup
 
     UPROPERTY()
     float BeamFadeOutTime = 0.0f;
+
+    UPROPERTY()
+    bool bBeamVFXReadsLengthEveryFrame = false;
+
+    UPROPERTY()
+    float BeamExtendTime = 0.0f;
 
     UPROPERTY()
     float OrbScale = 0.0f;

@@ -367,11 +367,14 @@ bool UASBossSpiderPoisonOrbAbility::SpawnRig(AASMonsterCharacter& Monster)
 	Setup.OrbScale = ActiveConfig.OrbScale;
 	Setup.FireDuration = ActiveConfig.FireDuration;
 	Setup.ChargeDuration = ActiveConfig.WindupTime + ActiveConfig.IgniteDelay;
+	Setup.OrbWindupHotTime = ActiveConfig.OrbWindupHotTime;
 	Setup.FeetZ = FeetZ;
 	Setup.OrbRiseDelay = ActiveConfig.OrbRiseDelay;
 	Setup.OrbRiseTime = ActiveConfig.OrbRiseTime;
 	Setup.OrbVFX = ActiveConfig.OrbVFX;
 	Setup.BeamVFX = ActiveConfig.BeamVFX;
+	Setup.bBeamVFXReadsLengthEveryFrame = ActiveConfig.bBeamVFXReadsLengthEveryFrame;
+	Setup.BeamExtendTime = ActiveConfig.BeamExtendTime;
 	Setup.WallBurnVFX = ActiveConfig.WallBurnVFX;
 	Setup.WallImpactVFX = ActiveConfig.WallImpactVFX;
 	Setup.PierceBurstVFX = ActiveConfig.PierceBurstVFX;

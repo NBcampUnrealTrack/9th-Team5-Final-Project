@@ -23,10 +23,17 @@ namespace
     // 0 스케일 Transform은 Niagara Local Space 계산을 깨뜨리므로 최소 길이를 둔다.
     constexpr float MinVisualBeamLength = 1.0f;
 
+    const FName OrbAlphaParameter(TEXT("User.OrbAlpha"));
+    const FName OrbWindupHotParameter(TEXT("User.OrbWindupHot"));
+    const FName OrbRisingParameter(TEXT("User.OrbRising"));
+    const FName OrbScaleParameter(TEXT("User.OrbScale"));
     const FName BeamStartParameter(TEXT("User.BeamStart"));
     const FName BeamEndParameter(TEXT("User.BeamEnd"));
     const FName BeamWidthParameter(TEXT("User.BeamWidth"));
     const FName BeamDurationParameter(TEXT("User.BeamDisplayDuration"));
+    const FName BeamLengthParameter(TEXT("User.BeamLength"));
+    const FName BeamFadeParameter(TEXT("User.BeamFade"));
+    const FName WallLightEnabledParameter(TEXT("User.WallLightEnabled"));
     const FName DecalProgressParameter(TEXT("Progress"));
     const FName DecalStrokeLengthParameter(TEXT("StrokeLength"));
     const FName DecalTileLengthParameter(TEXT("TileLength"));
@@ -84,6 +91,20 @@ namespace
         {
             Component->SetWorldLocationAndRotation(Start, Direction.Rotation());
             Component->SetWorldScale3D(FVector(LengthScale, WidthScale, WidthScale));
+        }
+    }
+
+    /** 보스 전용 빔: 스케일 1, 길이 · 페이드는 매 프레임 파라미터로. Niagara가 Particle Update에서 읽는다. */
+    void PlaceParametricBeamEffect(UNiagaraComponent* Component, const FVector& Start, const FVector& Direction,
+        const float Length, const float Fade)
+    {
+        if (Component)
+        {
+            Component->SetWorldLocationAndRotation(Start, Direction.Rotation());
+            Component->SetWorldScale3D(FVector::OneVector);
+            Component->SetVariableFloat(BeamLengthParameter, Length);
+            Component->SetVariableFloat(BeamFadeParameter, Fade);
+            Component->SetVariableVec3(BeamEndParameter, FVector(Length, 0.0f, 0.0f));
         }
     }
 
@@ -278,8 +299,14 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
     const float OrbAlpha = bEnding
         ? 1.0f - TimeProgress(PhaseElapsed, Setup.OrbDespawnTime)
         : static_cast<float>(UKismetMathLibrary::Ease(0.0, 1.0, OrbSpawnAlpha, EEasingFunc::EaseOut));
+    const bool bWindup = Phase == EASPoisonOrbRigPhase::Windup;
+    const bool bOrbRising = bWindup && SinceRise >= 0.0f && SinceRise < Setup.OrbRiseTime;
+    const float OrbWindupHotTime = FMath::Min(Setup.OrbWindupHotTime, Setup.ChargeDuration);
+    const float OrbWindupHot = bWindup && OrbWindupHotTime > 0.0f
+        ? TimeProgress(SinceStart - (Setup.ChargeDuration - OrbWindupHotTime), OrbWindupHotTime) : 0.0f;
+    const float OrbScale = Setup.OrbScale * OrbAlpha;
     const float BeamFade = bEnding ? 1.0f - TimeProgress(PhaseElapsed, Setup.BeamFadeOutTime) : 1.0f;
-    const bool bShowBeams = Phase != EASPoisonOrbRigPhase::Windup && BeamFade > 0.0f;
+    const bool bShowBeams = !bWindup && BeamFade > 0.0f;
     const float BeamDuration = Setup.FireDuration + Setup.BeamFadeOutTime;
 
     FASPoisonBeamTraceParams TraceParams;
@@ -304,14 +331,18 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
         if (UNiagaraComponent* Orb = OrbComponents[Index])
         {
             // 엘리트 독액처럼 발사 방향으로 늘어난 목 형태를 소진 중에도 유지한다.
-            const FVector OrbShape = Phase == EASPoisonOrbRigPhase::Windup
+            const FVector OrbShape = bWindup
                 ? AASMonsterPoisonChargeActor::ComputeChargeScale3D(ChargeProgress)
                 : FVector(AASMonsterPoisonChargeActor::BeamSourceNeckStretch, 1.0f, 1.0f);
-            const float HeightAlpha = Phase == EASPoisonOrbRigPhase::Windup ? RiseAlpha : 1.0f;
+            const float HeightAlpha = bWindup ? RiseAlpha : 1.0f;
             FVector OrbLocation = Geometry.OrbLocation;
             OrbLocation.Z = FMath::Lerp(Setup.FeetZ, Setup.BeamZ, HeightAlpha);
             Orb->SetWorldLocationAndRotation(OrbLocation, Geometry.BeamDirection.Rotation());
-            Orb->SetWorldScale3D(OrbShape * (Setup.OrbScale * OrbAlpha));
+            Orb->SetWorldScale3D(OrbShape * OrbScale);
+            Orb->SetVariableFloat(OrbAlphaParameter, OrbAlpha);
+            Orb->SetVariableFloat(OrbWindupHotParameter, OrbWindupHot);
+            Orb->SetVariableFloat(OrbRisingParameter, bOrbRising ? 1.0f : 0.0f);
+            Orb->SetVariableFloat(OrbScaleParameter, OrbScale);
             // OrbVFX는 보스 전용 루프 이펙트(NS_BossSpider_PoisonOrbCharge)라 한 번 켜면 정지할 때까지 유지된다.
             if (!Orb->IsActive() && OrbAlpha > 0.0f && !bEnding)
             {
@@ -337,20 +368,34 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
         if (!bBeamVisualsStarted)
         {
             StartBeamEffect(BeamComponents[Index], Setup.BeamMaxLength, Setup.BeamWidth, BeamDuration);
+            if (Setup.bBeamVFXReadsLengthEveryFrame && BeamComponents[Index])
+            {
+                // 첫 프레임 입자가 최대 길이로 번쩍이지 않게 0에서 시작한다.
+                BeamComponents[Index]->SetVariableFloat(BeamLengthParameter, MinVisualBeamLength);
+                BeamComponents[Index]->SetVariableFloat(BeamFadeParameter, BeamFade);
+            }
         }
-        // Aim the visible beam at the same surface point as the splash, including side contacts of the wide sweep.
+        // 벽 접점 조준은 빔에만 적용하고, 구슬은 기본 발사 방향을 유지한다.
         const FVector BeamDelta = TraceResult.ImpactSurface.IsValid()
             ? TraceResult.ImpactPoint - Geometry.OrbLocation : Geometry.BeamDirection * TraceResult.Length;
-        const float LengthScale = FMath::Max(BeamDelta.Size(), static_cast<double>(MinVisualBeamLength))
-            / FMath::Max(Setup.BeamMaxLength, MinVisualBeamLength);
+        // 발사 직후에는 빔이 구슬에서 뻗어 나간다 (표시만). 막힌 지점보다 길어지지는 않는다.
+        const float ExtendAlpha = Phase == EASPoisonOrbRigPhase::Firing
+            ? TimeProgress(PhaseElapsed, Setup.BeamExtendTime) : 1.0f;
+        const float VisualLength = FMath::Max(FMath::Min(static_cast<float>(BeamDelta.Size()),
+            Setup.BeamMaxLength * ExtendAlpha), MinVisualBeamLength);
         const FVector BeamDirection = BeamDelta.GetSafeNormal(UE_SMALL_NUMBER, Geometry.BeamDirection);
-        PlaceBeamEffect(BeamComponents[Index], Geometry.OrbLocation, BeamDirection, LengthScale, BeamFade);
-        if (UNiagaraComponent* Orb = OrbComponents[Index])
+        if (Setup.bBeamVFXReadsLengthEveryFrame)
         {
-            Orb->SetWorldRotation(BeamDirection.Rotation());
+            PlaceParametricBeamEffect(BeamComponents[Index], Geometry.OrbLocation, BeamDirection, VisualLength, BeamFade);
         }
-
-        if (Phase != EASPoisonOrbRigPhase::Firing)
+        else
+        {
+            PlaceBeamEffect(BeamComponents[Index], Geometry.OrbLocation, BeamDirection,
+                VisualLength / FMath::Max(Setup.BeamMaxLength, MinVisualBeamLength), BeamFade);
+        }
+        // 빔 끝이 아직 벽까지 뻗지 않았으면 물보라 · 자국도 아직 만들지 않는다 (표시 접점과 연출 시점 일치).
+        const bool bBeamReachedSurface = VisualLength + 1.0f >= BeamDelta.Size();
+        if (Phase != EASPoisonOrbRigPhase::Firing || !bBeamReachedSurface)
         {
             ClearWallContact(Index);
             continue;
@@ -382,7 +427,11 @@ void AASBossSpiderPoisonOrbRig::StopLocalEffects()
     {
         StopEffect(OrbComponents[Index]);
         StopEffect(BeamComponents[Index]);
-        StopEffect(WallBurnComponents[Index]);
+        if (UNiagaraComponent* WallBurn = WallBurnComponents[Index]; WallBurn && WallBurn->IsActive())
+        {
+            WallBurn->SetVariableFloat(WallLightEnabledParameter, 0.0f);
+            WallBurn->DeactivateImmediate();
+        }
     }
 }
 
@@ -536,6 +585,7 @@ void AASBossSpiderPoisonOrbRig::UpdateWallContact(const int32 BeamIndex, const F
         WallBurn->SetWorldLocationAndRotation(Trace.ImpactPoint, Normal.Rotation());
         if (!Last.bValid || !WallBurn->IsActive())
         {
+            WallBurn->SetVariableFloat(WallLightEnabledParameter, 1.0f);
             WallBurn->Activate(true);
         }
     }
@@ -570,6 +620,7 @@ void AASBossSpiderPoisonOrbRig::ClearWallContact(const int32 BeamIndex)
     if (UNiagaraComponent* WallBurn = WallBurnComponents[BeamIndex])
     {
         // Stop emitting at once and let already emitted droplets finish.
+        WallBurn->SetVariableFloat(WallLightEnabledParameter, 0.0f);
         WallBurn->Deactivate();
     }
     Last = {};

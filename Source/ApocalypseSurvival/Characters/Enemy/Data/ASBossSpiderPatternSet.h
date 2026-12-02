@@ -648,8 +648,24 @@ struct FASBossSpiderPoisonOrbConfig : public FASMonsterPatternRuntimeConfig
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
     TObjectPtr<UNiagaraSystem> OrbVFX = nullptr;
 
+    /** 발사 직전 구슬의 Hot 색과 발광이 밝아지는 시간. 0이면 사용하지 않는다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation", meta = (ClampMin = "0.0", Units = "s"))
+    float OrbWindupHotTime = 0.3f;
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
     TObjectPtr<UNiagaraSystem> BeamVFX = nullptr;
+
+    /**
+     * 켜면 빔 길이 · 페이드를 매 프레임 User.BeamLength / User.BeamFade 파라미터로 넘기고 컴포넌트 스케일은 1로 둔다
+     * (보스 전용 빔 NS_BossSpider_PoisonBeam용 — 길이가 달라도 물줄기 무늬 · 입자가 늘어나지 않는다).
+     * 끄면 기존 방식: 최대 길이로 한 번 시작하고 컴포넌트 X 스케일로 길이를 맞춘다 (NS_VenomSpider_HighPressureJet용).
+     */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    bool bBeamVFXReadsLengthEveryFrame = false;
+
+    /** 발사 시작 시 빔이 구슬에서 최대 사거리까지 뻗어 나가는 시간 (표시만, 피해 판정은 그대로). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation", meta = (ClampMin = "0.0", Units = "s"))
+    float BeamExtendTime = 0.12f;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
     TObjectPtr<UNiagaraSystem> WallBurnVFX = nullptr;
