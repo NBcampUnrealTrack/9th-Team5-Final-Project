@@ -39,6 +39,7 @@
 #include "Core/Combat/ASElementStatusEffects.h"
 #include "Kismet/GameplayStatics.h"
 #include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
+#include "Mass/Monster/Audio/ASMonsterCameraShakeLibrary.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -97,7 +98,8 @@ void AASMonsterCharacter::MulticastSetMonsterMeshShadowEnabled_Implementation(co
 void AASMonsterCharacter::SendMonsterAudioCue(const FGameplayTag& Tag, const EASMonsterAudioCueKind Kind,
     const FVector& Location, const float Magnitude, const int32 Index)
 {
-    if (HasAuthority() && UASMonsterAudioDirector::HasActorCue(this, Tag))
+    if (HasAuthority() && (UASMonsterAudioDirector::HasActorCue(this, Tag)
+        || UASMonsterCameraShakeLibrary::HasActorCameraShake(this, Tag)))
     {
         MulticastPlayMonsterAudioCue(Tag, Kind, Location, Magnitude, Index);
     }
@@ -106,7 +108,7 @@ void AASMonsterCharacter::SendMonsterAudioCue(const FGameplayTag& Tag, const EAS
 void AASMonsterCharacter::MulticastPlayMonsterAudioCue_Implementation(const FGameplayTag Tag,
     const EASMonsterAudioCueKind Kind, const FVector_NetQuantize Location, const float Magnitude, const int32 Index)
 {
-    // Director가 전용 서버를 걸러 낸다.
+    UASMonsterCameraShakeLibrary::TryPlay(this, Tag, Location, Index, ASMonsterCameraShake::IsStartCue(Tag, Kind));
     UASMonsterAudioDirector::HandleActorCue(this, Tag, Kind, Location, Magnitude, Index);
 }
 
@@ -829,6 +831,7 @@ void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data
        const FVector AudioLocation = GetActorLocation();
        if (Data.NewValue <= 0.0f)
        {
+          UASMonsterCameraShakeLibrary::TryPlay(this, ASMonsterAudioTags::Body_Death, AudioLocation, 0, true);
           UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_Death, AudioLocation);
        }
        else
