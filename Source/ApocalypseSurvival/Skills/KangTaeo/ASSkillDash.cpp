@@ -3,6 +3,7 @@
 
 #include "ASSkillDash.h"
 
+#include "Skills/ASSkillFX.h"
 #include "Skills/Debug/ASSkillDamageDebug.h"
 
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionMoveToForce.h"
@@ -21,6 +22,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GAS/ASAbilityTags.h"
+#include "GameplayEffect.h"
 
 namespace ASSkillDashPrivate
 {
@@ -90,6 +92,13 @@ void UASSkillDash::OnSkillEffect_Implementation()
 
 	//돌진하는 동안만 무적
 	AddDashInvulnerability();
+
+	//돌진 연출 (GE의 Gameplay Cue로 모든 화면에서 재생). 서버에서만 적용하고 GE 복제로 내 화면에도 전달
+	if (DashCueEffect && HasSkillAuthority())
+	{
+		ApplyGameplayEffectToOwner(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo,
+			DashCueEffect.GetDefaultObject(), GetAbilityLevel());
+	}
 
 	//서버·클라이언트 모두 실행 (LocalPredicted라 내 화면에서도 바로 움직임)
 	DashTask = UAbilityTask_ApplyRootMotionMoveToForce::ApplyRootMotionMoveToForce(
@@ -209,6 +218,7 @@ void UASSkillDash::ApplyDashPathDamage()
 
 	const FASCombatApplyResult DashResult = CombatTargets->ResolveAndApply(Query, EffectSpecs, ImpactContext, &DashHitTargets);
 	ASSkillDamageDebug::Report(this, EffectSpecs, DashResult, Query.SearchOrigin);
+	ASSkillFX::PlayHitFeedback(EffectSpecs, DashResult, CurrentLocation);
 
 	if (ShouldDrawDebug() && DashResult.HasAnyHit())
 	{

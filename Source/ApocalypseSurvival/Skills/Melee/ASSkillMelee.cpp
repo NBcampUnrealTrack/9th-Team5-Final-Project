@@ -1,5 +1,6 @@
 ﻿#include "Skills/Melee/ASSkillMelee.h"
 
+#include "Skills/ASSkillFX.h"
 #include "Skills/Debug/ASSkillDamageDebug.h"
 
 #include "Core/Combat/ASCombatTargetSubsystem.h"
@@ -62,6 +63,7 @@ void UASSkillMelee::OnSkillEffect_Implementation()
 
 	//DebugShowSkillDamage 1
 	ASSkillDamageDebug::Report(this, EffectSpecs, ApplyResult, Center);
+	ASSkillFX::PlayHitFeedback(EffectSpecs, ApplyResult, Center);
 
 	if (ShouldDrawDebug())
 	{
