@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "MapSystem/Zone/ASMapTypes.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "ASFogDisplayComponent.generated.h"
 
 class APawn;
@@ -12,9 +14,6 @@ class UASVisionSourceComponent;
 class UASVisionWorldSubsystem;
 class UMaterialInstanceDynamic;
 class UTexture2D;
-class UASZoneEffectDefinition;
-struct FASZoneEventSettings;
-struct FASZoneEventStatus;
 
 /** FogTexture를 다른 렌더링 시스템에 바인딩할 때 필요한 월드별 상태다. */
 struct FASFogMaterialState
@@ -211,13 +210,11 @@ private:
 	float EventVignette = 0.0f;
 	float EventRain = 0.0f;
 	float EventDust = 0.0f;
+	FASZoneEventStatus EventDustStatus;
+	FASZoneEventWindSettings EventDustWindSettings;
 	double EventDustTime = 0.0;
 	FVector2f EventDustWind = FVector2f(1.0f, 0.3f);
-	uint32 EventDustWindSeed = 0;
-	float EventDustBaseAngle = 0.0f;
-	float EventDustDriftOffset = 0.0f;
-	double EventDustStartServerTime = 0.0;
-	bool bHasEventDustWind = false;
+	float EventDustSpeed = 1.0f;
 	float EventGlitch = 0.0f;
 	bool bEventScreenFlicker = false;
 	bool bGlitchFlicker = false;

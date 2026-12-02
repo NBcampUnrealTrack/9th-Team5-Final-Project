@@ -101,6 +101,18 @@ void UASMapViewModelSubsystem::SetShowNightSpawnRing(bool bShow)
 	bShowNightSpawnRing = bShow;
 }
 
+void UASMapViewModelSubsystem::SetShowAllCampMarkers(bool bShow)
+{
+	bShowAllCampMarkers = bShow;
+	LastMarkerRefreshTime = -1.0;
+}
+
+void UASMapViewModelSubsystem::SetShowAllLootChestMarkers(bool bShow)
+{
+	bShowAllLootChestMarkers = bShow;
+	LastMarkerRefreshTime = -1.0;
+}
+
 const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarkerData()
 {
 	UWorld* World = GetWorld();
@@ -189,7 +201,7 @@ void UASMapViewModelSubsystem::RefreshLootChestMarkers(const UASMapStateComponen
 	const bool bHasLocalVision = FogManager && FogManager->HasLocalVisionMask();
 	for (const FASLootChestMarkerState& Chest : State->GetLootChestMarkers())
 	{
-		bool bShow = DiscoveredLootChests.Contains(Chest.ChestId);
+		bool bShow = bShowAllLootChestMarkers || DiscoveredLootChests.Contains(Chest.ChestId);
 		if (!bShow && bHasLocalVision && FogManager->IsLocationVisibleLocally(Chest.Location))
 		{
 			bShow = true;
@@ -223,7 +235,7 @@ void UASMapViewModelSubsystem::RefreshCampMarkers(const UASMapStateComponent* St
 		{
 			DiscoveredCamps.Add(Key);
 		}
-		else if (!bDebugRevealed && !DiscoveredCamps.Contains(Key))
+		else if (!bShowAllCampMarkers && !bDebugRevealed && !DiscoveredCamps.Contains(Key))
 		{
 			continue;
 		}
@@ -233,9 +245,14 @@ void UASMapViewModelSubsystem::RefreshCampMarkers(const UASMapStateComponent* St
 		if (Camp.RespawnServerTime > 0.0f)
 		{
 			Marker.RespawnRemainingSeconds = static_cast<float>(FMath::Max(0.0, Camp.RespawnServerTime - Now));
-			float& Total = CampRespawnTotals.FindOrAdd(Key, Marker.RespawnRemainingSeconds);
-			Total = FMath::Max(Total, Marker.RespawnRemainingSeconds);
-			Marker.RespawnTotalSeconds = Total;
+			FCampRespawnTotal& Total = CampRespawnTotals.FindOrAdd(Key);
+			if (!FMath::IsNearlyEqual(Total.ServerTime, Camp.RespawnServerTime, 0.01f))
+			{
+				Total.ServerTime = Camp.RespawnServerTime;
+				Total.TotalSeconds = Marker.RespawnRemainingSeconds;
+			}
+			Total.TotalSeconds = FMath::Max(Total.TotalSeconds, Marker.RespawnRemainingSeconds);
+			Marker.RespawnTotalSeconds = Total.TotalSeconds;
 		}
 		else
 		{
@@ -328,14 +345,15 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 	{
 		RefreshZoneEvents(ViewPawn);
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+		const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(ViewPawn));
 		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
 			GameState ? GameState->GetWaveSpawnedCount() : 0,
-			GameState ? GameState->GetWaveKilledCount() : 0);
+			GameState ? GameState->GetWaveKilledCount() : 0,
+			MapState ? MapState->GetNightCampSpawnedCount() : 0);
 
 		if (MapViewModel->IsExpandedMapOpen())
 		{
-			const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 			const UASMapDefinition* Definition = MapState ? MapState->GetMapDefinition() : nullptr;
 			MapViewModel->SetZoneEventLegend(UASMapViewModel::BuildZoneEventLegend(
 				Definition ? Definition->ZoneEffectDefinition.Get() : nullptr));

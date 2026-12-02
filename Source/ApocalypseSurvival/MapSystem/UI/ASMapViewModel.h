@@ -114,7 +114,8 @@ public:
 	bool IsNightWaveActive() const { return bNightWaveActive; }
 	int32 GetNightWaveSpawned() const { return NightWaveSpawned; }
 	int32 GetNightWaveKilled() const { return NightWaveKilled; }
-	void SetNightWave(bool bActive, int32 Spawned, int32 Killed);
+	int32 GetNightWaveCamp() const { return NightWaveCamp; }
+	void SetNightWave(bool bActive, int32 Spawned, int32 Killed, int32 Camp);
 
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetNightWaveVisibility() const;
@@ -179,6 +180,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	int32 NightWaveKilled = 0;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 NightWaveCamp = 0;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	int32 TeamRevivesRemaining = 0;

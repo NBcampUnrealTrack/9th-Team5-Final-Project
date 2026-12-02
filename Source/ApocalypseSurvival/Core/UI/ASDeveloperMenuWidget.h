@@ -51,6 +51,8 @@ private:
 
 	UFUNCTION() void ToggleGod();
 	UFUNCTION() void ToggleSpawnRing();
+	UFUNCTION() void ToggleShowAllCamps();
+	UFUNCTION() void ToggleShowAllChests();
 	UFUNCTION() void GrantFixedExp();
 	UFUNCTION() void OpenExperienceInput();
 	UFUNCTION() void KillSelf();
@@ -70,6 +72,7 @@ private:
 	void ShowAmountInput(FName ItemName, const FText& ItemLabel);
 	void RefreshGodStatus();
 	void RefreshSpawnRingStatus();
+	void RefreshMarkerToggleStatuses();
 	void RenderZoneEventEntries();
 	void RenderZoneEventPopup();
 	void RenderZoneEventStatus();
@@ -103,6 +106,10 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneEventPopupButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> StopCurrentZoneEventsButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneDangerPopupButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ShowAllCampsButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ShowAllCampsStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ShowAllChestsButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ShowAllChestsStatusText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventResultText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ZoneEventPopup;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupTitle;
