@@ -49,6 +49,12 @@ UAbilitySystemComponent* UASItemAbilityLibrary::ResolveInventoryAbilitySystem(co
 TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(
 	UObject* SourceObject, UAbilitySystemComponent* SourceASC, const float AdditionalDamage)
 {
+	return MakeWeaponHitEffectSpecs(SourceObject, SourceASC, AdditionalDamage, 0.0f);
+}
+
+TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(
+	UObject* SourceObject, UAbilitySystemComponent* SourceASC, const float AdditionalDamage, const float ModuleDamageBonus)
+{
 	TArray<FGameplayEffectSpecHandle> Result;
 	const UASItemDefinition* Definition = GetWeaponDefinitionFromSourceObject(SourceObject);
 	UASInventoryComponent* Inventory = GetInventoryFromSourceObject(SourceObject);
@@ -71,7 +77,8 @@ TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpec
 		BasicAttackMultiplier = Relics->ConsumeBasicAttackMultiplier();
 	}
 	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage,
-		-FMath::Max(0.0f, Definition->BaseDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage) * BasicAttackMultiplier);
+		-FMath::Max(0.0f, Definition->BaseDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage)
+			* BasicAttackMultiplier * (1.0f + FMath::Clamp(ModuleDamageBonus, 0.0f, 0.1f)));
 	Result.Add(Spec);
 	return Result;
 }

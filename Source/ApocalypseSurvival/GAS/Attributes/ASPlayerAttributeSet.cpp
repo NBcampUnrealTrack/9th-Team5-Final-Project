@@ -24,6 +24,7 @@ void UASPlayerAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, MaxMana, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, AttackSpeed, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, Lifesteal, COND_None, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, BasicSkillCooldownReduction, COND_OwnerOnly, REPNOTIFY_Always);
 }
 
 void UASPlayerAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -99,4 +100,9 @@ void UASPlayerAttributeSet::OnRep_AttackSpeed(const FGameplayAttributeData& OldV
 void UASPlayerAttributeSet::OnRep_Lifesteal(const FGameplayAttributeData& OldValue)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, Lifesteal, OldValue);
+}
+
+void UASPlayerAttributeSet::OnRep_BasicSkillCooldownReduction(const FGameplayAttributeData& OldValue)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, BasicSkillCooldownReduction, OldValue);
 }

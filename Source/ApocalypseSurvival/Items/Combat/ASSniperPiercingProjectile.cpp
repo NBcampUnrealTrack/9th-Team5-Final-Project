@@ -10,10 +10,11 @@
 
 void AASSniperPiercingProjectile::InitSniperPiercing(
 	UASItemInstance* InWeapon, UAbilitySystemComponent* InAbilitySystem,
-	const int32 InMaxPierceTargets, const TArray<float>& InDamageMultipliers, const float InTraceRadius)
+	const int32 InMaxPierceTargets, const TArray<float>& InDamageMultipliers, const float InTraceRadius, const float InModuleDamageBonus)
 {
 	Weapon = InWeapon;
 	AbilitySystem = InAbilitySystem;
+	ModuleDamageBonus = InModuleDamageBonus;
 	MaxPierceTargets = FMath::Max(1, InMaxPierceTargets);
 	DamageMultipliers = InDamageMultipliers;
 	if (DamageMultipliers.IsEmpty())
@@ -101,7 +102,7 @@ void AASSniperPiercingProjectile::ResolvePierceHits(const FVector& CurrentLocati
 		const float Multiplier = GetDamageMultiplier(HitCount);
 		const float AdditionalDamage = Definition->BaseDamage * (Multiplier - 1.0f);
 		const TArray<FGameplayEffectSpecHandle> pDamageSpecs = UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(
-			CurrentWeapon, CurrentAbilitySystem, AdditionalDamage);
+			CurrentWeapon, CurrentAbilitySystem, AdditionalDamage, ModuleDamageBonus);
 		if (pDamageSpecs.IsEmpty())
 		{
 			continue;

@@ -31,7 +31,9 @@ enum class EASModuleStat : uint8
 	MaxMana,
 	MaxStamina,
 	MoveSpeed,
-	DamageReduction
+	DamageReduction,
+	BasicSkillCooldownReduction,
+	ReviveTimeReduction
 };
 
 /** Flat is the backwards-compatible save default; percentage values use fractions (0.075 = 7.5%). */

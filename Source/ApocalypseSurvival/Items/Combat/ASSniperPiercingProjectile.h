@@ -20,7 +20,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	void InitSniperPiercing(UASItemInstance* InWeapon, UAbilitySystemComponent* InAbilitySystem,
-		int32 InMaxPierceTargets, const TArray<float>& InDamageMultipliers, float InTraceRadius);
+		int32 InMaxPierceTargets, const TArray<float>& InDamageMultipliers, float InTraceRadius, float InModuleDamageBonus);
 
 protected:
 	virtual void BeginPlay() override;
@@ -34,6 +34,7 @@ private:
 
 	TWeakObjectPtr<UASItemInstance> Weapon;
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
+	float ModuleDamageBonus = 0.0f;
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	TSet<uint64> HitMassTargets;
 	TArray<float> DamageMultipliers;
