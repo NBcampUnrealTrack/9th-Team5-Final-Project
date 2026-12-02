@@ -54,6 +54,8 @@ public:
     /** 서버 전용. 피격 경직이 시작됐을 때 현재 경로 이동과 시선 고정을 멈춘다. */
     void NotifyMonsterHitReact();
 
+    void WakeForNight();
+
 protected:
     virtual void OnPossess(APawn* InPawn) override;
     virtual void OnUnPossess() override;
@@ -72,6 +74,7 @@ private:
     void ApplyReturnMoveSpeed(AASMonsterCharacter& Monster);
     void RestoreMoveSpeed();
 	bool IsStateTreeDrivenPatternMonster(const AASMonsterCharacter& Monster) const;
+    void StartNightAggression();
     void HandleNightStarted(int32 Day, bool bBossNight);
     void HandleNightEnded(int32 Day);
 

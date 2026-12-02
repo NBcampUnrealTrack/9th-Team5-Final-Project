@@ -15,4 +15,5 @@ protected:
     virtual bool IsChargeTargetValid(const AActor* Target) const override;
     virtual void ExecuteChargeImpactPresentation(
         const FGameplayCueParameters& CueParameters) override;
+    virtual FGameplayTag GetWindupAudioTag() const override;
 };

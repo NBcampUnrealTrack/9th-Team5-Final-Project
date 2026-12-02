@@ -23,6 +23,8 @@ public:
 	AASWeaponProjectile();
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void PostNetReceiveLocationAndRotation() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** 서버 전용. SpawnActorDeferred 후 FinishSpawning 전에 호출한다. */
 	void InitHoming(const TArray<FGameplayEffectSpecHandle>& InDamageSpecs, AActor* InInstigatorAvatar,
@@ -53,6 +55,14 @@ protected:
 	/** 대상 피격 반경에 더하는 명중 여유 거리 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Projectile", meta = (ClampMin = "0.0", Units = "cm"))
 	float ImpactTolerance = 30.0f;
+	
+	/** 클라이언트가 서버 위치를 따라갈 때 탄 속도에 곱하는 배율 (임시값). 1보다 커야 뒤처지지 않는다 */
+	UPROPERTY(EditDefaultsOnly, Category = "Projectile|Network", meta = (ClampMin = "1.0"))
+	float ClientCatchUpSpeedScale = 1.2f;
+
+	/** 클라이언트 위치가 서버와 이만큼 벌어지면 따라가지 않고 바로 맞춘다 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Projectile|Network", meta = (ClampMin = "0.0", Units = "cm"))
+	float ClientSnapDistance = 500.0f;
 
 private:
 	/** 서버 전용. 피해를 주고 사라진다. bHasTarget 이 false 면 피해 없이 사라진다. */
@@ -69,7 +79,14 @@ private:
 	FASCombatTargetRef Target;
 	FVector LastTargetLocation = FVector::ZeroVector;
 
+	UPROPERTY(Replicated)
 	float Speed = 2500.0f;
+
+	/** 클라이언트 전용. 마지막으로 받은 서버 위치. 이 위치를 부드럽게 따라간다. */
+	FVector ClientTargetLocation = FVector::ZeroVector;
+
+	/** 클라이언트 전용. 받은 서버 위치를 향해 이동한다. */
+	void TickClientSmoothing(float DeltaSeconds);
 	float Elapsed = 0.0f;
 	bool bInitialized = false;
 	bool bImpacted = false;

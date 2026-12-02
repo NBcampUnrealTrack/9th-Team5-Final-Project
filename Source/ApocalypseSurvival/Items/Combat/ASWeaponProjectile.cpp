@@ -2,6 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
 
 AASWeaponProjectile::AASWeaponProjectile()
 {
@@ -53,13 +54,24 @@ void AASWeaponProjectile::BeginPlay()
 		}
 		SetActorTickEnabled(true);
 	}
+	else if (!HasAuthority())
+	{
+		// 클라이언트: 받은 서버 위치를 부드럽게 따라가기 위해 Tick을 켠다.
+		ClientTargetLocation = GetActorLocation();
+		SetActorTickEnabled(true);
+	}
 }
 
 void AASWeaponProjectile::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!HasAuthority() || bImpacted)
+	if (!HasAuthority())
+	{
+		TickClientSmoothing(DeltaSeconds);
+		return;
+	}
+	if (bImpacted)
 	{
 		return;
 	}
@@ -105,6 +117,47 @@ void AASWeaponProjectile::Tick(const float DeltaSeconds)
 
 	const FVector Direction = ToGoal.GetSafeNormal2D();
 	SetActorLocationAndRotation(CurrentLocation + Direction * Step, Direction.Rotation());
+}
+
+void AASWeaponProjectile::PostNetReceiveLocationAndRotation()
+{
+	// 클라이언트: 받은 서버 위치로 바로 점프하지 않고 목표로만 저장한다. 실제 이동은 TickClientSmoothing에서 한다.
+	if (HasAuthority())
+	{
+		Super::PostNetReceiveLocationAndRotation();
+		return;
+	}
+	ClientTargetLocation = GetReplicatedMovement().Location;
+}
+
+void AASWeaponProjectile::TickClientSmoothing(const float DeltaSeconds)
+{
+	const FVector CurrentLocation = GetActorLocation();
+	const FVector ToTarget = ClientTargetLocation - CurrentLocation;
+	const float Distance = ToTarget.Size();
+	if (Distance <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// 너무 벌어지면(패킷이 많이 빠짐) 따라가지 않고 바로 맞춘다.
+	if (Distance > ClientSnapDistance)
+	{
+		SetActorLocationAndRotation(ClientTargetLocation, ToTarget.GetSafeNormal2D().Rotation());
+		return;
+	}
+
+	// 서버 위치를 탄 속도보다 조금 빠르게 따라가서 뒤처지지 않게 한다.
+	const FVector NewLocation = FMath::VInterpConstantTo(CurrentLocation, ClientTargetLocation, DeltaSeconds,
+		Speed * ClientCatchUpSpeedScale);
+	SetActorLocationAndRotation(NewLocation, ToTarget.GetSafeNormal2D().Rotation());
+}
+
+void AASWeaponProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	// 클라이언트가 따라가는 속도에 쓴다. 생성 때 한 번만 보내면 된다.
+	DOREPLIFETIME_CONDITION(AASWeaponProjectile, Speed, COND_InitialOnly);
 }
 
 void AASWeaponProjectile::Impact(const bool bHasTarget)

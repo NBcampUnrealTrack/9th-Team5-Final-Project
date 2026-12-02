@@ -3,17 +3,19 @@
 #include "Components/DecalComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
+#include "Core/Audio/ASSoundSubsystem.h"
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
-#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 
 namespace ASZoneStrikeMarkerPrivate
@@ -60,7 +62,11 @@ void AASZoneStrikeMarker::InitializeMarker(double Start, double Strike, const FA
 	StrikeServerTime = Strike;
 	Radius = Settings.StrikeRadius;
 	StrikeVFX = Settings.StrikeVFX;
-	StrikeSound = Settings.StrikeSound;
+	StrikeSounds = Settings.StrikeSounds;
+	StrikeSoundStartSeconds = Settings.StrikeSoundStartSeconds;
+	StrikeVolume = Settings.StrikeVolume;
+	PlayerHitSound = Settings.PlayerHitSound;
+	PlayerHitVolume = Settings.PlayerHitVolume;
 	StrikeVFXScale = Settings.StrikeVFXScale;
 }
 
@@ -71,7 +77,11 @@ void AASZoneStrikeMarker::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, StrikeServerTime, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, Radius, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, StrikeVFX, COND_InitialOnly);
-	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, StrikeSound, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, StrikeSounds, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, StrikeSoundStartSeconds, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, StrikeVolume, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, PlayerHitSound, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, PlayerHitVolume, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AASZoneStrikeMarker, StrikeVFXScale, COND_InitialOnly);
 }
 
@@ -89,7 +99,11 @@ void AASZoneStrikeMarker::BeginPlay()
 		// 타격 순간에 동기 로딩으로 멈추지 않도록 예고하는 동안 비동기로 불러 두고, 마커가 있는 동안 붙잡아 둔다.
 		TArray<FSoftObjectPath> Paths;
 		ASZoneStrikeMarkerPrivate::AddLoadablePath(StrikeVFX, Paths);
-		ASZoneStrikeMarkerPrivate::AddLoadablePath(StrikeSound, Paths);
+		for (const TSoftObjectPtr<USoundBase>& Sound : StrikeSounds)
+		{
+			ASZoneStrikeMarkerPrivate::AddLoadablePath(Sound, Paths);
+		}
+		ASZoneStrikeMarkerPrivate::AddLoadablePath(PlayerHitSound, Paths);
 		if (!Paths.IsEmpty())
 		{
 			PresentationLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
@@ -172,7 +186,7 @@ void AASZoneStrikeMarker::UpdateStrikeFlash(double ElapsedSeconds)
 	}
 }
 
-void AASZoneStrikeMarker::MulticastStrike_Implementation()
+void AASZoneStrikeMarker::MulticastStrike_Implementation(const TArray<FVector_NetQuantize>& PlayerHitLocations)
 {
 	if (HasAuthority())
 	{
@@ -197,8 +211,47 @@ void AASZoneStrikeMarker::MulticastStrike_Implementation()
 			FVector::ZeroVector, FRotator::ZeroRotator, FVector(StrikeVFXScale), EAttachLocation::KeepRelativeOffset, true,
 			ENCPoolMethod::None);
 	}
-	if (USoundBase* ImpactSound = StrikeSound.Get())
+	UGameInstance* GameInstance = GetGameInstance();
+	UASSoundSubsystem* Audio = GameInstance ? GameInstance->GetSubsystem<UASSoundSubsystem>() : nullptr;
+	if (!Audio)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, GetActorLocation());
+		return;
+	}
+
+	// 불러온 낙하음과 그 시작 위치를 같은 순서로 모은다.
+	TArray<TPair<USoundBase*, float>> LoadedStrikeSounds;
+	if (StrikeVolume > 0.0f)
+	{
+		for (int32 Index = 0; Index < StrikeSounds.Num(); ++Index)
+		{
+			if (USoundBase* LoadedSound = StrikeSounds[Index].Get())
+			{
+				const float StartSeconds = StrikeSoundStartSeconds.IsValidIndex(Index) ? StrikeSoundStartSeconds[Index] : 0.0f;
+				LoadedStrikeSounds.Emplace(LoadedSound, FMath::Max(0.0f, StartSeconds));
+			}
+		}
+	}
+	USoundBase* HitSound = PlayerHitVolume > 0.0f && !PlayerHitLocations.IsEmpty() ? PlayerHitSound.Get() : nullptr;
+	if (LoadedStrikeSounds.IsEmpty() && !HitSound)
+	{
+		return;
+	}
+
+	// 타격 지점 근처에서는 또렷하게 들리고, 약 40m 밖에서는 들리지 않는다.
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(this);
+	Attenuation->Attenuation.AttenuationShapeExtents = FVector(350.0);
+	Attenuation->Attenuation.FalloffDistance = 3650.0f;
+	if (!LoadedStrikeSounds.IsEmpty())
+	{
+		const TPair<USoundBase*, float>& Selected = LoadedStrikeSounds[FMath::RandRange(0, LoadedStrikeSounds.Num() - 1)];
+		Audio->PlayWorldSound(Selected.Key, GetActorLocation(), StrikeVolume, 1.0f, Attenuation, nullptr,
+			FRotator::ZeroRotator, Selected.Value);
+	}
+	if (HitSound)
+	{
+		for (const FVector_NetQuantize& Location : PlayerHitLocations)
+		{
+			Audio->PlayWorldSound(HitSound, Location, PlayerHitVolume, 1.0f, Attenuation);
+		}
 	}
 }

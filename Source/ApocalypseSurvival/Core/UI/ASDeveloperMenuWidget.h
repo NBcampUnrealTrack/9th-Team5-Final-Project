@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
@@ -8,8 +8,10 @@ class UButton;
 class UEditableTextBox;
 class UScrollBox;
 class UTextBlock;
+class UVerticalBox;
 class UWidgetSwitcher;
 class UASCheatManager;
+class UASDeveloperZoneEventViewModel;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASDeveloperItemEntryWidget : public UUserWidget
@@ -48,6 +50,7 @@ private:
 	enum class EPage : uint8 { Commands, Weapons, Items, ExperienceAmount, ItemAmount };
 
 	UFUNCTION() void ToggleGod();
+	UFUNCTION() void ToggleSpawnRing();
 	UFUNCTION() void GrantFixedExp();
 	UFUNCTION() void OpenExperienceInput();
 	UFUNCTION() void KillSelf();
@@ -56,12 +59,20 @@ private:
 	UFUNCTION() void SkipPhase();
 	UFUNCTION() void KillBoss();
 	UFUNCTION() void ConfirmAmount();
+	UFUNCTION() void OpenZoneEventPopup();
+	UFUNCTION() void OpenZoneDangerPopup();
+	UFUNCTION() void CloseZoneEventPopup();
+	UFUNCTION() void StopZoneEvents();
 
 	void ShowCommands();
 	void ShowItemList(bool bWeapons);
 	void SelectItem(FName ItemName, FText ItemLabel);
 	void ShowAmountInput(FName ItemName, const FText& ItemLabel);
 	void RefreshGodStatus();
+	void RefreshSpawnRingStatus();
+	void RenderZoneEventEntries();
+	void RenderZoneEventPopup();
+	void RenderZoneEventStatus();
 	UASCheatManager* GetCheats() const;
 
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> DeveloperPages;
@@ -70,6 +81,8 @@ private:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> AmountPage;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> GodButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> GodStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SpawnRingButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> SpawnRingStatusText;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> FixedExpButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CustomExpButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> KillSelfButton;
@@ -85,6 +98,18 @@ private:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> AmountInput;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> AmountErrorText;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> ConfirmAmountButton;
+
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UVerticalBox> ZoneEventSection;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneEventPopupButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> StopCurrentZoneEventsButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneDangerPopupButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventResultText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ZoneEventPopup;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupTitle;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UScrollBox> ZoneEventPopupList;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ZoneEventPopupCloseButton;
+	UPROPERTY(Transient) TObjectPtr<UASDeveloperZoneEventViewModel> ZoneEventViewModel;
 
 	EPage Page = EPage::Commands;
 	FName PendingItemName;

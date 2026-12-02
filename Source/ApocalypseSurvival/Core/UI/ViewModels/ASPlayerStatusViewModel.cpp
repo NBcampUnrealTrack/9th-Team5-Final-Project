@@ -11,6 +11,8 @@
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "GameFramework/Pawn.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 
 namespace ASPlayerStatusViewModelPrivate
 {
@@ -114,6 +116,9 @@ void UASPlayerStatusViewModel::BeginDestroy()
 
 void UASPlayerStatusViewModel::Deinitialize()
 {
+	StopDamageTrail();
+	bHealthTrailInitialized = false;
+	LastHealthValue = 0.0f;
 	if (AASPlayerState* State = PortraitPlayerState.Get())
 	{
 		State->OnCharacterDefinitionChanged.Remove(CharacterDefinitionChangedHandle);
@@ -167,8 +172,24 @@ void UASPlayerStatusViewModel::SetHealth(float InCurrentHealth, float InMaxHealt
 	const float SafeCurrentHealth = FMath::Clamp(InCurrentHealth, 0.0f, SafeMaxHealth);
 	const float NewPercent = SafeMaxHealth > 0.0f ? SafeCurrentHealth / SafeMaxHealth : 0.0f;
 
+	// 체력 값이 실제로 줄었을 때만 잔상을 낸다. 최대 체력이 늘어서 비율만 줄어든 경우는 제외.
+	const bool bTookDamage = bHealthTrailInitialized && SafeCurrentHealth < LastHealthValue && NewPercent < HealthPercent;
+	LastHealthValue = SafeCurrentHealth;
+
 	UE_MVVM_SET_PROPERTY_VALUE(HealthPercent, NewPercent);
 	UE_MVVM_SET_PROPERTY_VALUE(HealthText, ASPlayerStatusViewModelPrivate::MakeResourceText(SafeCurrentHealth, SafeMaxHealth, 0));
+
+	if (bTookDamage)
+	{
+		StartDamageTrail();
+	}
+	else if (!bHealthTrailInitialized || NewPercent >= DamageTrailPercent)
+	{
+		// 처음 표시하거나 잔상보다 위로 회복하면 잔상을 바로 맞춘다.
+		StopDamageTrail();
+		UE_MVVM_SET_PROPERTY_VALUE(DamageTrailPercent, NewPercent);
+	}
+	bHealthTrailInitialized = true;
 }
 
 void UASPlayerStatusViewModel::SetMana(float InCurrentMana, float InMaxMana)
@@ -256,6 +277,69 @@ void UASPlayerStatusViewModel::RefreshHealth()
 	SetHealth(
 		AbilitySystemComponent->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()),
 		AbilitySystemComponent->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute()));
+}
+
+void UASPlayerStatusViewModel::StartDamageTrail()
+{
+	UWorld* World = AbilitySystemComponent.IsValid() ? AbilitySystemComponent->GetWorld() : nullptr;
+	if (!World)
+	{
+		StopDamageTrail();
+		UE_MVVM_SET_PROPERTY_VALUE(DamageTrailPercent, HealthPercent);
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	if (!bDamageTrailActive)
+	{
+		// 처음 맞음: 지금 자리에서 잠깐 멈췄다가 내려간다.
+		DamageTrailFrom = DamageTrailPercent;
+		DamageTrailBeginTime = Now + DamageTrailHoldSeconds;
+		bDamageTrailActive = true;
+		World->GetTimerManager().SetTimer(DamageTrailTimerHandle, this, &ThisClass::TickDamageTrail, 0.02f, true);
+	}
+	else if (Now >= DamageTrailBeginTime)
+	{
+		// 내려오는 중에 또 맞음: 멈추지 않고 지금 자리에서 새 체력까지 이어서 내려간다.
+		DamageTrailFrom = DamageTrailPercent;
+		DamageTrailBeginTime = Now;
+	}
+}
+
+void UASPlayerStatusViewModel::TickDamageTrail()
+{
+	UWorld* World = AbilitySystemComponent.IsValid() ? AbilitySystemComponent->GetWorld() : nullptr;
+	if (!World)
+	{
+		StopDamageTrail();
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	if (Now < DamageTrailBeginTime)
+	{
+		return;
+	}
+	const float Alpha = DamageTrailCatchUpSeconds > 0.0f
+		? static_cast<float>(FMath::Clamp((Now - DamageTrailBeginTime) / DamageTrailCatchUpSeconds, 0.0, 1.0))
+		: 1.0f;
+	UE_MVVM_SET_PROPERTY_VALUE(DamageTrailPercent, FMath::Lerp(DamageTrailFrom, HealthPercent, Alpha));
+	if (Alpha >= 1.0f)
+	{
+		StopDamageTrail();
+	}
+}
+
+void UASPlayerStatusViewModel::StopDamageTrail()
+{
+	bDamageTrailActive = false;
+	if (AbilitySystemComponent.IsValid())
+	{
+		if (UWorld* World = AbilitySystemComponent->GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(DamageTrailTimerHandle);
+		}
+	}
 }
 
 void UASPlayerStatusViewModel::RefreshMana()

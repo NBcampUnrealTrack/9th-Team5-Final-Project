@@ -18,6 +18,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -124,10 +125,17 @@ bool UASBossSpiderChargeAbility::IsInPatternWindup() const
 void UASBossSpiderChargeAbility::StartWindupPresentation()
 {
     PlayPresentationMontage(WindupPresentationMontage);
+    PlayPresentationAudio(GetWindupAudioTag());
+}
+
+FGameplayTag UASBossSpiderChargeAbility::GetWindupAudioTag() const
+{
+    return ASBossSpiderAudioTags::Charge_WindupVoice;
 }
 
 void UASBossSpiderChargeAbility::StartActionPresentation()
 {
+    PlayPresentationAudio(ASBossSpiderAudioTags::Charge_Launch);
     if (!PlayPresentationMontage(ActionPresentationMontage))
     {
         StopPresentationMontage();
@@ -335,6 +343,9 @@ void UASBossSpiderChargeAbility::BeginRecovery()
     StopCueParameters.Normal = FVector::UpVector;
     StopCueParameters.RawMagnitude = 220.0f;
     ExecutePresentationCue(GetChargeStopCueTag(), StopCueParameters);
+    // 서버가 벽에 막혔는지 알고 있으므로 정지와 벽 충돌 소리를 여기서 고른다.
+    PlayPresentationAudio(IsChargeBlockedByWall() ? ASBossSpiderAudioTags::Charge_Wall : ASBossSpiderAudioTags::Charge_Stop,
+        StopCueParameters.Location);
 
     ResolveEndOverlap(*Config, *Monster);
     Monster->ForceNetUpdate();

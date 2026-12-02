@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MVVMViewModelBase.h"
+#include "Engine/TimerHandle.h"
 #include "ASPlayerStatusViewModel.generated.h"
 
 class AActor;
@@ -55,6 +56,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Player Status")
 	FText GetHealthText() const { return HealthText; }
+	
+	UFUNCTION(BlueprintPure, Category = "HUD|Player Status")
+	float GetDamageTrailPercent() const { return DamageTrailPercent; }
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Player Status")
 	float GetManaPercent() const { return ManaPercent; }
@@ -86,6 +90,10 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Player Status", meta = (AllowPrivateAccess = "true"))
 	FText HealthText;
+	
+	/** 맞은 직후 잠깐 남아 있다가 천천히 따라 내려오는 잔상 바 비율 */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Player Status", meta = (AllowPrivateAccess = "true"))
+	float DamageTrailPercent = 1.0f;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Player Status", meta = (AllowPrivateAccess = "true"))
 	float ManaPercent = 1.0f;
@@ -122,6 +130,12 @@ private:
 	void RefreshStamina();
 	void BindProgression(UASProgressionComponent* InProgressionComponent);
 	
+	/** 맞았을 때 잔상 바를 시작한다. 이미 내려오는 중이면 그 자리에서 이어서 내려간다. */
+	void StartDamageTrail();
+	/** 잔상 바를 현재 체력 쪽으로 내린다. 타이머로 불린다. */
+	void TickDamageTrail();
+	void StopDamageTrail();
+	
 	UFUNCTION()
 	void HandleLevelChanged(int32 NewLevel);
 	
@@ -140,4 +154,16 @@ private:
 	FDelegateHandle MaxManaChangedHandle;
 	FDelegateHandle StaminaChangedHandle;
 	FDelegateHandle MaxStaminaChangedHandle;
+	
+	/** 맞았을 때 잔상 바가 멈춰 있는 시간 (임시값) */
+	float DamageTrailHoldSeconds = 0.4f;
+	/** 잔상 바가 현재 체력까지 내려오는 시간 (임시값) */
+	float DamageTrailCatchUpSeconds = 0.5f;
+
+	FTimerHandle DamageTrailTimerHandle;
+	float DamageTrailFrom = 1.0f;
+	double DamageTrailBeginTime = 0.0;
+	float LastHealthValue = 0.0f;
+	bool bDamageTrailActive = false;
+	bool bHealthTrailInitialized = false;
 };

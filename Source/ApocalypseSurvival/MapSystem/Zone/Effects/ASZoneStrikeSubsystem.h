@@ -53,7 +53,8 @@ private:
 	void OnWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaTime);
 	void ProcessDue(double ServerTime);
 	void Strike(const FPendingStrike& PendingStrike);
-	void ApplyStrikeDamage(const FVector& Origin, const FASZoneStrikeSettings& Settings, FName ZoneId);
+	TArray<FVector_NetQuantize> ApplyStrikeDamage(
+		const FVector& Origin, const FASZoneStrikeSettings& Settings, FName ZoneId);
 	AASZoneStrikeMarker* PlaceMarker(const APawn& Pawn, const FASZoneStrikeSettings& Settings,
 		double StartTime, double StrikeTime);
 
@@ -61,7 +62,7 @@ private:
 	TWeakObjectPtr<const UASMapStateComponent> MapState;
 	TMap<FName, FASZoneEventState> ActiveZones;
 	TMap<TWeakObjectPtr<APawn>, FCooldown> Cooldowns;
-	TMap<TWeakObjectPtr<APawn>, FPendingStrike> Pending;
+	TArray<FPendingStrike> Pending;
 	TArray<TWeakObjectPtr<AASZoneStrikeMarker>> RetiringMarkers;
 	int32 MatchId = INDEX_NONE;
 	double NextWakeTime = TNumericLimits<double>::Max();
