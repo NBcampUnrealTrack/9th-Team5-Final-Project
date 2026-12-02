@@ -10,7 +10,7 @@
 
 UASMapSidePanelWidget::UASMapSidePanelWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, CountFormat(NSLOCTEXT("ASMapSidePanelWidget", "CountFormat", "남은 적 {Remaining}\n처치 {Killed} / 등장 {Spawned}"))
+	, CountFormat(NSLOCTEXT("ASMapSidePanelWidget", "CountFormat", "남은 적 : {Remaining} / 등장한 적 : {Spawned}({Camp})"))
 	, ReviveFormat(NSLOCTEXT("ASMapSidePanelWidget", "ReviveFormat", "팀 부활 {Revives}회 남음"))
 	, CampFormat(NSLOCTEXT("ASMapSidePanelWidget", "CampFormat", "발견한 캠프 {Camps}곳 · 재생성 대기 {Respawning}"))
 	, ChestFormat(NSLOCTEXT("ASMapSidePanelWidget", "ChestFormat", "남은 상자 {Chests}개"))
@@ -41,6 +41,7 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 		const FDelegate CountsChanged = FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderCounts(); });
 		ViewModel->AddFieldValueChangedDelegate(FFields::GetNightWaveRemaining, CountsChanged);
+		ViewModel->AddFieldValueChangedDelegate(FFields::NightWaveCamp, CountsChanged);
 		const FDelegate MapStatusChanged = FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderMapStatus(); });
 		ViewModel->AddFieldValueChangedDelegate(FFields::TeamRevivesRemaining, MapStatusChanged);
@@ -113,7 +114,8 @@ void UASMapSidePanelWidget::RenderCounts()
 		CountText->SetText(FText::FormatNamed(CountFormat,
 			TEXT("Remaining"), ViewModel->GetNightWaveRemaining(),
 			TEXT("Killed"), ViewModel->GetNightWaveKilled(),
-			TEXT("Spawned"), ViewModel->GetNightWaveSpawned()));
+			TEXT("Spawned"), ViewModel->GetNightWaveSpawned(),
+			TEXT("Camp"), ViewModel->GetNightWaveCamp()));
 	}
 }
 

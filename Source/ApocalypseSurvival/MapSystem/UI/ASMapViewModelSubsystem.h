@@ -82,6 +82,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
 	bool IsNightSpawnRingShown() const { return bShowNightSpawnRing; }
 
+	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
+	void SetShowAllCampMarkers(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
+	bool AreAllCampMarkersShown() const { return bShowAllCampMarkers; }
+
+	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
+	void SetShowAllLootChestMarkers(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
+	bool AreAllLootChestMarkersShown() const { return bShowAllLootChestMarkers; }
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -101,12 +113,19 @@ private:
 
 	FMarkerData MarkerData;
 	bool bShowNightSpawnRing = false;
+	bool bShowAllCampMarkers = false;
+	bool bShowAllLootChestMarkers = false;
 	double LastMarkerRefreshTime = -1.0;
 	TMap<TWeakObjectPtr<const APawn>, FJammedAllyGhost> JammedAllyGhosts;
 
 	/** 이 클라이언트가 발견한 (구역, CampId). 새 매치(MatchId 변경)에서 비운다. */
 	TSet<TPair<FName, int32>> DiscoveredCamps;
-	TMap<TPair<FName, int32>, float> CampRespawnTotals;
+	struct FCampRespawnTotal
+	{
+		float ServerTime = -1.0f;
+		float TotalSeconds = 0.0f;
+	};
+	TMap<TPair<FName, int32>, FCampRespawnTotal> CampRespawnTotals;
 	TSet<int32> DiscoveredLootChests;
 	int32 DiscoveredMatchId = INDEX_NONE;
 	double LastDiscoveryTime = -1.0;
