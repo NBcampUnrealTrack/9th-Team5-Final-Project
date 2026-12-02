@@ -205,6 +205,7 @@ void AASSkillProjectileActor::ResolveHitsAlongSegment(const FVector& CurrentLoca
 		Query.MaxTargets = PierceCount >= 0 ? RemainingHits : 0;
 		const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext, &HitTargets);
 		ASSkillDamageDebug::Report(this, DamageSpecs, Result, CurrentLocation);
+		ASSkillFX::PlayHitFeedback(DamageSpecs, Result, CurrentLocation);
 
 		if (Result.HasAnyHit())
 		{

@@ -32,4 +32,7 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_Overclock, "GameplayCue.Taeo.Overclock");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_Redline, "GameplayCue.Taeo.Redline");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_ShockTime, "GameplayCue.Taeo.ShockTime");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Taeo_BreakRush, "GameplayCue.Taeo.BreakRush");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Skill_HitSound, "GameplayCue.Skill.HitSound");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Skill_HitFX, "GameplayCue.Skill.HitFX");
 }

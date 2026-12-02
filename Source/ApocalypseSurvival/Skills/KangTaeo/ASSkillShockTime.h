@@ -6,6 +6,7 @@
 #include "ASSkillShockTime.generated.h"
 
 class UAnimMontage;
+class USoundBase;
 
 /*
  * 강태오 E 쇼크타임: 최대 3번 다시 누를 수 있는 킥 연계 (매 킥마다 태오 주변 원형 범위 피해)
@@ -64,9 +65,16 @@ protected:
 	//단계별 피해 = 부모 피해 × StageDamageScales[단계]
 	virtual float CalculateDamage_Implementation() const override;
 
+	//단계별 타격음 (StageHitSounds[단계], 비어 있으면 부모의 Hit Sound)
+	virtual USoundBase* GetHitSound() const override;
+
 	//단계별 몽타주 (0 = 1타). 비어 있는 단계는 부모의 AnimMontage 사용
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Taeo|ShockTime")
 	TArray<TObjectPtr<UAnimMontage>> StageMontages;
+
+	//단계별 타격음 (0 = 1타). 비어 있는 단계는 부모의 Hit Sound 사용
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Taeo|ShockTime")
+	TArray<TObjectPtr<USoundBase>> StageHitSounds;
 
 	//단계별 피해 배율 (개수 = 최대 단계 수)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Taeo|ShockTime")
