@@ -20,6 +20,7 @@
 #include "Core/Testing/ASCombatImpactTestLibrary.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Relics/ASRelicComponent.h"
 #include "Core/Team/ASTeamTypes.h"
@@ -735,7 +736,17 @@ void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data)
 {
 	const float Damage = Data.OldValue - Data.NewValue;
-	if (Data.NewValue <= 0.0f || !TryConsumeHitReactCooldown(Damage))
+
+	// 다운·사망시키는 피해: 피격 모션은 생략하지만, 맞은 본인 화면 효과는 가장 강하게 낸다.
+	if (Data.NewValue <= 0.0f)
+	{
+		if (HasAuthority() && Damage > 0.0f)
+		{
+			SendHitFeedback(false, 1.0f, IsHitFromBoss(Data));
+		}
+		return;
+	}
+	if (!TryConsumeHitReactCooldown(Damage))
 	{
 		return;
 	}
@@ -747,48 +758,33 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 			RelicComp->OnRelicEvent_TakeDamage(Damage);
 		}
 	}
-	
-	OnHitReact(Damage);
-	// 붉은 가장자리 효과는 맞은 본인 화면에만 띄운다.
-	if (IsLocallyControlled())
-	{
-		PlayLocalHitVignette();
-	}
-	
-	// 피격음은 맞은 본인만 듣는다. 도트 피해인지는 서버만 알 수 있어 서버가 정해서 보낸다.
-	if (HasAuthority())
-	{
-		const bool bPeriodic = Data.GEModData && Data.GEModData->EffectSpec.GetPeriod() > 0.0f;
-		if (IsLocallyControlled())
-		{
-			PlayLocalHitSound(bPeriodic);
-		}
-		else
-		{
-			ClientPlayHitSound(bPeriodic);
-		}
 
-		// 도트 피해는 소리만 내고, 화면 흔들림·입력 제한은 걸지 않는다.
-		if (!bPeriodic)
-		{
-			if (IsHitFromBoss(Data))
-			{
-				// 보스: 맞은 본인 화면만 흔들고, 짧게 입력을 전부 막는다.
-				if (BossHitCameraShake)
-				{
-					if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
-					{
-						PlayerController->ClientStartCameraShake(BossHitCameraShake);
-					}
-				}
-				ApplyBossHitLock();
-			}
-			else
-			{
-				// 잡몹: 공격·스킬만 잠깐 막는다. 이동·회피는 그대로.
-				ApplyMobHitAttackLock();
-			}
-		}
+	OnHitReact(Damage);
+
+	// 피격음·붉은 테두리·흔들림은 맞은 본인만 본다.
+	// 도트 여부·피해 크기·보스 여부는 서버만 알 수 있어서 서버가 정해 보낸다.
+	if (!HasAuthority())
+	{
+		return;
+	}
+	const bool bPeriodic = Data.GEModData && Data.GEModData->EffectSpec.GetPeriod() > 0.0f;
+	const bool bBossHit = !bPeriodic && IsHitFromBoss(Data);
+	SendHitFeedback(bPeriodic, ComputeHitFeedbackStrength(Damage), bBossHit);
+
+	// 도트 피해는 입력 제한을 걸지 않는다.
+	if (bPeriodic)
+	{
+		return;
+	}
+	if (bBossHit)
+	{
+		// 보스: 짧게 입력을 전부 막는다.
+		ApplyBossHitLock();
+	}
+	else
+	{
+		// 잡몹: 공격·스킬만 잠깐 막는다. 이동·회피는 그대로.
+		ApplyMobHitAttackLock();
 	}
 }
 
@@ -892,9 +888,67 @@ void AASPlayerCharacter::StopMovementKeepHeldMove()
 	}
 }
 
-void AASPlayerCharacter::ClientPlayHitSound_Implementation(bool bPeriodic)
+void AASPlayerCharacter::ClientPlayHitFeedback_Implementation(const bool bPeriodic, const float Strength, const bool bBossHit)
 {
+	PlayLocalHitFeedback(bPeriodic, Strength, bBossHit);
+}
+
+void AASPlayerCharacter::SendHitFeedback(const bool bPeriodic, const float Strength, const bool bBossHit)
+{
+	if (IsLocallyControlled())
+	{
+		PlayLocalHitFeedback(bPeriodic, Strength, bBossHit);
+	}
+	else
+	{
+		ClientPlayHitFeedback(bPeriodic, Strength, bBossHit);
+	}
+}
+
+float AASPlayerCharacter::ComputeHitFeedbackStrength(const float Damage) const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	const float MaxHealth = ASC ? ASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute()) : 0.0f;
+	if (MaxHealth <= 0.0f)
+	{
+		return 1.0f;
+	}
+	return FMath::GetMappedRangeValueClamped(
+		FVector2D(HitFeedbackSmallDamageRatio, HitFeedbackLargeDamageRatio), FVector2D(0.0f, 1.0f), Damage / MaxHealth);
+}
+
+void AASPlayerCharacter::PlayLocalHitFeedback(const bool bPeriodic, const float Strength, const bool bBossHit)
+{
+	if (!IsLocallyControlled())
+	{
+		return;
+	}
+
 	PlayLocalHitSound(bPeriodic);
+
+	// 붉은 테두리: 도트는 따로 정한 약한 값, 그 외는 피해 크기에 따라.
+	const float VignetteOpacity = bPeriodic ? DotHitVignetteOpacity : FMath::Lerp(HitVignetteMinOpacity, 1.0f, Strength);
+	if (VignetteOpacity > 0.0f)
+	{
+		PlayLocalHitVignette(VignetteOpacity);
+	}
+
+	// 보스 피격 흔들림: 피해 크기에 따라 세기를 나눈다. 맞은 본인 카메라에서만 재생한다.
+	if (bBossHit && BossHitCameraShake)
+	{
+		if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
+		{
+			if (PlayerController->PlayerCameraManager)
+			{
+				PlayerController->PlayerCameraManager->StartCameraShake(BossHitCameraShake,
+					FMath::Lerp(BossHitShakeMinScale, 1.0f, Strength));
+				if (AASPlayerCameraManager* CameraManager = Cast<AASPlayerCameraManager>(PlayerController->PlayerCameraManager))
+				{
+					CameraManager->SuppressMotionBlur(HitShakeBlurOffDuration);
+				}
+			}
+		}
+	}
 }
 
 void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
@@ -906,7 +960,7 @@ void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
 	UGameplayStatics::PlaySound2D(this, HitSound, bPeriodic ? DotHitSoundVolume : 1.0f);
 }
 
-void AASPlayerCharacter::PlayLocalHitVignette()
+void AASPlayerCharacter::PlayLocalHitVignette(const float Opacity)
 {
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	if (!HitVignetteWidgetClass || !PlayerController || !PlayerController->IsLocalController())
@@ -926,8 +980,10 @@ void AASPlayerCharacter::PlayLocalHitVignette()
 		HitVignetteWidget->AddToViewport(-1);
 	}
 
+	// 남아 있는 효과보다 약하면 그 값을 유지한다. 큰 피격 직후 작은 피격으로 효과가 약해지지 않게.
+	HitVignetteStartOpacity = FMath::Clamp(FMath::Max(Opacity, HitVignetteWidget->GetRenderOpacity()), 0.0f, 1.0f);
 	HitVignetteStartTime = GetWorld()->GetTimeSeconds();
-	HitVignetteWidget->SetRenderOpacity(1.0f);
+	HitVignetteWidget->SetRenderOpacity(HitVignetteStartOpacity);
 	GetWorldTimerManager().SetTimer(HitVignetteTimerHandle, this, &AASPlayerCharacter::TickHitVignetteFade, 0.016f, true);
 }
 
@@ -941,7 +997,7 @@ void AASPlayerCharacter::TickHitVignetteFade()
 
 	const float Alpha = static_cast<float>(GetWorld()->GetTimeSeconds() - HitVignetteStartTime)
 		/ FMath::Max(0.05f, HitVignetteDuration);
-	HitVignetteWidget->SetRenderOpacity(FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f));
+	HitVignetteWidget->SetRenderOpacity(HitVignetteStartOpacity * FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f));
 	if (Alpha >= 1.0f)
 	{
 		GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);

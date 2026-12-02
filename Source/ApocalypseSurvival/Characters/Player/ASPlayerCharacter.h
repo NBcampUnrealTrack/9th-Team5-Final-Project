@@ -422,6 +422,30 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.05", Units = "s"))
 	float HitVignetteDuration = 0.4f;
 	
+	/** 최대 체력 대비 이 비율 이하 피해는 가장 약한 효과 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitFeedbackSmallDamageRatio = 0.03f;
+
+	/** 최대 체력 대비 이 비율 이상 피해는 가장 강한 효과 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitFeedbackLargeDamageRatio = 0.3f;
+
+	/** 가장 약한 피해일 때 붉은 테두리 투명도 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitVignetteMinOpacity = 0.25f;
+
+	/** 도트 피해일 때 붉은 테두리 투명도. 0이면 띄우지 않는다 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DotHitVignetteOpacity = 0.0f;
+
+	/** 가장 약한 보스 피격일 때 흔들림 세기 배율. 가장 강하면 1 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float BossHitShakeMinScale = 0.4f;
+	
+	/** 보스 피격으로 화면이 흔들리는 동안 모션 블러를 끄는 시간 (임시값). 쉐이크 길이와 맞춘다 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float HitShakeBlurOffDuration = 0.25f;
+	
 	// 레벨업 순간 호출 (서버, 클라 모두). 화면 문구 같은 보이는 것은 BP에서 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Progression")
 	void OnLevelUp(int32 NewLevel);
@@ -463,16 +487,25 @@ private:
 	double LastHitReactTime = -1.0;
 	
 	/** 본인 화면에 피격 가장자리 효과를 켠다 (로컬 플레이어 전용) */
-	void PlayLocalHitVignette();
+	void PlayLocalHitVignette(float Opacity);
 	/** 피격 가장자리 효과를 서서히 투명하게 만든다 */
 	void TickHitVignetteFade();
 	
 	/** 피격음을 본인 화면에서만 재생한다. bPeriodic 이면 도트 피해라 작게 낸다. */
 	void PlayLocalHitSound(bool bPeriodic);
 
-	/** 서버 → 맞은 본인 클라이언트. 도트 여부는 서버만 알 수 있어서 서버가 정해 보낸다. */
+	/** 맞은 본인 화면에서만 피격음·붉은 테두리·보스 흔들림을 낸다. Strength는 피해 크기(0~1) */
+	void PlayLocalHitFeedback(bool bPeriodic, float Strength, bool bBossHit);
+
+	/** 서버 → 맞은 본인 클라이언트. 도트 여부·피해 크기·보스 여부는 서버만 알 수 있어서 서버가 정해 보낸다. */
 	UFUNCTION(Client, Unreliable)
-	void ClientPlayHitSound(bool bPeriodic);
+	void ClientPlayHitFeedback(bool bPeriodic, float Strength, bool bBossHit);
+
+	/** 서버 전용. 맞은 본인에게 피격 피드백을 보낸다. 본인이 서버(리슨 호스트)면 바로 재생한다. */
+	void SendHitFeedback(bool bPeriodic, float Strength, bool bBossHit);
+
+	/** 서버 전용. 피해량을 최대 체력 대비 비율로 바꿔 0~1 강도로 만든다. */
+	float ComputeHitFeedbackStrength(float Damage) const;
 	
 	/** 서버 전용. 이번 체력 감소가 보스(StaggerResistance = Boss) 공격인지 */
 	bool IsHitFromBoss(const FOnAttributeChangeData& Data) const;
@@ -499,6 +532,8 @@ private:
 	TObjectPtr<UUserWidget> HitVignetteWidget;
 	FTimerHandle HitVignetteTimerHandle;
 	double HitVignetteStartTime = 0.0;
+	/** 이번 붉은 테두리가 시작한 투명도. 여기서 0까지 서서히 줄어든다 */
+	float HitVignetteStartOpacity = 1.0f;
 
 	/** 사망 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. */
 	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
