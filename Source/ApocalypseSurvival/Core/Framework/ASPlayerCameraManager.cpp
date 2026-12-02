@@ -2,6 +2,7 @@
 
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
+#include "Engine/World.h"
 
 AASPlayerCameraManager::AASPlayerCameraManager()
 {
@@ -197,6 +198,30 @@ void AASPlayerCameraManager::UpdateCamera(const float DeltaTime)
 {
 	Super::UpdateCamera(DeltaTime);
 	UpdateAudioListenerFocus();
+}
+
+void AASPlayerCameraManager::SuppressMotionBlur(const float SuppressSeconds)
+{
+	if (const UWorld* World = GetWorld())
+	{
+		// 이미 꺼져 있는 시간보다 짧으면 줄이지 않는다.
+		MotionBlurSuppressedUntil = FMath::Max(MotionBlurSuppressedUntil, World->GetTimeSeconds() + FMath::Max(0.0f, SuppressSeconds));
+	}
+}
+
+void AASPlayerCameraManager::ApplyCameraModifiers(const float DeltaTime, FMinimalViewInfo& InOutPOV)
+{
+	Super::ApplyCameraModifiers(DeltaTime, InOutPOV);
+
+	// 흔들리는 동안 모션 블러를 끈다. Super가 매 프레임 후처리 블렌드를 비우므로 여기서 매번 다시 넣는다.
+	const UWorld* World = GetWorld();
+	if (World && World->GetTimeSeconds() < MotionBlurSuppressedUntil)
+	{
+		FPostProcessSettings NoMotionBlur;
+		NoMotionBlur.bOverride_MotionBlurAmount = true;
+		NoMotionBlur.MotionBlurAmount = 0.0f;
+		AddCachedPPBlend(NoMotionBlur, 1.0f);
+	}
 }
 
 void AASPlayerCameraManager::UpdateAudioListenerFocus()
