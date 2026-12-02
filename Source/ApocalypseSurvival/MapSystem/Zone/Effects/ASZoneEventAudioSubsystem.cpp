@@ -12,6 +12,7 @@
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "MapSystem/Zone/Effects/ASZoneEventWind.h"
 #include "Misc/PackageName.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
@@ -225,14 +226,29 @@ void UASZoneEventAudioSubsystem::Refresh()
 		}
 	}
 	FadeOutSeconds = Settings.FadeOutSeconds;
-	PlayLoop(*Audio, Ambient, Loop, Settings.AmbientVolume, Settings.FadeInSeconds);
+	const float WindVolumeScale = Event->Wind.bEnabled
+		? ASZoneEventWind::Sample(Event->Wind, *Status, ServerTime).AmbientVolumeScale : 1.0f;
+	PlayLoop(*Audio, Ambient, Loop, Settings.AmbientVolume * WindVolumeScale, Settings.FadeInSeconds);
 	PlayLoop(*Audio, ExtraAmbient, ExtraLoop, Settings.ExtraAmbientVolume, Settings.FadeInSeconds);
 }
 
 void UASZoneEventAudioSubsystem::PlayLoop(UASSoundSubsystem& Audio, FLoopPlayback& Playback,
 	USoundBase* Sound, float Volume, float FadeInSeconds)
 {
-	if (!Sound || (Playback.Active.IsValid() && Playback.Active->IsPlaying()))
+	if (!Sound)
+	{
+		return;
+	}
+	if (UAudioComponent* Component = Playback.Active.Get(); Component && Component->IsPlaying())
+	{
+		// 컴포넌트 볼륨만 바꾸면 진입·이탈 페이드와 별도로 적용된다.
+		if (!FMath::IsNearlyEqual(Component->VolumeMultiplier, Volume))
+		{
+			Component->SetVolumeMultiplier(Volume);
+		}
+		return;
+	}
+	if (Volume <= 0.0f)
 	{
 		return;
 	}

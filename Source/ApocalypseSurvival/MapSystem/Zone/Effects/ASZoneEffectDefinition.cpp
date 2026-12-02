@@ -138,6 +138,18 @@ float FASZoneStrikeSettings::GetDamageForLevel(int32 DangerLevel) const
 		? Values[DangerLevel - ASMap::MinDangerLevel] : 0.0f;
 }
 
+bool FASZoneEventWindSettings::IsValid() const
+{
+	return FMath::IsFinite(MinSpeed) && FMath::IsFinite(MaxSpeed) && MinSpeed >= 0.01f && MinSpeed <= MaxSpeed
+		&& FMath::IsFinite(MinGustIntervalSeconds) && FMath::IsFinite(MaxGustIntervalSeconds)
+		&& MinGustIntervalSeconds >= 0.1f && MinGustIntervalSeconds <= MaxGustIntervalSeconds
+		&& FMath::IsFinite(MinGustChangeSeconds) && FMath::IsFinite(MaxGustChangeSeconds)
+		&& MinGustChangeSeconds >= 0.01f && MinGustChangeSeconds <= MaxGustChangeSeconds
+		&& MaxGustChangeSeconds <= MinGustIntervalSeconds
+		&& FMath::IsFinite(MinSpeedAmbientVolumeScale) && FMath::IsFinite(MaxSpeedAmbientVolumeScale)
+		&& MinSpeedAmbientVolumeScale >= 0.0f && MinSpeedAmbientVolumeScale <= MaxSpeedAmbientVolumeScale;
+}
+
 const FASZoneEventSettings* UASZoneEffectDefinition::FindEvent(FName EventId) const
 {
 	return Events.FindByPredicate([EventId](const FASZoneEventSettings& Event)
@@ -532,6 +544,10 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 		}
 		if (bIncludePresentation)
 		{
+			if (Event.Wind.bEnabled && !Event.Wind.IsValid())
+			{
+				OutErrors.Add(EventPath + TEXT(".Wind requires finite, ordered speed, gust interval, gust change, and ambient volume ranges, with MaxGustChangeSeconds no longer than MinGustIntervalSeconds."));
+			}
 			const FASZoneEventAudioSettings& Audio = Event.Audio;
 			ValidateAudioVolume(EventPath, TEXT("Audio.AmbientVolume"), Audio.AmbientVolume);
 			ValidateAudioVolume(EventPath, TEXT("Audio.ExtraAmbientVolume"), Audio.ExtraAmbientVolume);
