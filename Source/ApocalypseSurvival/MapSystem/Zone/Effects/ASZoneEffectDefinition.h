@@ -221,6 +221,46 @@ struct APOCALYPSESURVIVAL_API FASZoneEventAudioSettings
 	float FadeOutSeconds = 2.5f;
 };
 
+/** 바람이 있는 이벤트에서 화면 먼지와 기본 루프음이 함께 사용하는 설정. */
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASZoneEventWindSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind")
+	bool bEnabled = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0.01", EditCondition = "bEnabled"))
+	float MinSpeed = 1.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0.01", EditCondition = "bEnabled"))
+	float MaxSpeed = 1.8f;
+
+	/** 풍속이 바뀌는 시점 사이의 간격. 방향은 시작 때 정한 값으로 고정된다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0.1", Units = "s", EditCondition = "bEnabled"))
+	float MinGustIntervalSeconds = 6.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0.1", Units = "s", EditCondition = "bEnabled"))
+	float MaxGustIntervalSeconds = 10.0f;
+
+	/** 새 풍속으로 바뀌는 데 걸리는 시간. MinGustIntervalSeconds보다 길 수 없다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0.01", Units = "s", EditCondition = "bEnabled"))
+	float MinGustChangeSeconds = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0.01", Units = "s", EditCondition = "bEnabled"))
+	float MaxGustChangeSeconds = 1.5f;
+
+	/** 최저풍속에서 Audio.AmbientVolume에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0", EditCondition = "bEnabled"))
+	float MinSpeedAmbientVolumeScale = 0.8f;
+
+	/** 최고풍속에서 Audio.AmbientVolume에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind", meta = (ClampMin = "0", EditCondition = "bEnabled"))
+	float MaxSpeedAmbientVolumeScale = 1.2f;
+
+	bool IsValid() const;
+};
+
 /** 구역 이벤트의 예약 시간과 안개·화면·사운드 설정. */
 USTRUCT(BlueprintType)
 struct APOCALYPSESURVIVAL_API FASZoneEventSettings
@@ -314,6 +354,9 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Audio")
 	FASZoneEventAudioSettings Audio;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Wind")
+	FASZoneEventWindSettings Wind;
 };
 
 /** 방사능 감소율과 피폭 피해 설정. */

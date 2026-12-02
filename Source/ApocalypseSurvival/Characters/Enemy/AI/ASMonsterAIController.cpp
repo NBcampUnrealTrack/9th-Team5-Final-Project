@@ -233,7 +233,9 @@ void AASMonsterAIController::StartAggroLoop()
 
     if (AASGameState* GameState = GetWorld()->GetGameState<AASGameState>())
     {
-       bNightAggressive = GameState->GetCurrentPhase() == EGamePhase::Night;
+       const AASMonsterCharacter* Monster = ControlledMonster.Get();
+       bNightAggressive = GameState->GetCurrentPhase() == EGamePhase::Night
+          && Monster && !Monster->DefersNightAggression();
     }
 
     if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
@@ -454,6 +456,27 @@ bool AASMonsterAIController::IsStateTreeDrivenPatternMonster(const AASMonsterCha
 
 void AASMonsterAIController::HandleNightStarted(int32 Day, bool bBossNight)
 {
+    if (const AASMonsterCharacter* Monster = ControlledMonster.Get(); Monster && Monster->DefersNightAggression())
+    {
+       return;
+    }
+    StartNightAggression();
+}
+
+void AASMonsterAIController::WakeForNight()
+{
+    const AASGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+    if (!HasAuthority() || !GameState || GameState->GetCurrentPhase() != EGamePhase::Night)
+    {
+       return;
+    }
+    // 깨어난 캠프는 아직 타깃이 없어도 낮에 계속 추적한다.
+    bContinueTrackingNightTarget = true;
+    StartNightAggression();
+}
+
+void AASMonsterAIController::StartNightAggression()
+{
     RestoreMoveSpeed();
     bNightAggressive = true;
     bReturningToSpawn = false;
@@ -463,6 +486,10 @@ void AASMonsterAIController::HandleNightStarted(int32 Day, bool bBossNight)
 
 void AASMonsterAIController::HandleNightEnded(int32 Day)
 {
+    if (const AASMonsterCharacter* Monster = ControlledMonster.Get(); Monster && Monster->DefersNightAggression())
+    {
+       return;
+    }
     RestoreMoveSpeed();
     bNightAggressive = false;
     bReturningToSpawn = false;

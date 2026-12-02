@@ -50,6 +50,9 @@ private:
 	enum class EPage : uint8 { Commands, Weapons, Items, ExperienceAmount, ItemAmount };
 
 	UFUNCTION() void ToggleGod();
+	UFUNCTION() void ToggleSpawnRing();
+	UFUNCTION() void ToggleShowAllCamps();
+	UFUNCTION() void ToggleShowAllChests();
 	UFUNCTION() void GrantFixedExp();
 	UFUNCTION() void OpenExperienceInput();
 	UFUNCTION() void KillSelf();
@@ -68,6 +71,8 @@ private:
 	void SelectItem(FName ItemName, FText ItemLabel);
 	void ShowAmountInput(FName ItemName, const FText& ItemLabel);
 	void RefreshGodStatus();
+	void RefreshSpawnRingStatus();
+	void RefreshMarkerToggleStatuses();
 	void RenderZoneEventEntries();
 	void RenderZoneEventPopup();
 	void RenderZoneEventStatus();
@@ -79,6 +84,8 @@ private:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> AmountPage;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> GodButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> GodStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SpawnRingButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> SpawnRingStatusText;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> FixedExpButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CustomExpButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> KillSelfButton;
@@ -99,6 +106,10 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneEventPopupButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> StopCurrentZoneEventsButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> OpenZoneDangerPopupButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ShowAllCampsButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ShowAllCampsStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ShowAllChestsButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ShowAllChestsStatusText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventResultText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ZoneEventPopup;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupTitle;

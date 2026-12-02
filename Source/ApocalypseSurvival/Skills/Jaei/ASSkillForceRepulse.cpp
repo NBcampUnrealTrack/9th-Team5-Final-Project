@@ -1,5 +1,6 @@
 ﻿#include "Skills/Jaei/ASSkillForceRepulse.h"
 
+#include "Skills/ASSkillFX.h"
 #include "Skills/Debug/ASSkillDamageDebug.h"
 
 #include "DrawDebugHelpers.h"
@@ -125,6 +126,7 @@ void UASSkillForceRepulse::TickWave()
 	ImpactContext.HitDirection = WaveDirection;
 	const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(Query, EffectSpecs, ImpactContext, &WaveHitTargets);
 	ASSkillDamageDebug::Report(this, EffectSpecs, Result, WaveOrigin);
+	ASSkillFX::PlayHitFeedback(EffectSpecs, Result, WaveOrigin);
 
 	if (ShouldDrawDebug())
 	{
@@ -169,6 +171,7 @@ void UASSkillForceRepulse::ApplyMassDamageOnce() const
 	ImpactContext.HitDirection = WaveDirection;
 	const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(Query, EffectSpecs, ImpactContext);
 	ASSkillDamageDebug::Report(this, EffectSpecs, Result, WaveOrigin);
+	ASSkillFX::PlayHitFeedback(EffectSpecs, Result, WaveOrigin);
 }
 
 

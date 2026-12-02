@@ -47,6 +47,8 @@ public:
 	/** 모든 캠프의 위치와 재등장 예상 시각. UI가 주기적으로 읽으므로 이벤트는 없다. */
 	const TArray<FASCampMarkerState>& GetCampMarkers() const { return CampMarkers; }
 
+	int32 GetNightCampSpawnedCount() const { return NightCampSpawnedCount; }
+
 	/** 월드에 남아 있는 모든 상자의 위치. UI가 주기적으로 읽는다. */
 	const TArray<FASLootChestMarkerState>& GetLootChestMarkers() const { return LootChestMarkers; }
 
@@ -65,6 +67,9 @@ public:
 
 	/** 캠프 상태를 교체한다. 서버 전용(구역 스폰이 기록). */
 	void ServerWriteCampMarkers(const TArray<FASCampMarkerState>& NewCampMarkers);
+
+	void ServerWriteNightCampSpawnedCount(int32 NewCount);
+
 	/** 상자 상태를 교체한다. 서버 전용(구역 상자 스폰이 기록). */
 	void ServerWriteLootChestMarkers(const TArray<FASLootChestMarkerState>& NewLootChestMarkers);
 
@@ -99,6 +104,9 @@ private:
 
 	UPROPERTY(Replicated)
 	TArray<FASCampMarkerState> CampMarkers;
+
+	UPROPERTY(Replicated)
+	int32 NightCampSpawnedCount = 0;
 
 	UPROPERTY(Replicated)
 	TArray<FASLootChestMarkerState> LootChestMarkers;

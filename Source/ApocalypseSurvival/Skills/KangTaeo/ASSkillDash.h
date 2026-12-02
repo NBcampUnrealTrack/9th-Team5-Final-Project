@@ -53,6 +53,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Dash")
 	bool bInvulnerableWhileDashing = true;
 
+	//돌진 연출 GE (Has Duration + Gameplay Cue 태그, 예: GE_Taeo_BreakRush_FX). 돌진 시작에 서버에서 자신에게 적용
+	//큐(GC_Taeo_BreakRush)가 GE 동안 트레일을 붙였다가 GE가 끝나면 끔 (오버클록 잔상과 같은 방식). 비우면 없음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Dash|FX")
+	TSubclassOf<UGameplayEffect> DashCueEffect;
+
 	//돌진이 멈추면 이 몽타주 섹션(착지 동작)으로 점프 (섹션이 없으면 바로 종료)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Dash|Animation")
 	FName DashEndSection = TEXT("End");

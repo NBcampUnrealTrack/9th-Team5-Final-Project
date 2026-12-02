@@ -13,6 +13,7 @@
 #include "GAS/ASAbilityTags.h"
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Debug/ASDeveloperZoneEventViewModel.h"
+#include "MapSystem/UI/ASMapViewModelSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "ASDeveloperMode"
 
@@ -58,6 +59,9 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	GodButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleGod);
+	if (SpawnRingButton) SpawnRingButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleSpawnRing);
+	if (ShowAllCampsButton) ShowAllCampsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleShowAllCamps);
+	if (ShowAllChestsButton) ShowAllChestsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleShowAllChests);
 	FixedExpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GrantFixedExp);
 	CustomExpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenExperienceInput);
 	KillSelfButton->OnClicked.AddUniqueDynamic(this, &ThisClass::KillSelf);
@@ -115,6 +119,8 @@ void UASDeveloperMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	RefreshGodStatus();
+	RefreshSpawnRingStatus();
+	RefreshMarkerToggleStatuses();
 }
 
 void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -123,6 +129,8 @@ void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	if (Page == EPage::Commands)
 	{
 		RefreshGodStatus();
+		RefreshSpawnRingStatus();
+		RefreshMarkerToggleStatuses();
 		if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 	}
 }
@@ -148,6 +156,59 @@ void UASDeveloperMenuWidget::ToggleGod()
 {
 	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugGod();
 	RefreshGodStatus();
+}
+
+void UASDeveloperMenuWidget::RefreshSpawnRingStatus()
+{
+	if (!SpawnRingStatusText) return;
+
+	const UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this);
+	const FText Status = Map && Map->IsNightSpawnRingShown() ? LOCTEXT("SpawnRingOn", "ON") : LOCTEXT("SpawnRingOff", "OFF");
+	if (!SpawnRingStatusText->GetText().EqualTo(Status)) SpawnRingStatusText->SetText(Status);
+}
+
+void UASDeveloperMenuWidget::ToggleSpawnRing()
+{
+	if (UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this))
+	{
+		Map->SetShowNightSpawnRing(!Map->IsNightSpawnRingShown());
+	}
+	RefreshSpawnRingStatus();
+}
+
+void UASDeveloperMenuWidget::RefreshMarkerToggleStatuses()
+{
+	if (!ShowAllCampsStatusText && !ShowAllChestsStatusText) return;
+
+	const UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this);
+	if (ShowAllCampsStatusText)
+	{
+		const FText Status = Map && Map->AreAllCampMarkersShown() ? LOCTEXT("ShowAllCampsOn", "ON") : LOCTEXT("ShowAllCampsOff", "OFF");
+		if (!ShowAllCampsStatusText->GetText().EqualTo(Status)) ShowAllCampsStatusText->SetText(Status);
+	}
+	if (ShowAllChestsStatusText)
+	{
+		const FText Status = Map && Map->AreAllLootChestMarkersShown() ? LOCTEXT("ShowAllChestsOn", "ON") : LOCTEXT("ShowAllChestsOff", "OFF");
+		if (!ShowAllChestsStatusText->GetText().EqualTo(Status)) ShowAllChestsStatusText->SetText(Status);
+	}
+}
+
+void UASDeveloperMenuWidget::ToggleShowAllCamps()
+{
+	if (UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this))
+	{
+		Map->SetShowAllCampMarkers(!Map->AreAllCampMarkersShown());
+	}
+	RefreshMarkerToggleStatuses();
+}
+
+void UASDeveloperMenuWidget::ToggleShowAllChests()
+{
+	if (UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this))
+	{
+		Map->SetShowAllLootChestMarkers(!Map->AreAllLootChestMarkersShown());
+	}
+	RefreshMarkerToggleStatuses();
 }
 
 void UASDeveloperMenuWidget::GrantFixedExp()
@@ -260,6 +321,8 @@ void UASDeveloperMenuWidget::ShowCommands()
 	Page = EPage::Commands;
 	DeveloperPages->SetActiveWidget(CommandsPage);
 	RefreshGodStatus();
+	RefreshSpawnRingStatus();
+	RefreshMarkerToggleStatuses();
 	if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 }
 

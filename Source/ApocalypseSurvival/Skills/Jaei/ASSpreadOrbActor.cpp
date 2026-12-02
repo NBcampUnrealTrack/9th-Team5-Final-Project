@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameplayEffect.h"
+#include "Skills/ASSkillFX.h"
 #include "Skills/ASSkillTags.h"
 #include "Skills/Debug/ASSkillDamageDebug.h"
 
@@ -264,6 +265,7 @@ void AASSpreadOrbActor::UpdateHoming()
 		HitContext.HitDirection = (TargetLocation - OrbLocation).GetSafeNormal2D();
 		const FASCombatApplyResult Result = CombatTargets->ApplyEffectSpecsToTarget(HomingTarget, DamageSpecs, InstigatorAvatar.Get(), HitContext);
 		ASSkillDamageDebug::Report(this, DamageSpecs, Result, TargetLocation);
+		ASSkillFX::PlayHitFeedback(DamageSpecs, Result, TargetLocation);
 
 		HomingTarget.Reset();
 		EndProjectile();

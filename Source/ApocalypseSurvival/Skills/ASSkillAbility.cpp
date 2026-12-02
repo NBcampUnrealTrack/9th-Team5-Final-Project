@@ -28,6 +28,8 @@
 #include "TimerManager.h"
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Engine/Texture2D.h"
+#include "Sound/SoundBase.h"
+#include "Particles/ParticleSystem.h"
 
 UASSkillAbility::UASSkillAbility()
 {
@@ -1541,6 +1543,16 @@ void UASSkillAbility::ApplyCost(
 			ApplyGameplayEffectSpecToOwner(Handle, ActorInfo, ActivationInfo, DelaySpec);
 		}
 	}
+}
+
+USoundBase* UASSkillAbility::GetHitSound() const
+{
+	return HitSound;
+}
+
+UFXSystemAsset* UASSkillAbility::GetHitFX() const
+{
+	return HitFX;
 }
 
 UTexture2D* UASSkillAbility::GetSkillIcon() const
