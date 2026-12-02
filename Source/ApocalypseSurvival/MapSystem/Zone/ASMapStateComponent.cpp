@@ -36,6 +36,7 @@ void UASMapStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(UASMapStateComponent, Snapshot);
 	DOREPLIFETIME(UASMapStateComponent, MapDefinition);
 	DOREPLIFETIME(UASMapStateComponent, CampMarkers);
+	DOREPLIFETIME(UASMapStateComponent, NightCampSpawnedCount);
 	DOREPLIFETIME(UASMapStateComponent, LootChestMarkers);
 	DOREPLIFETIME(UASMapStateComponent, ZoneEvents);
 	DOREPLIFETIME(UASMapStateComponent, Pings);
@@ -104,6 +105,14 @@ void UASMapStateComponent::ServerWriteCampMarkers(const TArray<FASCampMarkerStat
 	if (GetOwner() && GetOwner()->HasAuthority() && CampMarkers != NewCampMarkers)
 	{
 		CampMarkers = NewCampMarkers;
+	}
+}
+
+void UASMapStateComponent::ServerWriteNightCampSpawnedCount(int32 NewCount)
+{
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		NightCampSpawnedCount = NewCount;
 	}
 }
 

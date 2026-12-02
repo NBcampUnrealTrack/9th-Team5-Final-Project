@@ -333,14 +333,15 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 	{
 		RefreshZoneEvents(ViewPawn);
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+		const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(ViewPawn));
 		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
 			GameState ? GameState->GetWaveSpawnedCount() : 0,
-			GameState ? GameState->GetWaveKilledCount() : 0);
+			GameState ? GameState->GetWaveKilledCount() : 0,
+			MapState ? MapState->GetNightCampSpawnedCount() : 0);
 
 		if (MapViewModel->IsExpandedMapOpen())
 		{
-			const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 			const UASMapDefinition* Definition = MapState ? MapState->GetMapDefinition() : nullptr;
 			MapViewModel->SetZoneEventLegend(UASMapViewModel::BuildZoneEventLegend(
 				Definition ? Definition->ZoneEffectDefinition.Get() : nullptr));

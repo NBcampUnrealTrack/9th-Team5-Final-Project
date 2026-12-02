@@ -8,6 +8,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "ASZoneSpawnSubsystem.generated.h"
 
+class AASGameMode;
 class AASMapZone;
 class AASMonsterCharacter;
 struct FStreamableHandle;
@@ -65,6 +66,7 @@ private:
 		FMassEntityHandle Entity;
 		bool bDeathHandled = false;
 		bool bCountedInWave = false;
+		bool bFromCamp = false;
 	};
 
 	struct FSpawnPack
@@ -106,6 +108,7 @@ private:
 	void SpawnDueCamps();
 	void CheckCampWake();
 	void WakeCamp(FCamp& Camp);
+	void ReportCampWaveSpawned(AASGameMode& GameMode, int32 Count);
 	/** 캠프별 위치와 재등장 예상 시각(밤 대기 포함)을 MapState에 기록해 클라이언트 맵에 복제한다. */
 	void PublishCampMarkers();
 	/** 기존 몬스터를 밤 웨이브로 이월하고 Mass 행동을 전환한다. */
