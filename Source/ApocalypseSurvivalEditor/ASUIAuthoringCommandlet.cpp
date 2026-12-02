@@ -1305,6 +1305,46 @@ bool AddDeveloperSpawnRingToggle(UWidgetBlueprint* BP)
  return true;
 }
 
+bool AddDeveloperMarkerToggles(UWidgetBlueprint* BP)
+{
+ UWidgetTree* Tree = BP->WidgetTree;
+ if (Tree->FindWidget(TEXT("ShowAllCampsButton")))
+ {
+  return false;
+ }
+
+ UVerticalBox* ZoneEventSection = Tree->FindWidget<UVerticalBox>(TEXT("ZoneEventSection"));
+ UButton* DangerButton = Tree->FindWidget<UButton>(TEXT("OpenZoneDangerPopupButton"));
+ if (!ZoneEventSection || !DangerButton || DangerButton->GetParent() != ZoneEventSection)
+ {
+  UE_LOG(LogTemp, Error, TEXT("Could not find OpenZoneDangerPopupButton in ZoneEventSection."));
+  bFailed = true;
+  return false;
+ }
+
+ FAuthor A(BP);
+ const auto AddToggle = [&A, Tree, ZoneEventSection](int32 Index, FName ButtonName, FName LabelName, FName StatusName, const TCHAR* Label)
+ {
+  UButton* Button = A.Button(ButtonName, nullptr);
+  UHorizontalBox* Row = A.Node<UHorizontalBox>();
+  Button->SetContent(Row);
+  Row->AddChildToHorizontalBox(A.Text(LabelName, Label))
+   ->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  Row->AddChildToHorizontalBox(A.Text(StatusName, TEXT("OFF"), 14, ASMenuStyle::Accent))
+   ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+  CastChecked<UVerticalBoxSlot>(ZoneEventSection->InsertChildAt(Index, Button))
+   ->SetPadding(FMargin(0.0f, 3.0f));
+  // 한 줄로 유지한다.
+  Tree->FindWidget<UTextBlock>(LabelName)->SetAutoWrapText(false);
+  Tree->FindWidget<UTextBlock>(StatusName)->SetAutoWrapText(false);
+ };
+
+ const int32 DangerIndex = ZoneEventSection->GetChildIndex(DangerButton);
+ AddToggle(DangerIndex + 1, TEXT("ShowAllCampsButton"), TEXT("ShowAllCampsLabel"), TEXT("ShowAllCampsStatusText"), TEXT("모든 캠프 표시"));
+ AddToggle(DangerIndex + 2, TEXT("ShowAllChestsButton"), TEXT("ShowAllChestsLabel"), TEXT("ShowAllChestsStatusText"), TEXT("모든 상자 표시"));
+ return true;
+}
+
 void AuthorDeveloperMenu()
 {
  const FString Directory = TEXT("/Game/ApocalypseSurvival/Core/UI/Developer/");
@@ -1334,7 +1374,8 @@ void AuthorDeveloperMenu()
    bFailed = true;
    return;
   }
-  if (AddDeveloperZoneEventSection(BP) | AddDeveloperSpawnRingToggle(BP)) Save(BP);
+  const bool bAddedZoneEventSection = AddDeveloperZoneEventSection(BP);
+  if (bAddedZoneEventSection | AddDeveloperSpawnRingToggle(BP) | AddDeveloperMarkerToggles(BP)) Save(BP);
   return;
  }
  UWidgetBlueprint* BP = Asset(MenuPath, UASDeveloperMenuWidget::StaticClass());
@@ -1426,7 +1467,8 @@ void AuthorDeveloperMenu()
 
  Body->AddChildToVerticalBox(A.Button(TEXT("BackButton"), TEXT("뒤로 (ESC)")))
   ->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
- if (AddDeveloperZoneEventSection(BP) | AddDeveloperSpawnRingToggle(BP)) Save(BP);
+ const bool bAddedZoneEventSection = AddDeveloperZoneEventSection(BP);
+ if (bAddedZoneEventSection | AddDeveloperSpawnRingToggle(BP) | AddDeveloperMarkerToggles(BP)) Save(BP);
 }
 
 void FixModuleArtRedirectors()

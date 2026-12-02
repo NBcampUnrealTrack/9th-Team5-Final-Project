@@ -101,6 +101,18 @@ void UASMapViewModelSubsystem::SetShowNightSpawnRing(bool bShow)
 	bShowNightSpawnRing = bShow;
 }
 
+void UASMapViewModelSubsystem::SetShowAllCampMarkers(bool bShow)
+{
+	bShowAllCampMarkers = bShow;
+	LastMarkerRefreshTime = -1.0;
+}
+
+void UASMapViewModelSubsystem::SetShowAllLootChestMarkers(bool bShow)
+{
+	bShowAllLootChestMarkers = bShow;
+	LastMarkerRefreshTime = -1.0;
+}
+
 const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarkerData()
 {
 	UWorld* World = GetWorld();
@@ -189,7 +201,7 @@ void UASMapViewModelSubsystem::RefreshLootChestMarkers(const UASMapStateComponen
 	const bool bHasLocalVision = FogManager && FogManager->HasLocalVisionMask();
 	for (const FASLootChestMarkerState& Chest : State->GetLootChestMarkers())
 	{
-		bool bShow = DiscoveredLootChests.Contains(Chest.ChestId);
+		bool bShow = bShowAllLootChestMarkers || DiscoveredLootChests.Contains(Chest.ChestId);
 		if (!bShow && bHasLocalVision && FogManager->IsLocationVisibleLocally(Chest.Location))
 		{
 			bShow = true;
@@ -223,7 +235,7 @@ void UASMapViewModelSubsystem::RefreshCampMarkers(const UASMapStateComponent* St
 		{
 			DiscoveredCamps.Add(Key);
 		}
-		else if (!bDebugRevealed && !DiscoveredCamps.Contains(Key))
+		else if (!bShowAllCampMarkers && !bDebugRevealed && !DiscoveredCamps.Contains(Key))
 		{
 			continue;
 		}

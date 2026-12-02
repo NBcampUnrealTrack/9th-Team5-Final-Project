@@ -82,6 +82,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
 	bool IsNightSpawnRingShown() const { return bShowNightSpawnRing; }
 
+	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
+	void SetShowAllCampMarkers(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
+	bool AreAllCampMarkersShown() const { return bShowAllCampMarkers; }
+
+	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
+	void SetShowAllLootChestMarkers(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
+	bool AreAllLootChestMarkersShown() const { return bShowAllLootChestMarkers; }
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -101,6 +113,8 @@ private:
 
 	FMarkerData MarkerData;
 	bool bShowNightSpawnRing = false;
+	bool bShowAllCampMarkers = false;
+	bool bShowAllLootChestMarkers = false;
 	double LastMarkerRefreshTime = -1.0;
 	TMap<TWeakObjectPtr<const APawn>, FJammedAllyGhost> JammedAllyGhosts;
 
