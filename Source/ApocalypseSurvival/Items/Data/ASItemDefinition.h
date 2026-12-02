@@ -144,10 +144,15 @@ public:
 		meta = (EditCondition = "ItemType == EASItemType::Relic", EditConditionHides))
 	TObjectPtr<UASRelicDefinition> RelicDefinition;
 
-	/** Base damage supplied to the equipped weapon ability. */
+	/** 공격력과 상관없는 고정 피해. 공격력으로만 밸런싱하려면 0으로 두고 AttackPowerScale을 쓴다 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Weapon",
 		meta = (ClampMin = "0.0", EditCondition = "ItemType == EASItemType::Weapon", EditConditionHides))
 	float BaseDamage = 0.0f;
+	
+	/** 공격력 계수. 평타 피해 = (BaseDamage + 공격력 × AttackPowerScale) × (1 + 모듈 보너스). 스킬·몬스터와 같은 이름이다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Weapon",
+		meta = (ClampMin = "0.0", EditCondition = "ItemType == EASItemType::Weapon", EditConditionHides))
+	float AttackPowerScale = 0.0f;
 
 	/** Minimum time between normal attacks, in seconds. The attack ability enforces this. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Weapon|Attack",
