@@ -79,7 +79,7 @@ public:
 	void EndBossIntro();
 	
 	/** Duration 초 동안 모션 블러를 끈다. 화면이 흔들릴 때 화면 전체가 번지지 않게 한다. */
-	void SuppressMotionBlur(float Duration);
+	void SuppressMotionBlur(float SuppressSeconds);
 
 protected:
 	virtual void PostInitializeComponents() override;

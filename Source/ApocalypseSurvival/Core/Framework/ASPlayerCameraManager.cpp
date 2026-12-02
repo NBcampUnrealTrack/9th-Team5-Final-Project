@@ -200,12 +200,12 @@ void AASPlayerCameraManager::UpdateCamera(const float DeltaTime)
 	UpdateAudioListenerFocus();
 }
 
-void AASPlayerCameraManager::SuppressMotionBlur(const float Duration)
+void AASPlayerCameraManager::SuppressMotionBlur(const float SuppressSeconds)
 {
 	if (const UWorld* World = GetWorld())
 	{
 		// 이미 꺼져 있는 시간보다 짧으면 줄이지 않는다.
-		MotionBlurSuppressedUntil = FMath::Max(MotionBlurSuppressedUntil, World->GetTimeSeconds() + FMath::Max(0.0f, Duration));
+		MotionBlurSuppressedUntil = FMath::Max(MotionBlurSuppressedUntil, World->GetTimeSeconds() + FMath::Max(0.0f, SuppressSeconds));
 	}
 }
 
