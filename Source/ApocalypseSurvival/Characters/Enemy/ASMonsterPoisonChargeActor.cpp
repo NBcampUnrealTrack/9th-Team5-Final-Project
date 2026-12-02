@@ -190,7 +190,7 @@ void AASMonsterPoisonChargeActor::UpdatePresentation()
 			Scale = 1.0f - FMath::SmoothStep(0.8f, 1.0f, Progress);
 			// 구체를 고정된 공으로 남기지 않고 분사 방향으로 늘려 물기둥의 목을 만든다.
 			// 물기둥 재질도 마지막 20%에 같은 곡선으로 굵기를 줄인다.
-			const float Stretch = FMath::Lerp(1.0f, 1.65f, FMath::SmoothStep(0.0f, 0.14f, Progress));
+			const float Stretch = FMath::Lerp(1.0f, BeamSourceNeckStretch, FMath::SmoothStep(0.0f, 0.14f, Progress));
 			Poison->SetWorldRotation(Presentation.BeamSourceDirection.Rotation());
 			Poison->SetWorldScale3D(FVector(Scale * Stretch, Scale, Scale));
 			return;
@@ -202,13 +202,17 @@ void AASMonsterPoisonChargeActor::UpdatePresentation()
 	const float Now = GameState ? GameState->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
 	const float Progress = FMath::Clamp(
 		(Now - Presentation.StartServerTime) / Presentation.Duration, 0.0f, 1.0f);
+	Poison->SetWorldScale3D(ComputeChargeScale3D(Progress));
+}
 
+FVector AASMonsterPoisonChargeActor::ComputeChargeScale3D(const float Progress)
+{
 	// 맺힘 -> 축적 -> 짧게 늘어남. 마지막 프레임에는 비행 탄과 동일한 크기로 잇는다.
-	const float Growth = FMath::SmoothStep(0.0f, 0.75f, Progress);
+	const float ClampedProgress = FMath::Clamp(Progress, 0.0f, 1.0f);
+	const float Growth = FMath::SmoothStep(0.0f, 0.75f, ClampedProgress);
 	const float Scale = FMath::Lerp(0.35f, 1.0f, Growth);
-	const float Stretch = Progress > 0.82f
-		? FMath::Sin((Progress - 0.82f) / 0.18f * PI) * 0.15f
+	const float Stretch = ClampedProgress > 0.82f
+		? FMath::Sin((ClampedProgress - 0.82f) / 0.18f * PI) * 0.15f
 		: 0.0f;
-	Poison->SetWorldScale3D(FVector(Scale * (1.0f + Stretch),
-		Scale * (1.0f - Stretch * 0.5f), Scale * (1.0f - Stretch * 0.5f)));
+	return FVector(Scale * (1.0f + Stretch), Scale * (1.0f - Stretch * 0.5f), Scale * (1.0f - Stretch * 0.5f));
 }

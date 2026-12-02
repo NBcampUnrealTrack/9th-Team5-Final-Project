@@ -4,15 +4,20 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
+#include "Engine/EngineTypes.h"
 #include "ASBossSpiderPatternSet.generated.h"
 
 class AASMonsterAttackIndicatorActor;
 class AASBossSpiderCeilingWebTether;
 class AASBossSpiderEgg;
+class AASBossSpiderPoisonOrbRig;
+class AASMonsterSlowFieldActor;
 class AASBossSpiderStoneRupture;
 class AASBossSpiderWebTrap;
 class UAnimMontage;
 class UGameplayEffect;
+class UMaterialInterface;
+class UNiagaraSystem;
 
 /** 패턴을 예약하지 않고 수행하는 보스 스파이더 공통 전술 이동 설정이다. */
 USTRUCT(BlueprintType)
@@ -118,6 +123,7 @@ struct FASBossSpiderStateTreeConfig : public FASMonsterPatternSelectionConfig
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Patterns")
 	bool bPreferEggSummonFirst = false;
 
+	/** 독액 패턴 슬롯 (현재 PoisonOrb). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss Spider|Patterns", meta = (Categories = "Ability.Monster.Attack"))
 	FGameplayTag FanPatternId;
 
@@ -485,6 +491,266 @@ struct FASBossSpiderFanConfig : public FASMonsterPatternRuntimeConfig
     TSubclassOf<UGameplayEffect> OnHitStatusEffectClass;
 
     /** Sector 시각화만 담당하는 복제 Indicator Class다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Telegraph")
+    TSubclassOf<AASMonsterAttackIndicatorActor> IndicatorClass;
+};
+
+/** 보스 스파이더의 독액 구슬 회전 레이저 패턴 설정이다. */
+USTRUCT(BlueprintType)
+struct FASBossSpiderPoisonOrbConfig : public FASMonsterPatternRuntimeConfig
+{
+    GENERATED_BODY()
+
+    static constexpr int32 MinOrbCount = 3;
+    static constexpr int32 MaxOrbCount = 8;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "3", ClampMax = "8"))
+    int32 OrbCount = 4;
+
+    /** 구슬 궤도 반경 = max(캡슐 반경, 메시 발자국 반경) + 이 값. 구슬이 몸 · 다리에 가리지 않게 한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "0.0", Units = "cm"))
+    float OrbitClearance = 40.0f;
+
+    /** 발 높이 기준으로 벽 Sweep과 구슬 및 레이저 렌더 높이를 정한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "10.0", Units = "cm"))
+    float BeamHeight = 90.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "0.0"))
+    float OrbScale = 1.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "0.0", Units = "s"))
+    float OrbSpawnTime = 0.4f;
+
+    /** 시전 시작부터 웅덩이 표면에 구슬이 맺히기 시작할 때까지의 시간. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "0.0", Units = "s"))
+    float OrbRiseDelay = 0.3f;
+
+    /** 구슬이 웅덩이 표면(발 높이)에서 BeamHeight까지 떠오르는 시간. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "0.01", Units = "s"))
+    float OrbRiseTime = 0.8f;
+
+    /** 발사 종료 시 구슬이 줄어드는 시간. 이후 웅덩이가 흐려진다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "0.0", Units = "s"))
+    float OrbDespawnTime = 0.3f;
+
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb")
+    bool bRandomizeSpinDirection = true;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Orb", meta = (ClampMin = "-60.0", ClampMax = "60.0", Units = "deg"))
+    float PinwheelAngleDegrees = 0.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float WindupTime = 1.6f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float IgniteDelay = 0.15f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float ActionToLoopTime = 0.75f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float FireDuration = 6.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float BeamFadeOutTime = 0.3f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0", Units = "s"))
+    float RecoveryTime = 0.55f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.01", ClampMax = "0.1", Units = "s"))
+    float SimulationInterval = 0.0333f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation", meta = (ClampMin = "0.0", Units = "deg/s"))
+    float WindupYawRate = 0.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation", meta = (ClampMin = "0.0", Units = "deg/s"))
+    float FireYawRate = 35.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation", meta = (ClampMin = "0.0", Units = "s"))
+    float YawRampTime = 0.6f;
+
+    /** 0이면 Fire 구간의 회전 반전을 사용하지 않는다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation", meta = (ClampMin = "0.0", Units = "s"))
+    float ReverseAtFireTime = 0.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation", meta = (ClampMin = "0.0", Units = "s"))
+    float ReverseBlendTime = 0.5f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Beam", meta = (ClampMin = "100.0", Units = "cm"))
+    float BeamMaxLength = 1800.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Beam", meta = (ClampMin = "10.0", Units = "cm"))
+    float BeamWidth = 70.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Beam")
+    TArray<TEnumAsByte<EObjectTypeQuery>> BlockingObjectTypes = { UEngineTypes::ConvertToObjectType(ECC_WorldStatic) };
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Corrosion", meta = (ClampMin = "25.0", Units = "cm"))
+    float CorrosionCellSize = 100.0f;
+
+    /**
+     * 같은 Cell을 서로 다른 레이저 통과로 몇 번 맞아야 관통하는지. 2 = 첫 레이저는 막고 두 번째 레이저에 관통.
+     * 시간 누적 방식은 거리가 멀수록 레이저가 빨리 지나가 먼 벽이 거의 뚫리지 않아 통과 횟수 방식으로 바꿨다.
+     */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Corrosion", meta = (ClampMin = "1"))
+    int32 PiercePassCount = 2;
+
+    /** 같은 레이저가 같은 Cell을 다시 한 번의 통과로 셀 때까지의 최소 간격 (경계 떨림 방지). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Corrosion", meta = (ClampMin = "0.05", Units = "s"))
+    float PierceRearmTime = 1.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Corrosion", meta = (ClampMin = "10.0", Units = "cm"))
+    float ExitProbeLength = 400.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Corrosion", meta = (ClampMin = "0", ClampMax = "5"))
+    int32 MaxPiercesPerBeam = 3;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
+    TSubclassOf<UGameplayEffect> DamageEffectClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage", meta = (ClampMin = "0.0"))
+    float BaseDamage = 0.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage", meta = (ClampMin = "0.0"))
+    float AttackPowerScale = 0.6f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage", meta = (ClampMin = "0.0", Units = "s"))
+    float HitInterval = 0.5f;
+
+    /** 피해 후보 Box의 Z 반높이이며 XY 피해 범위에는 영향을 주지 않는다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage", meta = (ClampMin = "100.0", Units = "cm"))
+    float DamageBroadphaseHalfHeight = 5000.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
+    EASImpactPreset ImpactPreset = EASImpactPreset::Standard;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Status")
+    TSubclassOf<UGameplayEffect> OnHitStatusEffectClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    FName WindupSection = TEXT("WindupStart");
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    FName ActionSection = TEXT("Action");
+
+    /** 발사 유지 전용 Section을 추가하기 전까지 사용한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    FName FireLoopSection = TEXT("WindupLoop");
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    FName RecoverySection = TEXT("Recovery");
+
+    /** 비워 두면 Native PoisonOrb Rig를 스폰한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    TSubclassOf<AASBossSpiderPoisonOrbRig> RigClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    TObjectPtr<UNiagaraSystem> OrbVFX = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    TObjectPtr<UNiagaraSystem> BeamVFX = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    TObjectPtr<UNiagaraSystem> WallBurnVFX = nullptr;
+
+    /** 빔이 실제 벽면에 처음 닿을 때 한 번 재생하는 독액 비산. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    TObjectPtr<UNiagaraSystem> WallImpactVFX = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Presentation")
+    TObjectPtr<UNiagaraSystem> PierceBurstVFX = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal")
+    TObjectPtr<UMaterialInterface> ScorchDecalMaterial = nullptr;
+
+    /** 구슬 궤도와 독립적인 웅덩이의 표시 및 피해 반경. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Puddle", meta = (ClampMin = "1.0", Units = "cm"))
+    float PuddleRadius = 500.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Puddle", meta = (ClampMin = "0.0", Units = "s"))
+    float PuddleSpreadDuration = 0.24f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Puddle", meta = (ClampMin = "0.0", Units = "s"))
+    float PuddleFadeDuration = 0.65f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Puddle")
+    TObjectPtr<UMaterialInterface> PuddleMaterial = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Puddle")
+    TSubclassOf<AASMonsterSlowFieldActor> PuddleFieldClass;
+
+    /** 비우면 장판은 표현만 하고 둔화는 없다. 웅덩이 피해는 이 값과 상관없이 Ability가 준다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Puddle")
+    TSubclassOf<UGameplayEffect> PuddleSlowEffectClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal")
+    TObjectPtr<UMaterialInterface> HoleDecalMaterial = nullptr;
+
+    /**
+     * 벽 자국(부식 줄 · 관통 구멍 줄)은 벽면마다 가로로 이어지는 데칼 줄이다.
+     * 같은 벽면 · 같은 높이에 닿은 지점은 어느 레이저든 기존 줄을 늘려 합친다 (점처럼 따로 박히지 않음).
+     * 무늬는 월드 좌표에 고정되어 줄끼리 겹치거나 이어져도 이음매가 보이지 않는다.
+     * 부식 줄의 세로 반높이 (흘러내림 포함).
+     */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "1.0", Units = "cm"))
+    float ScorchDecalHalfHeight = 30.0f;
+
+    /** 부식 텍스처(가로로 이어지는 띠) 한 장이 벽에서 차지하는 길이. 텍스처 4:1 × 높이 60 cm = 240 cm. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "1.0", Units = "cm"))
+    float ScorchTileLength = 240.0f;
+
+    /** 줄 양 끝이 자연스럽게 사라지는 길이. 줄 길이에 이만큼 더해 끝이 레이저 지점을 덮는다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "0.0", Units = "cm"))
+    float ScorchEndFade = 40.0f;
+
+    /** 줄 하나의 최대 길이. 넘으면 새 줄을 시작한다 (긴 데칼이 모서리를 넘어 투영되는 것 방지). */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "10.0", Units = "cm"))
+    float ScorchMaxStrokeLength = 800.0f;
+
+    /** 기존 줄 끝에서 벽을 따라 이 거리 안이면 그 줄을 늘린다. 더 멀면 새 줄을 시작한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "1.0", Units = "cm"))
+    float ScorchMaxGap = 120.0f;
+
+    /** 같은 벽면 판정: 충돌 지점이 줄 평면에서 벗어나도 되는 거리. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "0.0", Units = "cm"))
+    float ScorchPlaneTolerance = 15.0f;
+
+    /** 같은 벽면 판정: 법선이 줄 법선과 벌어져도 되는 각도. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "0.0", ClampMax = "90.0", Units = "deg"))
+    float ScorchNormalTolerance = 15.0f;
+
+    /** 관통 구멍 줄의 세로 반높이. 입구 · 출구 벽면에 부식 줄과 같은 방식으로 이어 그린다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "1.0", Units = "cm"))
+    float HoleDecalHalfSize = 55.0f;
+
+    /** 구멍 띠 텍스처 한 장이 벽에서 차지하는 길이. 텍스처 4:1 × 높이 110 cm = 440 cm. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "1.0", Units = "cm"))
+    float HoleTileLength = 440.0f;
+
+    /** 구멍 줄 양 끝이 사라지는 길이. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "0.0", Units = "cm"))
+    float HoleEndFade = 60.0f;
+
+    /** 데칼 로컬 X축 반두께다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (Units = "cm"))
+    float DecalDepth = 40.0f;
+
+
+    /** 동시에 남아 있는 벽 자국 줄(부식 + 구멍) 최대 수. 한도에서는 기존 자국을 유지한다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "1"))
+    int32 MaxScorchDecals = 160;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (Units = "s"))
+    float DecalLingerTime = 2.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (Units = "s"))
+    float DecalFadeTime = 1.5f;
+
+    /** 마지막 접촉 시각이 가장 오래된 자국과 가장 최근 자국의 페이드 시작 간격. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decal", meta = (ClampMin = "0", Units = "s"))
+    float DecalFadeStaggerTime = 1.5f;
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Telegraph")
     TSubclassOf<AASMonsterAttackIndicatorActor> IndicatorClass;
 };

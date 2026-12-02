@@ -6,6 +6,10 @@ namespace ASBossSpiderPresentationTags
 	UE_DEFINE_GAMEPLAY_TAG(Fan_Spray, "GameplayCue.BossSpider.Fan.Spray");
 	UE_DEFINE_GAMEPLAY_TAG(Fan_Impact, "GameplayCue.BossSpider.Fan.Impact");
 
+	UE_DEFINE_GAMEPLAY_TAG(PoisonOrb_Windup, "GameplayCue.BossSpider.PoisonOrb.Windup");
+	UE_DEFINE_GAMEPLAY_TAG(PoisonOrb_Fire, "GameplayCue.BossSpider.PoisonOrb.Fire");
+	UE_DEFINE_GAMEPLAY_TAG(PoisonOrb_End, "GameplayCue.BossSpider.PoisonOrb.End");
+
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Move, "GameplayCue.BossSpider.Charge.Move");
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Impact, "GameplayCue.BossSpider.Charge.Impact");
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Stop, "GameplayCue.BossSpider.Charge.Stop");
@@ -37,6 +41,7 @@ namespace ASBossSpiderAudioTags
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Stop, "MonsterAudio.BossSpider.Charge.Stop");
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Wall, "MonsterAudio.BossSpider.Charge.Wall");
 	UE_DEFINE_GAMEPLAY_TAG(CaptureCharge_WindupVoice, "MonsterAudio.BossSpider.CaptureCharge.WindupVoice");
+	UE_DEFINE_GAMEPLAY_TAG(Fan_WindupVoice, "MonsterAudio.BossSpider.Fan.WindupVoice");
 	UE_DEFINE_GAMEPLAY_TAG(WebTrap_WindupVoice, "MonsterAudio.BossSpider.WebTrap.WindupVoice");
 	UE_DEFINE_GAMEPLAY_TAG(WebTrap_Struggle, "MonsterAudio.BossSpider.WebTrap.Struggle");
 	UE_DEFINE_GAMEPLAY_TAG(WebTrap_Expire, "MonsterAudio.BossSpider.WebTrap.Expire");
