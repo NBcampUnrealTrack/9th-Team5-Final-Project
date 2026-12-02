@@ -106,7 +106,12 @@ private:
 
 	/** 이 클라이언트가 발견한 (구역, CampId). 새 매치(MatchId 변경)에서 비운다. */
 	TSet<TPair<FName, int32>> DiscoveredCamps;
-	TMap<TPair<FName, int32>, float> CampRespawnTotals;
+	struct FCampRespawnTotal
+	{
+		float ServerTime = -1.0f;
+		float TotalSeconds = 0.0f;
+	};
+	TMap<TPair<FName, int32>, FCampRespawnTotal> CampRespawnTotals;
 	TSet<int32> DiscoveredLootChests;
 	int32 DiscoveredMatchId = INDEX_NONE;
 	double LastDiscoveryTime = -1.0;

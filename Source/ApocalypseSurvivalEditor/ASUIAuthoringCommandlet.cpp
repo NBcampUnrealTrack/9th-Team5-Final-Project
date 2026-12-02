@@ -1299,6 +1299,9 @@ bool AddDeveloperSpawnRingToggle(UWidgetBlueprint* BP)
   ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
  CastChecked<UVerticalBoxSlot>(Commands->InsertChildAt(Commands->GetChildIndex(GodButton) + 1, Button))
   ->SetPadding(FMargin(0.0f, 3.0f));
+ // 한 줄로 유지한다.
+ Tree->FindWidget<UTextBlock>(TEXT("SpawnRingLabel"))->SetAutoWrapText(false);
+ Tree->FindWidget<UTextBlock>(TEXT("SpawnRingStatusText"))->SetAutoWrapText(false);
  return true;
 }
 

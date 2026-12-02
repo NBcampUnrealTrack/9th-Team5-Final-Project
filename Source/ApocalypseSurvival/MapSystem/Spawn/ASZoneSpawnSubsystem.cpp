@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 
+#include "AbilitySystemComponent.h"
 #include "ApocalypseSurvival.h"
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
@@ -11,6 +12,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapDayRows.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
@@ -1197,26 +1199,51 @@ void UASZoneSpawnSubsystem::GatherCamps()
 
 void UASZoneSpawnSubsystem::ResetCampsAfterNight()
 {
+	// 체력이 0인 액터는 다음 틱에 사망 처리를 마친다.
+	const auto IsActorDeathPending = [](const FPackMember& Member)
+	{
+		const AASMonsterCharacter* Monster = Member.Entity.IsSet() ? nullptr : Member.Actor.Get();
+		const UAbilitySystemComponent* ASC = Monster ? Monster->GetAbilitySystemComponent() : nullptr;
+		const UASHealthAttributeSet* Health = ASC ? ASC->GetSet<UASHealthAttributeSet>() : nullptr;
+		return Health && Health->GetHealth() <= 0.0f && !Monster->IsDead();
+	};
+
 	const double Now = GetWorld()->GetTimeSeconds();
 	TArray<FPackMember> MembersToRemove;
 	for (FCamp& Camp : Camps)
 	{
 		if (Camp.bAwakened)
 		{
+			TArray<FPackMember> PendingDeaths;
 			for (FPackMember& Member : Camp.Pack.Members)
 			{
-				if (!Member.bDeathHandled && IsMemberAlive(Member))
+				if (IsActorDeathPending(Member))
+				{
+					PendingDeaths.Add(MoveTemp(Member));
+				}
+				else if (!Member.bDeathHandled && IsMemberAlive(Member))
 				{
 					WavePack.Members.Add(MoveTemp(Member));
 				}
 			}
-			Camp.Pack.Members.Reset();
+			Camp.Pack.Members = MoveTemp(PendingDeaths);
 			Camp.bAwakened = false;
 			Camp.SpawnAt = Now + SpawnDefinition->AwakenedCampRespawnSeconds;
 		}
-		else if (HasLivingMembers(Camp.Pack))
+		else if (Camp.Pack.Members.ContainsByPredicate([this, &IsActorDeathPending](const FPackMember& Member)
 		{
-			MembersToRemove.Append(MoveTemp(Camp.Pack.Members));
+			return IsMemberAlive(Member) && !IsActorDeathPending(Member);
+		}))
+		{
+			Camp.Pack.Members.RemoveAll([&MembersToRemove, &IsActorDeathPending](const FPackMember& Member)
+			{
+				if (IsActorDeathPending(Member))
+				{
+					return false;
+				}
+				MembersToRemove.Add(Member);
+				return true;
+			});
 			Camp.bChasedAtNight = false;
 			Camp.SpawnAt = Now;
 		}

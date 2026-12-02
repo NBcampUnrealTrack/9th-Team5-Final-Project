@@ -233,9 +233,14 @@ void UASMapViewModelSubsystem::RefreshCampMarkers(const UASMapStateComponent* St
 		if (Camp.RespawnServerTime > 0.0f)
 		{
 			Marker.RespawnRemainingSeconds = static_cast<float>(FMath::Max(0.0, Camp.RespawnServerTime - Now));
-			float& Total = CampRespawnTotals.FindOrAdd(Key, Marker.RespawnRemainingSeconds);
-			Total = FMath::Max(Total, Marker.RespawnRemainingSeconds);
-			Marker.RespawnTotalSeconds = Total;
+			FCampRespawnTotal& Total = CampRespawnTotals.FindOrAdd(Key);
+			if (!FMath::IsNearlyEqual(Total.ServerTime, Camp.RespawnServerTime, 0.01f))
+			{
+				Total.ServerTime = Camp.RespawnServerTime;
+				Total.TotalSeconds = Marker.RespawnRemainingSeconds;
+			}
+			Total.TotalSeconds = FMath::Max(Total.TotalSeconds, Marker.RespawnRemainingSeconds);
+			Marker.RespawnTotalSeconds = Total.TotalSeconds;
 		}
 		else
 		{
