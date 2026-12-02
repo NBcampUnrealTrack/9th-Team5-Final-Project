@@ -410,7 +410,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
 	TSubclassOf<UCameraShakeBase> BossHitCameraShake;
 	
-	/** 보스한테 맞았을 때 입력을 막는 시간 (임시값). 0이면 막지 않음 */
+	/** 강경직 이상(Heavy, Knockdown)에 맞았을 때 입력을 전부 막는 시간 (임시값). 0이면 막지 않음 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
 	float BossHitLockDuration = 0.3f;
 	
@@ -445,6 +445,10 @@ protected:
 	/** 보스 피격으로 화면이 흔들리는 동안 모션 블러를 끄는 시간 (임시값). 쉐이크 길이와 맞춘다 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
 	float HitShakeBlurOffDuration = 0.25f;
+	
+	/** 강경직 이상(Heavy, Knockdown)에 맞았을 때 내 캐릭터 애니메이션을 멈추는 시간 (임시값). 0이면 멈추지 않음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float ImpactHitStopDuration = 0.08f;
 	
 	// 레벨업 순간 호출 (서버, 클라 모두). 화면 문구 같은 보이는 것은 BP에서 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Progression")
@@ -503,6 +507,10 @@ private:
 
 	/** 서버 전용. 맞은 본인에게 피격 피드백을 보낸다. 본인이 서버(리슨 호스트)면 바로 재생한다. */
 	void SendHitFeedback(bool bPeriodic, float Strength, bool bBossHit);
+	
+	/** 서버 → 맞은 본인 클라이언트. 강경직 이상 피격일 때 내 캐릭터 애니메이션만 잠깐 멈춘다. */
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayImpactHitStop(float Duration);
 
 	/** 서버 전용. 피해량을 최대 체력 대비 비율로 바꿔 0~1 강도로 만든다. */
 	float ComputeHitFeedbackStrength(float Damage) const;
@@ -589,6 +597,9 @@ private:
 
 	/** 로컬 타격 정지 타이머가 끝나면 멈췄던 공격 몽타주만 다시 재생한다. */
 	void ResumeMeleeHitStop();
+	
+	/** 로컬 전용. 피격 히트스탑 타이머가 끝나면 멈췄던 메시 애니메이션을 다시 재생한다. */
+	void ResumeImpactHitStop();
 
 	/** 서버에서만 Monster Target Registry 등록 상태를 사망/쓰러짐 상태와 맞춘다. */
 	void RefreshMonsterTargetingRegistration();
@@ -611,6 +622,9 @@ private:
 	FASKnockdownTiming ActiveKnockdownTiming;
 	FTimerHandle StaggerProtectionTimerHandle;
 	FTimerHandle MeleeHitStopTimerHandle;
+	FTimerHandle ImpactHitStopTimerHandle;
+	/** 로컬 전용. 피격 히트스탑으로 메시 애니메이션을 멈춰 둔 상태인지 */
+	bool bImpactHitStopActive = false;
 	TWeakObjectPtr<AASBossSpiderWebTrap> ActiveWebTrap;
 	TWeakObjectPtr<UAnimInstance> HitStopAnimInstance;
 	TWeakObjectPtr<UAnimMontage> HitStopMontage;

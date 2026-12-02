@@ -312,6 +312,7 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
+	GetWorldTimerManager().ClearTimer(ImpactHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
 	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
 	// 입력 제한 태그는 PlayerState 의 ASC 에 붙어 있어서, 캐릭터가 사라질 때 직접 떼야 다음 캐릭터에 남지 않는다.
@@ -776,16 +777,9 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 	{
 		return;
 	}
-	if (bBossHit)
-	{
-		// 보스: 짧게 입력을 전부 막는다.
-		ApplyBossHitLock();
-	}
-	else
-	{
-		// 잡몹: 공격·스킬만 잠깐 막는다. 이동·회피는 그대로.
-		ApplyMobHitAttackLock();
-	}
+	// 일반 공격은 보스·잡몹 모두 공격·스킬만 잠깐 막는다. 이동·회피는 그대로.
+	// 강경직 이상(Heavy, Knockdown)은 ApplyImpactReaction에서 입력 전체 제한을 추가로 건다.
+	ApplyMobHitAttackLock();
 }
 
 bool AASPlayerCharacter::IsHitFromBoss(const FOnAttributeChangeData& Data) const
@@ -1439,6 +1433,14 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 	{
 		return;
 	}
+	
+	// 강경직 이상은 입력을 전부 짧게 막고, 맞은 본인 화면에서 히트스탑을 재생한다.
+	// 슈퍼아머 등으로 경직 반응이 무시돼도 이 둘은 적용한다.
+	if (ImpactContext.Preset == EASImpactPreset::Heavy || ImpactContext.Preset == EASImpactPreset::Knockdown)
+	{
+		ApplyBossHitLock();
+		ClientPlayImpactHitStop(ImpactHitStopDuration);
+	}
 
 	const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
 	if (!ImpactSettings)
@@ -1896,6 +1898,49 @@ void AASPlayerCharacter::ResumeMeleeHitStop()
 
 	HitStopAnimInstance.Reset();
 	HitStopMontage.Reset();
+}
+
+void AASPlayerCharacter::ClientPlayImpactHitStop_Implementation(const float Duration)
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp || Duration <= 0.0f)
+	{
+		return;
+	}
+	// 얼어붙은 상태면 이미 애니메이션이 멈춰 있으니 건드리지 않는다.
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen))
+	{
+		return;
+	}
+
+	// 이동 계산은 그대로 두고 보이는 애니메이션만 멈춘다. 막 시작한 경직·넉다운 몽타주도 같이 멈춘다.
+	MeshComp->GlobalAnimRateScale = 0.0f;
+	bImpactHitStopActive = true;
+	// 멈춘 중에 또 맞으면 시간을 처음부터 다시 센다.
+	GetWorldTimerManager().SetTimer(ImpactHitStopTimerHandle, this, &AASPlayerCharacter::ResumeImpactHitStop,
+		Duration, false);
+}
+
+void AASPlayerCharacter::ResumeImpactHitStop()
+{
+	GetWorldTimerManager().ClearTimer(ImpactHitStopTimerHandle);
+	if (!bImpactHitStopActive)
+	{
+		return;
+	}
+	bImpactHitStopActive = false;
+
+	// 멈춘 사이 얼어붙었으면 얼음이 풀릴 때 되돌리도록 그대로 둔다.
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen))
+	{
+		return;
+	}
+	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		MeshComp->GlobalAnimRateScale = 1.0f;
+	}
 }
 
 void AASPlayerCharacter::RefreshMonsterTargetingRegistration()
