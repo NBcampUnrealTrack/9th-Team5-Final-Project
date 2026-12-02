@@ -4,9 +4,11 @@
 #include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "GameFramework/GameStateBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
@@ -412,6 +414,7 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
             if (Pierce.ExitSurface.IsValid() && !HoleFxCells.Contains(Pierce.Cell))
             {
                 RenderPierceBurst(Pierce);
+                UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderAudioTags::PoisonOrb_Pierce, Pierce.ExitPoint);
                 HoleFxCells.Add(Pierce.Cell);
             }
         }
@@ -568,6 +571,9 @@ void AASBossSpiderPoisonOrbRig::UpdateWallContact(const int32 BeamIndex, const F
         ClearWallContact(BeamIndex);
         return;
     }
+
+    // The audio profile rate-limits this cue while the beam remains in contact.
+    UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderAudioTags::PoisonOrb_WallBurn, Trace.ImpactPoint);
 
     FBeamImpactMemory& Last = LastScorchImpacts[BeamIndex];
     const FVector Normal = Trace.ImpactNormal.GetSafeNormal();

@@ -149,7 +149,7 @@ void UASBossSpiderPoisonOrbAbility::ActivateAbility(const FGameplayAbilitySpecHa
 	{
 		return;
 	}
-	PlayPresentationAudio(ASBossSpiderAudioTags::Fan_WindupVoice);
+	PlayPresentationAudio(ASBossSpiderAudioTags::PoisonOrb_WindupVoice);
 	PlayPresentationMontage(Config.WindupSection);
 	SetAbilityTimer(SimulationTimer, Config.SimulationInterval, &ThisClass::SimTick, true);
 	SetAbilityTimer(PhaseTimer, Config.WindupTime, &ThisClass::BeginIgnite);
@@ -513,6 +513,7 @@ void UASBossSpiderPoisonOrbAbility::BeginFire()
 	FireStartTime = GetServerTime(*World);
 	ActiveRig->ServerSetPhase(EASPoisonOrbRigPhase::Firing, FireStartTime);
 	LogPhase(TEXT("Firing"), FireStartTime);
+	PlayPresentationAudio(ASBossSpiderAudioTags::PoisonOrb_Ignite);
 	AddPresentationCue(ASBossSpiderPresentationTags::PoisonOrb_Fire, MakeCueParameters(ActiveConfig.FireDuration));
 	SetAbilityTimer(PhaseTimer, ActiveConfig.FireDuration, &ThisClass::BeginEnd);
 }

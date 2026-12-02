@@ -42,6 +42,10 @@ namespace ASBossSpiderAudioTags
 	UE_DEFINE_GAMEPLAY_TAG(Charge_Wall, "MonsterAudio.BossSpider.Charge.Wall");
 	UE_DEFINE_GAMEPLAY_TAG(CaptureCharge_WindupVoice, "MonsterAudio.BossSpider.CaptureCharge.WindupVoice");
 	UE_DEFINE_GAMEPLAY_TAG(Fan_WindupVoice, "MonsterAudio.BossSpider.Fan.WindupVoice");
+	UE_DEFINE_GAMEPLAY_TAG(PoisonOrb_WindupVoice, "MonsterAudio.BossSpider.PoisonOrb.WindupVoice");
+	UE_DEFINE_GAMEPLAY_TAG(PoisonOrb_Ignite, "MonsterAudio.BossSpider.PoisonOrb.Ignite");
+	UE_DEFINE_GAMEPLAY_TAG(PoisonOrb_WallBurn, "MonsterAudio.BossSpider.PoisonOrb.WallBurn");
+	UE_DEFINE_GAMEPLAY_TAG(PoisonOrb_Pierce, "MonsterAudio.BossSpider.PoisonOrb.Pierce");
 	UE_DEFINE_GAMEPLAY_TAG(WebTrap_WindupVoice, "MonsterAudio.BossSpider.WebTrap.WindupVoice");
 	UE_DEFINE_GAMEPLAY_TAG(WebTrap_Struggle, "MonsterAudio.BossSpider.WebTrap.Struggle");
 	UE_DEFINE_GAMEPLAY_TAG(WebTrap_Expire, "MonsterAudio.BossSpider.WebTrap.Expire");
