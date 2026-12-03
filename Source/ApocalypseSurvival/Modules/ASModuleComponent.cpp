@@ -258,11 +258,6 @@ float UASModuleComponent::AbsorbDamage(float Damage, const FGameplayEffectSpec& 
 	return Reactions ? Reactions->AbsorbDamage(Damage, Spec) : Damage;
 }
 
-float UASModuleComponent::ConsumeBasicAttackDamageBonus()
-{
-	return Reactions ? Reactions->ConsumeBasicAttackDamageBonus() : 0.0f;
-}
-
 void UASModuleComponent::RemoveModuleEffects()
 {
 	UASAbilitySystemComponent* ASC = GetModuleASC();

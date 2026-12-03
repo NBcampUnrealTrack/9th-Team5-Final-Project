@@ -78,5 +78,7 @@ public:
 	float MatchPawnWaitSeconds = 3.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boarding")
+	bool bEnableBoardingCutscene = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boarding")
 	FASLoadingBoardingCamera BoardingCamera;
 };

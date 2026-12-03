@@ -4,7 +4,6 @@
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
 #include "NativeGameplayTags.h"
-#include "AbilitySystemComponent.h"
 
 namespace
 {
@@ -88,17 +87,4 @@ void UASModulePercentStatEffect::SetPercent(FGameplayEffectSpec& Spec, EASModule
 	for (const FGameplayModifierInfo& Modifier : GetDefault<UASModuleStatEffect>()->Modifiers)
 		Spec.SetSetByCallerMagnitude(Modifier.ModifierMagnitude.GetSetByCallerFloat().DataTag, 1.0f);
 	Spec.SetSetByCallerMagnitude(GetStatTag(Stat), 1.0f + Ratio);
-}
-
-float UASModulePercentStatEffect::GetAttackBonusRatio(const UAbilitySystemComponent* ASC)
-{
-	if (!ASC) return 0.0f;
-	float Bonus = 0.0f;
-	for (FActiveGameplayEffectHandle Handle : ASC->GetActiveEffects(FGameplayEffectQuery()))
-	{
-		const FActiveGameplayEffect* Effect = ASC->GetActiveGameplayEffect(Handle);
-		if (Effect && Effect->Spec.Def && Effect->Spec.Def->IsA<UASModulePercentStatEffect>())
-			Bonus += Effect->Spec.GetSetByCallerMagnitude(GetStatTag(EASModuleStat::AttackPower), false, 1.0f) - 1.0f;
-	}
-	return FMath::Max(-0.9f, Bonus);
 }

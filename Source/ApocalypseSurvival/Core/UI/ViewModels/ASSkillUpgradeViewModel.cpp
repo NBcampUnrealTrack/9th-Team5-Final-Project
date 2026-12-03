@@ -109,16 +109,14 @@ namespace ASSkillUpgradeViewModelPrivate
 			FormatNumber(Value, Display.MinFractionalDigits, Display.MaxFractionalDigits), Display.Unit);
 	}
 
-	//지금 공격력·모듈 보너스 (못 찾으면 bValid false -> 실제 값 없이 공식만 표시)
+	// 현재 공격력을 조회하지 못하면 공식만 표시한다.
 	struct FDamageContext
 	{
 		bool bValid = false;
 		float AttackPower = 0.0f;
-		float BaseDamageBonus = 0.0f;
 	};
 
 	//"50 + 추가 공격력의 15%(30)" - 괄호 안은 지금 공격력으로 계산한 추가 데미지
-	//기본 데미지에는 모듈 보너스가 곱해진 실제 값을 보여 줌 (CalculateDamage 와 같은 식)
 	FText FormatDamage(const FASSkillStatsRow& Stats, const FDamageContext& Context)
 	{
 		const FText Percent = FormatNumber(Stats.AttackPowerScale * 100.0, 0, 1);
@@ -128,10 +126,9 @@ namespace ASSkillUpgradeViewModelPrivate
 				FormatNumber(Stats.BaseDamage, 0, 1), Percent);
 		}
 
-		const double BaseDamage = Stats.BaseDamage * (1.0 + Context.BaseDamageBonus);
 		const double BonusDamage = Context.AttackPower * Stats.AttackPowerScale;
 		return FText::Format(NSLOCTEXT("ASSkillUpgrade", "DamageFormulaValue", "{0} + 추가 공격력의 {1}%({2})"),
-			FormatNumber(BaseDamage, 0, 1), Percent, FormatNumber(BonusDamage, 0, 1));
+			FormatNumber(Stats.BaseDamage, 0, 1), Percent, FormatNumber(BonusDamage, 0, 1));
 	}
 
 	FText WithSign(double Value, const FText& Number)
@@ -206,7 +203,7 @@ namespace ASSkillUpgradeViewModelPrivate
 		}
 
 		FDamageContext DamageContext;
-		DamageContext.bValid = Component->GetDamageContext(SlotTag, DamageContext.AttackPower, DamageContext.BaseDamageBonus);
+		DamageContext.bValid = Component->GetDamageContext(SlotTag, DamageContext.AttackPower);
 
 		const FText Arrow = NSLOCTEXT("ASSkillUpgrade", "StatArrow", "{0} → {1}");
 		TArray<FText> Lines;

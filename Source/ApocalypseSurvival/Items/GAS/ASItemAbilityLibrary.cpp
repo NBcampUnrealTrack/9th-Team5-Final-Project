@@ -9,7 +9,6 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Skills/ASSkillTags.h"
-#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Relics/ASRelicComponent.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 
@@ -50,12 +49,6 @@ UAbilitySystemComponent* UASItemAbilityLibrary::ResolveInventoryAbilitySystem(co
 TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(
 	UObject* SourceObject, UAbilitySystemComponent* SourceASC, const float AdditionalDamage)
 {
-	return MakeWeaponHitEffectSpecs(SourceObject, SourceASC, AdditionalDamage, 0.0f);
-}
-
-TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(
-	UObject* SourceObject, UAbilitySystemComponent* SourceASC, const float AdditionalDamage, const float ModuleDamageBonus)
-{
 	TArray<FGameplayEffectSpecHandle> Result;
 	const UASItemDefinition* Definition = GetWeaponDefinitionFromSourceObject(SourceObject);
 	UASInventoryComponent* Inventory = GetInventoryFromSourceObject(SourceObject);
@@ -77,12 +70,9 @@ TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpec
 	{
 		BasicAttackMultiplier = Relics->ConsumeBasicAttackMultiplier();
 	}
-	// 무기 피해 = (BaseDamage + 공격력 × AttackPowerScale) × (1 + 모듈 보너스) + 추가 피해, 그 뒤 유물 배율
 	const float WeaponHitDamage = GetWeaponHitDamage(Definition, SourceASC);
 	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage,
-		-FMath::Max(0.0f, Definition->BaseDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage)
-			* BasicAttackMultiplier * (1.0f + FMath::Clamp(ModuleDamageBonus, 0.0f, 0.1f)));
-		-FMath::Max(0.0f, WeaponHitDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage) * BasicAttackMultiplier);
+		-FMath::Max(0.0f, WeaponHitDamage + AdditionalDamage) * BasicAttackMultiplier);
 	Result.Add(Spec);
 	return Result;
 }

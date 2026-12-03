@@ -71,7 +71,6 @@ private:
 
 	TWeakObjectPtr<APawn> Avatar;
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
-	float ModuleDamageBonus = 0.0f;
 	TWeakObjectPtr<UASItemInstance> Weapon;
 	TWeakObjectPtr<UASShotgunAttackProfile> Profile;
 	FASCombatImpactContext BaseImpact;

@@ -28,6 +28,9 @@ namespace ASGameplayTags
 
 	/** 테스트 치트의 무적. 회피·리스폰 보호와 별개로 추가/제거하며 부모 무적 판정에 포함된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable_Debug);
+
+	/** 테스트 맵에서 DebugNoDamage 경로를 사용해 체력 감소만 막는다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debug_NoDamage);
 	
 	/** 회피 중 무적. 회피 어빌리티가 실행되는 동안만 붙고, 부모 무적 판정에 포함된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable_Dodge);

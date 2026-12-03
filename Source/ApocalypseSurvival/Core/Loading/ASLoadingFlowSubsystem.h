@@ -89,7 +89,7 @@ public:
 	const TArray<const UMassEntityConfigAsset*>* GetPreparedMassConfigs(const UWorld& World) const;
 private:
 	friend class FASLoadingRetryTest;
-	bool StartLoadingLevelTravel(const FString& DestinationMap, bool bBoarding);
+	bool StartLoadingLevelTravel(const FString& DestinationMap, bool bIsMatchTravel);
 	void BeginLoading(FText Title, float RetryIntervalSeconds, bool bWaitForPSO);
 	struct FTask { FText Label; TWeakObjectPtr<UObject> Owner; };
 	TMap<FGuid, FTask> Tasks;

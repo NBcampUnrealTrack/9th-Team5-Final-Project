@@ -406,6 +406,12 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
                 AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' LandingCapsuleClearance cannot be negative."),
                     *Entry.PatternId.ToString()));
             }
+            if (CeilingSlamConfig->LandingKnockbackClearance <= 0.0f || CeilingSlamConfig->LandingKnockbackHeight <= 0.0f
+                || CeilingSlamConfig->LandingKnockbackDuration <= 0.0f)
+            {
+                AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' requires positive landing knockback clearance, height and duration."),
+                    *Entry.PatternId.ToString()));
+            }
             if (CeilingSlamConfig->ShockwaveCount < 0 || CeilingSlamConfig->ShockwaveCount > 3)
             {
                 AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' ShockwaveCount must be in [0, 3]."),
