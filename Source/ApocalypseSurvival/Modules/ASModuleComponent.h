@@ -57,7 +57,6 @@ public:
 	void SuspendForAvatar(AActor* Avatar);
 	/** Remaining health damage after this loadout's active barriers are consumed. */
 	float AbsorbDamage(float Damage, const FGameplayEffectSpec& Spec);
-	float ConsumeBasicAttackDamageBonus();
 
 	/** Game flow may clear the previous run before configuring the next one. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Modules")

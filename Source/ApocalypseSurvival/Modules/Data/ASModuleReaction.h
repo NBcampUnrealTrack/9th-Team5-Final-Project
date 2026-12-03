@@ -29,7 +29,8 @@ enum class EASModuleAction : uint8
 	RestoreAllyHealth, RestoreAllyMana, RestoreAllyStamina,
 	Barrier, RestoreRecentDamage, RefundMana, RefundStamina,
 	RegenerateAllyHealth, RegenerateAllyMana, RegenerateAllyStamina,
-	NextBasicAttackDamage, ReduceEnemyDamage
+	NextBasicAttackDamage UMETA(Hidden),
+	ReduceEnemyDamage
 };
 
 /** CoreValue is the stat bonus, instant restoration, or restoration per second.

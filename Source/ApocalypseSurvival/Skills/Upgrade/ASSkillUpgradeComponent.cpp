@@ -9,7 +9,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
-#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Net/UnrealNetwork.h"
 #include "Skills/ASSkillAbility.h"
 #include "Skills/Data/ASSkillData.h"
@@ -335,10 +334,9 @@ bool UASSkillUpgradeComponent::PreviewStatModifiers(const UASSkillData* SkillDat
 	return true;
 }
 
-bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower, float& OutBaseDamageBonus) const
+bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower) const
 {
 	OutAttackPower = 0.0f;
-	OutBaseDamageBonus = 0.0f;
 
 	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 	if (!ASC || !SlotTag.IsValid())
@@ -346,7 +344,7 @@ bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, flo
 		return false;
 	}
 
-	//UASSkillAbility::CalculateDamage 와 같은 값 (BaseDamage x (1 + 모듈 보너스) + 공격력 x AttackPowerScale)
+	// UASSkillAbility::CalculateDamage와 같은 공격력 사용
 	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
 	{
 		if (!Spec.GetDynamicSpecSourceTags().HasTagExact(SlotTag))
@@ -362,7 +360,6 @@ bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, flo
 
 		bool bFound = false;
 		OutAttackPower = ASC->GetGameplayAttributeValue(Skill->GetAttackPowerAttribute(), bFound);
-		OutBaseDamageBonus = UASModulePercentStatEffect::GetAttackBonusRatio(ASC);
 		return bFound;
 	}
 	return false;

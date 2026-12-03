@@ -54,7 +54,7 @@ namespace ASWeaponAttackExecutionPrivate
 
 	TArray<FGameplayEffectSpecHandle> MakeDamageSpecs(const FASWeaponAttackExecutionContext& Context)
 	{
-		return UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(Context.Weapon, Context.AbilitySystem, 0.0f, Context.ModuleDamageBonus);
+		return UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(Context.Weapon, Context.AbilitySystem);
 	}
 
 	FASCombatImpactContext MakeImpactContext(const FASWeaponAttackExecutionContext& Context,
@@ -623,7 +623,7 @@ void UASSniperAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext&
 		Context, SpawnLocation, Direction);
 	ImpactContext.Preset = SniperProfile->ImpactPreset;
 	Projectile->InitSniperPiercing(Context.Weapon, Context.AbilitySystem, SniperProfile->MaxPierceTargets,
-		SniperProfile->PierceDamageMultipliers, SniperProfile->TraceRadius, Context.ModuleDamageBonus);
+		SniperProfile->PierceDamageMultipliers, SniperProfile->TraceRadius);
 	Projectile->InitProjectile(TArray<FGameplayEffectSpecHandle>(), Context.Avatar, Direction,
 		SniperProfile->ProjectileSpeed, ProjectileRange, -1, false, ImpactContext);
 	Projectile->FinishSpawning(SpawnTransform);

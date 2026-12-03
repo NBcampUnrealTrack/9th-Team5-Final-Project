@@ -87,6 +87,7 @@ private:
     void RestoreCharacterMovement();
     void SuspendOverlapGuard(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void RestoreOverlapGuard();
+    void ResolveChargeTerrainOverlap(AASMonsterCharacter& Monster) const;
     void ResolveEndOverlap(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
 
     bool ResolveTravelDistance(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster,
@@ -106,6 +107,7 @@ private:
     FASBossSpiderChargeConfig ActiveConfig;
     bool bHasActiveConfig = false;
     FVector ChargeStartLocation = FVector::ZeroVector;
+    FVector LastClearChargeLocation = FVector::ZeroVector;
     FVector LockedChargeDirection = FVector::ForwardVector;
     float ResolvedTravelDistance = 0.0f;
     float NextChargeDustDistance = 0.0f;

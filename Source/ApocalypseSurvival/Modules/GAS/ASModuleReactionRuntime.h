@@ -34,7 +34,6 @@ public:
 	void Stop();
 	virtual UWorld* GetWorld() const override;
 	float AbsorbDamage(float Damage, const FGameplayEffectSpec& Spec);
-	float ConsumeBasicAttackDamageBonus();
 
 private:
 	struct FReactionState

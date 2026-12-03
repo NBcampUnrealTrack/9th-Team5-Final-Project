@@ -926,6 +926,16 @@ struct FASBossSpiderCeilingSlamConfig : public FASMonsterPatternRuntimeConfig
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Impact", meta = (ClampMin = "1.0", Units = "cm"))
     float LandingRadius = 600.0f;
 
+    /** 착지 판정 범위 밖으로 플레이어 캡슐을 보낸 뒤 남길 수평 여유 거리다. */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Knockback", meta = (ClampMin = "1.0", Units = "cm"))
+    float LandingKnockbackClearance = 30.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Knockback", meta = (ClampMin = "1.0", Units = "cm"))
+    float LandingKnockbackHeight = 60.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Knockback", meta = (ClampMin = "0.05", Units = "s"))
+    float LandingKnockbackDuration = 0.35f;
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ceiling Slam|Impact", meta = (ClampMin = "0.0"))
     float LandingBaseDamage = 30.0f;
 

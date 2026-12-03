@@ -72,7 +72,7 @@ public:
 		FASSkillStatsRow& OutBefore, FASSkillStatsRow& OutAfter) const;
 
 	//UI 미리보기. 이 슬롯 스킬의 지금 공격력과 모듈 보너스 비율 (BaseDamage 에 곱해짐). 스킬이나 공격력 속성을 못 찾으면 false
-	bool GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower, float& OutBaseDamageBonus) const;
+	bool GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower) const;
 
 	//DT 에 없는 스킬 전용 값에 강화 적용 (강화가 없으면 BaseValue 그대로)
 	UFUNCTION(BlueprintPure, Category = "SkillUpgrade")

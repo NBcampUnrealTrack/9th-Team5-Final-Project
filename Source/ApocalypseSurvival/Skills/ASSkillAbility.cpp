@@ -1,7 +1,6 @@
 ﻿#include "ASSkillAbility.h"
 
 #include "AbilitySystemComponent.h"
-#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -319,8 +318,7 @@ float UASSkillAbility::CalculateDamage_Implementation() const
 		}
 	}
 
-	const float ModuleBonus = UASModulePercentStatEffect::GetAttackBonusRatio(GetAbilitySystemComponentFromActorInfo());
-	return FMath::Max(0.0f, BaseDamage * (1.0f + ModuleBonus) + AttackPower * AttackPowerScale);
+	return FMath::Max(0.0f, BaseDamage + AttackPower * AttackPowerScale);
 }
 
 FVector UASSkillAbility::GetAimDirection_Implementation() const
