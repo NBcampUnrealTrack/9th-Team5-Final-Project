@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Core/Combat/ASCombatEvents.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -236,27 +237,46 @@ TArray<FVector_NetQuantize> UASZoneStrikeSubsystem::ApplyStrikeDamage(
 	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -Damage);
 	Spec.Data->AddDynamicAssetTag(ASGameplayTags::Effect_Damage);
 
+	// 낙뢰에 맞은 몬스터만 공격자 없이 피해 숫자를 표시한다.
+	FGameplayEffectSpecHandle MonsterSpec(new FGameplayEffectSpec(*Spec.Data.Get()));
+	MonsterSpec.Data->AddDynamicAssetTag(ASCombatEvents::EnvironmentalDamageNumber);
+
 	FASCombatTargetQuery Query;
 	Query.Shape = EASCombatTargetShape::Radius;
 	Query.SearchOrigin = Origin;
 	Query.SearchRadius = Settings.StrikeRadius;
-	Query.Domain = EASCombatTargetDomain::All;
 	Query.bCanHitPlayers = true;
 	Query.bHitAllTeams = true;
 	Query.bRequireAlive = true;
 
+	// 마지막 플레이어가 쓰러지면 매치가 즉시 끝나므로 같은 낙뢰의 몬스터 피해를 먼저 적용한다.
 	const bool bCollectPlayerHitLocations = !Settings.PlayerHitSound.IsNull() && Settings.PlayerHitVolume > 0.0f;
-	const FASCombatApplyResult Result = Combat->ResolveAndApply(Query, MakeArrayView(&Spec, 1));
-	TArray<FVector_NetQuantize> PlayerHitLocations;
-	if (bCollectPlayerHitLocations)
+	TArray<APawn*> Players;
+	for (AActor* Actor : Combat->FindActorTargets(Query))
 	{
-		for (const AActor* Actor : Result.ActorTargets)
+		APawn* Pawn = Cast<APawn>(Actor);
+		if (Pawn && UASZoneEffectDefinition::GetTargetForPawn(Pawn) == EASZoneEffectTarget::Players)
 		{
-			const APawn* Pawn = Cast<APawn>(Actor);
-			if (Pawn && UASZoneEffectDefinition::GetTargetForPawn(Pawn) == EASZoneEffectTarget::Players)
-			{
-				PlayerHitLocations.Emplace(Pawn->GetActorLocation());
-			}
+			Players.Add(Pawn);
+		}
+		else if (IsValid(Actor))
+		{
+			Combat->ApplyEffectSpecToActor(MonsterSpec, Actor, {});
+		}
+	}
+
+	Query.Domain = EASCombatTargetDomain::MassOnly;
+	// Mass는 피해 GE를 적용하지 않으므로 숫자 표시 요청을 피격 정보로 넘긴다.
+	FASCombatImpactContext Impact;
+	Impact.bEnvironmentalDamageNumber = true;
+	Combat->ResolveAndApply(Query, MakeArrayView(&MonsterSpec, 1), Impact);
+
+	TArray<FVector_NetQuantize> PlayerHitLocations;
+	for (APawn* Player : Players)
+	{
+		if (IsValid(Player) && Combat->ApplyEffectSpecToActor(Spec, Player, {}) > 0 && bCollectPlayerHitLocations)
+		{
+			PlayerHitLocations.Emplace(Player->GetActorLocation());
 		}
 	}
 	return PlayerHitLocations;

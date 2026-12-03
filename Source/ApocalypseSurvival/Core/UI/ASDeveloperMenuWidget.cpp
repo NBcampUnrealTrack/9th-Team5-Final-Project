@@ -59,7 +59,6 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	GodButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleGod);
-	if (SpawnRingButton) SpawnRingButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleSpawnRing);
 	if (ShowAllCampsButton) ShowAllCampsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleShowAllCamps);
 	if (ShowAllChestsButton) ShowAllChestsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleShowAllChests);
 	FixedExpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GrantFixedExp);
@@ -72,15 +71,34 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 	ConfirmAmountButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ConfirmAmount);
 	BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GoBack);
 
+	bool bHasZoneEventControls = false;
 #if !UE_BUILD_SHIPPING
-	if (ZoneEventSection && OpenZoneEventPopupButton && StopCurrentZoneEventsButton && ZoneEventResultText
-		&& ZoneEventPopup && ZoneEventPopupList && ZoneEventPopupStatusText && ZoneEventPopupCloseButton)
+	bHasZoneEventControls = ZoneEventSection && OpenZoneEventPopupButton && StopCurrentZoneEventsButton && ZoneEventResultText
+		&& ZoneEventPopup && ZoneEventPopupList && ZoneEventPopupStatusText && ZoneEventPopupCloseButton;
+
+	using FFields = UASDeveloperZoneEventViewModel::FFieldNotificationClassDescriptor;
+	using FDelegate = INotifyFieldValueChanged::FFieldValueChangedDelegate;
+	if (bHasZoneEventControls || SpawnRingButton)
 	{
 		ZoneEventViewModel = NewObject<UASDeveloperZoneEventViewModel>(this);
 		ZoneEventViewModel->Initialize(GetOwningPlayer());
 
-		using FFields = UASDeveloperZoneEventViewModel::FFieldNotificationClassDescriptor;
-		using FDelegate = INotifyFieldValueChanged::FFieldValueChangedDelegate;
+		if (SpawnRingButton) SpawnRingButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleSpawnRing);
+		if (SpawnRingStatusText)
+		{
+			ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::SpawnRingStatusText, FDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { SpawnRingStatusText->SetText(ZoneEventViewModel->GetSpawnRingStatusText()); }));
+		}
+	}
+
+	if (bHasZoneEventControls)
+	{
+		if (PingTeleportStatusText)
+		{
+			ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::PingTeleportStatusText, FDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { PingTeleportStatusText->SetText(ZoneEventViewModel->GetPingTeleportStatusText()); }));
+		}
+		if (PingTeleportButton) PingTeleportButton->OnClicked.AddUniqueDynamic(this, &ThisClass::TogglePingTeleport);
 		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::Entries, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventEntries(); }));
 		ZoneEventViewModel->AddFieldValueChangedDelegate(FFields::bPickerOpen, FDelegate::CreateWeakLambda(this,
@@ -107,7 +125,7 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 	{
 		ZoneEventPopup->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	if (ZoneEventSection && !ZoneEventViewModel)
+	if (ZoneEventSection && !bHasZoneEventControls)
 	{
 		ZoneEventSection->SetVisibility(ESlateVisibility::Collapsed);
 	}
@@ -119,8 +137,8 @@ void UASDeveloperMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	RefreshGodStatus();
-	RefreshSpawnRingStatus();
 	RefreshMarkerToggleStatuses();
+	if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 }
 
 void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -129,7 +147,6 @@ void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	if (Page == EPage::Commands)
 	{
 		RefreshGodStatus();
-		RefreshSpawnRingStatus();
 		RefreshMarkerToggleStatuses();
 		if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 	}
@@ -158,22 +175,14 @@ void UASDeveloperMenuWidget::ToggleGod()
 	RefreshGodStatus();
 }
 
-void UASDeveloperMenuWidget::RefreshSpawnRingStatus()
-{
-	if (!SpawnRingStatusText) return;
-
-	const UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this);
-	const FText Status = Map && Map->IsNightSpawnRingShown() ? LOCTEXT("SpawnRingOn", "ON") : LOCTEXT("SpawnRingOff", "OFF");
-	if (!SpawnRingStatusText->GetText().EqualTo(Status)) SpawnRingStatusText->SetText(Status);
-}
-
 void UASDeveloperMenuWidget::ToggleSpawnRing()
 {
-	if (UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(this))
-	{
-		Map->SetShowNightSpawnRing(!Map->IsNightSpawnRingShown());
-	}
-	RefreshSpawnRingStatus();
+	if (ZoneEventViewModel) ZoneEventViewModel->ToggleSpawnRing();
+}
+
+void UASDeveloperMenuWidget::TogglePingTeleport()
+{
+	if (ZoneEventViewModel) ZoneEventViewModel->TogglePingTeleport();
 }
 
 void UASDeveloperMenuWidget::RefreshMarkerToggleStatuses()
@@ -321,7 +330,6 @@ void UASDeveloperMenuWidget::ShowCommands()
 	Page = EPage::Commands;
 	DeveloperPages->SetActiveWidget(CommandsPage);
 	RefreshGodStatus();
-	RefreshSpawnRingStatus();
 	RefreshMarkerToggleStatuses();
 	if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 }

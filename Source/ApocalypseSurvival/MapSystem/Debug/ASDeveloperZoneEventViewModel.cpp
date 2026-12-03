@@ -2,8 +2,11 @@
 
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "MapSystem/Debug/ASZoneEventDebug.h"
+#include "MapSystem/Ping/ASPingInputSubsystem.h"
+#include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
@@ -23,6 +26,7 @@ void UASDeveloperZoneEventViewModel::Initialize(APlayerController* OwningPlayer)
 void UASDeveloperZoneEventViewModel::Refresh()
 {
 #if !UE_BUILD_SHIPPING
+	RefreshToggleStatuses();
 	const AASPlayerController* Controller = Player.Get();
 	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(Controller);
 	const FASMapStateSnapshot* Snapshot = State ? &State->GetSnapshot() : nullptr;
@@ -121,6 +125,59 @@ void UASDeveloperZoneEventViewModel::StopEvents()
 	{
 		Controller->ServerDebugStopZoneEvents();
 	}
+}
+
+void UASDeveloperZoneEventViewModel::ToggleSpawnRing()
+{
+#if !UE_BUILD_SHIPPING
+	if (UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(Player.Get()))
+	{
+		Map->SetShowNightSpawnRing(!Map->IsNightSpawnRingShown());
+		RefreshToggleStatuses();
+	}
+#endif
+}
+
+void UASDeveloperZoneEventViewModel::TogglePingTeleport()
+{
+#if !UE_BUILD_SHIPPING
+	if (UASPingInputSubsystem* PingInput = GetPingInputSubsystem())
+	{
+		PingInput->SetPingTeleportEnabled(!PingInput->IsPingTeleportEnabled());
+		RefreshToggleStatuses();
+	}
+#endif
+}
+
+UASPingInputSubsystem* UASDeveloperZoneEventViewModel::GetPingInputSubsystem() const
+{
+	const AASPlayerController* Controller = Player.Get();
+	const ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
+	return LocalPlayer ? LocalPlayer->GetSubsystem<UASPingInputSubsystem>() : nullptr;
+}
+
+void UASDeveloperZoneEventViewModel::RefreshToggleStatuses()
+{
+#if !UE_BUILD_SHIPPING
+	const UASMapViewModelSubsystem* Map = UASMapViewModelSubsystem::Get(Player.Get());
+	const UASPingInputSubsystem* PingInput = GetPingInputSubsystem();
+	const FText On = LOCTEXT("ToggleOn", "ON");
+	const FText Off = LOCTEXT("ToggleOff", "OFF");
+
+	const FText& SpawnRingStatus = Map && Map->IsNightSpawnRingShown() ? On : Off;
+	if (!SpawnRingStatusText.EqualTo(SpawnRingStatus))
+	{
+		SpawnRingStatusText = SpawnRingStatus;
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(SpawnRingStatusText);
+	}
+
+	const FText& PingTeleportStatus = PingInput && PingInput->IsPingTeleportEnabled() ? On : Off;
+	if (!PingTeleportStatusText.EqualTo(PingTeleportStatus))
+	{
+		PingTeleportStatusText = PingTeleportStatus;
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(PingTeleportStatusText);
+	}
+#endif
 }
 
 void UASDeveloperZoneEventViewModel::RebuildEntries()

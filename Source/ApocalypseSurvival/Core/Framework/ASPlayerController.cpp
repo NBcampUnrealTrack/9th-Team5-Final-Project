@@ -962,14 +962,14 @@ void AASPlayerController::ServerSetDamageNumberMode_Implementation(EASDamageNumb
 	DamageNumberModeForDelivery = Mode;
 	PendingDamageNumbers.RemoveAll([Mode](const FASDamageNumberEntry& Entry)
 	{
-		return !ShouldShowDamageNumber(Mode, Entry.bOwnDamage);
+		return !ShouldShowDamageNumber(Mode, Entry.bOwnDamage, Entry.bEnvironmental);
 	});
 }
 
 void AASPlayerController::QueueDamageNumber(const FASDamageNumberEntry& Entry)
 {
 	UWorld* World = GetWorld();
-	if (!HasAuthority() || !World || !ShouldShowDamageNumber(DamageNumberModeForDelivery, Entry.bOwnDamage))
+	if (!HasAuthority() || !World || !ShouldShowDamageNumber(DamageNumberModeForDelivery, Entry.bOwnDamage, Entry.bEnvironmental))
 	{
 		return;
 	}
@@ -1051,7 +1051,7 @@ void AASPlayerController::ClientReceiveDamageNumbers_Implementation(const TArray
 	const EASDamageNumberMode Mode = Settings ? Settings->GetDamageNumberMode() : EASDamageNumberMode::OwnOnly;
 	const TArray<FASDamageNumberEntry> VisibleEntries = Entries.FilterByPredicate([Mode](const FASDamageNumberEntry& Entry)
 	{
-		return ShouldShowDamageNumber(Mode, Entry.bOwnDamage);
+		return ShouldShowDamageNumber(Mode, Entry.bOwnDamage, Entry.bEnvironmental);
 	});
 	if (!VisibleEntries.IsEmpty())
 	{

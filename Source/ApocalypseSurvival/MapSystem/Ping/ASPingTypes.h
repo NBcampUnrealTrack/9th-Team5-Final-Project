@@ -18,8 +18,6 @@ enum class EASPingType : uint8
 namespace ASPing
 {
 	constexpr float DurationSeconds = 5.0f;
-	constexpr float RateWindowSeconds = 3.0f;
-	constexpr int32 MaxPerWindow = 3;
 	constexpr int32 MaxActivePerPlayer = 2;
 }
 
