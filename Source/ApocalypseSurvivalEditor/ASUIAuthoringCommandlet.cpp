@@ -1299,7 +1299,7 @@ bool UpdateDeveloperZoneButtons(UWidgetBlueprint* BP)
  const UButton* PlayerCommand = Tree->FindWidget<UButton>(TEXT("FixedExpButton"));
  const UTextBlock* PlayerLabel = PlayerCommand ? Cast<UTextBlock>(PlayerCommand->GetContent()) : nullptr;
  bool bChanged = false;
- const auto UpdateLabel = [PlayerLabel, &bChanged](UButton* Button, UTextBlock* Label, const TCHAR* Text, EHorizontalAlignment Alignment, bool bAutoWrap)
+ const auto UpdateLabel = [PlayerLabel, &bChanged](UButton* Button, UTextBlock* Label, const TCHAR* Text, bool bAutoWrap)
  {
   UButtonSlot* Slot = Button ? Cast<UButtonSlot>(Button->GetContentSlot()) : nullptr;
   if (!Label || !Slot)
@@ -1325,9 +1325,10 @@ bool UpdateDeveloperZoneButtons(UWidgetBlueprint* BP)
    Label->SetAutoWrapText(bAutoWrap);
    bChanged = true;
   }
-  if (Slot->GetHorizontalAlignment() != Alignment)
+  // 다른 카테고리 버튼과 같이 내용을 가운데에 둔다.
+  if (Slot->GetHorizontalAlignment() != HAlign_Center)
   {
-   Slot->SetHorizontalAlignment(Alignment);
+   Slot->SetHorizontalAlignment(HAlign_Center);
    bChanged = true;
   }
  };
@@ -1335,7 +1336,7 @@ bool UpdateDeveloperZoneButtons(UWidgetBlueprint* BP)
  for (const FDeveloperZoneAction& Action : DeveloperZoneActions)
  {
   UButton* Button = Tree->FindWidget<UButton>(Action.ButtonName);
-  UpdateLabel(Button, Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr, Action.Label, HAlign_Left, true);
+  UpdateLabel(Button, Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr, Action.Label, true);
  }
 
  FAuthor A(BP);
@@ -1375,7 +1376,7 @@ bool UpdateDeveloperZoneButtons(UWidgetBlueprint* BP)
    bChanged = true;
   }
 
-  UpdateLabel(Button, Tree->FindWidget<UTextBlock>(LabelName), Label, HAlign_Fill, false);
+  UpdateLabel(Button, Tree->FindWidget<UTextBlock>(LabelName), Label, false);
  };
 
  EnsureToggle(TEXT("ShowAllCampsButton"), TEXT("ShowAllCampsLabel"), TEXT("ShowAllCampsStatusText"), TEXT("DebugShowAllCamps  ·  모든 캠프 표시"));
