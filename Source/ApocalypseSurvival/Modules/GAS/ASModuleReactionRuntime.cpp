@@ -88,6 +88,13 @@ void UASModuleReactionRuntime::AddDefinition(const FASModuleBalanceRow& Row)
 	if (!Row.Reaction.IsEnabled()) return;
 	FReactionState& State = States.AddDefaulted_GetRef();
 	State.Rule = Row.Reaction;
+	// Older module tables used a damage multiplier for the dodge counter.
+	if (State.Rule.Action == EASModuleAction::NextBasicAttackDamage)
+	{
+		State.Rule.Action = EASModuleAction::StatBonus;
+		State.Rule.Stat = EASModuleStat::AttackPower;
+		State.Rule.ConsumeOnHit = true;
+	}
 	State.Value = Row.CoreValue;
 	State.ValueMode = Row.ValueMode;
 }
@@ -251,7 +258,7 @@ void UASModuleReactionRuntime::Dispatch(EASModuleTrigger Trigger)
 	{
 		if (State.Rule.Trigger != Trigger || Now < State.ReadyAt || !MatchesRule(State)) continue;
 		const EASModuleAction Action = State.Rule.Action;
-		if (Action == EASModuleAction::NextBasicAttackDamage || Action == EASModuleAction::ReduceEnemyDamage)
+		if (Action == EASModuleAction::ReduceEnemyDamage)
 		{
 			State.ReadyAt = Now + State.Rule.Cooldown;
 			State.ExpiresAt = Now + State.Rule.Duration;
@@ -527,19 +534,6 @@ int32 UASModuleReactionRuntime::CountNearbyAllies() const
 			&& FVector::DistSquared2D(Avatar->GetActorLocation(), ASC->GetAvatarActor()->GetActorLocation()) <= FMath::Square(900.0f)) ++Count;
 	}
 	return Count;
-}
-
-float UASModuleReactionRuntime::ConsumeBasicAttackDamageBonus()
-{
-	if (!CanReact()) return 0.0f;
-	const double Now = GetWorld()->GetTimeSeconds();
-	for (FReactionState& State : States)
-	{
-		if (State.Rule.Action != EASModuleAction::NextBasicAttackDamage || Now >= State.ExpiresAt) continue;
-		State.ExpiresAt = 0.0;
-		return State.Value;
-	}
-	return 0.0f;
 }
 
 float UASModuleReactionRuntime::AbsorbDamage(float Damage, const FGameplayEffectSpec& Spec)

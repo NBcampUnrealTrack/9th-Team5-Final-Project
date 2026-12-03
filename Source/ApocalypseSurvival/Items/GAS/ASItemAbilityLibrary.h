@@ -35,7 +35,7 @@ public:
 	/** Rejects a mismatched inventory owner or stale GAS avatar after respawn. */
 	static UAbilitySystemComponent* ResolveInventoryAbilitySystem(const UASInventoryComponent* Inventory, APawn* Avatar);
 
-	/** 무기 한 번 명중 기본 피해 = BaseDamage + 공격력 × AttackPowerScale. 모듈·유물 배율은 포함하지 않는다 */
+	/** 무기 한 번 명중 기본 피해 = BaseDamage + 현재 공격력 × AttackPowerScale */
 	static float GetWeaponHitDamage(const UASItemDefinition* Definition, const UAbilitySystemComponent* SourceASC);
 	
 	/** Returns one damage spec for the prototype. Snapshot at firing time and apply on the server.
@@ -44,7 +44,4 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Item|GAS|Weapon")
 	static TArray<FGameplayEffectSpecHandle> MakeWeaponHitEffectSpecs(
 		UObject* SourceObject, UAbilitySystemComponent* SourceASC, float AdditionalDamage = 0.0f);
-
-	static TArray<FGameplayEffectSpecHandle> MakeWeaponHitEffectSpecs(
-		UObject* SourceObject, UAbilitySystemComponent* SourceASC, float AdditionalDamage, float ModuleDamageBonus);
 };
