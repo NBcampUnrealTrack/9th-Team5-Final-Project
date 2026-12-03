@@ -248,7 +248,7 @@ void UASInventoryViewModel::DropLootItem(FGuid Expected)
 void UASInventoryViewModel::CloseInventory() { if (Interaction.IsValid()) Interaction->CloseInventory(); }
 void UASInventoryViewModel::OpenCrafting()
 {
-	if (AASPlayerController* PC = Cast<AASPlayerController>(Player.Get())) { CloseInventory(); PC->ToggleCrafting(); }
+	if (AASPlayerController* PC = Cast<AASPlayerController>(Player.Get())) { if (Interaction.IsValid()) Interaction->CloseInventoryQuietly(); PC->ToggleCrafting(); }
 }
 void UASInventoryViewModel::HandleActionFailed(FText Message)
 {

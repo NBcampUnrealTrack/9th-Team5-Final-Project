@@ -1,7 +1,9 @@
 ﻿#include "MapSystem/Zone/Effects/ASZoneEventAudioSubsystem.h"
 
 #include "Components/AudioComponent.h"
+#include "Core/Audio/ASAmbientAudioSettings.h"
 #include "Core/Audio/ASSoundSubsystem.h"
+#include "Sound/SoundClass.h"
 #include "Core/Framework/ASGameState.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
@@ -260,6 +262,11 @@ void UASZoneEventAudioSubsystem::PlayLoop(UASSoundSubsystem& Audio, FLoopPlaybac
 	if (UAudioComponent* Component = Audio.PlayWorldSound(Sound, FVector::ZeroVector, Volume, 1.0f,
 		LocalAttenuation, ZoneEventConcurrency))
 	{
+		// 구역 이벤트 소리는 맵 자체 효과이므로 환경음 슬라이더를 따른다.
+		if (USoundClass* AmbientClass = GetDefault<UASAmbientAudioSettings>()->AmbientSoundClass.LoadSynchronous())
+		{
+			Component->SoundClassOverride = AmbientClass;
+		}
 		Playback.Active = Component;
 		if (FMath::IsFinite(FadeInSeconds) && FadeInSeconds > 0.0f)
 		{
@@ -281,6 +288,10 @@ void UASZoneEventAudioSubsystem::PlayCue(UASSoundSubsystem& Audio, FSoundLoad& L
 			if (UAudioComponent* Component = Audio.PlayWorldSound(LoadedSound, FVector::ZeroVector,
 				Volume, 1.0f, LocalAttenuation, ZoneEventConcurrency))
 			{
+				if (USoundClass* AmbientClass = GetDefault<UASAmbientAudioSettings>()->AmbientSoundClass.LoadSynchronous())
+				{
+					Component->SoundClassOverride = AmbientClass;
+				}
 				OneShots.Add(Component);
 			}
 			Load.Reset();

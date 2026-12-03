@@ -67,15 +67,36 @@ void UASSoundSubsystem::StopMusic(const float FadeOutDuration)
 	MusicComponent = nullptr;
 }
 
-void UASSoundSubsystem::PlayUISound(USoundBase* Sound, const float Volume, USoundConcurrency* Concurrency)
+void UASSoundSubsystem::PlayUISound(USoundBase* Sound, const float Volume, USoundConcurrency* Concurrency, const float Pitch)
 {
 	if (!Sound || !CanPlayAudio()) return;
 	UAudioComponent* Component = UGameplayStatics::CreateSound2D(this, Sound, FMath::Max(0.0f, Volume),
-		1.0f, 0.0f, Concurrency ? Concurrency : UIConcurrency.Get());
+		FMath::Max(0.01f, Pitch), 0.0f, Concurrency ? Concurrency : UIConcurrency.Get());
 	if (Component)
 	{
 		Component->SoundClassOverride = EffectsSoundClass;
 		Component->Play();
+	}
+}
+
+void UASSoundSubsystem::PlayUISoundVariation(const FASSoundVariationSet& Set)
+{
+	if (Set.Sounds.IsEmpty() || !CanPlayAudio()) return;
+	const TSoftObjectPtr<USoundBase>& Choice = Set.Sounds[FMath::RandHelper(Set.Sounds.Num())];
+	USoundBase* Sound = Choice.LoadSynchronous();
+	if (!Sound) return;
+	const float Low = FMath::Min(Set.PitchMin, Set.PitchMax);
+	const float High = FMath::Max(Set.PitchMin, Set.PitchMax);
+	PlayUISound(Sound, Set.Volume, nullptr, FMath::FRandRange(Low, High));
+}
+
+void UASSoundSubsystem::PlayUISoundVariation(const UObject* WorldContextObject, const FASSoundVariationSet& Set)
+{
+	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	if (UASSoundSubsystem* Audio = GameInstance ? GameInstance->GetSubsystem<UASSoundSubsystem>() : nullptr)
+	{
+		Audio->PlayUISoundVariation(Set);
 	}
 }
 

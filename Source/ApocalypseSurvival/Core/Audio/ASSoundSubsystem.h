@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Core/Audio/ASUISoundSettings.h"
 #include "ASSoundSubsystem.generated.h"
 
 class UAudioComponent;
@@ -30,7 +31,13 @@ public:
 	void StopMusic(float FadeOutDuration = 0.5f);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	void PlayUISound(USoundBase* Sound, float Volume = 1.0f, USoundConcurrency* Concurrency = nullptr);
+	void PlayUISound(USoundBase* Sound, float Volume = 1.0f, USoundConcurrency* Concurrency = nullptr, float Pitch = 1.0f);
+
+	/** 목록에서 무작위로 하나를 골라 피치를 무작위로 흔들어 2D로 재생한다. 로컬 재생 전용. */
+	void PlayUISoundVariation(const FASSoundVariationSet& Set);
+
+	/** 컨텍스트 오브젝트의 GameInstance 서브시스템으로 PlayUISoundVariation을 호출한다. */
+	static void PlayUISoundVariation(const UObject* WorldContextObject, const FASSoundVariationSet& Set);
 
 	/** Returns the started component so callers can track active voices; null when nothing plays. */
 	UFUNCTION(BlueprintCallable, Category = "Audio")

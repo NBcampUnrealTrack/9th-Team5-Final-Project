@@ -157,7 +157,7 @@ void AASPlayerController::ToggleCrafting()
 		OnMoveCompleted();
 		ItemInteractionComponent->CloseLoot();
 	}
-	ItemInteractionComponent->CloseInventory();
+	ItemInteractionComponent->CloseInventoryQuietly();
 	CraftingComponent->ToggleCrafting();
 }
 
