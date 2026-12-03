@@ -39,6 +39,8 @@ void UASRunRewardComponent::FinishRun(bool bVictory)
 	if (!RunId.IsValid()) RunId = FGuid::NewGuid();
 	const float Duration = bRunning ? FMath::Max(0.f, static_cast<float>(GetWorld()->GetTimeSeconds() - StartTime)) : 0.f;
 	bRunning = false;
+	const int64 RewardScore = bVictory ? TeamScore : TeamScore / 2;
+	const auto* RewardSettings = GetDefault<UASRunRewardSettings>();
 	FRandomStream Random(FMath::Rand());
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -47,14 +49,11 @@ void UASRunRewardComponent::FinishRun(bool bVictory)
 		if (!Result) continue;
 		FASRunResult Snapshot;
 		Snapshot.RunId = RunId; Snapshot.bVictory = bVictory; Snapshot.TeamScore = TeamScore; Snapshot.PlayTimeSeconds = Duration;
-		if (bVictory)
-		{
-			const auto* Profile = Player->PlayerState->FindComponentByClass<UASPlayerProfileComponent>();
-			const auto* Quests = Player->PlayerState->FindComponentByClass<UASQuestComponent>();
-			GetDefault<UASRunRewardSettings>()->RollModules(TeamScore, Quests,
-				Profile ? Profile->GetPersonalDropModuleIds() : TArray<FName>(), Random, Snapshot.Modules, Snapshot.RewardError);
-			if (!Snapshot.RewardError.IsEmpty()) UE_LOG(LogTemp, Error, TEXT("[RunRewards] %s"), *Snapshot.RewardError);
-		}
+		const auto* Profile = Player->PlayerState->FindComponentByClass<UASPlayerProfileComponent>();
+		const auto* Quests = Player->PlayerState->FindComponentByClass<UASQuestComponent>();
+		RewardSettings->RollModules(RewardScore, Quests,
+			Profile ? Profile->GetPersonalDropModuleIds() : TArray<FName>(), Random, Snapshot.Modules, Snapshot.RewardError);
+		if (!Snapshot.RewardError.IsEmpty()) UE_LOG(LogTemp, Error, TEXT("[RunRewards] %s"), *Snapshot.RewardError);
 		Result->SetRunResult(Snapshot);
 	}
 	bFinalized = true;
