@@ -421,6 +421,10 @@ bool UASPingInputSubsystem::BeginGestureAtScreen(const FVector2D& ScreenPosition
 					&& ResolveMapPingPoint(*Controller, WorldPoint))
 				{
 					TargetPoint = WorldPoint;
+#if !UE_BUILD_SHIPPING
+					// 확장 맵과 미니맵 어느 쪽에서 찍은 핑이든 텔레포트 대상이다.
+					bGestureFromMap = true;
+#endif
 				}
 				// 좌표가 없거나 맵 경계를 벗어나도 클릭을 소비해 맵 뒤 월드에 핑을 찍지 않는다.
 				return true;
@@ -547,15 +551,23 @@ bool UASPingInputSubsystem::EndGesture()
 
 	const TOptional<FVector> Point = TargetPoint;
 	const EASPingType Type = SelectedType;
+	bool bTeleport = false;
+#if !UE_BUILD_SHIPPING
+	bTeleport = bPingTeleportEnabled && bGestureFromMap;
+#endif
 	CancelGesture();
 	UASPingSubsystem* Subsystem = PingSubsystem.Get();
-	return Point.IsSet() && Subsystem && !HasBlockingScreen() && Subsystem->RequestPing(Type, Point.GetValue());
+	return Point.IsSet() && Subsystem && !HasBlockingScreen()
+		&& Subsystem->RequestPingForPlayer(GetLocalPlayerChecked()->PlayerController.Get(), Type, Point.GetValue(), bTeleport);
 }
 
 bool UASPingInputSubsystem::CancelGesture()
 {
 	const bool bHadTarget = TargetPoint.IsSet();
 	TargetPoint.Reset();
+#if !UE_BUILD_SHIPPING
+	bGestureFromMap = false;
+#endif
 	SelectedType = EASPingType::Default;
 	bWheelShown = false;
 	if (WheelViewModel)

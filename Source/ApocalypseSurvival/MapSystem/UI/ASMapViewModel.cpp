@@ -24,13 +24,29 @@ ESlateVisibility UASMapViewModel::GetExpandedMapVisibility() const
 
 ESlateVisibility UASMapViewModel::GetMapSidePanelVisibility() const
 {
-	return bExpandedMapOpen && ExpandedMapContentWidth > 0.0f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	return bExpandedMapOpen && ExpandedMapContentWidth > 0.0f && ExpandedMapContentHeight > 0.0f
+		? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 }
 
-void UASMapViewModel::SetExpandedMapContentWidth(float InWidth)
+void UASMapViewModel::SetExpandedMapContentSize(const FVector2D& InSize)
 {
-	if (FMath::Abs(ExpandedMapContentWidth - InWidth) >= 0.5f
-		&& UE_MVVM_SET_PROPERTY_VALUE(ExpandedMapContentWidth, InWidth))
+	const ESlateVisibility PreviousVisibility = GetMapSidePanelVisibility();
+	const float Width = static_cast<float>(InSize.X);
+	const float Height = static_cast<float>(InSize.Y);
+	const bool bWidthChanged = ExpandedMapContentWidth != Width;
+	const bool bHeightChanged = ExpandedMapContentHeight != Height;
+	ExpandedMapContentWidth = Width;
+	ExpandedMapContentHeight = Height;
+
+	if (bWidthChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ExpandedMapContentWidth);
+	}
+	if (bHeightChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ExpandedMapContentHeight);
+	}
+	if (GetMapSidePanelVisibility() != PreviousVisibility)
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetMapSidePanelVisibility);
 	}

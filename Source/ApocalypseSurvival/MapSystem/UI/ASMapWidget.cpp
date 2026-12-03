@@ -834,9 +834,9 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	const UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
 	UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
-	if (Mode == EASMapWidgetMode::Expanded && PaintedDefinition.IsValid() && ViewModel)
+	if (Mode == EASMapWidgetMode::Expanded && ViewModel)
 	{
-		ViewModel->SetExpandedMapContentWidth(static_cast<float>(PaintedView.Size.X));
+		ViewModel->SetExpandedMapContentSize(PaintedDefinition.IsValid() ? PaintedView.Size : FVector2D::ZeroVector);
 	}
 
 	// 이벤트가 움직이는 동안과 마지막 표시가 사라질 때도 다시 그린다.

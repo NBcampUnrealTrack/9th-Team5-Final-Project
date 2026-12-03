@@ -51,6 +51,7 @@ private:
 
 	UFUNCTION() void ToggleGod();
 	UFUNCTION() void ToggleSpawnRing();
+	UFUNCTION() void TogglePingTeleport();
 	UFUNCTION() void ToggleShowAllCamps();
 	UFUNCTION() void ToggleShowAllChests();
 	UFUNCTION() void GrantFixedExp();
@@ -71,7 +72,6 @@ private:
 	void SelectItem(FName ItemName, FText ItemLabel);
 	void ShowAmountInput(FName ItemName, const FText& ItemLabel);
 	void RefreshGodStatus();
-	void RefreshSpawnRingStatus();
 	void RefreshMarkerToggleStatuses();
 	void RenderZoneEventEntries();
 	void RenderZoneEventPopup();
@@ -110,6 +110,8 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ShowAllCampsStatusText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ShowAllChestsButton;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ShowAllChestsStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> PingTeleportButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> PingTeleportStatusText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventResultText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ZoneEventPopup;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupTitle;

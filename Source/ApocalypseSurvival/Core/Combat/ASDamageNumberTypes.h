@@ -18,9 +18,10 @@ constexpr bool IsValidDamageNumberMode(const EASDamageNumberMode Mode)
 		|| Mode == EASDamageNumberMode::Off;
 }
 
-constexpr bool ShouldShowDamageNumber(const EASDamageNumberMode Mode, const bool bOwnDamage)
+// 낙뢰 같은 환경 피해는 누구의 피해도 아니므로 숫자 표시를 끈 경우만 제외한다.
+constexpr bool ShouldShowDamageNumber(const EASDamageNumberMode Mode, const bool bOwnDamage, const bool bEnvironmental = false)
 {
-	return Mode == EASDamageNumberMode::AllPlayers || (Mode == EASDamageNumberMode::OwnOnly && bOwnDamage);
+	return Mode == EASDamageNumberMode::AllPlayers || (Mode == EASDamageNumberMode::OwnOnly && (bOwnDamage || bEnvironmental));
 }
 
 /**
@@ -53,6 +54,10 @@ struct FASDamageNumberEntry
 
 	UPROPERTY()
 	bool bOwnDamage = false;
+
+	/** 공격자 없는 환경 피해(낙뢰). 모든 플레이어에게 표시한다. */
+	UPROPERTY()
+	bool bEnvironmental = false;
 
 	UPROPERTY()
 	bool bMassTarget = false;
