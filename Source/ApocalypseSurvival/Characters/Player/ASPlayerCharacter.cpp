@@ -1,5 +1,6 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/ASOverheadActivityComponent.h"
+#include "Characters/Player/ASOverheadHealthBarComponent.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 
 #include "Animation/AnimInstance.h"
@@ -136,6 +137,7 @@ AASPlayerCharacter::AASPlayerCharacter()
 
 	EquipmentComponent = CreateDefaultSubobject<UASEquipmentComponent>(TEXT("EquipmentComponent"));
 	OverheadActivityComponent = CreateDefaultSubobject<UASOverheadActivityComponent>(TEXT("OverheadActivityComponent"));
+	OverheadHealthBarComponent = CreateDefaultSubobject<UASOverheadHealthBarComponent>(TEXT("OverheadHealthBarComponent"));
 	MonsterTargetableComponent = CreateDefaultSubobject<UASMonsterTargetableComponent>(TEXT("MonsterTargetableComponent"));
 	MonsterTargetableComponent->ConfigureTargetProfile(
 		ASPlayerCharacterTargeting::GetCapabilities(),
@@ -309,6 +311,7 @@ float AASPlayerCharacter::GetMonsterTargetBaseScore_Implementation() const
 void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (OverheadActivityComponent && HasAuthority()) OverheadActivityComponent->ClearActivity();
+	if (OverheadHealthBarComponent) OverheadHealthBarComponent->Unbind();
 	GetWorldTimerManager().ClearTimer(ImpactReactionTimerHandle);
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
@@ -451,6 +454,7 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	Super::OnAbilitySystemInitialized();
 
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (OverheadHealthBarComponent) OverheadHealthBarComponent->BindAbilitySystem(ASC);
 
 	// PlayerState 가 다시 복제되면 또 불릴 수 있다. 두 번 걸리지 않게 먼저 푼다.
 	UnbindDeathDelegates();
@@ -948,11 +952,13 @@ void AASPlayerCharacter::PlayLocalHitFeedback(const bool bPeriodic, const float 
 
 void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
 {
-	if (!HitSound || !IsLocallyControlled())
+	// 도트 피해는 전용 사운드가 있으면 그걸 쓰고, 없으면 일반 피격음을 쓴다
+	USoundBase* Sound = (bPeriodic && DotHitSound) ? DotHitSound.Get() : HitSound.Get();
+	if (!Sound || !IsLocallyControlled())
 	{
 		return;
 	}
-	UGameplayStatics::PlaySound2D(this, HitSound, bPeriodic ? DotHitSoundVolume : 1.0f);
+	UGameplayStatics::PlaySound2D(this, Sound, bPeriodic ? DotHitSoundVolume : 1.0f);
 }
 
 void AASPlayerCharacter::PlayLocalHitVignette(const float Opacity)
@@ -1134,9 +1140,10 @@ void AASPlayerCharacter::OnRep_LyingDown()
 			UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
 				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 		}
-		if (ReviveSound)
+		// 부활 소리는 부활한 본인에게만 들린다 (이펙트는 모두에게 보임)
+		if (ReviveSound && IsLocallyControlled())
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, ReviveSound, GetActorLocation());
+			UGameplayStatics::PlaySound2D(this, ReviveSound);
 		}
 	}
 
@@ -1425,6 +1432,16 @@ void AASPlayerCharacter::HandleKnockdownPhaseTransition()
 	default:
 		break;
 	}
+}
+
+void AASPlayerCharacter::ReleaseGroggy()
+{
+	if (!HasAuthority() || GetKnockdownPhase() != EASKnockdownPhase::Groggy)
+	{
+		return;
+	}
+
+	ClearKnockdownPhase(true, true);
 }
 
 void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& ImpactContext)
@@ -2638,9 +2655,10 @@ void AASPlayerCharacter::HandleLevelChanged(int32 NewLevel)
 			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 	}
 	
-	if (LevelUpSound)
+	// 레벨업 소리는 본인에게만 들린다 (이펙트는 모두에게 보임)
+	if (LevelUpSound && IsLocallyControlled())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, LevelUpSound, GetActorLocation());
+		UGameplayStatics::PlaySound2D(this, LevelUpSound);
 	}
 	
 	OnLevelUp(NewLevel);

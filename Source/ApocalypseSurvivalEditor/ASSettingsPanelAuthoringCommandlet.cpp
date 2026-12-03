@@ -439,6 +439,79 @@ namespace
 		return CompileAndSave(Panel) ? 0 : 1;
 	}
 
+	int32 AddAmbientRow()
+	{
+		UWidgetBlueprint* Panel = LoadObject<UWidgetBlueprint>(nullptr, PanelPath);
+		if (!Panel || !Panel->WidgetTree)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[SettingsPanelAuthoring] Missing %s"), PanelPath);
+			return 1;
+		}
+		UWidgetTree* Tree = Panel->WidgetTree;
+		if (Tree->FindWidget(TEXT("AmbientVolumeSlider")))
+		{
+			UE_LOG(LogTemp, Display, TEXT("[SettingsPanelAuthoring] AmbientVolumeSlider already exists. Nothing changed."));
+			return 0;
+		}
+		const USlider* SourceSlider = Cast<USlider>(Tree->FindWidget(TEXT("SFXVolumeSlider")));
+		const UTextBlock* SourcePercent = Cast<UTextBlock>(Tree->FindWidget(TEXT("SFXVolumePercentage")));
+		const UHorizontalBox* SourceRow = SourcePercent ? Cast<UHorizontalBox>(SourcePercent->GetParent()) : nullptr;
+		const UTextBlock* SourceLabel = SourceRow ? Cast<UTextBlock>(SourceRow->GetChildAt(0)) : nullptr;
+		const UHorizontalBox* SourceSliderBox = SourceSlider ? Cast<UHorizontalBox>(SourceSlider->GetParent()) : nullptr;
+		const USizeBox* SourceSize = SourceSliderBox ? Cast<USizeBox>(SourceSliderBox->GetParent()) : nullptr;
+		UVerticalBox* List = SourceRow ? Cast<UVerticalBox>(SourceRow->GetParent()) : nullptr;
+		if (!SourceSlider || !SourcePercent || !SourceRow || !SourceLabel || !SourceSliderBox || !SourceSize || !List)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[SettingsPanelAuthoring] The SFX row does not have the expected layout."));
+			return 1;
+		}
+
+		Panel->Modify();
+		Tree->Modify();
+		UHorizontalBox* Row = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("AmbientVolumeRow"));
+		UTextBlock* Label = CloneLeaf(Tree, SourceLabel, TEXT("AmbientVolumeLabel"));
+		Label->bIsVariable = false;
+		Label->SetText(FText::FromString(TEXT("환경음")));
+		USizeBox* Size = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("AmbientVolumeSizeBox"));
+		CopyDeclaredProperties(SourceSize, Size, USizeBox::StaticClass());
+		UHorizontalBox* SliderBox = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("AmbientVolumeSliderBox"));
+		USlider* Slider = CloneLeaf(Tree, SourceSlider, TEXT("AmbientVolumeSlider"));
+		Slider->SetMinValue(0.0f);
+		Slider->SetMaxValue(1.0f);
+		Slider->SetStepSize(0.05f);
+		Slider->SetValue(1.0f);
+		UTextBlock* Percent = CloneLeaf(Tree, SourcePercent, TEXT("AmbientVolumePercentage"));
+		Percent->SetText(FText::FromString(TEXT("100%")));
+
+		const auto Attach = [](UPanelWidget* Parent, UWidget* Child, const UWidget* Template)
+		{
+			UPanelSlot* NewSlot = Parent->AddChild(Child);
+			if (NewSlot && Template && Template->Slot && Template->Slot->GetClass() == NewSlot->GetClass())
+			{
+				CopyDeclaredProperties(Template->Slot, NewSlot, NewSlot->GetClass());
+			}
+		};
+		Attach(Row, Label, SourceLabel);
+		Attach(Row, Size, SourceSize);
+		Attach(Row, Percent, SourcePercent);
+		Attach(Size, SliderBox, SourceSliderBox);
+		Attach(SliderBox, Slider, SourceSlider);
+		const int32 SourceIndex = List->GetChildIndex(const_cast<UHorizontalBox*>(SourceRow));
+		UPanelSlot* RowSlot = List->InsertChildAt(SourceIndex + 1, Row);
+		if (RowSlot && SourceRow->Slot && SourceRow->Slot->GetClass() == RowSlot->GetClass())
+		{
+			CopyDeclaredProperties(SourceRow->Slot, RowSlot, RowSlot->GetClass());
+		}
+		for (const TCHAR* Name : { TEXT("AmbientVolumeRow"), TEXT("AmbientVolumeLabel"), TEXT("AmbientVolumeSizeBox"),
+			TEXT("AmbientVolumeSliderBox"), TEXT("AmbientVolumeSlider"), TEXT("AmbientVolumePercentage") })
+		{
+			if (!Panel->WidgetVariableNameToGuidMap.Contains(FName(Name))) Panel->OnVariableAdded(FName(Name));
+		}
+		if (!CompileAndSave(Panel)) return 1;
+		UE_LOG(LogTemp, Display, TEXT("[SettingsPanelAuthoring] Added the ambient volume row below SFX."));
+		return 0;
+	}
+
 	int32 BuildTabs()
 	{
 		UWidgetBlueprint* Panel = LoadObject<UWidgetBlueprint>(nullptr, PanelPath);
@@ -584,6 +657,7 @@ int32 UASSettingsPanelAuthoringCommandlet::Main(const FString& Params)
 	if (Params.Contains(TEXT("-Tabs"))) return BuildTabs();
 	if (Params.Contains(TEXT("-Polish"))) return Polish();
 	if (Params.Contains(TEXT("-Monitor"))) return AddMonitorRow();
+	if (Params.Contains(TEXT("-Ambient"))) return AddAmbientRow();
 	FString AssetName;
 	FParse::Value(*Params, TEXT("-Asset="), AssetName);
 	const FString Path = AssetName.IsEmpty() ? FString(PanelPath) : MenuRoot + AssetName + TEXT(".") + AssetName;

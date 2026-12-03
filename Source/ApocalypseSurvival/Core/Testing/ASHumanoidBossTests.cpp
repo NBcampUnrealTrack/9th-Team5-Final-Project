@@ -513,6 +513,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASHumanoidBossComboTest,
 
 bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 {
+	const FASHumanoidBossComboStep DefaultStep;
+	TestEqual(TEXT("Unconfigured combo steps keep hit knockback disabled"), DefaultStep.HitKnockbackDistance, 0.0f);
+	TestEqual(TEXT("Unconfigured combo steps keep hit groggy disabled"), DefaultStep.HitGroggyDuration, 0.0f);
+	TestFalse(TEXT("Unconfigured combo steps do not release groggy"), DefaultStep.bReleaseGroggyOnHit);
+	TestFalse(TEXT("Unconfigured combo steps keep the original transition timing"), DefaultStep.bChainWithoutIdle);
 	auto* Instance = NewObject<UGameInstance>(GEngine);
 	Instance->InitializeStandalone(FName(TEXT("HumanoidComboTest")));
 	UWorld* World = Instance->GetWorld();
@@ -543,6 +548,14 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 		Fixture->PatternSet = DuplicateObject<UASMonsterPatternSet>(Original->PatternSet, Fixture);
 		Fixture->PatternSet->PatternEntries = {*Entry}; Fixture->PatternSet->ParentPatternSet = nullptr;
 		auto& Config = Fixture->PatternSet->PatternEntries[0].RuntimeConfig.GetMutable<FASHumanoidBossComboConfig>();
+		if (Name == TEXT("Kick2H") && Config.Steps.Num() >= 2)
+		{
+			Config.Steps[0].BoxLength = 250.0f; Config.Steps[0].BoxWidth = 150.0f;
+			Config.Steps[0].HitKnockbackDistance = 250.0f; Config.Steps[0].HitGroggyDuration = 1.0f;
+			Config.Steps[0].bChainWithoutIdle = true;
+			Config.Steps[1].BoxLength = 600.0f; Config.Steps[1].BoxWidth = 150.0f;
+			Config.Steps[1].bReleaseGroggyOnHit = true;
+		}
 		if (!(bWithController && Name == TEXT("Approach1H")))
 		for (auto& Step : Config.Steps) { Step.Duration = 0.4f; Step.Windup = 0.1f; if (Step.EnragedMontage) { Step.EnragedDuration = 0.4f; Step.EnragedWindup = 0.1f; } if (Step.SecondHitDelay > 0) Step.SecondHitDelay = 0.15f; }
 		Fixture->PatternSet->PatternEntries[0].AbilityClass = UASHumanoidBossComboAbility::StaticClass();
@@ -595,10 +608,48 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 	Player->SetActorLocation(FVector(180, 0, 100));
 	if (auto* Kick = Start(TEXT("Kick2H")))
 	{
+		TestEqual(TEXT("Kick uses a short rectangular hit length"), Kick->Config.Steps[0].BoxLength, 250.0f);
+		TestEqual(TEXT("Kick and stab share the rectangle width"), Kick->Config.Steps[0].BoxWidth, Kick->Config.Steps[1].BoxWidth);
+		TestEqual(TEXT("Stab uses the longer rectangular hit length"), Kick->Config.Steps[1].BoxLength, 600.0f);
+		TestEqual(TEXT("Kick applies one second of groggy"), Kick->Config.Steps[0].HitGroggyDuration, 1.0f);
+		TestEqual(TEXT("Kick uses the configured knockback distance"), Kick->Config.Steps[0].HitKnockbackDistance, 250.0f);
+		TestTrue(TEXT("Kick chains without idle and stab requires the kick hit"), Kick->Config.Steps[0].bChainWithoutIdle && Kick->Config.Steps[1].bRequirePreviousHit);
+		TestTrue(TEXT("Stab releases groggy on hit"), Kick->Config.Steps[1].bReleaseGroggyOnHit);
+		auto* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>();
+		auto IsInsideBox = [&](float Length, float Width, const FVector& Location)
+		{
+			FASCombatTargetQuery Query;
+			Query.Instigator = Kick->GetOwnerCharacter(); Query.bCanHitPlayers = true; Query.Domain = EASCombatTargetDomain::ActorOnly;
+			Query.bBroadphaseFromInstigatorFeet = true;
+			Query.Shape = EASCombatTargetShape::Box; Query.Direction = Kick->Facing;
+			Query.SearchOrigin = Kick->LockedStepOrigin + Kick->Facing * (Length * 0.5f);
+			Query.SearchOrigin.Z = Kick->LockedStepOrigin.Z; // 실제 공격처럼 보스 위치 높이를 기준으로 한다(광역 탐색이 보스 캡슐 반높이만큼 내려간다).
+			Query.BoxHalfExtent = FVector(Length * 0.5f, Width * 0.5f, 200.0f);
+			const float GroundedZ = Kick->LockedStepOrigin.Z - Kick->GetOwnerCharacter()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(); // 보스 발밑 높이에 서 있는 플레이어. 광역 탐색이 보스 캡슐 반높이만큼 내려가기 때문이다.
+				Player->SetActorLocation(FVector(Location.X, Location.Y, GroundedZ));
+			return CombatTargets->FindActorTargets(Query).Contains(Player);
+		};
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Kick->Facing);
+		const float HitRadius = Player->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		const FVector KickCenter = Kick->LockedStepOrigin + Kick->Facing * (Kick->Config.Steps[0].BoxLength * 0.5f);
+		TestTrue(TEXT("Kick box includes a target within its width"), IsInsideBox(250.0f, 150.0f, KickCenter + Right * 50.0f));
+		TestFalse(TEXT("Kick box excludes a target outside its width"), IsInsideBox(250.0f, 150.0f, KickCenter + Right * (75.0f + HitRadius + 30.0f)));
+		TestTrue(TEXT("Kick box includes a target within its length"), IsInsideBox(250.0f, 150.0f, KickCenter + Kick->Facing * 100.0f));
+		TestFalse(TEXT("Kick box excludes a target outside its length"), IsInsideBox(250.0f, 150.0f, KickCenter + Kick->Facing * (125.0f + HitRadius + 30.0f)));
+		const FVector StabCenter = Kick->LockedStepOrigin + Kick->Facing * 300.0f;
+		TestTrue(TEXT("Stab box reaches targets in its longer length"), IsInsideBox(600.0f, 150.0f, StabCenter + Kick->Facing * 250.0f));
+		TestFalse(TEXT("Stab box excludes targets beyond its longer length"), IsInsideBox(600.0f, 150.0f, StabCenter + Kick->Facing * (300.0f + HitRadius + 30.0f)));
+		Player->SetActorLocation(FVector(180, 0, 100));
 		const float Before = PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute());
-		Kick->ExecuteTelegraphedPattern(); Kick->StartTime -= 0.5f; Kick->TickExecution();
-		TestTrue(TEXT("Confirmed kick starts stab"), Kick->IsActive() && Kick->StepIndex == 1);
+		Kick->ExecuteTelegraphedPattern(); Kick->StartTime -= Kick->Step.Windup + 0.01f; Kick->TickExecution();
+		TestTrue(TEXT("Kick hit applies the replicated groggy phase"), Player->GetKnockdownPhase() == EASKnockdownPhase::Groggy);
+		TestTrue(TEXT("Kick knockback remains active while groggy"), Player->GetCharacterMovement()->GetRootMotionSource(FName(TEXT("ChargeKnockback"))).IsValid());
+		const float Overlap = FMath::Max(Kick->Step.Montage->BlendOut.GetBlendTime(), Kick->Config.Steps[1].Montage->BlendIn.GetBlendTime());
+		Kick->StartTime = World->GetTimeSeconds() - (Kick->Step.Duration - Overlap + 0.01f);
+		Kick->TickExecution();
+		TestTrue(TEXT("Confirmed kick starts stab during the montage overlap"), Kick->IsActive() && Kick->StepIndex == 1);
 		Kick->StartTime -= Kick->Step.Windup + 0.01f; Kick->TickExecution();
+		TestTrue(TEXT("Stab hit releases groggy immediately"), Player->GetKnockdownPhase() == EASKnockdownPhase::None);
 		TestEqual(TEXT("Kick and stab each deal their own damage"), Before - PlayerASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()), 80.0f);
 		Cleanup(Kick);
 	}

@@ -92,6 +92,7 @@ void UASSettingsWidget::NativeConstruct()
 	if (MasterVolumeSlider) MasterVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleVolumeChanged);
 	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleBGMVolumeChanged);
 	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleSFXVolumeChanged);
+	if (AmbientVolumeSlider) AmbientVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleAmbientVolumeChanged);
 	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleCameraScrollSpeedChanged);
 	if (BrightnessSlider) BrightnessSlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleBrightnessChanged);
 	if (DisplayTabButton) DisplayTabButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDisplayTab);
@@ -126,6 +127,7 @@ void UASSettingsWidget::NativeDestruct()
 	if (MasterVolumeSlider) MasterVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleVolumeChanged);
 	if (BGMVolumeSlider) BGMVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleBGMVolumeChanged);
 	if (SFXVolumeSlider) SFXVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleSFXVolumeChanged);
+	if (AmbientVolumeSlider) AmbientVolumeSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleAmbientVolumeChanged);
 	if (CameraScrollSpeedSlider) CameraScrollSpeedSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleCameraScrollSpeedChanged);
 	if (BrightnessSlider) BrightnessSlider->OnValueChanged.RemoveDynamic(this, &ThisClass::HandleBrightnessChanged);
 	if (DisplayTabButton) DisplayTabButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleDisplayTab);
@@ -252,6 +254,7 @@ void UASSettingsWidget::RefreshSettings()
 			Values.MasterVolume = Local->GetMasterVolume();
 			Values.BGMVolume = Local->GetBGMVolume();
 			Values.SFXVolume = Local->GetSFXVolume();
+			Values.AmbientVolume = Local->GetAmbientVolume();
 			Values.RightClickAttackState = Local->IsRightClickAttackEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			Values.DamageNumberMode = Local->GetDamageNumberMode();
 			Values.CameraScrollSpeed = Local->GetCameraScrollSpeed();
@@ -263,7 +266,7 @@ void UASSettingsWidget::RefreshSettings()
 	{
 		Values.WalkToCastState = Skills->GetWalkToCastWhenOutOfRange() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	}
-	for (USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get() })
+	for (USlider* Slider : { MasterVolumeSlider.Get(), BGMVolumeSlider.Get(), SFXVolumeSlider.Get(), AmbientVolumeSlider.Get() })
 	{
 		if (Slider) { Slider->SetMinValue(0.0f); Slider->SetMaxValue(1.0f); }
 	}
@@ -302,6 +305,7 @@ void UASSettingsWidget::CaptureSettingsValues()
 	if (MasterVolumeSlider) Values.MasterVolume = MasterVolumeSlider->GetValue();
 	if (BGMVolumeSlider) Values.BGMVolume = BGMVolumeSlider->GetValue();
 	if (SFXVolumeSlider) Values.SFXVolume = SFXVolumeSlider->GetValue();
+	if (AmbientVolumeSlider) Values.AmbientVolume = AmbientVolumeSlider->GetValue();
 	if (CameraScrollSpeedSlider) Values.CameraScrollSpeed = CameraScrollSpeedSlider->GetValue();
 	if (BrightnessSlider) Values.Brightness = BrightnessSlider->GetValue();
 	if (MuteWhenUnfocusedCheckBox) Values.MuteWhenUnfocusedState = MuteWhenUnfocusedCheckBox->GetCheckedState();
@@ -344,6 +348,8 @@ void UASSettingsWidget::RefreshLegacyDisplay()
 	if (BGMPercentage) BGMPercentage->SetText(SettingsViewModel->GetBGMVolumeText());
 	if (SFXVolumeSlider) SFXVolumeSlider->SetValue(Values.SFXVolume);
 	if (SFXVolumePercentage) SFXVolumePercentage->SetText(SettingsViewModel->GetSFXVolumeText());
+	if (AmbientVolumeSlider) AmbientVolumeSlider->SetValue(Values.AmbientVolume);
+	if (AmbientVolumePercentage) AmbientVolumePercentage->SetText(SettingsViewModel->GetAmbientVolumeText());
 	if (SettingsStatusText) SettingsStatusText->SetText(SettingsViewModel->GetStatusText());
 }
 
@@ -402,6 +408,11 @@ void UASSettingsWidget::HandleBGMVolumeChanged(const float Value)
 }
 
 void UASSettingsWidget::HandleSFXVolumeChanged(const float Value)
+{
+	CaptureSettingsValues();
+}
+
+void UASSettingsWidget::HandleAmbientVolumeChanged(const float Value)
 {
 	CaptureSettingsValues();
 }
@@ -503,6 +514,7 @@ void UASSettingsWidget::ApplyGameSettings()
 			if (MasterVolumeSlider) Local->SetMasterVolume(Values.MasterVolume);
 			if (BGMVolumeSlider) Local->SetBGMVolume(Values.BGMVolume);
 			if (SFXVolumeSlider) Local->SetSFXVolume(Values.SFXVolume);
+			if (AmbientVolumeSlider) Local->SetAmbientVolume(Values.AmbientVolume);
 			if (RightClickAttackCheckBox) Local->SetRightClickAttackEnabled((Values.RightClickAttackState == ECheckBoxState::Checked));
 			if (DamageNumberModeCombo) SettingsViewModel->ApplyDamageNumberMode(*Local);
 			if (CameraScrollSpeedSlider) Local->SetCameraScrollSpeed(Values.CameraScrollSpeed);

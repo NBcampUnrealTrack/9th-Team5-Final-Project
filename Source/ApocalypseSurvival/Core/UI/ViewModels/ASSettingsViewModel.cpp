@@ -8,6 +8,7 @@ void UASSettingsViewModel::RefreshValues(const FASSettingsValues& Values, const 
 	NewValues.MasterVolume = FMath::Clamp(NewValues.MasterVolume, 0.0f, 1.0f);
 	NewValues.BGMVolume = FMath::Clamp(NewValues.BGMVolume, 0.0f, 1.0f);
 	NewValues.SFXVolume = FMath::Clamp(NewValues.SFXVolume, 0.0f, 1.0f);
+	NewValues.AmbientVolume = FMath::Clamp(NewValues.AmbientVolume, 0.0f, 1.0f);
 	NewValues.CameraScrollSpeed = FMath::Clamp(NewValues.CameraScrollSpeed, UASLocalSettingsSubsystem::MinCameraScrollSpeed, UASLocalSettingsSubsystem::MaxCameraScrollSpeed);
 	NewValues.Brightness = FMath::Clamp(NewValues.Brightness, UASLocalSettingsSubsystem::MinBrightness, UASLocalSettingsSubsystem::MaxBrightness);
 	const auto Percentage = [](float Value)
@@ -17,12 +18,14 @@ void UASSettingsViewModel::RefreshValues(const FASSettingsValues& Values, const 
 	const FText Master = Percentage(NewValues.MasterVolume);
 	const FText BGM = Percentage(NewValues.BGMVolume);
 	const FText SFX = Percentage(NewValues.SFXVolume);
+	const FText Ambient = Percentage(NewValues.AmbientVolume);
 	const FText ScrollSpeed = Percentage(NewValues.CameraScrollSpeed);
 	const FText Brightness = Percentage(NewValues.Brightness);
 	if (!BrightnessText.EqualTo(Brightness)) UE_MVVM_SET_PROPERTY_VALUE(BrightnessText, Brightness);
 	if (!MasterVolumeText.EqualTo(Master)) UE_MVVM_SET_PROPERTY_VALUE(MasterVolumeText, Master);
 	if (!BGMVolumeText.EqualTo(BGM)) UE_MVVM_SET_PROPERTY_VALUE(BGMVolumeText, BGM);
 	if (!SFXVolumeText.EqualTo(SFX)) UE_MVVM_SET_PROPERTY_VALUE(SFXVolumeText, SFX);
+	if (!AmbientVolumeText.EqualTo(Ambient)) UE_MVVM_SET_PROPERTY_VALUE(AmbientVolumeText, Ambient);
 	if (!CameraScrollSpeedText.EqualTo(ScrollSpeed)) UE_MVVM_SET_PROPERTY_VALUE(CameraScrollSpeedText, ScrollSpeed);
 	if (bForceNotify || !FASSettingsValues::StaticStruct()->CompareScriptStruct(&SettingsValues, &NewValues, 0))
 	{
