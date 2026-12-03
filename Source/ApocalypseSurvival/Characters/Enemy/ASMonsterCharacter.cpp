@@ -847,8 +847,11 @@ void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data
        && !EffectData->EffectSpec.Def->IsA<UASElementBurnEffect>())
     {
        const FGameplayEffectContextHandle& EffectContext = EffectData->EffectSpec.GetContext();
+       // 낙뢰처럼 표시를 요청한 환경 피해도 실제로 체력이 감소했을 때만 숫자를 띄운다.
+       const bool bEnvironmentalDamageNumber = EffectData->EffectSpec.GetDynamicAssetTags()
+          .HasTagExact(ASCombatEvents::EnvironmentalDamageNumber);
        ASCombatEvents::ReportMonsterDamageNumber(EffectContext.GetOriginalInstigator(), *this,
-          -EffectData->EvaluatedData.Magnitude);
+          -EffectData->EvaluatedData.Magnitude, bEnvironmentalDamageNumber);
     }
 
 #if !UE_BUILD_SHIPPING
