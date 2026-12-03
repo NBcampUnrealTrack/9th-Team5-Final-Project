@@ -11,7 +11,7 @@ struct FASRunRewardThreshold
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) int64 MinimumScore = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="2", ClampMax="6")) int32 ModuleCount = 2;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", ClampMax="6")) int32 ModuleCount = 0;
 };
 
 /** Sent only after a run ends. Mid-run score is never replicated to the HUD. */
