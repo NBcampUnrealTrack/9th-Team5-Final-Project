@@ -148,6 +148,9 @@ public:
 	/** 서버 전용. 돌진 피격 시 짧은 공중 넉백을 적용한다. */
 	bool ApplyChargeKnockback(const FVector& Direction, bool bEffectsApplied,
 		float Distance = 160.0f, float Height = 60.0f, float Duration = 0.35f);
+	/** 서버 전용. 착지 피격 시 초기 캡슐 이격을 포함해 지정된 수평 거리만큼 밀어낸다. */
+	bool ApplyLandingKnockback(const FVector& Direction, float Distance, float Height, float Duration,
+		float InitialSeparationDistance);
 	/** 넉다운 단계 길이와 전체 조작 잠금 시간을 계산한다. */
 	static FASKnockdownTiming ComputeKnockdownTiming(float DownTime, float FallDuration, float GetUpDuration, bool bLockDuringGetUp);
 	/** 복제된 단계 태그에서 현재 넉다운 단계를 반환한다. */
@@ -233,7 +236,7 @@ public:
 	void ToggleDebugInvulnerability();
 
 	bool ToggleDebugNoDamage();
-	bool IsDebugNoDamageEnabled() const { return bDebugNoDamageEnabled; }
+	bool IsDebugNoDamageEnabled() const;
 
 	/** 체력 변화 없이 적중했을 때 Blueprint 피격 애니메이션을 재생한다. */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -566,6 +569,8 @@ private:
 	
 	/** 진행 중인 이동만 멈추고, 우클릭 홀드는 살려 둔다. 막힘이 풀리면 홀드한 방향으로 다시 움직인다. */
 	void StopMovementKeepHeldMove();
+	bool StartKnockback(const FVector& Direction, float Distance, float Height, float Duration,
+		float InitialSeparationDistance, bool bReplaceActiveKnockback);
 	
 	void HandleKnockdownPhaseTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void HandleKnockdownPhaseTransition();
