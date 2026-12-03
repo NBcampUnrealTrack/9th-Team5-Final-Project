@@ -1542,13 +1542,6 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bool bEffectsApplied,
 	const float Distance, const float Height, const float Duration)
 {
-	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	const FVector LaunchDirection = Direction.GetSafeNormal2D();
-	if (!HasAuthority() || !Movement || IsDead() || IsDowned() || Distance <= 0.0f || LaunchDirection.IsNearlyZero())
-	{
-		return false;
-	}
-
 	if (!bEffectsApplied)
 	{
 		// Debug invulnerability allows testing the movement without taking damage.
@@ -1560,21 +1553,55 @@ bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bo
 		}
 	}
 
-	static const FName ChargeKnockbackName(TEXT("ChargeKnockback"));
-	if (Movement->GetRootMotionSource(ChargeKnockbackName).IsValid())
+	return StartKnockback(Direction, FMath::Min(Distance, 220.0f), FMath::Clamp(Height, 55.0f, 80.0f),
+		FMath::Clamp(Duration, 0.25f, 0.40f), 0.0f, false);
+}
+
+bool AASPlayerCharacter::ApplyLandingKnockback(const FVector& Direction, const float Distance,
+	const float Height, const float Duration, const float InitialSeparationDistance)
+{
+	return StartKnockback(Direction, Distance, Height, Duration, InitialSeparationDistance, true);
+}
+
+bool AASPlayerCharacter::StartKnockback(const FVector& Direction, const float Distance, const float Height,
+	const float Duration, const float InitialSeparationDistance, const bool bReplaceActiveKnockback)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const FVector LaunchDirection = Direction.GetSafeNormal2D();
+	if (!HasAuthority() || !Movement || IsDead() || IsDowned() || Distance <= 0.0f || LaunchDirection.IsNearlyZero())
+	{
+		return false;
+	}
+
+	static const FName KnockbackName(TEXT("ChargeKnockback"));
+	if (bReplaceActiveKnockback)
+	{
+		Movement->RemoveRootMotionSource(KnockbackName);
+	}
+	else if (Movement->GetRootMotionSource(KnockbackName).IsValid())
 	{
 		// Consecutive contacts during the same launch keep its original trajectory.
 		return true;
 	}
 
+	float RemainingDistance = Distance;
+	if (InitialSeparationDistance > 0.0f)
+	{
+		// 착지 프레임의 캡슐 겹침은 스윕으로 먼저 해소한다. 실제 이동량은 넉백 거리에 포함한다.
+		const FVector StartLocation = GetActorLocation();
+		Movement->MoveUpdatedComponent(LaunchDirection * InitialSeparationDistance, GetActorQuat(), true);
+		const double SeparationProgress = FVector::DotProduct(GetActorLocation() - StartLocation, LaunchDirection);
+		RemainingDistance = static_cast<float>(FMath::Max(0.0, Distance - SeparationProgress));
+	}
+
 	TSharedPtr<FRootMotionSource_JumpForce> Knockback = MakeShared<FRootMotionSource_JumpForce>();
-	Knockback->InstanceName = ChargeKnockbackName;
+	Knockback->InstanceName = KnockbackName;
 	Knockback->AccumulateMode = ERootMotionAccumulateMode::Override;
 	Knockback->Priority = 500;
-	Knockback->Duration = FMath::Clamp(Duration, 0.25f, 0.40f);
+	Knockback->Duration = Duration;
 	Knockback->Rotation = LaunchDirection.Rotation();
-	Knockback->Distance = FMath::Min(Distance, 220.0f);
-	Knockback->Height = FMath::Clamp(Height, 55.0f, 80.0f);
+	Knockback->Distance = RemainingDistance;
+	Knockback->Height = Height;
 	Knockback->bDisableTimeout = false;
 	Knockback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
 	Knockback->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
@@ -2526,6 +2553,12 @@ bool AASPlayerCharacter::ToggleDebugNoDamage()
 		bDebugNoDamageEnabled = !bDebugNoDamageEnabled;
 	}
 	return bDebugNoDamageEnabled;
+}
+
+bool AASPlayerCharacter::IsDebugNoDamageEnabled() const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	return bDebugNoDamageEnabled || (ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_Debug_NoDamage));
 }
 
 void AASPlayerCharacter::DebugSelectCharacter(int32 Index)
