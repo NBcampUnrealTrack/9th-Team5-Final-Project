@@ -51,7 +51,7 @@ void UASRadiationGaugeViewModel::SetRadiation(float Value, bool bInDamaging)
 
 float UASRadiationGaugeViewModel::GetRadiationPercent() const
 {
-	return Radiation / UASRadiationAttributeSet::MaxRadiation;
+	return FMath::Min(Radiation / UASRadiationAttributeSet::GaugeRadiation, 1.0f);
 }
 
 ESlateVisibility UASRadiationGaugeViewModel::GetGaugeVisibility() const

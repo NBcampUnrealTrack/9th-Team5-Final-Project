@@ -1,6 +1,8 @@
 ﻿#include "MapSystem/Ping/ASPingSubsystem.h"
 
 #include "ApocalypseSurvival.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/GameModeBase.h"
@@ -9,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
+#include "MapSystem/Ping/ASPingInputSubsystem.h"
 #include "MapSystem/Ping/ASPingRelay.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
@@ -315,6 +318,7 @@ void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPin
 		Timers.SetTimer(ExpiryTimer, this, &UASPingSubsystem::RemoveExpiredPings, 0.5f, true);
 	}
 	MapState->ServerWritePings(Pings);
+	MapState->MulticastPingAdded(Ping);
 
 #if !UE_BUILD_SHIPPING
 	if (bTeleport && IsValid(Controller))
@@ -376,22 +380,21 @@ float UASPingSubsystem::GetPingAge(const UObject* WorldContext, const FASPingSta
 	return GameState ? static_cast<float>(FMath::Max(0.0, GameState->GetServerWorldTimeSeconds() - Ping.StartServerTime)) : 0.0f;
 }
 
-void UASPingSubsystem::BroadcastAddedPings(const TArray<FASPingState>& OldPings, const TArray<FASPingState>& NewPings)
+void UASPingSubsystem::BroadcastAddedPing(const FASPingState& Ping)
 {
-	if (!OnPingAdded.IsBound())
+	UWorld* World = GetWorld();
+	// 입력 전처리기나 위젯이 아직 없어도 로컬 플레이어에게 핑 소리를 전달한다.
+	if (const UGameInstance* GameInstance = World->GetGameInstance())
 	{
-		return;
+		for (ULocalPlayer* Player : GameInstance->GetLocalPlayers())
+		{
+			if (UASPingInputSubsystem* Input = Player->GetSubsystem<UASPingInputSubsystem>())
+			{
+				Input->HandlePingAdded(World, Ping);
+			}
+		}
 	}
-
-	// 알림 중 요청이 다시 들어와도 복제 배열을 순회하는 도중에 바뀌지 않도록 복사한다.
-	const TArray<FASPingState> AddedPings = NewPings.FilterByPredicate([&OldPings](const FASPingState& Ping)
-	{
-		return !OldPings.ContainsByPredicate([&Ping](const FASPingState& Old) { return Old.PingId == Ping.PingId; });
-	});
-	for (const FASPingState& Ping : AddedPings)
-	{
-		OnPingAdded.Broadcast(Ping);
-	}
+	OnPingAdded.Broadcast(Ping);
 }
 
 FLinearColor UASPingSubsystem::GetTypeColor(EASPingType Type)

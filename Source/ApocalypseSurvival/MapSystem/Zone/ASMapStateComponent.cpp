@@ -139,17 +139,15 @@ void UASMapStateComponent::ServerWritePings(const TArray<FASPingState>& NewPings
 		return;
 	}
 
-	const TArray<FASPingState> OldPings = MoveTemp(Pings);
 	Pings = NewPings;
 	GetOwner()->ForceNetUpdate();
-	OnRep_Pings(OldPings);
 }
 
-void UASMapStateComponent::OnRep_Pings(const TArray<FASPingState>& OldPings)
+void UASMapStateComponent::MulticastPingAdded_Implementation(const FASPingState& Ping)
 {
 	if (UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this))
 	{
-		PingSubsystem->BroadcastAddedPings(OldPings, Pings);
+		PingSubsystem->BroadcastAddedPing(Ping);
 	}
 }
 

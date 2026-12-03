@@ -53,6 +53,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "GameFlow")
 	float GetPhaseRemainingTime() const;
 	bool HasPhaseTimeLimit() const { return PhaseEndServerTime > 0.0f; }
+	double GetPhaseStartServerTime() const { return PhaseStartServerTime; }
+	double GetPhaseEndServerTime() const { return PhaseEndServerTime; }
 	
 	UFUNCTION(BlueprintPure, Category = "GameFlow")
 	int32 GetWaveSpawnedCount() const {return WaveSpawnedCount;}
@@ -101,6 +103,8 @@ protected:
 	void OnRep_CurrentPhase();
 
 private:
+	// 서버 일정 예약에만 사용하는 단계 진입 시각.
+	double PhaseStartServerTime = 0.0;
 	UPROPERTY(VisibleAnywhere, Category="Run Rewards") TObjectPtr<class UASRunRewardComponent> RunRewards;
 	void StopGameplay();
 	bool bGameplayStopped = false;

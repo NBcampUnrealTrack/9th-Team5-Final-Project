@@ -279,9 +279,11 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event")
 	TArray<FName> ZoneIds;
 
+	/** 사용하지 않음. 구역 이벤트는 단계마다 한 번 예약한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))
 	float MinIntervalSeconds = 90.0f;
 
+	/** 사용하지 않음. 구역 이벤트는 단계마다 한 번 예약한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event", meta = (Units = "s"))
 	float MaxIntervalSeconds = 150.0f;
 
@@ -372,8 +374,11 @@ struct APOCALYPSESURVIVAL_API FASZoneRadiationSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Radiation")
 	TSubclassOf<UGameplayEffect> DamageEffect;
 
+	/** 피폭 시 매초 피해 = DamagePerTick x max(1, 방사능/100) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Radiation", meta = (ClampMin = "0"))
 	float DamagePerTick = 3.0f;
+
+	float GetDamagePerTick(float Radiation) const;
 };
 
 /** 구역 효과 HUD에 수치 태그를 보여 주는 방법. */
@@ -442,7 +447,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules")
 	TArray<FASZoneEventSettings> Events;
 
-	/** 한 구역에서 이벤트가 끝난 뒤 다음 이벤트 경고가 시작되기까지 비워 두는 최소 시간. */
+	/** 사용하지 않음. 구역 이벤트는 단계마다 한 번 예약한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rules", meta = (ClampMin = "0", Units = "s"))
 	float ZoneEventGapSeconds = 30.0f;
 

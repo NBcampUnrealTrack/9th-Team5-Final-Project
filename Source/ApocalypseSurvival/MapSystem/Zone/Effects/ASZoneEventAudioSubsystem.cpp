@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Zone/Effects/ASZoneEventAudioSubsystem.h"
 
+#include "AudioDevice.h"
 #include "Components/AudioComponent.h"
 #include "Core/Audio/ASAmbientAudioSettings.h"
 #include "Core/Audio/ASSoundSubsystem.h"
@@ -35,6 +36,48 @@ namespace ASZoneEventAudioSubsystemPrivate
 		{
 			Playing->Stop();
 		}
+	}
+
+	// 구역 이벤트 소리는 환경음 슬라이더를 따른다. SoundClass는 재생 전에 정해야 적용된다.
+	UAudioComponent* PlayAmbientSound(UWorld* World, USoundBase* Sound, float Volume,
+		USoundAttenuation* Attenuation, USoundConcurrency* Concurrency)
+	{
+		if (!World || !Sound || World->GetNetMode() == NM_DedicatedServer)
+		{
+			return nullptr;
+		}
+		FAudioDevice::FCreateComponentParams Params(World);
+		Params.AttenuationSettings = Attenuation;
+		Params.bPlay = false;
+		Params.bAutoDestroy = true;
+		Params.bStopWhenOwnerDestroyed = false;
+		if (Concurrency)
+		{
+			Params.ConcurrencySet.Add(Concurrency);
+		}
+		UAudioComponent* Component = FAudioDevice::CreateComponent(Sound, Params);
+		if (!Component)
+		{
+			return nullptr;
+		}
+		Component->bAutoDestroy = true;
+		USoundClass* SoundClass = GetDefault<UASAmbientAudioSettings>()->AmbientSoundClass.LoadSynchronous();
+		if (!SoundClass)
+		{
+			// 환경음 클래스가 비어 있으면 설정 설명대로 기존 효과음 클래스로 낸다.
+			const UGameInstance* GameInstance = World->GetGameInstance();
+			const UASSoundSubsystem* Audio = GameInstance ? GameInstance->GetSubsystem<UASSoundSubsystem>() : nullptr;
+			SoundClass = Audio ? Audio->GetEffectsSoundClass() : nullptr;
+		}
+		Component->SoundClassOverride = SoundClass;
+		Component->SetVolumeMultiplier(FMath::Max(0.0f, Volume));
+		Component->Play();
+		if (!Component->IsPlaying())
+		{
+			Component->DestroyComponent();
+			return nullptr;
+		}
+		return Component;
 	}
 }
 
@@ -209,7 +252,7 @@ void UASZoneEventAudioSubsystem::Refresh()
 	USoundBase* ExtraLoop = ExtraAmbient.Load.GetOrRequest(Settings.ExtraAmbientLoop, Settings.ExtraAmbientVolume);
 	if (Status->bWarning)
 	{
-		PlayCue(*Audio, WarningLoad, Settings.WarningSound, Settings.WarningVolume, Cues.bWarningPlayed);
+		PlayCue(WarningLoad, Settings.WarningSound, Settings.WarningVolume, Cues.bWarningPlayed);
 		if (!Settings.StartSound.IsNull() && !Cues.bStartPlayed)
 		{
 			StartLoad.GetOrRequest(Settings.StartSound, Settings.StartVolume);
@@ -224,17 +267,17 @@ void UASZoneEventAudioSubsystem::Refresh()
 		bStartPending |= bWasWarning || (LastZoneId == ZoneId && LastServerTime <= Status->StartServerTime);
 		if (bStartPending)
 		{
-			PlayCue(*Audio, StartLoad, Settings.StartSound, Settings.StartVolume, Cues.bStartPlayed);
+			PlayCue(StartLoad, Settings.StartSound, Settings.StartVolume, Cues.bStartPlayed);
 		}
 	}
 	FadeOutSeconds = Settings.FadeOutSeconds;
 	const float WindVolumeScale = Event->Wind.bEnabled
 		? ASZoneEventWind::Sample(Event->Wind, *Status, ServerTime).AmbientVolumeScale : 1.0f;
-	PlayLoop(*Audio, Ambient, Loop, Settings.AmbientVolume * WindVolumeScale, Settings.FadeInSeconds);
-	PlayLoop(*Audio, ExtraAmbient, ExtraLoop, Settings.ExtraAmbientVolume, Settings.FadeInSeconds);
+	PlayLoop(Ambient, Loop, Settings.AmbientVolume * WindVolumeScale, Settings.FadeInSeconds);
+	PlayLoop(ExtraAmbient, ExtraLoop, Settings.ExtraAmbientVolume, Settings.FadeInSeconds);
 }
 
-void UASZoneEventAudioSubsystem::PlayLoop(UASSoundSubsystem& Audio, FLoopPlayback& Playback,
+void UASZoneEventAudioSubsystem::PlayLoop(FLoopPlayback& Playback,
 	USoundBase* Sound, float Volume, float FadeInSeconds)
 {
 	if (!Sound)
@@ -259,14 +302,9 @@ void UASZoneEventAudioSubsystem::PlayLoop(UASSoundSubsystem& Audio, FLoopPlaybac
 	Playback.Fading.Reset();
 
 	// 볼륨 0으로 시작하면 무음 사운드로 걸러질 수 있어 설정 볼륨으로 시작하고 같은 프레임에 페이드로 낮춘다.
-	if (UAudioComponent* Component = Audio.PlayWorldSound(Sound, FVector::ZeroVector, Volume, 1.0f,
+	if (UAudioComponent* Component = ASZoneEventAudioSubsystemPrivate::PlayAmbientSound(GetWorld(), Sound, Volume,
 		LocalAttenuation, ZoneEventConcurrency))
 	{
-		// 구역 이벤트 소리는 맵 자체 효과이므로 환경음 슬라이더를 따른다.
-		if (USoundClass* AmbientClass = GetDefault<UASAmbientAudioSettings>()->AmbientSoundClass.LoadSynchronous())
-		{
-			Component->SoundClassOverride = AmbientClass;
-		}
 		Playback.Active = Component;
 		if (FMath::IsFinite(FadeInSeconds) && FadeInSeconds > 0.0f)
 		{
@@ -277,7 +315,7 @@ void UASZoneEventAudioSubsystem::PlayLoop(UASSoundSubsystem& Audio, FLoopPlaybac
 	}
 }
 
-void UASZoneEventAudioSubsystem::PlayCue(UASSoundSubsystem& Audio, FSoundLoad& Load,
+void UASZoneEventAudioSubsystem::PlayCue(FSoundLoad& Load,
 	const TSoftObjectPtr<USoundBase>& Sound, float Volume, bool& bPlayed)
 {
 	if (!bPlayed)
@@ -285,13 +323,9 @@ void UASZoneEventAudioSubsystem::PlayCue(UASSoundSubsystem& Audio, FSoundLoad& L
 		if (USoundBase* LoadedSound = Load.GetOrRequest(Sound, Volume))
 		{
 			bPlayed = true;
-			if (UAudioComponent* Component = Audio.PlayWorldSound(LoadedSound, FVector::ZeroVector,
-				Volume, 1.0f, LocalAttenuation, ZoneEventConcurrency))
+			if (UAudioComponent* Component = ASZoneEventAudioSubsystemPrivate::PlayAmbientSound(GetWorld(), LoadedSound,
+				Volume, LocalAttenuation, ZoneEventConcurrency))
 			{
-				if (USoundClass* AmbientClass = GetDefault<UASAmbientAudioSettings>()->AmbientSoundClass.LoadSynchronous())
-				{
-					Component->SoundClassOverride = AmbientClass;
-				}
 				OneShots.Add(Component);
 			}
 			Load.Reset();
