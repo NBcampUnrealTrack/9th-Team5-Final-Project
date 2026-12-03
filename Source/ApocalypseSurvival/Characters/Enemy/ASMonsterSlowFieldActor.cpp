@@ -21,6 +21,7 @@
 namespace
 {
 	const FName VisualScaleParameter(TEXT("VisualScale"));
+	const FName VisualOpacityParameter(TEXT("VisualOpacity"));
 	constexpr float GroundFieldUpdateInterval = 1.0f / 60.0f;
 }
 
@@ -59,17 +60,9 @@ void AASMonsterSlowFieldActor::BeginPlay()
 	SetupGroundFieldPresentation();
 	BP_OnSlowFieldInitialized();
 	UpdateGroundFieldPresentation();
+	StartGroundFieldPresentationUpdates();
 	// Every pool of one monster kind shares a single loop at the pool nearest the player.
 	UASMonsterAudioDirector::RegisterActorLoop(this, EASMassMonsterAudioEvent::FieldLoop);
-
-	if (GroundFieldMaterial)
-	{
-		FTimerManagerTimerParameters TimerParameters;
-		TimerParameters.bLoop = true;
-		TimerParameters.bMaxOncePerFrame = true;
-		GetWorldTimerManager().SetTimer(GroundFieldTimerHandle, this, &ThisClass::UpdateGroundFieldPresentation,
-			GroundFieldUpdateInterval, TimerParameters);
-	}
 
 	if (!HasAuthority())
 	{
@@ -102,10 +95,13 @@ void AASMonsterSlowFieldActor::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME(AASMonsterSlowFieldActor, Radius);
 	DOREPLIFETIME_CONDITION(AASMonsterSlowFieldActor, Duration, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AASMonsterSlowFieldActor, StartServerTime, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AASMonsterSlowFieldActor, ProjectedPresentation, COND_InitialOnly);
+	DOREPLIFETIME(AASMonsterSlowFieldActor, FadeStartServerTime);
 }
 
 void AASMonsterSlowFieldActor::InitializeField(const FGameplayEffectSpecHandle& InSlowEffectSpec,
-	AActor* InInstigatorAvatar, const float InRadius, const float InDuration)
+	AActor* InInstigatorAvatar, const float InRadius, const float InDuration,
+	const FASSlowFieldProjectedPresentation& InProjectedPresentation)
 {
 	if (!HasAuthority())
 	{
@@ -116,9 +112,26 @@ void AASMonsterSlowFieldActor::InitializeField(const FGameplayEffectSpecHandle& 
 	InstigatorAvatar = InInstigatorAvatar;
 	Radius = FMath::Max(1.0f, InRadius);
 	Duration = FMath::Max(0.05f, InDuration);
-	StartServerTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	StartServerTime = GetSynchronizedWorldTime();
+	ProjectedPresentation = InProjectedPresentation;
 	TriggerSphere->SetSphereRadius(Radius);
-	SetLifeSpan(Duration);
+	if (!ProjectedPresentation.Material)
+	{
+		SetLifeSpan(Duration);
+	}
+	ForceNetUpdate();
+}
+
+void AASMonsterSlowFieldActor::ScheduleProjectedFade(const float InFadeStartServerTime)
+{
+	if (!HasAuthority() || !ProjectedPresentation.Material || FadeStartServerTime >= 0.0f)
+	{
+		return;
+	}
+
+	FadeStartServerTime = InFadeStartServerTime;
+	const float RemainingLife = FadeStartServerTime - GetSynchronizedWorldTime() + ProjectedPresentation.FadeDuration;
+	SetLifeSpan(FMath::Max(UE_KINDA_SMALL_NUMBER, RemainingLife));
 	ForceNetUpdate();
 }
 
@@ -161,10 +174,33 @@ void AASMonsterSlowFieldActor::ConfigureCollision()
 
 void AASMonsterSlowFieldActor::SetupGroundFieldPresentation()
 {
-	if (GroundFieldMaterial || GetNetMode() == NM_DedicatedServer)
+	const bool bUseOverride = ProjectedPresentation.Material != nullptr;
+	if ((GroundFieldMaterial && bUsesProjectedPresentation == bUseOverride) || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
+
+	const auto ApplyProjectedMaterial = [this, bUseOverride](UMaterialInterface* Material,
+		const float SpreadDuration, const float ShrinkDuration)
+	{
+		if (!Material)
+		{
+			return false;
+		}
+
+		UMaterialInstanceDynamic* ProjectedMaterial = UMaterialInstanceDynamic::Create(Material, GroundField);
+		if (!GroundField->SetGroundFieldMaterial(ProjectedMaterial))
+		{
+			return false;
+		}
+
+		GroundFieldMaterial = ProjectedMaterial;
+		bUsesProjectedPresentation = bUseOverride;
+		VisualSpreadDuration = SpreadDuration;
+		VisualShrinkDuration = ShrinkDuration;
+		LastVisualScale = -1.0f;
+		return true;
+	};
 
 	const TArray<FASMonsterProjectedFieldPresentation>& Presentations =
 		GetDefault<UASMonsterAttackIndicatorSettings>()->ProjectedSlowFields;
@@ -188,25 +224,37 @@ void AASMonsterSlowFieldActor::SetupGroundFieldPresentation()
 			continue;
 		}
 
-		UMaterialInterface* Material = Presentation->GroundMaterial.LoadSynchronous();
-		if (!Material)
+		UMaterialInterface* Material = bUseOverride ? ProjectedPresentation.Material.Get() : Presentation->GroundMaterial.LoadSynchronous();
+		const float SpreadDuration = bUseOverride ? ProjectedPresentation.SpreadDuration : Presentation->SpreadDuration;
+		const float ShrinkDuration = bUseOverride ? 0.0f : Presentation->ShrinkDuration;
+		if (!ApplyProjectedMaterial(Material, SpreadDuration, ShrinkDuration))
 		{
 			continue;
 		}
 
-		UMaterialInstanceDynamic* ProjectedMaterial = UMaterialInstanceDynamic::Create(Material, GroundField);
-		if (!GroundField->SetGroundFieldMaterial(ProjectedMaterial))
-		{
-			continue;
-		}
-
-		GroundFieldMaterial = ProjectedMaterial;
-		VisualSpreadDuration = Presentation->SpreadDuration;
-		VisualShrinkDuration = Presentation->ShrinkDuration;
 		// The Blueprint still sets Niagara's radius and lifetime and activates the remaining emitters.
 		Niagara->SetEmitterEnable(Presentation->ReplacedEmitter, false);
-		break;
+		return;
 	}
+
+	if (bUseOverride)
+	{
+		ApplyProjectedMaterial(ProjectedPresentation.Material.Get(), ProjectedPresentation.SpreadDuration, 0.0f);
+	}
+}
+
+void AASMonsterSlowFieldActor::StartGroundFieldPresentationUpdates()
+{
+	if (!GroundFieldMaterial || GetWorldTimerManager().IsTimerActive(GroundFieldTimerHandle))
+	{
+		return;
+	}
+
+	FTimerManagerTimerParameters TimerParameters;
+	TimerParameters.bLoop = true;
+	TimerParameters.bMaxOncePerFrame = true;
+	GetWorldTimerManager().SetTimer(GroundFieldTimerHandle, this, &ThisClass::UpdateGroundFieldPresentation,
+		GroundFieldUpdateInterval, TimerParameters);
 }
 
 void AASMonsterSlowFieldActor::UpdateGroundFieldPresentation()
@@ -216,7 +264,8 @@ void AASMonsterSlowFieldActor::UpdateGroundFieldPresentation()
 		return;
 	}
 
-	const float Age = GetProgress() * Duration;
+	const float ServerNow = GetSynchronizedWorldTime();
+	const float Age = FMath::Max(0.0f, ServerNow - StartServerTime);
 	const float Spread = VisualSpreadDuration > 0.0f ? Age / VisualSpreadDuration : 1.0f;
 	const float Shrink = VisualShrinkDuration > 0.0f ? (Duration - Age) / VisualShrinkDuration : 1.0f;
 	const float VisualScale = FMath::Clamp(FMath::Min(Spread, Shrink), 0.0f, 1.0f);
@@ -224,6 +273,13 @@ void AASMonsterSlowFieldActor::UpdateGroundFieldPresentation()
 	{
 		GroundFieldMaterial->SetScalarParameterValue(VisualScaleParameter, VisualScale);
 		LastVisualScale = VisualScale;
+	}
+	if (bUsesProjectedPresentation && FadeStartServerTime >= 0.0f && ServerNow >= FadeStartServerTime)
+	{
+		const float Opacity = ProjectedPresentation.FadeDuration > 0.0f
+			? 1.0f - FMath::Clamp((ServerNow - FadeStartServerTime) / ProjectedPresentation.FadeDuration, 0.0f, 1.0f)
+			: 0.0f;
+		GroundFieldMaterial->SetScalarParameterValue(VisualOpacityParameter, Opacity);
 	}
 	GroundField->UpdateGroundField(GetActorLocation(), Radius);
 }
@@ -329,5 +385,6 @@ void AASMonsterSlowFieldActor::OnRep_FieldConfig()
 	if (HasActorBegunPlay())
 	{
 		UpdateGroundFieldPresentation();
+		StartGroundFieldPresentationUpdates();
 	}
 }

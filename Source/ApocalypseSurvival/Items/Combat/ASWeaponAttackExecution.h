@@ -31,6 +31,7 @@ struct APOCALYPSESURVIVAL_API FASWeaponAttackExecutionContext
 	const UASWeaponAttackProfile* Profile = nullptr;
 	/** Selection at the start of the attack, shared by every projectile paid for by this attack. */
 	TWeakObjectPtr<UASItemDefinition> Ammo;
+	float ModuleDamageBonus = 0.0f;
 	EASPrimaryAttackMode AttackMode = EASPrimaryAttackMode::AttackMove;
 	FVector AimDirection = FVector::ForwardVector;
 	/** 서버가 검증한 명시적 타깃. 방향성 투사체는 비어 있다. */

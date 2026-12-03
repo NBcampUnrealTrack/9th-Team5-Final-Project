@@ -4,8 +4,10 @@
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
+#include "Templates/SubclassOf.h"
 #include "ASMassMonsterAudioProfile.generated.h"
 
+class UCameraShakeBase;
 class USoundAttenuation;
 class USoundBase;
 class USoundConcurrency;
@@ -128,6 +130,39 @@ struct APOCALYPSESURVIVAL_API FASMonsterTagSound
 		USoundBase* Variant = Take > 0 && Variants.IsValidIndex(Take - 1) ? Variants[Take - 1].Get() : nullptr;
 		return Variant ? Variant : Sound.Get();
 	}
+};
+
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASMonsterCameraShakeEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake")
+	TSubclassOf<UCameraShakeBase> ShakeClass;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake", meta = (ClampMin = "0"))
+	float Scale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake", meta = (ClampMin = "0", Units = "cm"))
+	float InnerRadius = 500.0f;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake", meta = (ClampMin = "0", Units = "cm"))
+	float OuterRadius = 1800.0f;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake", meta = (ClampMin = "0", Units = "s"))
+	float Delay = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake", meta = (ClampMin = "0", Units = "s"))
+	float MinInterval = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake")
+	int32 IndexBase = 0;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake", meta = (ClampMin = "0"))
+	float ScalePerIndexMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "CameraShake")
+	bool bOnlyFirstIndex = false;
 };
 
 /** Tags any actor monster sends on its own; each plays only when the monster's profile has a sound for it. */
@@ -267,6 +302,10 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Audio|Pattern", meta = (Categories = "GameplayCue,MonsterAudio"))
 	TMap<FGameplayTag, FASMonsterTagSound> TagSounds;
+
+	/** Camera shakes triggered by gameplay tags independently of TagSounds. */
+	UPROPERTY(EditAnywhere, Category = "CameraShake")
+	TMap<FGameplayTag, FASMonsterCameraShakeEntry> CameraShakes;
 
 	UPROPERTY(EditAnywhere, Category = "Audio|Actor")
 	TObjectPtr<USoundBase> BeamChargeSound;

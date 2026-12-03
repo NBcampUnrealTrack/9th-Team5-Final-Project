@@ -95,6 +95,7 @@ private:
 
 	TWeakObjectPtr<APawn> Avatar;
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
+	float ModuleDamageBonus = 0.0f;
 	TWeakObjectPtr<UASInventoryComponent> Inventory;
 	TWeakObjectPtr<UASItemInstance> Weapon;
 	TWeakObjectPtr<UASRifleBurstAttackProfile> Profile;

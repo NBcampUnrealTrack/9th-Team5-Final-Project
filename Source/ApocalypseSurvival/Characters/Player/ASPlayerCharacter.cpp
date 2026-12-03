@@ -32,6 +32,7 @@
 #include "GameplayEffectExtension.h"
 #include "GAS/ASAbilitySet.h"
 #include "Modules/ASModuleComponent.h"
+#include "GAS/Attributes/ASPlayerAttributeSet.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
@@ -1075,11 +1076,11 @@ float AASPlayerCharacter::GetDownedTimeRemaining() const
 
 float AASPlayerCharacter::GetReviveProgress() const
 {
-	if (!bBeingRevived || ReviveDuration <= 0.f)
+	if (!bBeingRevived || ActiveReviveDuration <= 0.f)
 	{
 		return 0.f;
 	}
-	return FMath::Clamp((GetServerTimeSeconds() - ReviveStartServerTime) / ReviveDuration, 0.f, 1.f);
+	return FMath::Clamp((GetServerTimeSeconds() - ReviveStartServerTime) / ActiveReviveDuration, 0.f, 1.f);
 }
 
 AASPlayerCharacter* AASPlayerCharacter::GetCurrentReviveTarget() const
@@ -1962,6 +1963,7 @@ void AASPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AASPlayerCharacter, BleedOutEndServerTime);
 	DOREPLIFETIME(AASPlayerCharacter, BleedOutPausedRemaining);
 	DOREPLIFETIME(AASPlayerCharacter, ReviveStartServerTime);
+	DOREPLIFETIME(AASPlayerCharacter, ActiveReviveDuration);
 	DOREPLIFETIME(AASPlayerCharacter, ReplicatedReviver);
 	DOREPLIFETIME(AASPlayerCharacter, bLyingDown);
 	DOREPLIFETIME(AASPlayerCharacter, KnockdownFacingYaw);
@@ -2104,12 +2106,15 @@ void AASPlayerCharacter::StartRevive(AASPlayerCharacter* Reviver)
 
 	ActiveReviver = Reviver;
 	ReplicatedReviver = Reviver;
-	ReviveElapsed = 0.f;
+	UAbilitySystemComponent* ReviverASC = Reviver->GetAbilitySystemComponent();
+	const float Reduction = ReviverASC ? ReviverASC->GetNumericAttribute(UASPlayerAttributeSet::GetReviveTimeReductionAttribute()) : 0.f;
+	ActiveReviveDuration = ReviveDuration * (1.f - Reduction);
+	ReviveStartServerTime = GetServerTimeSeconds();
 	bBeingRevived = true;
 	OnRep_BeingRevived(); // 서버는 OnRep 이 자동으로 불리지 않는다.
 
 	// 부활시키는 사람이 공격, 스킬, 회피를 쓰면 취소한다.
-	if (UAbilitySystemComponent* ReviverASC = Reviver->GetAbilitySystemComponent())
+	if (ReviverASC)
 	{
 		ReviverAbilitySystem = ReviverASC;
 		ReviverAbilityActivatedHandle = ReviverASC->AbilityActivatedCallbacks.AddUObject(this, &AASPlayerCharacter::HandleReviverAbilityActivated);
@@ -2120,7 +2125,6 @@ void AASPlayerCharacter::StartRevive(AASPlayerCharacter* Reviver)
 	
 	// UI용: 멈춘 시점의 남은 시간과 부활 시작 시각
 	BleedOutPausedRemaining = GetWorldTimerManager().GetTimerRemaining(BleedOutTimerHandle);
-	ReviveStartServerTime = GetServerTimeSeconds();
 
 	constexpr float TickInterval = 0.1f;
 	GetWorldTimerManager().SetTimer(ReviveTickTimerHandle, this, &AASPlayerCharacter::TickRevive, TickInterval, true);
@@ -2145,8 +2149,7 @@ void AASPlayerCharacter::TickRevive()
 		return;
 	}
 
-	ReviveElapsed += GetWorldTimerManager().GetTimerRate(ReviveTickTimerHandle);
-	if (ReviveElapsed >= ReviveDuration)
+	if (GetServerTimeSeconds() - ReviveStartServerTime >= ActiveReviveDuration)
 	{
 		Revive();
 	}

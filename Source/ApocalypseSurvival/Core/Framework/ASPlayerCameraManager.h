@@ -48,6 +48,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Camera")
 	FVector GetFocusLocation() const { return FocusLocation; }
 
+	/** The interpolated focus used to frame the view. */
+	FVector GetViewFocusLocation() const { return ViewFocusLocation; }
+
 	/** 고정 상태에서는 카메라가 폰을 계속 따라가고 AddPanInput 을 무시한다. */
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void SetLockedToPawn(bool bInLocked) { bLockedToPawn = bInLocked; }

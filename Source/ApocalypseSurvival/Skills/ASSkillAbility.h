@@ -17,6 +17,8 @@ class UPathFollowingComponent;
 class UAnimMontage;
 class UGameplayEffect;
 class UTexture2D;
+class USoundBase;
+class UFXSystemAsset;
 class UASSkillData;
 class UASSkillUpgradeComponent;
 
@@ -80,6 +82,12 @@ public:
 	UTexture2D* GetSkillIcon() const;
 
 	UASSkillData* GetSkillData() const { return SkillData; }
+
+	//적중 피드백 (ASSkillFX::PlayHitFeedback에서 피해 Spec의 스킬 인스턴스로 찾아 씀). 단계별로 바꾸려면 자식에서 오버라이드
+	virtual USoundBase* GetHitSound() const;
+	float GetHitSoundVolume() const { return HitSoundVolume; }
+	virtual UFXSystemAsset* GetHitFX() const;
+	float GetHitFXScale() const { return HitFXScale; }
 
 	//데미지 계산에 쓰는 공격력 속성 (강화 UI 미리보기에서 사용)
 	const FGameplayAttribute& GetAttackPowerAttribute() const { return AttackPowerAttribute; }
@@ -250,6 +258,21 @@ protected:
 	//스킬 아이콘 (SkillData에 아이콘이 있으면 그쪽 사용)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Icon")
 	TObjectPtr<UTexture2D> SkillIcon;
+
+	//적이 맞았을 때 모든 화면에서 재생할 타격음 (비우면 없음). 판정 1번당 1번, 위치는 판정 지점
+	//시전음·휘두름 소리는 몽타주에 AS Play Skill Sound 노티파이로 넣기
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Sound")
+	TObjectPtr<USoundBase> HitSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Sound", meta = (ClampMin = "0.01"))
+	float HitSoundVolume = 1.0f;
+
+	//적이 맞았을 때 모든 화면에서 터뜨릴 이펙트 (Niagara·Cascade, 비우면 없음). 판정 1번당 1번, 위치는 판정 지점
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|FX")
+	TObjectPtr<UFXSystemAsset> HitFX;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|FX", meta = (ClampMin = "0.01"))
+	float HitFXScale = 1.0f;
 
 	//스킬 데이터 (DA_Skill_*). 지정하면 수치는 DT 행 값이 BP 값보다 우선, 비우면 BP 값 그대로
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Data")

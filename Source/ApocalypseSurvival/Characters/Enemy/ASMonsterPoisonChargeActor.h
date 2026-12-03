@@ -57,6 +57,10 @@ public:
 	void ReleaseToProjectile(AActor& Projectile);
 	/** 모인 독액 인스턴스를 그대로 발사 원점에 남겨 물기둥의 구체 노즐로 사용한다. */
 	void ReleaseAsBeamSource(const FVector& SourceLocation, const FVector& Direction, float Duration);
+	/** 입에서 독액이 맺혀 커지는 엘리트 빔 충전 곡선. Progress 0~1, 결과는 월드 스케일(X = 분사 방향). */
+	static FVector ComputeChargeScale3D(float Progress);
+	/** 발사 원점으로 남은 구체를 분사 방향(X)으로 늘리는 배율. NS_VenomSpider_BeamCharge가 X/Y 비율로 물기둥 목 모양을 만든다. */
+	static constexpr float BeamSourceNeckStretch = 1.65f;
 	static FVector ResolveMouthLocation(const USkeletalMeshComponent& Mesh,
 		FName SocketName, float ForwardClearance);
 

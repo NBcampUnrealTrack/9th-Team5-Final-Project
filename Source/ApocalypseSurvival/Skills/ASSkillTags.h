@@ -75,4 +75,11 @@ namespace ASGameplayTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Overclock);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Redline);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_ShockTime);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_BreakRush);
+
+	//스킬 공용 타격음 (Source Object = 재생할 사운드, Raw Magnitude = 볼륨)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Skill_HitSound);
+
+	//스킬 공용 적중 이펙트 (Source Object = 터뜨릴 이펙트, Raw Magnitude = 크기)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Skill_HitFX);
 }

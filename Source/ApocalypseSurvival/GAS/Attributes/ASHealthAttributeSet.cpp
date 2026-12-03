@@ -104,7 +104,7 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 				Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent());
 		if (AActor* Owner = Data.Target.GetOwnerActor())
 			if (UASModuleComponent* Modules = Owner->FindComponentByClass<UASModuleComponent>())
-				Data.EvaluatedData.Magnitude = -Modules->AbsorbDamage(-Data.EvaluatedData.Magnitude);
+				Data.EvaluatedData.Magnitude = -Modules->AbsorbDamage(-Data.EvaluatedData.Magnitude, Data.EffectSpec);
 		// 인간형 보스는 전환 지점(기본 50%) 아래로 한 번에 깎이지 않고, 전환 연출이 끝날 때까지 피해를 받지 않는다.
 		if (AActor* Owner = Data.Target.GetOwnerActor())
 			if (const UASHumanoidBossPhaseComponent* Phase = Owner->FindComponentByClass<UASHumanoidBossPhaseComponent>())
