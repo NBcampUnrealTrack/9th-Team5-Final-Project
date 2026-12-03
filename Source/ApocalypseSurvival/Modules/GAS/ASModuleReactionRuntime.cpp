@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Combat/ASCombatEvents.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerState.h"
@@ -14,6 +15,8 @@
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
 #include "Modules/Data/ASModuleBalanceRows.h"
 #include "Modules/GAS/ASModuleStatEffect.h"
+#include "Mass/Monster/Combat/ASMassMonsterDamageEffect.h"
+#include "Mass/Monster/Combat/ASMonsterDamageable.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -23,6 +26,13 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(HealthTag, "Data.Module.Reaction.Health");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(ManaTag, "Data.Module.Reaction.Mana");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(StaminaTag, "Data.Module.Reaction.Stamina");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(ZoneEffectTag, "Effect.Zone");
+
+bool IsEnemyDamage(const FGameplayEffectSpec& Spec)
+{
+	return !Spec.GetDynamicAssetTags().HasTag(ZoneEffectTag)
+		&& ((Spec.Def && Spec.Def->IsA<UASMassMonsterDamageEffect>())
+			|| Cast<AASMonsterCharacter>(Spec.GetContext().GetOriginalInstigator()));
+}
 
 float Ratio(const UAbilitySystemComponent* ASC, FGameplayAttribute Current, FGameplayAttribute Maximum)
 {
@@ -78,6 +88,13 @@ void UASModuleReactionRuntime::AddDefinition(const FASModuleBalanceRow& Row)
 	if (!Row.Reaction.IsEnabled()) return;
 	FReactionState& State = States.AddDefaulted_GetRef();
 	State.Rule = Row.Reaction;
+	// Older module tables used a damage multiplier for the dodge counter.
+	if (State.Rule.Action == EASModuleAction::NextBasicAttackDamage)
+	{
+		State.Rule.Action = EASModuleAction::StatBonus;
+		State.Rule.Stat = EASModuleStat::AttackPower;
+		State.Rule.ConsumeOnHit = true;
+	}
 	State.Value = Row.CoreValue;
 	State.ValueMode = Row.ValueMode;
 }
@@ -90,6 +107,7 @@ void UASModuleReactionRuntime::Start(UAbilitySystemComponent* InASC)
 	RuntimeWorld = InASC->GetWorld();
 	LastTick = GetWorld()->GetTimeSeconds();
 	LastHit = LastHurt = LastDodge = LastKill = LastTick - 100.0;
+	LastEnemyCombat = LastTick - 100.0;
 	ComboHits = StreakKills = 0;
 	HitSerial = ManaSerial = StaminaSerial = 0;
 	RecentDamage = RecentManaSpent = RecentStaminaSpent = 0.0f;
@@ -155,22 +173,20 @@ bool UASModuleReactionRuntime::Matches(EASModuleCondition Condition) const
 	if (!CanReact()) return false;
 	const UAbilitySystemComponent* System = ASC.Get();
 	const double Now = GetWorld()->GetTimeSeconds();
-	const float Health = Ratio(System, UASHealthAttributeSet::GetHealthAttribute(), UASHealthAttributeSet::GetMaxHealthAttribute());
-	const float Mana = Ratio(System, UASPlayerAttributeSet::GetManaAttribute(), UASPlayerAttributeSet::GetMaxManaAttribute());
-	const float Stamina = Ratio(System, UASPlayerAttributeSet::GetStaminaAttribute(), UASPlayerAttributeSet::GetMaxStaminaAttribute());
 	switch (Condition)
 	{
 	case EASModuleCondition::Always: return true;
-	case EASModuleCondition::LowHealth: return Health <= 0.3f;
-	case EASModuleCondition::HighHealth: return Health >= 0.9f;
-	case EASModuleCondition::LowMana: return Mana <= 0.3f;
-	case EASModuleCondition::HighMana: return Mana >= 0.9f;
-	case EASModuleCondition::LowStamina: return Stamina <= 0.3f;
-	case EASModuleCondition::HighStamina: return Stamina >= 0.9f;
+	case EASModuleCondition::LowHealth:
+	case EASModuleCondition::LowMana:
+	case EASModuleCondition::LowStamina: return false;
+	case EASModuleCondition::HighHealth: return Ratio(System, UASHealthAttributeSet::GetHealthAttribute(), UASHealthAttributeSet::GetMaxHealthAttribute()) >= 0.9f;
+	case EASModuleCondition::HighMana: return Ratio(System, UASPlayerAttributeSet::GetManaAttribute(), UASPlayerAttributeSet::GetMaxManaAttribute()) >= 0.9f;
+	case EASModuleCondition::HighStamina: return Ratio(System, UASPlayerAttributeSet::GetStaminaAttribute(), UASPlayerAttributeSet::GetMaxStaminaAttribute()) >= 0.9f;
 	case EASModuleCondition::Moving: return System->GetAvatarActor()->GetVelocity().SizeSquared2D() > 100.0f;
 	case EASModuleCondition::Stationary: return System->GetAvatarActor()->GetVelocity().SizeSquared2D() <= 100.0f;
 	case EASModuleCondition::InCombat: return bInCombat;
 	case EASModuleCondition::OutOfCombat: return !bInCombat;
+	case EASModuleCondition::OutOfEnemyCombat: return Now - LastEnemyCombat >= 5.0;
 	case EASModuleCondition::Casting: return System->HasMatchingGameplayTag(ASGameplayTags::State_Casting);
 	case EASModuleCondition::Dodging: return System->HasMatchingGameplayTag(ASGameplayTags::State_Dodging);
 	case EASModuleCondition::HurtRecently: return Now - LastHurt < 3.0;
@@ -242,6 +258,12 @@ void UASModuleReactionRuntime::Dispatch(EASModuleTrigger Trigger)
 	{
 		if (State.Rule.Trigger != Trigger || Now < State.ReadyAt || !MatchesRule(State)) continue;
 		const EASModuleAction Action = State.Rule.Action;
+		if (Action == EASModuleAction::ReduceEnemyDamage)
+		{
+			State.ReadyAt = Now + State.Rule.Cooldown;
+			State.ExpiresAt = Now + State.Rule.Duration;
+			continue;
+		}
 		const float Amount = Action == EASModuleAction::StatBonus || IsAllyRecovery(Action)
 			? State.Value : RecoveryAmount(State, ASC.Get());
 		if (Amount <= 0.0f) continue;
@@ -349,6 +371,10 @@ void UASModuleReactionRuntime::OnHit(const FGameplayEventData* Payload)
 {
 	if (!CanReact()) return;
 	const double Now = GetWorld()->GetTimeSeconds();
+	const AActor* Target = Payload ? Payload->Target.Get() : nullptr;
+	if (Payload && (!Target || Target->IsA<AASMonsterCharacter>()
+		|| Target->GetClass()->ImplementsInterface(UASMonsterDamageable::StaticClass())))
+		LastEnemyCombat = Now;
 	++HitSerial;
 	ComboHits = Now - LastHit <= 2.0 ? ComboHits + 1 : 1;
 	LastHit = Now;
@@ -370,14 +396,17 @@ void UASModuleReactionRuntime::OnAttributeChanged(const FOnAttributeChangeData& 
 	// 구역 효과(사막 더위 등)가 줄인 스태미나·마나는 소비가 아니다.
 	if (!bHealth && Data.GEModData && Data.GEModData->EffectSpec.GetDynamicAssetTags().HasTag(ZoneEffectTag)) return;
 	const bool bMana = Data.Attribute == UASPlayerAttributeSet::GetManaAttribute();
-	const FGameplayAttribute Maximum = bHealth ? UASHealthAttributeSet::GetMaxHealthAttribute()
-		: bMana ? UASPlayerAttributeSet::GetMaxManaAttribute() : UASPlayerAttributeSet::GetMaxStaminaAttribute();
 	if (bHealth)
 	{
 		LastHurt = GetWorld()->GetTimeSeconds();
 		RecentDamage = Data.OldValue - Data.NewValue;
 		TouchCombat();
 		Dispatch(EASModuleTrigger::DamageTaken);
+		if (Data.GEModData && IsEnemyDamage(Data.GEModData->EffectSpec))
+		{
+			LastEnemyCombat = LastHurt;
+			Dispatch(EASModuleTrigger::EnemyDamageTaken);
+		}
 	}
 	else
 	{
@@ -385,9 +414,6 @@ void UASModuleReactionRuntime::OnAttributeChanged(const FOnAttributeChangeData& 
 		else { RecentStaminaSpent = Data.OldValue - Data.NewValue; LastStaminaSpentAt = GetWorld()->GetTimeSeconds(); ++StaminaSerial; }
 		Dispatch(bMana ? EASModuleTrigger::ManaSpent : EASModuleTrigger::StaminaSpent);
 	}
-	const float Threshold = ASC->GetNumericAttribute(Maximum) * 0.3f;
-	if (Data.OldValue > Threshold && Data.NewValue <= Threshold)
-		Dispatch(bHealth ? EASModuleTrigger::LowHealth : bMana ? EASModuleTrigger::LowMana : EASModuleTrigger::LowStamina);
 	RefreshContinuous();
 }
 
@@ -510,10 +536,13 @@ int32 UASModuleReactionRuntime::CountNearbyAllies() const
 	return Count;
 }
 
-float UASModuleReactionRuntime::AbsorbDamage(float Damage)
+float UASModuleReactionRuntime::AbsorbDamage(float Damage, const FGameplayEffectSpec& Spec)
 {
 	if (!FMath::IsFinite(Damage) || Damage <= 0.0f || !CanReact()) return Damage;
 	const double Now = GetWorld()->GetTimeSeconds();
+	for (const FReactionState& State : States)
+		if (State.Rule.Action == EASModuleAction::ReduceEnemyDamage && Now < State.ExpiresAt && IsEnemyDamage(Spec))
+			Damage *= 1.0f - State.Value;
 	for (FReactionState& State : States)
 	{
 		if (State.Rule.Action != EASModuleAction::Barrier || Now >= State.ExpiresAt) continue;

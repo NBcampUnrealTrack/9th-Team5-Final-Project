@@ -60,6 +60,7 @@ void AASLootChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AASLootChest, LootRarityColor);
 	DOREPLIFETIME(AASLootChest, LootRarityColorParameter);
 	DOREPLIFETIME(AASLootChest, LootDisplayName);
+	DOREPLIFETIME(AASLootChest, LootContents);
 	DOREPLIFETIME(AASLootChest, RelicReward);
 	DOREPLIFETIME(AASLootChest, bRelicRewardClaimed);
 }
@@ -129,6 +130,11 @@ void AASLootChest::SetLootRarityAppearance(const EASLootRarity Rarity, UStaticMe
 	ForceNetUpdate();
 }
 
+void AASLootChest::SetLootContents(const EASLootChestContents InContents)
+{
+	if (HasAuthority()) LootContents = InContents;
+}
+
 void AASLootChest::SetLootRarityFromSettings(const EASLootRarity Rarity)
 {
 	if (!HasAuthority() || !IsValidLootRarity(Rarity) || IsActorBeingDestroyed()) return;
@@ -163,7 +169,11 @@ void AASLootChest::OnRep_LootRarityAppearance()
 void AASLootChest::ApplyLootRarityAppearance()
 {
 	if (!IsValid(ChestMesh)) return;
-	if (IsValid(LootMeshOverride)) ChestMesh->SetStaticMesh(LootMeshOverride);
+	if (IsValid(LootMeshOverride) && LootMeshOverride != ChestMesh->GetStaticMesh())
+	{
+		if (LootContents != EASLootChestContents::Mixed) ChestMesh->EmptyOverrideMaterials();
+		ChestMesh->SetStaticMesh(LootMeshOverride);
+	}
 	if (LootAppearanceMaterialIndex >= ChestMesh->GetNumMaterials())
 	{
 		if (IsValid(LootMaterialOverride) || !LootRarityColorParameter.IsNone())

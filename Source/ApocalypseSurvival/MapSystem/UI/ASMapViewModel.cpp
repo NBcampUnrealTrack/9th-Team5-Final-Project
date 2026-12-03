@@ -1,4 +1,4 @@
-#include "MapSystem/UI/ASMapViewModel.h"
+﻿#include "MapSystem/UI/ASMapViewModel.h"
 
 #include "Algo/Compare.h"
 #include "Engine/Texture2D.h"
@@ -55,10 +55,11 @@ void UASMapViewModel::SetLocalJamWarning(bool bWarning)
 	UE_MVVM_SET_PROPERTY_VALUE(bLocalJamWarning, bWarning);
 }
 
-void UASMapViewModel::SetNightWave(bool bActive, int32 Spawned, int32 Killed)
+void UASMapViewModel::SetNightWave(bool bActive, int32 Spawned, int32 Killed, int32 Camp)
 {
 	const bool bSpawnedChanged = UE_MVVM_SET_PROPERTY_VALUE(NightWaveSpawned, Spawned);
 	const bool bKilledChanged = UE_MVVM_SET_PROPERTY_VALUE(NightWaveKilled, Killed);
+	UE_MVVM_SET_PROPERTY_VALUE(NightWaveCamp, Camp);
 	if (bSpawnedChanged || bKilledChanged)
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetNightWaveRemaining);

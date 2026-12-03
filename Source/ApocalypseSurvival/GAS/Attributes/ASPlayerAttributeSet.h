@@ -60,8 +60,36 @@ public:
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Lifesteal, Category = "Attributes|Attack")
 	FGameplayAttributeData Lifesteal;
 	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, Lifesteal)
+	
+	// ── 회복 ──────────────────────────────────────────────
+
+	/** 초당 체력 회복량. GE_HealthRegen이 읽는다 */
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_HealthRegen, Category = "Attributes|Regen")
+	FGameplayAttributeData HealthRegen;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, HealthRegen)
+
+	/** 초당 스태미나 회복량. GE_StaminaRegen_Fast·Slow가 읽는다 */
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_StaminaRegen, Category = "Attributes|Regen")
+	FGameplayAttributeData StaminaRegen;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, StaminaRegen)
+
+	/** 초당 마나 회복량. GE_ManaRegen이 읽는다 */
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_ManaRegen, Category = "Attributes|Regen")
+	FGameplayAttributeData ManaRegen;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, ManaRegen)
+
+	UPROPERTY(ReplicatedUsing = OnRep_BasicSkillCooldownReduction)
+	FGameplayAttributeData BasicSkillCooldownReduction;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, BasicSkillCooldownReduction)
+
+	UPROPERTY()
+	FGameplayAttributeData ReviveTimeReduction;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, ReviveTimeReduction)
 
 protected:
+	UFUNCTION()
+	void OnRep_BasicSkillCooldownReduction(const FGameplayAttributeData& OldValue);
+
 	UFUNCTION()
 	void OnRep_Stamina(const FGameplayAttributeData& OldValue);
 
@@ -79,8 +107,17 @@ protected:
 
 	UFUNCTION()
 	void OnRep_Lifesteal(const FGameplayAttributeData& OldValue);
+	
+	UFUNCTION()
+	void OnRep_HealthRegen(const FGameplayAttributeData& OldValue);
+
+	UFUNCTION()
+	void OnRep_StaminaRegen(const FGameplayAttributeData& OldValue);
+
+	UFUNCTION()
+	void OnRep_ManaRegen(const FGameplayAttributeData& OldValue);
 
 private:
-	/** 어트리뷰트 현재값을 허용 범위 안으로 맞춘다 (자원은 [0, 최대치], 공속은 최소 0.1, 피흡은 [0, 1]). */
+	/** 어트리뷰트 현재값을 허용 범위 안으로 맞춘다 (자원은 [0, 최대치], 공속은 최소 0.1, 피흡은 [0, 1], 회복속도는 0 이상). */
 	void ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
 };

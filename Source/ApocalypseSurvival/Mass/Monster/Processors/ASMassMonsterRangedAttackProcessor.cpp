@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterProjectile.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
@@ -336,6 +337,11 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 			}
 			Projectile->InitializeRangedPattern(Ranged, ChargeVFX);
 			Projectile->FinishSpawning(SpawnTransform);
+			if (Config.AudioProfile && Config.AudioProfile->AttackSound)
+			{
+				++Combat.AudioAttackSequence;
+				Config.AudioProfile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::Attack, Transform.GetLocation());
+			}
 			TargetShotWindows.FindChecked(ShotTarget).Shots.Record(CurrentTime,
 				GetIrregularShotGap(Entity, Combat.AttackSequence));
 		}

@@ -4,6 +4,7 @@
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 
 AASMonsterSlowFieldProjectile::AASMonsterSlowFieldProjectile()
 {
@@ -20,6 +21,7 @@ void AASMonsterSlowFieldProjectile::BeginPlay()
 {
 	Super::BeginPlay();
 	SetActorTickEnabled(HasAuthority() && bInitialized);
+	UASMonsterAudioDirector::PlayActorEvent(this, EASMassMonsterAudioEvent::FieldThrow, GetActorLocation());
 }
 
 void AASMonsterSlowFieldProjectile::Tick(const float DeltaSeconds)
@@ -109,6 +111,10 @@ void AASMonsterSlowFieldProjectile::MulticastProjectileImpact_Implementation(con
 	bImpactFeedbackPlayed = true;
 	SetActorLocation(Location);
 	SetActorTickEnabled(false);
-	if (GetNetMode() != NM_DedicatedServer) BP_OnProjectileImpact();
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		UASMonsterAudioDirector::PlayActorEvent(this, EASMassMonsterAudioEvent::FieldImpact, Location);
+		BP_OnProjectileImpact();
+	}
 	SetActorHiddenInGame(true);
 }

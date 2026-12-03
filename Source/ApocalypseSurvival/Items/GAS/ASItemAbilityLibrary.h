@@ -35,6 +35,9 @@ public:
 	/** Rejects a mismatched inventory owner or stale GAS avatar after respawn. */
 	static UAbilitySystemComponent* ResolveInventoryAbilitySystem(const UASInventoryComponent* Inventory, APawn* Avatar);
 
+	/** 무기 한 번 명중 기본 피해 = BaseDamage + 현재 공격력 × AttackPowerScale */
+	static float GetWeaponHitDamage(const UASItemDefinition* Definition, const UAbilitySystemComponent* SourceASC);
+	
 	/** Returns one damage spec for the prototype. Snapshot at firing time and apply on the server.
 	 * AdditionalDamage is the combat system's calculated attribute contribution.
 	 */

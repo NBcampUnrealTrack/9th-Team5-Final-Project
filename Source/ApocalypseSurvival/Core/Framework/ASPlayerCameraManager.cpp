@@ -1,6 +1,8 @@
 #include "Core/Framework/ASPlayerCameraManager.h"
 
+#include "GameFramework/PlayerController.h"
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
+#include "Engine/World.h"
 
 AASPlayerCameraManager::AASPlayerCameraManager()
 {
@@ -179,6 +181,80 @@ void AASPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, const
 	OutVT.POV.Location = ViewFocusLocation - CameraRotation.Vector() * ViewCameraDistance;
 	OutVT.POV.Rotation = CameraRotation;
 	OutVT.POV.FOV = DefaultFOV;
+}
+
+FVector AASPlayerCameraManager::ComputeViewFocus(const FMinimalViewInfo& View, const float InCameraDistance)
+{
+	return View.Location + View.Rotation.Vector() * InCameraDistance;
+}
+
+FVector AASPlayerCameraManager::ComputeAudioFocusLocation() const
+{
+	// 평소에는 화면이 실제로 따라가는 포커스를 그대로 쓴다. 카메라 흔들림이 리스너를 흔들지 않는다.
+	return bBossIntroActive ? ComputeViewFocus(BossIntroView, ViewCameraDistance) : ViewFocusLocation;
+}
+
+void AASPlayerCameraManager::UpdateCamera(const float DeltaTime)
+{
+	Super::UpdateCamera(DeltaTime);
+	UpdateAudioListenerFocus();
+}
+
+void AASPlayerCameraManager::SuppressMotionBlur(const float SuppressSeconds)
+{
+	if (const UWorld* World = GetWorld())
+	{
+		// 이미 꺼져 있는 시간보다 짧으면 줄이지 않는다.
+		MotionBlurSuppressedUntil = FMath::Max(MotionBlurSuppressedUntil, World->GetTimeSeconds() + FMath::Max(0.0f, SuppressSeconds));
+	}
+}
+
+void AASPlayerCameraManager::ApplyCameraModifiers(const float DeltaTime, FMinimalViewInfo& InOutPOV)
+{
+	Super::ApplyCameraModifiers(DeltaTime, InOutPOV);
+
+	// 흔들리는 동안 모션 블러를 끈다. Super가 매 프레임 후처리 블렌드를 비우므로 여기서 매번 다시 넣는다.
+	const UWorld* World = GetWorld();
+	if (World && World->GetTimeSeconds() < MotionBlurSuppressedUntil)
+	{
+		FPostProcessSettings NoMotionBlur;
+		NoMotionBlur.bOverride_MotionBlurAmount = true;
+		NoMotionBlur.MotionBlurAmount = 0.0f;
+		AddCachedPPBlend(NoMotionBlur, 1.0f);
+	}
+}
+
+void AASPlayerCameraManager::UpdateAudioListenerFocus()
+{
+	// 서버에는 원격 플레이어의 카메라 매니저도 있다. 소리는 이 화면을 보는 사람 것만 바꾼다.
+	if (IsValid(PCOwner) && PCOwner->IsLocalController())
+	{
+		ApplyAudioListenerFocus();
+	}
+}
+
+void AASPlayerCameraManager::ApplyAudioListenerFocus()
+{
+	if (!IsValid(PCOwner))
+	{
+		return;
+	}
+
+	// 뷰 타깃이 없으면(빙의 전) 포커스가 아직 의미 없는 값이라 엔진 기본(카메라 위치)으로 둔다.
+	const bool bHasFocus = bBossIntroActive || IsValid(GetViewTarget());
+	if (!bUseFocusAsAudioListener || !bHasFocus)
+	{
+		if (bAudioListenerOverrideApplied)
+		{
+			PCOwner->ClearAudioListenerAttenuationOverride();
+			bAudioListenerOverrideApplied = false;
+		}
+		return;
+	}
+
+	AudioFocusLocation = ComputeAudioFocusLocation();
+	PCOwner->SetAudioListenerAttenuationOverride(nullptr, AudioFocusLocation);
+	bAudioListenerOverrideApplied = true;
 }
 
 void AASPlayerCameraManager::BeginBossIntro(const FVector& BossLocation)

@@ -144,6 +144,7 @@ public:
 	/** 살아 있는 관리 Entity의 낮/밤 행동 모드를 일괄 전환한다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Mass|Monster")
 	int32 SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior WorldBehavior);
+	int32 SetMonstersWorldBehavior(TConstArrayView<FMassEntityHandle> Entities, EASMassMonsterWorldBehavior WorldBehavior);
 
 	/** 이 Subsystem이 생성하고 아직 살아 있는 몬스터만 제거한다. */
 	bool DestroyMonster(FMassEntityHandle Entity);
@@ -186,7 +187,8 @@ public:
 	int32 ApplyDamageInRadius(const FVector& Center, float Radius, float Damage,
 		AActor* DamageInstigator, int32 MaxTargets = 0);
 	int32 ApplyDamageInRadiusWithImpact(const FVector& Center, float Radius, float Damage,
-		AActor* DamageInstigator, int32 MaxTargets, const FASCombatImpactContext& ImpactContext);
+		AActor* DamageInstigator, int32 MaxTargets, const FASCombatImpactContext& ImpactContext,
+		uint64 ExcludedTargetId = 0);
 
 	/** AimDirection을 중심으로 한 부채꼴 서버 피해. AngleDegrees가 360이면 원형 판정과 같다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Mass|Monster|Combat")

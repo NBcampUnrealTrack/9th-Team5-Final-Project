@@ -20,6 +20,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "cm"))
 	float NightCircleRadius = 6000.0f;
 
+	/** 밤이 이만큼 남은 뒤에는 웨이브를 내보내지 않는다. 그 전에 그날 목표 수를 모두 내보낸다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "s"))
+	float NightSpawnStopBeforeEndSeconds = 30.0f;
+
+	/** 깨어난 캠프가 낮 시작 후 다시 나타나기까지 걸리는 시간. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "s"))
+	float AwakenedCampRespawnSeconds = 50.0f;
+
 	/**
 	 * 밤 웨이브 인원 배율. i번째 값은 접속 인원 i+1명일 때 테이블 수량에 곱한다. 지점마다 위험도 배율과 겹침 가중치도 곱한다.
 	 * 인원이 표보다 많으면 마지막 값을 인원 비율로 늘리고, 비어 있으면 인원 수를 그대로 쓴다.

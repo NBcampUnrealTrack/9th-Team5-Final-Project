@@ -6,10 +6,14 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "InputCoreTypes.h"
+#include "Items/Data/ASAmmoCatalog.h"
+#include "Items/Inventory/ASInventoryComponent.h"
 #include "Items/UI/ViewModels/ASAmmoWheelViewModel.h"
 
 void UASAmmoWheelWidget::SetInventory(UASInventoryComponent* Inventory, UASItemInteractionComponent* Interaction)
 {
+	const auto* Catalog = Inventory ? Inventory->GetAmmoCatalog() : nullptr;
+	InitialPointerMovement = Catalog ? FMath::Max(0.f, Catalog->InitialPointerMovement) : 0.f;
 	ViewModel = NewObject<UASAmmoWheelViewModel>(this);
 	ViewModel->Initialize(Inventory, Interaction);
 }
@@ -75,8 +79,8 @@ void UASAmmoWheelWidget::Render()
 		Segments[Index]->SetColorAndOpacity(Color);
 		Icons[Index]->SetBrushFromTexture(Option.Icon);
 		Icons[Index]->SetVisibility(Option.Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-		Icons[Index]->SetRenderOpacity(Option.bAvailable ? 1.f : .32f);
-		Counts[Index]->SetRenderOpacity(Option.bAvailable ? 1.f : .48f);
+		Icons[Index]->SetRenderOpacity(Option.bAvailable ? 1.f : UnavailableIconOpacity);
+		Counts[Index]->SetRenderOpacity(Option.bAvailable ? 1.f : UnavailableCountOpacity);
 		Counts[Index]->SetText(Option.Count);
 	}
 }
@@ -88,7 +92,7 @@ FVector2D UASAmmoWheelWidget::GetWheelPosition(FVector2D ScreenPosition) const
 	if (HalfSize.GetMin() <= UE_SMALL_NUMBER) return FVector2D::ZeroVector;
 	const FVector2D Pointer = Wheel.AbsoluteToLocal(ScreenPosition);
 	// A wheel moved inward at the screen edge still needs an intentional mouse movement.
-	if (OpeningCursor.IsSet() && (Pointer - Wheel.AbsoluteToLocal(OpeningCursor.GetValue())).SizeSquared() < FMath::Square(16.))
+	if (OpeningCursor.IsSet() && (Pointer - Wheel.AbsoluteToLocal(OpeningCursor.GetValue())).SizeSquared() < FMath::Square(InitialPointerMovement))
 		return FVector2D::ZeroVector;
 	return (Pointer - HalfSize) / HalfSize;
 }

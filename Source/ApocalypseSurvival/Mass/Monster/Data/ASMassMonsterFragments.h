@@ -13,6 +13,7 @@
 class AASMassMonsterProjectile;
 class AASMonsterAttackIndicatorActor;
 class UMassEntityConfigAsset;
+class UASMassMonsterAudioProfile;
 class UASMonsterStatDefinition;
 class UASMonsterDefinition;
 
@@ -26,6 +27,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterHealthFragment : public FMassFragmen
 	double PlayerDamageRevealEndTimeSeconds = 0.0;
 	float DeathTimeRemaining = 0.0f;
 	bool bDeathTimerStarted = false;
+	uint16 AudioHitSequence = 0;
 	/** 가장 최근에 피해를 준 등록 타깃. 경험치 수령자 판정에만 쓴다. */
 	FASTargetHandle LastDamageInstigator;
 };
@@ -161,6 +163,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterCombatFragment : public FMassFragmen
 	double AttackStartTimeSeconds = 0.0;
 	EASMassMonsterAttackState AttackState = EASMassMonsterAttackState::Ready;
 	uint8 AttackSequence = 0;
+	uint16 AudioAttackSequence = 0;
+	bool bMeleeAttackSoundStarted = false;
 
 	/** 공격 한 회를 시작하고 원격 Presentation이 구분할 Sequence와 서버 시작 시간을 기록한다. */
 	void BeginAttack(EASMassMonsterAttackState InitialState, double CurrentTimeSeconds, double InitialPhaseEndTimeSeconds)
@@ -169,6 +173,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterCombatFragment : public FMassFragmen
 		AttackStartTimeSeconds = CurrentTimeSeconds;
 		PhaseEndTimeSeconds = InitialPhaseEndTimeSeconds;
 		++AttackSequence;
+		bMeleeAttackSoundStarted = false;
 	}
 };
 
@@ -283,6 +288,9 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 
 	UPROPERTY(EditAnywhere, Category = "Identity")
 	FName MonsterTypeId = NAME_None;
+
+	UPROPERTY(EditAnywhere, Category = "Audio")
+	TObjectPtr<UASMassMonsterAudioProfile> AudioProfile;
 
 	/** 새 스탯 시스템의 단일 원본. 비어 있으면 아래 legacy Attributes를 그대로 사용한다. */
 	UPROPERTY(EditAnywhere, Category = "Stats")

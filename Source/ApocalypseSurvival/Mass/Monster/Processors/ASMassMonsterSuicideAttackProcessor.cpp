@@ -3,6 +3,8 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Engine/World.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
+#include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
 #include "Mass/Monster/Processors/ASMassMonsterDeathProcessor.h"
@@ -54,6 +56,7 @@ void UASMassMonsterSuicideAttackProcessor::ConfigureQueries(const TSharedRef<FMa
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterDeathExplosionRuntimeFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterDeathExplosionConfigFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::All);
 	EntityQuery.AddTagRequirement<FASMassMonsterPendingDestroyTag>(EMassFragmentPresence::None);
 }
@@ -77,6 +80,7 @@ void UASMassMonsterSuicideAttackProcessor::Execute(FMassEntityManager& EntityMan
 		const auto Transforms = Context.GetFragmentView<FTransformFragment>();
 		const auto Explosions = Context.GetMutableFragmentView<FASMassMonsterDeathExplosionRuntimeFragment>();
 		const auto& Config = Context.GetConstSharedFragment<FASMassMonsterDeathExplosionConfigFragment>();
+		const FASMassMonsterConfigFragment* MonsterConfig = Context.GetConstSharedFragmentPtr<FASMassMonsterConfigFragment>();
 
 		for (FMassExecutionContext::FEntityIterator It = Context.CreateEntityIterator(); It; ++It)
 		{
@@ -86,6 +90,11 @@ void UASMassMonsterSuicideAttackProcessor::Execute(FMassEntityManager& EntityMan
 				Explosion.Origin = Transforms[It].GetTransform().GetLocation();
 				Explosion.ExplosionTimeSeconds = Now + Config.Delay;
 				Explosion.Indicator = SpawnExplosionIndicator(*World, Config, Explosion.Origin);
+				if (MonsterConfig && MonsterConfig->AudioProfile)
+				{
+					MonsterConfig->AudioProfile->PlaySuicideWarningAtLocation(World, Explosion.Origin, Config.Delay);
+					MonsterConfig->AudioProfile->PlaySuicideExplosionAtLocation(World, Explosion.Origin, Config.Delay);
+				}
 				continue;
 			}
 			if (Now < Explosion.ExplosionTimeSeconds)

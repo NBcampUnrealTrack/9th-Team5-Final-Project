@@ -43,6 +43,20 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	/** 실제 제어 반응마다 증가하는 1바이트 시퀀스. 동일 체력의 연속 경직도 표현할 수 있다. */
 	UPROPERTY(Transient)
 	uint8 ImpactReactionSequence = 0;
+
+	UPROPERTY(Transient)
+	uint16 AudioHitSequence = 0;
+
+	UPROPERTY(Transient)
+	uint16 AudioAttackSequence = 0;
+
+	/** Audio for a countdown already in progress can be synchronized against server time. */
+	UPROPERTY(Transient)
+	float SuicideWarningEndServerTimeSeconds = 0.0f;
+
+	/** 오디오 프로필이 있는 몬스터의 확정 사망. 양자화된 체력은 사망음 판정에 쓰지 않는다. */
+	UPROPERTY(Transient)
+	bool bAudioDead = false;
 };
 
 /** MassReplication Fast Array가 몬스터 한 개체에 대해 전송하는 데이터다. */

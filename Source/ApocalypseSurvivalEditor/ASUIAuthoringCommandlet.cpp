@@ -16,6 +16,7 @@
 #include "UObject/SavePackage.h"
 #include "Animation/WidgetAnimation.h"
 #include "UObject/MetaData.h"
+#include "UObject/UObjectGlobals.h"
 #include "Misc/PackageName.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -1193,6 +1194,157 @@ void RepairQuestJournalTabs()
  Save(BP);
 }
 
+bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
+{
+ UWidgetTree* Tree = BP->WidgetTree;
+ if (Tree->FindWidget(TEXT("ZoneEventSection")))
+ {
+  return false;
+ }
+
+ UCanvasPanel* Root = Cast<UCanvasPanel>(Tree->RootWidget);
+ UWidgetSwitcher* Pages = Tree->FindWidget<UWidgetSwitcher>(TEXT("DeveloperPages"));
+ USizeBox* CommandsPage = Tree->FindWidget<USizeBox>(TEXT("CommandsPage"));
+ UWidget* KillBoss = Tree->FindWidget(TEXT("KillBossButton"));
+ UVerticalBox* Commands = KillBoss ? Cast<UVerticalBox>(KillBoss->GetParent()) : nullptr;
+ UScrollBox* CommandsScroll = Commands ? Cast<UScrollBox>(Commands->GetParent()) : nullptr;
+
+ if (!Root || !Pages || UWidgetTree::FindChildIndex(Root, Pages) == INDEX_NONE
+  || !CommandsPage || CommandsPage->GetParent() != Pages || !CommandsScroll
+  || CommandsScroll->GetParent() != CommandsPage || !CommandsPage->IsMaxDesiredHeightOverride())
+ {
+  UE_LOG(LogTemp, Error, TEXT("Developer menu layout has changed. Add the zone event section inside the command scroll box and the popup to the root canvas in Designer."));
+  bFailed = true;
+  return false;
+ }
+
+ FAuthor A(BP);
+ UVerticalBox* ZoneEventSection = A.Node<UVerticalBox>(TEXT("ZoneEventSection"));
+ Commands->AddChildToVerticalBox(ZoneEventSection);
+ CommandsScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
+
+ ZoneEventSection->AddChildToVerticalBox(A.Text(TEXT("ZoneEventHeading"), TEXT("구역 이벤트·설정"), 14, ASMenuStyle::Accent))
+  ->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 4.0f));
+ ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("OpenZoneEventPopupButton"), TEXT("이벤트 실행")))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("StopCurrentZoneEventsButton"), TEXT("이벤트 종료")))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("OpenZoneDangerPopupButton"), TEXT("위험도 설정")))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ UTextBlock* ResultText = A.Text(TEXT("ZoneEventResultText"), TEXT(""), 14, ASMenuStyle::Muted);
+ ResultText->SetVisibility(ESlateVisibility::Collapsed);
+ ZoneEventSection->AddChildToVerticalBox(ResultText)->SetPadding(FMargin(0.0f, 3.0f));
+
+ // 팝업은 명령 페이지의 스크롤 영역 밖에서 메뉴 전체를 덮는다.
+ UBorder* Backdrop = A.Border(TEXT("ZoneEventPopup"), FLinearColor(0.0f, 0.0f, 0.0f, 0.68f), FMargin(20.0f));
+ Backdrop->SetVisibility(ESlateVisibility::Collapsed);
+ UCanvasPanelSlot* PopupSlot = Root->AddChildToCanvas(Backdrop);
+ PopupSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+ PopupSlot->SetOffsets(FMargin(0.0f));
+ PopupSlot->SetZOrder(1);
+
+ UScaleBox* Scale = A.Node<UScaleBox>();
+ Scale->SetStretch(EStretch::ScaleToFit);
+ Scale->SetStretchDirection(EStretchDirection::DownOnly);
+ Backdrop->SetContent(Scale);
+ USizeBox* PopupSize = A.Node<USizeBox>();
+ PopupSize->SetWidthOverride(440.0f);
+ Scale->SetContent(PopupSize);
+ UScaleBoxSlot* ScaleSlot = CastChecked<UScaleBoxSlot>(PopupSize->Slot);
+ ScaleSlot->SetHorizontalAlignment(HAlign_Center);
+ ScaleSlot->SetVerticalAlignment(VAlign_Center);
+
+ UBorder* Frame = A.Border(NAME_None, ASMenuStyle::Background, FMargin(20.0f));
+ PopupSize->SetContent(Frame);
+ UVerticalBox* Body = A.Node<UVerticalBox>();
+ Frame->SetContent(Body);
+ Body->AddChildToVerticalBox(A.Text(TEXT("ZoneEventPopupTitle"), TEXT("실행할 구역 이벤트 선택"), 20));
+ USizeBox* ListSize = A.Node<USizeBox>();
+ ListSize->SetMaxDesiredHeight(300.0f);
+ Body->AddChildToVerticalBox(ListSize)->SetPadding(FMargin(0.0f, 8.0f));
+ UScrollBox* EventList = A.Node<UScrollBox>(TEXT("ZoneEventPopupList"));
+ EventList->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
+ ListSize->SetContent(EventList);
+ UTextBlock* StatusText = A.Text(TEXT("ZoneEventPopupStatusText"), TEXT(""), 14, ASMenuStyle::Muted);
+ StatusText->SetVisibility(ESlateVisibility::Collapsed);
+ Body->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+ Body->AddChildToVerticalBox(A.Button(TEXT("ZoneEventPopupCloseButton"), TEXT("닫기")));
+ return true;
+}
+
+bool AddDeveloperSpawnRingToggle(UWidgetBlueprint* BP)
+{
+ UWidgetTree* Tree = BP->WidgetTree;
+ if (Tree->FindWidget(TEXT("SpawnRingButton")))
+ {
+  return false;
+ }
+
+ UButton* GodButton = Tree->FindWidget<UButton>(TEXT("GodButton"));
+ UVerticalBox* Commands = GodButton ? Cast<UVerticalBox>(GodButton->GetParent()) : nullptr;
+ if (!Commands)
+ {
+  UE_LOG(LogTemp, Error, TEXT("Could not find GodButton in a developer menu vertical box."));
+  bFailed = true;
+  return false;
+ }
+
+ FAuthor A(BP);
+ UButton* Button = A.Button(TEXT("SpawnRingButton"), nullptr);
+ UHorizontalBox* Row = A.Node<UHorizontalBox>();
+ Button->SetContent(Row);
+ Row->AddChildToHorizontalBox(A.Text(TEXT("SpawnRingLabel"), TEXT("스폰 링 표시  ·  밤 스폰 반경")))
+  ->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+ Row->AddChildToHorizontalBox(A.Text(TEXT("SpawnRingStatusText"), TEXT("OFF"), 14, ASMenuStyle::Accent))
+  ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+ CastChecked<UVerticalBoxSlot>(Commands->InsertChildAt(Commands->GetChildIndex(GodButton) + 1, Button))
+  ->SetPadding(FMargin(0.0f, 3.0f));
+ // 한 줄로 유지한다.
+ Tree->FindWidget<UTextBlock>(TEXT("SpawnRingLabel"))->SetAutoWrapText(false);
+ Tree->FindWidget<UTextBlock>(TEXT("SpawnRingStatusText"))->SetAutoWrapText(false);
+ return true;
+}
+
+bool AddDeveloperMarkerToggles(UWidgetBlueprint* BP)
+{
+ UWidgetTree* Tree = BP->WidgetTree;
+ if (Tree->FindWidget(TEXT("ShowAllCampsButton")))
+ {
+  return false;
+ }
+
+ UVerticalBox* ZoneEventSection = Tree->FindWidget<UVerticalBox>(TEXT("ZoneEventSection"));
+ UButton* DangerButton = Tree->FindWidget<UButton>(TEXT("OpenZoneDangerPopupButton"));
+ if (!ZoneEventSection || !DangerButton || DangerButton->GetParent() != ZoneEventSection)
+ {
+  UE_LOG(LogTemp, Error, TEXT("Could not find OpenZoneDangerPopupButton in ZoneEventSection."));
+  bFailed = true;
+  return false;
+ }
+
+ FAuthor A(BP);
+ const auto AddToggle = [&A, Tree, ZoneEventSection](int32 Index, FName ButtonName, FName LabelName, FName StatusName, const TCHAR* Label)
+ {
+  UButton* Button = A.Button(ButtonName, nullptr);
+  UHorizontalBox* Row = A.Node<UHorizontalBox>();
+  Button->SetContent(Row);
+  Row->AddChildToHorizontalBox(A.Text(LabelName, Label))
+   ->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+  Row->AddChildToHorizontalBox(A.Text(StatusName, TEXT("OFF"), 14, ASMenuStyle::Accent))
+   ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+  CastChecked<UVerticalBoxSlot>(ZoneEventSection->InsertChildAt(Index, Button))
+   ->SetPadding(FMargin(0.0f, 3.0f));
+  // 한 줄로 유지한다.
+  Tree->FindWidget<UTextBlock>(LabelName)->SetAutoWrapText(false);
+  Tree->FindWidget<UTextBlock>(StatusName)->SetAutoWrapText(false);
+ };
+
+ const int32 DangerIndex = ZoneEventSection->GetChildIndex(DangerButton);
+ AddToggle(DangerIndex + 1, TEXT("ShowAllCampsButton"), TEXT("ShowAllCampsLabel"), TEXT("ShowAllCampsStatusText"), TEXT("모든 캠프 표시"));
+ AddToggle(DangerIndex + 2, TEXT("ShowAllChestsButton"), TEXT("ShowAllChestsLabel"), TEXT("ShowAllChestsStatusText"), TEXT("모든 상자 표시"));
+ return true;
+}
+
 void AuthorDeveloperMenu()
 {
  const FString Directory = TEXT("/Game/ApocalypseSurvival/Core/UI/Developer/");
@@ -1213,7 +1365,19 @@ void AuthorDeveloperMenu()
  }
 
  const FString MenuPath = Directory + TEXT("WBP_DeveloperMenu");
- if (FPackageName::DoesPackageExist(MenuPath)) return;
+ if (FPackageName::DoesPackageExist(MenuPath))
+ {
+  UWidgetBlueprint* BP = LoadObject<UWidgetBlueprint>(nullptr, *MenuPath);
+  if (!BP || !BP->WidgetTree)
+  {
+   UE_LOG(LogTemp, Error, TEXT("Could not load developer menu widget tree: %s"), *MenuPath);
+   bFailed = true;
+   return;
+  }
+  const bool bAddedZoneEventSection = AddDeveloperZoneEventSection(BP);
+  if (bAddedZoneEventSection | AddDeveloperSpawnRingToggle(BP) | AddDeveloperMarkerToggles(BP)) Save(BP);
+  return;
+ }
  UWidgetBlueprint* BP = Asset(MenuPath, UASDeveloperMenuWidget::StaticClass());
  if (!BP) return;
 
@@ -1303,7 +1467,8 @@ void AuthorDeveloperMenu()
 
  Body->AddChildToVerticalBox(A.Button(TEXT("BackButton"), TEXT("뒤로 (ESC)")))
   ->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
- Save(BP);
+ const bool bAddedZoneEventSection = AddDeveloperZoneEventSection(BP);
+ if (bAddedZoneEventSection | AddDeveloperSpawnRingToggle(BP) | AddDeveloperMarkerToggles(BP)) Save(BP);
 }
 
 void FixModuleArtRedirectors()

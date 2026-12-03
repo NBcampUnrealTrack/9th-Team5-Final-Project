@@ -38,6 +38,8 @@
 #include "Core/Combat/ASCombatEvents.h"
 #include "Core/Combat/ASElementStatusEffects.h"
 #include "Kismet/GameplayStatics.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
+#include "Mass/Monster/Audio/ASMonsterCameraShakeLibrary.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -91,6 +93,23 @@ void AASMonsterCharacter::MulticastSetMonsterMeshShadowEnabled_Implementation(co
     {
         MeshComponent->SetCastShadow(bEnabled);
     }
+}
+
+void AASMonsterCharacter::SendMonsterAudioCue(const FGameplayTag& Tag, const EASMonsterAudioCueKind Kind,
+    const FVector& Location, const float Magnitude, const int32 Index)
+{
+    if (HasAuthority() && (UASMonsterAudioDirector::HasActorCue(this, Tag)
+        || UASMonsterCameraShakeLibrary::HasActorCameraShake(this, Tag)))
+    {
+        MulticastPlayMonsterAudioCue(Tag, Kind, Location, Magnitude, Index);
+    }
+}
+
+void AASMonsterCharacter::MulticastPlayMonsterAudioCue_Implementation(const FGameplayTag Tag,
+    const EASMonsterAudioCueKind Kind, const FVector_NetQuantize Location, const float Magnitude, const int32 Index)
+{
+    UASMonsterCameraShakeLibrary::TryPlay(this, Tag, Location, Index, ASMonsterCameraShake::IsStartCue(Tag, Kind));
+    UASMonsterAudioDirector::HandleActorCue(this, Tag, Kind, Location, Magnitude, Index);
 }
 
 void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -806,6 +825,22 @@ void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data
        HitPresentationComponent->PlayDamageFlash();
     }
 
+    // Runs on every machine from the replicated health, so no extra RPC. Plays only if the profile has the tag.
+    if (Data.NewValue < Data.OldValue && Data.OldValue > 0.0f)
+    {
+       const FVector AudioLocation = GetActorLocation();
+       if (Data.NewValue <= 0.0f)
+       {
+          UASMonsterCameraShakeLibrary::TryPlay(this, ASMonsterAudioTags::Body_Death, AudioLocation, 0, true);
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_Death, AudioLocation);
+       }
+       else
+       {
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_Hit, AudioLocation);
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_HurtVoice, AudioLocation);
+       }
+    }
+
     const FGameplayEffectModCallbackData* EffectData = Data.GEModData;
     if (HasAuthority() && Data.NewValue < Data.OldValue && EffectData
        && EffectData->EvaluatedData.Magnitude < 0.0f && EffectData->EffectSpec.Def
@@ -949,7 +984,8 @@ void AASMonsterCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impa
    }
 
    const double CurrentTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-   if (ImpactContext.Preset == EASImpactPreset::Rapid && CurrentTime < NextRapidImpactReactionTime)
+   if (CurrentTime < AmmoStunEndTimeSeconds
+      || (ImpactContext.Preset == EASImpactPreset::Rapid && CurrentTime < NextRapidImpactReactionTime))
    {
      return;
    }
@@ -958,6 +994,34 @@ void AASMonsterCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impa
    {
      NextRapidImpactReactionTime = CurrentTime + FMath::Max(0.0f, ImpactSettings->RapidReapplyInterval);
    }
+}
+
+bool AASMonsterCharacter::TryApplyAmmoStun(const FASCombatImpactContext& ImpactContext)
+{
+   if (ImpactContext.AmmoControl.Kind != EASAmmoControlKind::Stun || !HasAuthority() || IsDead()
+      || !MonsterDefinition || MonsterDefinition->StaggerResistance != EASStaggerResistance::Normal || !GetWorld())
+   {
+      return false;
+   }
+
+   const auto* ImpactSettings = GetDefault<UASCombatImpactSettings>();
+   const double Now = GetWorld()->GetTimeSeconds();
+   if (!ImpactSettings || !ImpactContext.AmmoControl.RollStun(Now, NextAmmoStunTimeSeconds))
+   {
+      return false;
+   }
+
+   const EASResolvedHitReaction Reaction = ImpactSettings->ResolveMonsterReaction(
+      ImpactContext.Preset, MonsterDefinition->StaggerResistance);
+   const float Duration = FMath::Max(ImpactContext.AmmoControl.Duration, ImpactSettings->GetMonsterReactionDuration(Reaction));
+   if (!ApplyHitReactForDuration(Duration))
+   {
+      return false;
+   }
+
+   AmmoStunEndTimeSeconds = Now + Duration;
+   NextAmmoStunTimeSeconds = AmmoStunEndTimeSeconds + FMath::Max(0.0f, ImpactContext.AmmoControl.StunReapplyCooldown);
+   return true;
 }
 
 void AASMonsterCharacter::ApplyImpactKnockback(const FASCombatImpactContext& ImpactContext)
@@ -987,13 +1051,17 @@ void AASMonsterCharacter::ApplyImpactKnockback(const FASCombatImpactContext& Imp
 
 bool AASMonsterCharacter::ApplyHitReact(const EASResolvedHitReaction Reaction)
 {
+   const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
+   return ApplyHitReactForDuration(ImpactSettings ? ImpactSettings->GetMonsterReactionDuration(Reaction) : 0.0f);
+}
+
+bool AASMonsterCharacter::ApplyHitReactForDuration(const float Duration)
+{
    if (!HasAuthority() || IsDead() || !MonsterDefinition || !MonsterDefinition->HitReactEffect)
    {
      return false;
    }
 
-   const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
-   const float Duration = ImpactSettings ? ImpactSettings->GetMonsterReactionDuration(Reaction) : 0.0f;
    if (Duration <= 0.0f)
    {
      return false;

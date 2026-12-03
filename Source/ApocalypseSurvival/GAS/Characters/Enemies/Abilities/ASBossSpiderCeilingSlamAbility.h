@@ -81,12 +81,13 @@ private:
     void CancelCeilingSlam();
     void CleanupCeilingSlam(bool bWasCancelled);
     FVector ResolveGroundLocation(const FVector& CandidateLocation) const;
-    /** Impact 중심은 유지하면서, 보스 Capsule만 겹친 플레이어 밖으로 C++에서 분리한다. */
-    FVector ResolvePhysicalLandingLocation(const FVector& ImpactLocation) const;
+    void ApplyLandingKnockback(const AASMonsterCharacter& Monster, TConstArrayView<AActor*> HitActors);
+    /** 플레이어 이격 뒤 보스 캡슐이 들어갈 수 있는 실제 착지 지면을 구한다. */
+    TOptional<FVector> ResolvePhysicalLandingGround(const FVector& ImpactLocation) const;
     /** 추적 Indicator는 위치만 표시하고, 확정 뒤 Telegraph Indicator만 진행률 Fill을 사용한다. */
     void SpawnIndicator(float Duration, bool bUseVisualProgress);
     void DestroyIndicator();
-    void ApplyRadialDamage(float Radius, float DamageMultiplier, bool bApplyStatus);
+    TArray<AActor*> ApplyRadialDamage(const FVector& Origin, float Radius, float DamageMultiplier, bool bApplyStatus);
     FGameplayEffectSpecHandle MakeConfiguredDamageSpec(float DamageMultiplier) const;
     FGameplayEffectSpecHandle MakeConfiguredLandingStatusSpec() const;
     void ApplyCeilingUntargetableEffect();
@@ -107,6 +108,7 @@ private:
     TWeakObjectPtr<AASBossSpiderCeilingWebTether> ActiveWebTether;
     FVector RiseOrigin = FVector::ZeroVector;
     FVector LockedLandingLocation = FVector::ZeroVector;
+    FVector ActualLandingGroundLocation = FVector::ZeroVector;
     FVector LockedFacing = FVector::ForwardVector;
     double PhaseStartTime = 0.0;
     FTimerHandle RiseStartTimerHandle;

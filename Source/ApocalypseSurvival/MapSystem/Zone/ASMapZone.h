@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/TimerHandle.h"
 #include "GameFramework/Actor.h"
 #include "MapSystem/Zone/ASMapTypes.h"
 #include "MapSystem/Spawn/ASSpawnPointTypes.h"
@@ -57,9 +58,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary")
 	FLinearColor BoundaryColor = FLinearColor::White;
 
-	/** 구역 액터의 Z 위치를 기준으로 한 경계선 윗면 높이. */
+	/** 탐지한 바닥에서 경계선까지의 높이. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary", meta = (Units = "cm"))
-	float BoundaryHeight = 2.f;
+	float BoundaryHeight = 20.f;
+
+	/** 경계선을 따라 바닥 높이를 샘플링하는 간격. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary", meta = (Units = "cm", ClampMin = "25"))
+	float BoundarySampleSpacing = 100.f;
+
+	/** 수면이 충돌 없는 판일 때 켠다. 땅이 수면보다 낮으면 경계선을 수면에서 BoundaryHeight만큼 올린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary", meta = (InlineEditConditionToggle))
+	bool bBoundaryAboveWater = false;
+
+	/** 수면의 월드 Z. 경계선의 최소 높이는 이 값에 BoundaryHeight를 더한 값이다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary", meta = (EditCondition = "bBoundaryAboveWater", Units = "cm"))
+	float BoundaryWaterSurfaceZ = 0.f;
 
 	/** 겹치는 리본과 원판에도 같은 밀도를 유지하는 디더 마스크 불투명도. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary", meta = (ClampMin = "0", ClampMax = "1"))
@@ -128,6 +141,11 @@ protected:
 private:
 	void RefreshAreaShapes() const;
 	void BuildBoundary();
+	void FillBoundaryInstances();
+	void RebuildBoundaryInstances();
+
+	/** 활성 타일이 있는 상태에서 빌드가 끝나거나 활성 타일 수가 몇 번 연속 같으면 경계선을 한 번 다시 그린다. */
+	void PollBoundaryNavigation();
 
 #if WITH_EDITOR
 	void RefreshDebugComponents();
@@ -173,6 +191,11 @@ private:
 	/** 안쪽 중심선 꼭짓점의 둥근 이음새. */
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> BoundaryJointComponent;
+
+	FTimerHandle BoundaryNavPollTimerHandle;
+	int32 BoundaryNavPollCount = 0;
+	int32 BoundaryNavTileCount = 0;
+	int32 BoundaryNavStablePolls = 0;
 
 #if WITH_EDITORONLY_DATA
 	/** 레벨 편집 중 선택 여부와 무관하게 일반·캠프 스폰 지점을 표시한다. */

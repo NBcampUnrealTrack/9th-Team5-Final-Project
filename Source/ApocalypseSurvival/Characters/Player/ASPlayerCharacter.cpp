@@ -5,17 +5,22 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Characters/Enemy/BossSpider/ASBossSpiderWebTrap.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Camera/CameraShakeBase.h"
 #include "Characters/Player/Components/ASEquipmentComponent.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Characters/Player/Data/ASCharacterRoster.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetableComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Core/Combat/ASElementTags.h"
 #include "Core/Testing/ASCombatImpactTestLibrary.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "Relics/ASRelicComponent.h"
 #include "Core/Team/ASTeamTypes.h"
@@ -27,6 +32,7 @@
 #include "GameplayEffectExtension.h"
 #include "GAS/ASAbilitySet.h"
 #include "Modules/ASModuleComponent.h"
+#include "GAS/Attributes/ASPlayerAttributeSet.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
 #include "MapSystem/Vision/ASVisionSourceComponent.h"
@@ -137,6 +143,15 @@ AASPlayerCharacter::AASPlayerCharacter()
 		42.0f);
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
+	
+	// 내 캐릭터 발밑 원. 캡슐 바닥(반높이 96)에서 아래로 투영한다. 기본은 숨김.
+	FootRingDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("FootRingDecal"));
+	FootRingDecal->SetupAttachment(GetCapsuleComponent());
+	FootRingDecal->SetRelativeLocation(FVector(0.0f, 0.0f, -96.0f));
+	FootRingDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+	FootRingDecal->DecalSize = FVector(64.0f, 60.0f, 60.0f);
+	FootRingDecal->SetFadeScreenSize(0.0f);
+	FootRingDecal->SetVisibility(false);
 
 	// 카메라가 회전하지 않으므로 캐릭터는 컨트롤러 방향이 아니라 걷는 방향을 본다.
 	bUseControllerRotationPitch = false;
@@ -239,6 +254,26 @@ void AASPlayerCharacter::OnRep_PlayerState()
 	InitAbilitySystemFromPlayerState();
 }
 
+void AASPlayerCharacter::NotifyControllerChanged()
+{
+	Super::NotifyControllerChanged();
+	UpdateFootRingVisibility();
+}
+
+void AASPlayerCharacter::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+	UpdateFootRingVisibility();
+}
+
+void AASPlayerCharacter::UpdateFootRingVisibility()
+{
+	if (FootRingDecal)
+	{
+		FootRingDecal->SetVisibility(IsLocallyControlled());
+	}
+}
+
 bool AASPlayerCharacter::IsDead() const
 {
 	const UASAbilitySystemComponent* ASC = Cast<UASAbilitySystemComponent>(GetAbilitySystemComponent());
@@ -278,8 +313,12 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
+	GetWorldTimerManager().ClearTimer(ImpactHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
 	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	// 입력 제한 태그는 PlayerState 의 ASC 에 붙어 있어서, 캐릭터가 사라질 때 직접 떼야 다음 캐릭터에 남지 않는다.
+	ClearBossHitLock();
+	ClearMobHitAttackLock();
 	// 사망·리스폰으로 캐릭터가 사라지면 화면에 남은 효과도 같이 치운다.
 	if (HitVignetteWidget)
 	{
@@ -448,6 +487,9 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	StaggeredTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleStaggeredTagChanged);
+	HitLockedTagChangedHandle = ASC
+		->RegisterGameplayTagEvent(ASGameplayTags::State_HitLocked, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &AASPlayerCharacter::HandleHitLockedTagChanged);
 	KnockdownFallingTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_KnockdownPhase_Falling, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleKnockdownPhaseTagChanged);
@@ -599,6 +641,12 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 				.Remove(StaggeredTagChangedHandle);
 		}
+		if (HitLockedTagChangedHandle.IsValid())
+		{
+			ASC
+				->RegisterGameplayTagEvent(ASGameplayTags::State_HitLocked, EGameplayTagEventType::NewOrRemoved)
+				.Remove(HitLockedTagChangedHandle);
+		}
 		if (KnockdownFallingTagChangedHandle.IsValid())
 		{
 			ASC->RegisterGameplayTagEvent(ASGameplayTags::State_KnockdownPhase_Falling, EGameplayTagEventType::NewOrRemoved).Remove(KnockdownFallingTagChangedHandle);
@@ -690,7 +738,17 @@ void AASPlayerCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChangeData& Data)
 {
 	const float Damage = Data.OldValue - Data.NewValue;
-	if (Data.NewValue <= 0.0f || !TryConsumeHitReactCooldown(Damage))
+
+	// 다운·사망시키는 피해: 피격 모션은 생략하지만, 맞은 본인 화면 효과는 가장 강하게 낸다.
+	if (Data.NewValue <= 0.0f)
+	{
+		if (HasAuthority() && Damage > 0.0f)
+		{
+			SendHitFeedback(false, 1.0f, IsHitFromBoss(Data));
+		}
+		return;
+	}
+	if (!TryConsumeHitReactCooldown(Damage))
 	{
 		return;
 	}
@@ -702,16 +760,202 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 			RelicComp->OnRelicEvent_TakeDamage(Damage);
 		}
 	}
-	
+
 	OnHitReact(Damage);
-	// 붉은 가장자리 효과는 맞은 본인 화면에만 띄운다.
-	if (IsLocallyControlled())
+
+	// 피격음·붉은 테두리·흔들림은 맞은 본인만 본다.
+	// 도트 여부·피해 크기·보스 여부는 서버만 알 수 있어서 서버가 정해 보낸다.
+	if (!HasAuthority())
 	{
-		PlayLocalHitVignette();
+		return;
+	}
+	const bool bPeriodic = Data.GEModData && Data.GEModData->EffectSpec.GetPeriod() > 0.0f;
+	const bool bBossHit = !bPeriodic && IsHitFromBoss(Data);
+	SendHitFeedback(bPeriodic, ComputeHitFeedbackStrength(Damage), bBossHit);
+
+	// 도트 피해는 입력 제한을 걸지 않는다.
+	if (bPeriodic)
+	{
+		return;
+	}
+	// 일반 공격은 보스·잡몹 모두 공격·스킬만 잠깐 막는다. 이동·회피는 그대로.
+	// 강경직 이상(Heavy, Knockdown)은 ApplyImpactReaction에서 입력 전체 제한을 추가로 건다.
+	ApplyMobHitAttackLock();
+}
+
+bool AASPlayerCharacter::IsHitFromBoss(const FOnAttributeChangeData& Data) const
+{
+	if (!Data.GEModData)
+	{
+		return false;
+	}
+	const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Data.GEModData->EffectSpec.GetContext().GetInstigator());
+	const UASMonsterDefinition* Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	return Definition && Definition->StaggerResistance == EASStaggerResistance::Boss;
+}
+
+void AASPlayerCharacter::ApplyBossHitLock()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (!HasAuthority() || !ASC || BossHitLockDuration <= 0.0f || IsDead() || IsDowned())
+	{
+		return;
+	}
+	if (!bBossHitLocked)
+	{
+		ASC->AddLooseGameplayTag(ASGameplayTags::State_HitLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
+		bBossHitLocked = true;
+	}
+	// 제한 중에 또 맞으면 시간을 처음부터 다시 센다.
+	GetWorldTimerManager().SetTimer(BossHitLockTimerHandle, this, &AASPlayerCharacter::ClearBossHitLock,
+		BossHitLockDuration, false);
+}
+
+void AASPlayerCharacter::ClearBossHitLock()
+{
+	GetWorldTimerManager().ClearTimer(BossHitLockTimerHandle);
+	if (!bBossHitLocked)
+	{
+		return;
+	}
+	bBossHitLocked = false;
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_HitLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
 	}
 }
 
-void AASPlayerCharacter::PlayLocalHitVignette()
+void AASPlayerCharacter::ApplyMobHitAttackLock()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	// 이미 걸려 있으면 시간을 늘리지 않는다. 계속 맞아도 계속 묶이지 않게.
+	if (!HasAuthority() || !ASC || MobHitAttackLockDuration <= 0.0f || bMobHitAttackLocked || IsDead() || IsDowned())
+	{
+		return;
+	}
+	ASC->AddLooseGameplayTag(ASGameplayTags::State_AttackLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
+	bMobHitAttackLocked = true;
+	GetWorldTimerManager().SetTimer(MobHitAttackLockTimerHandle, this, &AASPlayerCharacter::ClearMobHitAttackLock,
+		MobHitAttackLockDuration, false);
+}
+
+void AASPlayerCharacter::ClearMobHitAttackLock()
+{
+	GetWorldTimerManager().ClearTimer(MobHitAttackLockTimerHandle);
+	if (!bMobHitAttackLocked)
+	{
+		return;
+	}
+	bMobHitAttackLocked = false;
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
+	{
+		ASC->RemoveLooseGameplayTag(ASGameplayTags::State_AttackLocked, 1, EGameplayTagReplicationState::TagAndCountToAll);
+	}
+}
+
+void AASPlayerCharacter::HandleHitLockedTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount <= 0)
+	{
+		return;
+	}
+	// 입력은 컨트롤러가 태그를 보고 막는다. 여기서는 이미 진행 중인 이동만 멈춘다.
+	StopMovementKeepHeldMove();
+}
+
+void AASPlayerCharacter::StopMovementKeepHeldMove()
+{
+	if (AController* OwnController = GetController())
+	{
+		if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
+		{
+			// 경로만 멈추고 우클릭 홀드는 유지한다 (로컬 컨트롤러에서만 동작).
+			PlayerController->CancelMovementForCommittedAbility(true);
+		}
+		else
+		{
+			OwnController->StopMovement();
+		}
+	}
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->StopMovementImmediately();
+	}
+}
+
+void AASPlayerCharacter::ClientPlayHitFeedback_Implementation(const bool bPeriodic, const float Strength, const bool bBossHit)
+{
+	PlayLocalHitFeedback(bPeriodic, Strength, bBossHit);
+}
+
+void AASPlayerCharacter::SendHitFeedback(const bool bPeriodic, const float Strength, const bool bBossHit)
+{
+	if (IsLocallyControlled())
+	{
+		PlayLocalHitFeedback(bPeriodic, Strength, bBossHit);
+	}
+	else
+	{
+		ClientPlayHitFeedback(bPeriodic, Strength, bBossHit);
+	}
+}
+
+float AASPlayerCharacter::ComputeHitFeedbackStrength(const float Damage) const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	const float MaxHealth = ASC ? ASC->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute()) : 0.0f;
+	if (MaxHealth <= 0.0f)
+	{
+		return 1.0f;
+	}
+	return FMath::GetMappedRangeValueClamped(
+		FVector2D(HitFeedbackSmallDamageRatio, HitFeedbackLargeDamageRatio), FVector2D(0.0f, 1.0f), Damage / MaxHealth);
+}
+
+void AASPlayerCharacter::PlayLocalHitFeedback(const bool bPeriodic, const float Strength, const bool bBossHit)
+{
+	if (!IsLocallyControlled())
+	{
+		return;
+	}
+
+	PlayLocalHitSound(bPeriodic);
+
+	// 붉은 테두리: 도트는 따로 정한 약한 값, 그 외는 피해 크기에 따라.
+	const float VignetteOpacity = bPeriodic ? DotHitVignetteOpacity : FMath::Lerp(HitVignetteMinOpacity, 1.0f, Strength);
+	if (VignetteOpacity > 0.0f)
+	{
+		PlayLocalHitVignette(VignetteOpacity);
+	}
+
+	// 보스 피격 흔들림: 피해 크기에 따라 세기를 나눈다. 맞은 본인 카메라에서만 재생한다.
+	if (bBossHit && BossHitCameraShake)
+	{
+		if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
+		{
+			if (PlayerController->PlayerCameraManager)
+			{
+				PlayerController->PlayerCameraManager->StartCameraShake(BossHitCameraShake,
+					FMath::Lerp(BossHitShakeMinScale, 1.0f, Strength));
+				if (AASPlayerCameraManager* CameraManager = Cast<AASPlayerCameraManager>(PlayerController->PlayerCameraManager))
+				{
+					CameraManager->SuppressMotionBlur(HitShakeBlurOffDuration);
+				}
+			}
+		}
+	}
+}
+
+void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
+{
+	if (!HitSound || !IsLocallyControlled())
+	{
+		return;
+	}
+	UGameplayStatics::PlaySound2D(this, HitSound, bPeriodic ? DotHitSoundVolume : 1.0f);
+}
+
+void AASPlayerCharacter::PlayLocalHitVignette(const float Opacity)
 {
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	if (!HitVignetteWidgetClass || !PlayerController || !PlayerController->IsLocalController())
@@ -731,8 +975,10 @@ void AASPlayerCharacter::PlayLocalHitVignette()
 		HitVignetteWidget->AddToViewport(-1);
 	}
 
+	// 남아 있는 효과보다 약하면 그 값을 유지한다. 큰 피격 직후 작은 피격으로 효과가 약해지지 않게.
+	HitVignetteStartOpacity = FMath::Clamp(FMath::Max(Opacity, HitVignetteWidget->GetRenderOpacity()), 0.0f, 1.0f);
 	HitVignetteStartTime = GetWorld()->GetTimeSeconds();
-	HitVignetteWidget->SetRenderOpacity(1.0f);
+	HitVignetteWidget->SetRenderOpacity(HitVignetteStartOpacity);
 	GetWorldTimerManager().SetTimer(HitVignetteTimerHandle, this, &AASPlayerCharacter::TickHitVignetteFade, 0.016f, true);
 }
 
@@ -746,7 +992,7 @@ void AASPlayerCharacter::TickHitVignetteFade()
 
 	const float Alpha = static_cast<float>(GetWorld()->GetTimeSeconds() - HitVignetteStartTime)
 		/ FMath::Max(0.05f, HitVignetteDuration);
-	HitVignetteWidget->SetRenderOpacity(FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f));
+	HitVignetteWidget->SetRenderOpacity(HitVignetteStartOpacity * FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f));
 	if (Alpha >= 1.0f)
 	{
 		GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
@@ -830,11 +1076,11 @@ float AASPlayerCharacter::GetDownedTimeRemaining() const
 
 float AASPlayerCharacter::GetReviveProgress() const
 {
-	if (!bBeingRevived || ReviveDuration <= 0.f)
+	if (!bBeingRevived || ActiveReviveDuration <= 0.f)
 	{
 		return 0.f;
 	}
-	return FMath::Clamp((GetServerTimeSeconds() - ReviveStartServerTime) / ReviveDuration, 0.f, 1.f);
+	return FMath::Clamp((GetServerTimeSeconds() - ReviveStartServerTime) / ActiveReviveDuration, 0.f, 1.f);
 }
 
 AASPlayerCharacter* AASPlayerCharacter::GetCurrentReviveTarget() const
@@ -881,10 +1127,17 @@ void AASPlayerCharacter::OnRep_LyingDown()
 {
 	// 부활(누운 자세 해제) 이펙트. 쓰러진 채 죽으면 bLyingDown이 켜진 채라 여기 오지 않는다.
 	// 아래 몽타주 확인보다 먼저 둬서 애니가 없어도 이펙트는 나오게 한다.
-	if (!bLyingDown && ReviveEffect && GetNetMode() != NM_DedicatedServer)
+	if (!bLyingDown && GetNetMode() != NM_DedicatedServer)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
-			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+		if (ReviveEffect)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
+				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+		}
+		if (ReviveSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, ReviveSound, GetActorLocation());
+		}
 	}
 
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
@@ -1181,6 +1434,14 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 	{
 		return;
 	}
+	
+	// 강경직 이상은 입력을 전부 짧게 막고, 맞은 본인 화면에서 히트스탑을 재생한다.
+	// 슈퍼아머 등으로 경직 반응이 무시돼도 이 둘은 적용한다.
+	if (ImpactContext.Preset == EASImpactPreset::Heavy || ImpactContext.Preset == EASImpactPreset::Knockdown)
+	{
+		ApplyBossHitLock();
+		ClientPlayImpactHitStop(ImpactHitStopDuration);
+	}
 
 	const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
 	if (!ImpactSettings)
@@ -1282,13 +1543,6 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bool bEffectsApplied,
 	const float Distance, const float Height, const float Duration)
 {
-	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	const FVector LaunchDirection = Direction.GetSafeNormal2D();
-	if (!HasAuthority() || !Movement || IsDead() || IsDowned() || Distance <= 0.0f || LaunchDirection.IsNearlyZero())
-	{
-		return false;
-	}
-
 	if (!bEffectsApplied)
 	{
 		// Debug invulnerability allows testing the movement without taking damage.
@@ -1300,21 +1554,55 @@ bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bo
 		}
 	}
 
-	static const FName ChargeKnockbackName(TEXT("ChargeKnockback"));
-	if (Movement->GetRootMotionSource(ChargeKnockbackName).IsValid())
+	return StartKnockback(Direction, FMath::Min(Distance, 220.0f), FMath::Clamp(Height, 55.0f, 80.0f),
+		FMath::Clamp(Duration, 0.25f, 0.40f), 0.0f, false);
+}
+
+bool AASPlayerCharacter::ApplyLandingKnockback(const FVector& Direction, const float Distance,
+	const float Height, const float Duration, const float InitialSeparationDistance)
+{
+	return StartKnockback(Direction, Distance, Height, Duration, InitialSeparationDistance, true);
+}
+
+bool AASPlayerCharacter::StartKnockback(const FVector& Direction, const float Distance, const float Height,
+	const float Duration, const float InitialSeparationDistance, const bool bReplaceActiveKnockback)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const FVector LaunchDirection = Direction.GetSafeNormal2D();
+	if (!HasAuthority() || !Movement || IsDead() || IsDowned() || Distance <= 0.0f || LaunchDirection.IsNearlyZero())
+	{
+		return false;
+	}
+
+	static const FName KnockbackName(TEXT("ChargeKnockback"));
+	if (bReplaceActiveKnockback)
+	{
+		Movement->RemoveRootMotionSource(KnockbackName);
+	}
+	else if (Movement->GetRootMotionSource(KnockbackName).IsValid())
 	{
 		// Consecutive contacts during the same launch keep its original trajectory.
 		return true;
 	}
 
+	float RemainingDistance = Distance;
+	if (InitialSeparationDistance > 0.0f)
+	{
+		// 착지 프레임의 캡슐 겹침은 스윕으로 먼저 해소한다. 실제 이동량은 넉백 거리에 포함한다.
+		const FVector StartLocation = GetActorLocation();
+		Movement->MoveUpdatedComponent(LaunchDirection * InitialSeparationDistance, GetActorQuat(), true);
+		const double SeparationProgress = FVector::DotProduct(GetActorLocation() - StartLocation, LaunchDirection);
+		RemainingDistance = static_cast<float>(FMath::Max(0.0, Distance - SeparationProgress));
+	}
+
 	TSharedPtr<FRootMotionSource_JumpForce> Knockback = MakeShared<FRootMotionSource_JumpForce>();
-	Knockback->InstanceName = ChargeKnockbackName;
+	Knockback->InstanceName = KnockbackName;
 	Knockback->AccumulateMode = ERootMotionAccumulateMode::Override;
 	Knockback->Priority = 500;
-	Knockback->Duration = FMath::Clamp(Duration, 0.25f, 0.40f);
+	Knockback->Duration = Duration;
 	Knockback->Rotation = LaunchDirection.Rotation();
-	Knockback->Distance = FMath::Min(Distance, 220.0f);
-	Knockback->Height = FMath::Clamp(Height, 55.0f, 80.0f);
+	Knockback->Distance = RemainingDistance;
+	Knockback->Height = Height;
 	Knockback->bDisableTimeout = false;
 	Knockback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
 	Knockback->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
@@ -1323,11 +1611,7 @@ bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bo
 	{
 		return false;
 	}
-	if (AController* PlayerController = GetController())
-	{
-		PlayerController->StopMovement();
-	}
-	Movement->StopMovementImmediately();
+	StopMovementKeepHeldMove();
 	Movement->SetMovementMode(MOVE_Falling);
 	// 착지했을 때 물체 위에 올라갔는지 비교할 시작 발 위치
 	KnockbackStartFeet = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
@@ -1481,15 +1765,7 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 
 	if (NewCount > 0)
 	{
-		if (AController* OwnController = GetController())
-		{
-			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
-			{
-				PlayerController->CancelMovementForCommittedAbility();
-			}
-			OwnController->StopMovement();
-		}
-		MoveComp->StopMovementImmediately();
+		StopMovementKeepHeldMove();
 		// State.Staggered가 이동 입력을 차단한다. MovementMode까지 MOVE_None으로 만들면
 		// 돌진처럼 경직과 함께 적용되는 Root Motion 넉백도 실행되지 않는다.
 		OnStaggerChanged(true);
@@ -1508,22 +1784,9 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 
 void AASPlayerCharacter::HandleFrozenTagChanged(const FGameplayTag Tag, int32 NewCount)
 {
-	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	if (NewCount > 0)
 	{
-		// 빙결: 진행 중인 이동을 멈춘다. 새 입력은 컨트롤러의 IsPawnCombatControlBlocked가 막는다.
-		if (AController* OwnController = GetController())
-		{
-			if (AASPlayerController* PlayerController = Cast<AASPlayerController>(OwnController))
-			{
-				PlayerController->CancelMovementForCommittedAbility();
-			}
-			OwnController->StopMovement();
-		}
-		if (MoveComp)
-		{
-			MoveComp->StopMovementImmediately();
-		}
+		StopMovementKeepHeldMove();
 		// 얼어붙은 표현: 그 자세로 애니메이션을 멈춘다.
 		if (USkeletalMeshComponent* MeshComp = GetMesh())
 		{
@@ -1665,6 +1928,49 @@ void AASPlayerCharacter::ResumeMeleeHitStop()
 	HitStopMontage.Reset();
 }
 
+void AASPlayerCharacter::ClientPlayImpactHitStop_Implementation(const float Duration)
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp || Duration <= 0.0f)
+	{
+		return;
+	}
+	// 얼어붙은 상태면 이미 애니메이션이 멈춰 있으니 건드리지 않는다.
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen))
+	{
+		return;
+	}
+
+	// 이동 계산은 그대로 두고 보이는 애니메이션만 멈춘다. 막 시작한 경직·넉다운 몽타주도 같이 멈춘다.
+	MeshComp->GlobalAnimRateScale = 0.0f;
+	bImpactHitStopActive = true;
+	// 멈춘 중에 또 맞으면 시간을 처음부터 다시 센다.
+	GetWorldTimerManager().SetTimer(ImpactHitStopTimerHandle, this, &AASPlayerCharacter::ResumeImpactHitStop,
+		Duration, false);
+}
+
+void AASPlayerCharacter::ResumeImpactHitStop()
+{
+	GetWorldTimerManager().ClearTimer(ImpactHitStopTimerHandle);
+	if (!bImpactHitStopActive)
+	{
+		return;
+	}
+	bImpactHitStopActive = false;
+
+	// 멈춘 사이 얼어붙었으면 얼음이 풀릴 때 되돌리도록 그대로 둔다.
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen))
+	{
+		return;
+	}
+	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		MeshComp->GlobalAnimRateScale = 1.0f;
+	}
+}
+
 void AASPlayerCharacter::RefreshMonsterTargetingRegistration()
 {
 	if (!HasAuthority() || !MonsterTargetableComponent)
@@ -1684,6 +1990,7 @@ void AASPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AASPlayerCharacter, BleedOutEndServerTime);
 	DOREPLIFETIME(AASPlayerCharacter, BleedOutPausedRemaining);
 	DOREPLIFETIME(AASPlayerCharacter, ReviveStartServerTime);
+	DOREPLIFETIME(AASPlayerCharacter, ActiveReviveDuration);
 	DOREPLIFETIME(AASPlayerCharacter, ReplicatedReviver);
 	DOREPLIFETIME(AASPlayerCharacter, bLyingDown);
 	DOREPLIFETIME(AASPlayerCharacter, KnockdownFacingYaw);
@@ -1826,12 +2133,15 @@ void AASPlayerCharacter::StartRevive(AASPlayerCharacter* Reviver)
 
 	ActiveReviver = Reviver;
 	ReplicatedReviver = Reviver;
-	ReviveElapsed = 0.f;
+	UAbilitySystemComponent* ReviverASC = Reviver->GetAbilitySystemComponent();
+	const float Reduction = ReviverASC ? ReviverASC->GetNumericAttribute(UASPlayerAttributeSet::GetReviveTimeReductionAttribute()) : 0.f;
+	ActiveReviveDuration = ReviveDuration * (1.f - Reduction);
+	ReviveStartServerTime = GetServerTimeSeconds();
 	bBeingRevived = true;
 	OnRep_BeingRevived(); // 서버는 OnRep 이 자동으로 불리지 않는다.
 
 	// 부활시키는 사람이 공격, 스킬, 회피를 쓰면 취소한다.
-	if (UAbilitySystemComponent* ReviverASC = Reviver->GetAbilitySystemComponent())
+	if (ReviverASC)
 	{
 		ReviverAbilitySystem = ReviverASC;
 		ReviverAbilityActivatedHandle = ReviverASC->AbilityActivatedCallbacks.AddUObject(this, &AASPlayerCharacter::HandleReviverAbilityActivated);
@@ -1842,7 +2152,6 @@ void AASPlayerCharacter::StartRevive(AASPlayerCharacter* Reviver)
 	
 	// UI용: 멈춘 시점의 남은 시간과 부활 시작 시각
 	BleedOutPausedRemaining = GetWorldTimerManager().GetTimerRemaining(BleedOutTimerHandle);
-	ReviveStartServerTime = GetServerTimeSeconds();
 
 	constexpr float TickInterval = 0.1f;
 	GetWorldTimerManager().SetTimer(ReviveTickTimerHandle, this, &AASPlayerCharacter::TickRevive, TickInterval, true);
@@ -1867,8 +2176,7 @@ void AASPlayerCharacter::TickRevive()
 		return;
 	}
 
-	ReviveElapsed += GetWorldTimerManager().GetTimerRate(ReviveTickTimerHandle);
-	if (ReviveElapsed >= ReviveDuration)
+	if (GetServerTimeSeconds() - ReviveStartServerTime >= ActiveReviveDuration)
 	{
 		Revive();
 	}
@@ -2248,6 +2556,12 @@ bool AASPlayerCharacter::ToggleDebugNoDamage()
 		bDebugNoDamageEnabled = !bDebugNoDamageEnabled;
 	}
 	return bDebugNoDamageEnabled;
+}
+
+bool AASPlayerCharacter::IsDebugNoDamageEnabled() const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	return bDebugNoDamageEnabled || (ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_Debug_NoDamage));
 }
 
 void AASPlayerCharacter::DebugSelectCharacter(int32 Index)

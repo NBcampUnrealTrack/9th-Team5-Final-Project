@@ -1,7 +1,6 @@
 ﻿#include "ASSkillAbility.h"
 
 #include "AbilitySystemComponent.h"
-#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -9,6 +8,7 @@
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Input/ASInputTags.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -28,6 +28,8 @@
 #include "TimerManager.h"
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Engine/Texture2D.h"
+#include "Sound/SoundBase.h"
+#include "Particles/ParticleSystem.h"
 
 UASSkillAbility::UASSkillAbility()
 {
@@ -37,6 +39,7 @@ UASSkillAbility::UASSkillAbility()
 	HitEventTag = ASGameplayTags::Event_Skill_Hit;
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_WeaponSwapping);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_AttackLocked);
 }
 
 void UASSkillAbility::ActivateAbility(
@@ -315,8 +318,7 @@ float UASSkillAbility::CalculateDamage_Implementation() const
 		}
 	}
 
-	const float ModuleBonus = UASModulePercentStatEffect::GetAttackBonusRatio(GetAbilitySystemComponentFromActorInfo());
-	return FMath::Max(0.0f, BaseDamage * (1.0f + ModuleBonus) + AttackPower * AttackPowerScale);
+	return FMath::Max(0.0f, BaseDamage + AttackPower * AttackPowerScale);
 }
 
 FVector UASSkillAbility::GetAimDirection_Implementation() const
@@ -1407,7 +1409,16 @@ void UASSkillAbility::ApplyCooldown(
 	const FASSkillStatsRow* Stats = FindSkillStats();
 	const bool bOverrideDuration = Stats && Stats->Cooldown > 0.0f;
 	const bool bAddTag = SkillData && SkillData->CooldownTag.IsValid();
-	if (!CooldownGE || (!bOverrideDuration && !bAddTag))
+	const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	const FGameplayAbilitySpec* AbilitySpec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
+	const auto IsBasicSkillSlot = [&](FGameplayTag Tag)
+	{
+		return GetAssetTags().HasTagExact(Tag) || AbilitySpec->GetDynamicSpecSourceTags().HasTagExact(Tag);
+	};
+	const bool bBasicSkill = AbilitySpec && (IsBasicSkillSlot(ASGameplayTags::InputTag_Skill_Q)
+		|| IsBasicSkillSlot(ASGameplayTags::InputTag_Skill_W) || IsBasicSkillSlot(ASGameplayTags::InputTag_Skill_E));
+	const float Reduction = bBasicSkill ? ASC->GetNumericAttribute(UASPlayerAttributeSet::GetBasicSkillCooldownReductionAttribute()) : 0.0f;
+	if (!CooldownGE || (!bOverrideDuration && !bAddTag && Reduction <= 0.0f))
 	{
 		//몬스터 등 SkillData 없음: GE에 적힌 시간·태그 그대로
 		Super::ApplyCooldown(Handle, ActorInfo, ActivationInfo);
@@ -1424,7 +1435,13 @@ void UASSkillAbility::ApplyCooldown(
 	if (bOverrideDuration)
 	{
 		//true = 이후 재계산으로 덮어써지지 않게 고정
-		SpecHandle.Data->SetDuration(Stats->Cooldown, true);
+		SpecHandle.Data->SetDuration(Stats->Cooldown * (1.0f - Reduction), true);
+	}
+	else if (Reduction > 0.0f)
+	{
+		float Duration = 0.0f;
+		if (SpecHandle.Data->AttemptCalculateDurationFromDef(Duration) && Duration > 0.0f)
+			SpecHandle.Data->SetDuration(Duration * (1.0f - Reduction), true);
 	}
 
 	if (bAddTag)
@@ -1540,6 +1557,16 @@ void UASSkillAbility::ApplyCost(
 			ApplyGameplayEffectSpecToOwner(Handle, ActorInfo, ActivationInfo, DelaySpec);
 		}
 	}
+}
+
+USoundBase* UASSkillAbility::GetHitSound() const
+{
+	return HitSound;
+}
+
+UFXSystemAsset* UASSkillAbility::GetHitFX() const
+{
+	return HitFX;
 }
 
 UTexture2D* UASSkillAbility::GetSkillIcon() const

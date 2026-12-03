@@ -51,6 +51,7 @@ EDataValidationResult UASItemDefinition::IsDataValid(FDataValidationContext& Con
 			bValid = false;
 		}
 		if (!FMath::IsFinite(BaseDamage) || BaseDamage < 0.0f) Error(TEXT("BaseDamage must be finite and nonnegative."));
+		if (!FMath::IsFinite(AttackPowerScale) || AttackPowerScale < 0.0f) Error(TEXT("AttackPowerScale must be finite and nonnegative."));
 		if (!FMath::IsFinite(AttackInterval) || AttackInterval < 0.01f) Error(TEXT("AttackInterval must be finite and at least 0.01 seconds."));
 		if (!FMath::IsFinite(AttackRange) || AttackRange < 0.0f) Error(TEXT("AttackRange must be finite and nonnegative."));
 		if (!DamageEffectClass.IsNull() && !DamageEffectClass.LoadSynchronous()) Error(TEXT("DamageEffectClass cannot be loaded."));

@@ -140,6 +140,22 @@ void AASSkillProjectileActor::BeginPlay()
 	}
 }
 
+void AASSkillProjectileActor::PostNetReceiveVelocity(const FVector& NewVelocity)
+{
+	Super::PostNetReceiveVelocity(NewVelocity);
+
+	// 클라이언트: 서버가 보낸 실제 속도로 직접 날아간다.
+	// 이게 없으면 생성자 기본값(속도 2000, 월드 X 방향)으로 날다가 위치 복제 때마다 순간이동한다.
+	if (!HasAuthority() && ProjectileMovement && !NewVelocity.IsNearlyZero())
+	{
+		const float Speed = NewVelocity.Size();
+		ProjectileMovement->InitialSpeed = Speed;
+		ProjectileMovement->MaxSpeed = Speed;
+		ProjectileMovement->Velocity = NewVelocity;
+		ProjectileMovement->UpdateComponentVelocity();
+	}
+}
+
 void AASSkillProjectileActor::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -189,6 +205,7 @@ void AASSkillProjectileActor::ResolveHitsAlongSegment(const FVector& CurrentLoca
 		Query.MaxTargets = PierceCount >= 0 ? RemainingHits : 0;
 		const FASCombatApplyResult Result = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext, &HitTargets);
 		ASSkillDamageDebug::Report(this, DamageSpecs, Result, CurrentLocation);
+		ASSkillFX::PlayHitFeedback(DamageSpecs, Result, CurrentLocation);
 
 		if (Result.HasAnyHit())
 		{

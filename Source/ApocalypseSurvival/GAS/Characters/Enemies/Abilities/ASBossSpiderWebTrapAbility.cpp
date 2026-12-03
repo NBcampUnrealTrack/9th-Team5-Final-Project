@@ -76,6 +76,7 @@ void UASBossSpiderWebTrapAbility::ActivateAbility(const FGameplayAbilitySpecHand
     }
 
     StartWindupPresentation();
+    PlayPresentationAudio(ASBossSpiderAudioTags::WebTrap_WindupVoice);
     OnWebTrapCastStarted();
     if (ActiveConfig.CastWindupTime <= 0.0f)
     {

@@ -10,6 +10,7 @@
 
 class UASItemDefinition;
 class UASRangedAttackProfile;
+class UASAmmoCatalog;
 class UASItemInstance;
 class APawn;
 class UASItemUseComponent;
@@ -152,7 +153,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool HasItem(const UASItemDefinition* ItemDefinition, int32 RequiredQuantity = 1) const;
 
-	const TArray<TObjectPtr<UASItemDefinition>>& GetAmmoChoices() const { return AmmoChoices; }
+	const UASAmmoCatalog* GetAmmoCatalog() const { return AmmoCatalog; }
+	const TArray<TObjectPtr<UASItemDefinition>>& GetAmmoChoices() const;
 	UASItemDefinition* GetSelectedAmmo() const;
 	const UASRangedAttackProfile* GetEquippedRangedProfile() const;
 	bool SupportsAmmoSelection(const UASRangedAttackProfile& Profile) const;
@@ -189,6 +191,7 @@ public:
 	FASInventoryChangedSignature OnInventoryChanged;
 
 protected:
+	virtual void OnRegister() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -231,9 +234,8 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Items, VisibleInstanceOnly, BlueprintReadOnly, Category = "Inventory", meta = (AllowPrivateAccess = "true"))
 	TArray<TObjectPtr<UASItemInstance>> Items;
 
-	/** Cycle order and corresponding wheel sectors. The first entry is the standard ammo family. */
-	UPROPERTY(VisibleDefaultsOnly, Category = "Inventory|Ammo")
-	TArray<TObjectPtr<UASItemDefinition>> AmmoChoices;
+	UPROPERTY(Transient)
+	TObjectPtr<UASAmmoCatalog> AmmoCatalog;
 	UPROPERTY(ReplicatedUsing = OnRep_SelectedAmmo)
 	TObjectPtr<UASItemDefinition> SelectedAmmo;
 
