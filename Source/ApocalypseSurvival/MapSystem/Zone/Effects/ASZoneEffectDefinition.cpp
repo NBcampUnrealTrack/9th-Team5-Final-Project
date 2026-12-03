@@ -5,6 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameplayEffect.h"
 #include "GenericTeamAgentInterface.h"
+#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneStrikeMarker.h"
 #include "MapSystem/Zone/Effects/ASZoneStaminaRegenCalculation.h"
 #include "NativeGameplayTags.h"
@@ -148,6 +149,14 @@ bool FASZoneEventWindSettings::IsValid() const
 		&& MaxGustChangeSeconds <= MinGustIntervalSeconds
 		&& FMath::IsFinite(MinSpeedAmbientVolumeScale) && FMath::IsFinite(MaxSpeedAmbientVolumeScale)
 		&& MinSpeedAmbientVolumeScale >= 0.0f && MinSpeedAmbientVolumeScale <= MaxSpeedAmbientVolumeScale;
+}
+
+float FASZoneRadiationSettings::GetDamagePerTick(float Radiation) const
+{
+	const float ClampedRadiation = FMath::Clamp(Radiation, 0.0f, UASRadiationAttributeSet::MaxRadiation);
+	// 피폭 중 100 아래로 내려가도 기본 피해는 유지한다.
+	const float Damage = DamagePerTick * FMath::Max(1.0f, ClampedRadiation / UASRadiationAttributeSet::ExposureRadiation);
+	return FMath::RoundToFloat(Damage * 10.0f) / 10.0f;
 }
 
 const FASZoneEventSettings* UASZoneEffectDefinition::FindEvent(FName EventId) const

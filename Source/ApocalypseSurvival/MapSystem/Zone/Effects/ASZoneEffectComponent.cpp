@@ -344,8 +344,8 @@ void UASZoneEffectComponent::UpdateRadiation(UAbilitySystemComponent* ASC, FRadi
 	const FASZoneRadiationSettings& Settings = ZoneEffectDefinition->Radiation;
 	const FGameplayAttribute Attribute = UASRadiationAttributeSet::GetRadiationAttribute();
 	float Value = ASC->GetNumericAttributeBase(Attribute);
-	// 최대치에 닿은 틱에 구역을 벗어나도 피폭이 시작된다.
-	const bool bReachedMax = Value >= UASRadiationAttributeSet::MaxRadiation - KINDA_SMALL_NUMBER;
+	// 피폭 기준에 닿은 틱에 구역을 벗어나도 피폭이 시작된다.
+	const bool bReachedExposure = Value >= UASRadiationAttributeSet::ExposureRadiation;
 	if (!bGaining && Value > 0.0f)
 	{
 		const float Decayed = FMath::Max(0.0f, Value - Settings.DecayPerSecond * Elapsed);
@@ -359,15 +359,29 @@ void UASZoneEffectComponent::UpdateRadiation(UAbilitySystemComponent* ASC, FRadi
 	if (Value <= KINDA_SMALL_NUMBER)
 	{
 		RemoveRadiationDamage(ASC, RadiationState);
+		return;
 	}
-	else if (bReachedMax && Settings.DamageEffect && !ASC->GetActiveGameplayEffect(RadiationState.DamageHandle))
+
+	const float DamageMagnitude = -Settings.GetDamagePerTick(Value);
+	if (ASC->GetActiveGameplayEffect(RadiationState.DamageHandle))
+	{
+		if (DamageMagnitude != RadiationState.LastDamageMagnitude)
+		{
+			// 반올림한 피해가 0이어도 피폭은 유지하고, 피해 주기를 건드리지 않고 수치만 바꾼다.
+			ASC->UpdateActiveGameplayEffectSetByCallerMagnitude(RadiationState.DamageHandle,
+				ASZoneEffectTags::RadiationDamageTag, DamageMagnitude);
+			RadiationState.LastDamageMagnitude = DamageMagnitude;
+		}
+	}
+	else if (bReachedExposure && Settings.DamageEffect)
 	{
 		FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(Settings.DamageEffect, 1.0f, ASC->MakeEffectContext());
 		if (Spec.IsValid())
 		{
-			Spec.Data->SetSetByCallerMagnitude(ASZoneEffectTags::RadiationDamageTag, -Settings.DamagePerTick);
+			Spec.Data->SetSetByCallerMagnitude(ASZoneEffectTags::RadiationDamageTag, DamageMagnitude);
 			Spec.Data->AddDynamicAssetTag(ASZoneEffectComponentPrivate::GetZoneEffectTag());
 			RadiationState.DamageHandle = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+			RadiationState.LastDamageMagnitude = DamageMagnitude;
 		}
 	}
 }
@@ -376,6 +390,7 @@ void UASZoneEffectComponent::RemoveRadiationDamage(UAbilitySystemComponent* ASC,
 {
 	const FActiveGameplayEffectHandle Handle = RadiationState.DamageHandle;
 	RadiationState.DamageHandle.Invalidate();
+	RadiationState.LastDamageMagnitude = 0.0f;
 	if (IsValid(ASC) && Handle.IsValid())
 	{
 		ASC->RemoveActiveGameplayEffect(Handle);
@@ -641,6 +656,7 @@ void UASZoneEffectComponent::SetDebugRadiation(float Value)
 		return;
 	}
 	TGuardValue<bool> UpdatingGuard(bUpdating, true);
+	const float Clamped = FMath::Clamp(Value, 0.0f, UASRadiationAttributeSet::MaxRadiation);
 	TArray<const APawn*> Pawns;
 	ASMapAbilityUtils::GetLivingPlayerPawns(GetWorld(), Pawns);
 	for (const APawn* Pawn : Pawns)
@@ -658,7 +674,7 @@ void UASZoneEffectComponent::SetDebugRadiation(float Value)
 			ResetRadiation(ASC, RadiationState);
 			RadiationState.Pawn = Pawn;
 		}
-		ASC->SetNumericAttributeBase(UASRadiationAttributeSet::GetRadiationAttribute(), Value);
+		ASC->SetNumericAttributeBase(UASRadiationAttributeSet::GetRadiationAttribute(), Clamped);
 	}
 }
 #endif

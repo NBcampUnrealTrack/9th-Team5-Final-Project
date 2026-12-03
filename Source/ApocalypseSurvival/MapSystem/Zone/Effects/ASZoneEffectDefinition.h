@@ -374,8 +374,11 @@ struct APOCALYPSESURVIVAL_API FASZoneRadiationSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Radiation")
 	TSubclassOf<UGameplayEffect> DamageEffect;
 
+	/** 피폭 시 매초 피해 = DamagePerTick x max(1, 방사능/100) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Radiation", meta = (ClampMin = "0"))
 	float DamagePerTick = 3.0f;
+
+	float GetDamagePerTick(float Radiation) const;
 };
 
 /** 구역 효과 HUD에 수치 태그를 보여 주는 방법. */

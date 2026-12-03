@@ -97,7 +97,7 @@ void UASRadiationGaugeWidget::RenderValue()
 	{
 		const int32 Value = ViewModel ? FMath::RoundToInt(ViewModel->GetRadiation()) : 0;
 		const FText FormattedValue = FText::Format(LOCTEXT("Value", "{0} / {1}"),
-			FText::AsNumber(Value), FText::AsNumber(static_cast<int32>(UASRadiationAttributeSet::MaxRadiation)));
+			FText::AsNumber(Value), FText::AsNumber(static_cast<int32>(UASRadiationAttributeSet::GaugeRadiation)));
 		const EASRadiationTrend Trend = ViewModel ? ViewModel->GetTrend() : EASRadiationTrend::Steady;
 		if (Trend == EASRadiationTrend::Steady)
 		{

@@ -12,6 +12,7 @@
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
+#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Styling/CoreStyle.h"
@@ -93,7 +94,7 @@ void UASZoneEffectHudWidget::NativeDestruct()
 
 void UASZoneEffectHudViewModel::Refresh(const UObject* WorldContextObject)
 {
-	// 서버의 UASZoneEffectComponent::UpdateEffects와 같은 조건에서만 효과를 보여 준다.
+	// 구역 효과에는 서버의 UASZoneEffectComponent::UpdateEffects와 같은 조건을 적용한다.
 	TArray<FASZoneEffectDisplayLine> Lines;
 	const UWorld* World = WorldContextObject->GetWorld();
 	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(WorldContextObject);
@@ -139,6 +140,21 @@ void UASZoneEffectHudViewModel::Refresh(const UObject* WorldContextObject)
 		&& !AbilitySystem->HasAnyMatchingGameplayTags(Effects->BlockedTags))
 	{
 		Effects->BuildDisplayLines(Info.ZoneId, Info.DangerLevel, EASZoneEffectTarget::Players, Context, Lines);
+	}
+
+	// 구역을 벗어나도 피폭이 남아 있으면 틱 피해를 표시한다.
+	if (Effects && AbilitySystem && ASMapAbilityUtils::HasIrradiatedTag(Pawn))
+	{
+		const float Radiation = AbilitySystem->GetNumericAttribute(UASRadiationAttributeSet::GetRadiationAttribute());
+		const float Damage = Effects->Radiation.GetDamagePerTick(Radiation);
+		FNumberFormattingOptions Format;
+		Format.MinimumFractionalDigits = 1;
+		Format.MaximumFractionalDigits = 1;
+		FASZoneEffectDisplayLine& Line = Lines.AddDefaulted_GetRef();
+		Line.DataTag = ASZoneEffectTags::RadiationDamageTag;
+		Line.Text = FText::Format(LOCTEXT("RadiationDamage", "피폭 체력 매초 -{0}"), FText::AsNumber(Damage, &Format));
+		Line.DisplayValue = -Damage;
+		Line.bBeneficial = false;
 	}
 
 	FString Signature;

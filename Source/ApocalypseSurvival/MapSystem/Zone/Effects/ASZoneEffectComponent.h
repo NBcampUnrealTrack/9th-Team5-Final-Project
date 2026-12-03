@@ -88,6 +88,7 @@ private:
 	{
 		TWeakObjectPtr<const APawn> Pawn;
 		FActiveGameplayEffectHandle DamageHandle;
+		float LastDamageMagnitude = 0.0f;
 	};
 
 	void UpdateEffects();

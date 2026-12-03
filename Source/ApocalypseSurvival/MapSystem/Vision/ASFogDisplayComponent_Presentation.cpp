@@ -650,9 +650,10 @@ void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 	{
 		const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
 		float Radiation = 0.0f;
-		// 방사능 누출이 진행 중인 구역 안에서만 화면에 피폭 연출을 보인다. 누출이 끝나거나 구역을 벗어나면 게이지만 남긴다.
+		// 방사능 누출이 진행 중인 구역 안에서만 화면에 피폭 연출을 보인다.
 		const bool bShowRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation) && IsInActiveRadiationEvent(Pawn);
-		const float TargetAmount = bShowRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;
+		const float TargetAmount = bShowRadiation
+			? FMath::Min(Radiation / UASRadiationAttributeSet::GaugeRadiation, 1.0f) : 0.0f;
 		NewAmount = FMath::FInterpConstantTo(RadiationAmount, TargetAmount, DeltaTime, RadiationAmountInterpSpeed);
 		NewPulse = bShowRadiation && ASMapAbilityUtils::HasIrradiatedTag(Pawn)
 			? static_cast<float>(0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * RadiationPulseHz))

@@ -34,16 +34,16 @@ protected:
 	TObjectPtr<UTextBlock> Label;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FLinearColor NormalFillColor = FLinearColor(0.55f, 0.9f, 0.15f);
+	FLinearColor NormalFillColor = FLinearColor(0.5f, 0.85f, 0.12f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FLinearColor HighFillColor = FLinearColor(0.95f, 0.85f, 0.15f);
+	FLinearColor HighFillColor = FLinearColor(0.5f, 0.85f, 0.12f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FLinearColor WarningFillColor = FLinearColor(1.0f, 0.62f, 0.1f);
+	FLinearColor WarningFillColor = FLinearColor(0.5f, 0.85f, 0.12f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FLinearColor DamagingFillColor = FLinearColor(0.95f, 0.25f, 0.2f);
+	FLinearColor DamagingFillColor = FLinearColor(0.95f, 0.25f, 0.2f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FText LabelText;
