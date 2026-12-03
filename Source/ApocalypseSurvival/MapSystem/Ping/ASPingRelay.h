@@ -17,4 +17,8 @@ public:
 
 	UFUNCTION(Server, Unreliable)
 	void ServerRequestPing(EASPingType Type, FVector_NetQuantize Location);
+
+	// UHT가 처리하는 선언은 유지하고 호출과 구현은 개발 빌드에서만 활성화한다.
+	UFUNCTION(Server, Reliable)
+	void ServerRequestPingTeleport(EASPingType Type, FVector_NetQuantize Location);
 };

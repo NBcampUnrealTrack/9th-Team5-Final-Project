@@ -1194,6 +1194,19 @@ void RepairQuestJournalTabs()
  Save(BP);
 }
 
+struct FDeveloperZoneAction
+{
+ const TCHAR* ButtonName;
+ const TCHAR* Label;
+};
+
+constexpr FDeveloperZoneAction DeveloperZoneActions[] =
+{
+ {TEXT("OpenZoneEventPopupButton"), TEXT("DebugZoneEvent  ·  이벤트 실행")},
+ {TEXT("StopCurrentZoneEventsButton"), TEXT("DebugZoneEventStop  ·  이벤트 종료")},
+ {TEXT("OpenZoneDangerPopupButton"), TEXT("DebugZoneDanger  ·  위험도 설정")},
+};
+
 bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
 {
  UWidgetTree* Tree = BP->WidgetTree;
@@ -1225,12 +1238,11 @@ bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
 
  ZoneEventSection->AddChildToVerticalBox(A.Text(TEXT("ZoneEventHeading"), TEXT("구역 이벤트·설정"), 14, ASMenuStyle::Accent))
   ->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 4.0f));
- ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("OpenZoneEventPopupButton"), TEXT("이벤트 실행")))
-  ->SetPadding(FMargin(0.0f, 3.0f));
- ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("StopCurrentZoneEventsButton"), TEXT("이벤트 종료")))
-  ->SetPadding(FMargin(0.0f, 3.0f));
- ZoneEventSection->AddChildToVerticalBox(A.Button(TEXT("OpenZoneDangerPopupButton"), TEXT("위험도 설정")))
-  ->SetPadding(FMargin(0.0f, 3.0f));
+ for (const FDeveloperZoneAction& Action : DeveloperZoneActions)
+ {
+  ZoneEventSection->AddChildToVerticalBox(A.Button(Action.ButtonName, Action.Label))
+   ->SetPadding(FMargin(0.0f, 3.0f));
+ }
  UTextBlock* ResultText = A.Text(TEXT("ZoneEventResultText"), TEXT(""), 14, ASMenuStyle::Muted);
  ResultText->SetVisibility(ESlateVisibility::Collapsed);
  ZoneEventSection->AddChildToVerticalBox(ResultText)->SetPadding(FMargin(0.0f, 3.0f));
@@ -1272,47 +1284,9 @@ bool AddDeveloperZoneEventSection(UWidgetBlueprint* BP)
  return true;
 }
 
-bool AddDeveloperSpawnRingToggle(UWidgetBlueprint* BP)
+bool UpdateDeveloperZoneButtons(UWidgetBlueprint* BP)
 {
  UWidgetTree* Tree = BP->WidgetTree;
- if (Tree->FindWidget(TEXT("SpawnRingButton")))
- {
-  return false;
- }
-
- UButton* GodButton = Tree->FindWidget<UButton>(TEXT("GodButton"));
- UVerticalBox* Commands = GodButton ? Cast<UVerticalBox>(GodButton->GetParent()) : nullptr;
- if (!Commands)
- {
-  UE_LOG(LogTemp, Error, TEXT("Could not find GodButton in a developer menu vertical box."));
-  bFailed = true;
-  return false;
- }
-
- FAuthor A(BP);
- UButton* Button = A.Button(TEXT("SpawnRingButton"), nullptr);
- UHorizontalBox* Row = A.Node<UHorizontalBox>();
- Button->SetContent(Row);
- Row->AddChildToHorizontalBox(A.Text(TEXT("SpawnRingLabel"), TEXT("스폰 링 표시  ·  밤 스폰 반경")))
-  ->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
- Row->AddChildToHorizontalBox(A.Text(TEXT("SpawnRingStatusText"), TEXT("OFF"), 14, ASMenuStyle::Accent))
-  ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
- CastChecked<UVerticalBoxSlot>(Commands->InsertChildAt(Commands->GetChildIndex(GodButton) + 1, Button))
-  ->SetPadding(FMargin(0.0f, 3.0f));
- // 한 줄로 유지한다.
- Tree->FindWidget<UTextBlock>(TEXT("SpawnRingLabel"))->SetAutoWrapText(false);
- Tree->FindWidget<UTextBlock>(TEXT("SpawnRingStatusText"))->SetAutoWrapText(false);
- return true;
-}
-
-bool AddDeveloperMarkerToggles(UWidgetBlueprint* BP)
-{
- UWidgetTree* Tree = BP->WidgetTree;
- if (Tree->FindWidget(TEXT("ShowAllCampsButton")))
- {
-  return false;
- }
-
  UVerticalBox* ZoneEventSection = Tree->FindWidget<UVerticalBox>(TEXT("ZoneEventSection"));
  UButton* DangerButton = Tree->FindWidget<UButton>(TEXT("OpenZoneDangerPopupButton"));
  if (!ZoneEventSection || !DangerButton || DangerButton->GetParent() != ZoneEventSection)
@@ -1322,27 +1296,93 @@ bool AddDeveloperMarkerToggles(UWidgetBlueprint* BP)
   return false;
  }
 
- FAuthor A(BP);
- const auto AddToggle = [&A, Tree, ZoneEventSection](int32 Index, FName ButtonName, FName LabelName, FName StatusName, const TCHAR* Label)
+ const UButton* PlayerCommand = Tree->FindWidget<UButton>(TEXT("FixedExpButton"));
+ const UTextBlock* PlayerLabel = PlayerCommand ? Cast<UTextBlock>(PlayerCommand->GetContent()) : nullptr;
+ bool bChanged = false;
+ const auto UpdateLabel = [PlayerLabel, &bChanged](UButton* Button, UTextBlock* Label, const TCHAR* Text, EHorizontalAlignment Alignment, bool bAutoWrap)
  {
-  UButton* Button = A.Button(ButtonName, nullptr);
-  UHorizontalBox* Row = A.Node<UHorizontalBox>();
-  Button->SetContent(Row);
-  Row->AddChildToHorizontalBox(A.Text(LabelName, Label))
-   ->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-  Row->AddChildToHorizontalBox(A.Text(StatusName, TEXT("OFF"), 14, ASMenuStyle::Accent))
-   ->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
-  CastChecked<UVerticalBoxSlot>(ZoneEventSection->InsertChildAt(Index, Button))
-   ->SetPadding(FMargin(0.0f, 3.0f));
-  // 한 줄로 유지한다.
-  Tree->FindWidget<UTextBlock>(LabelName)->SetAutoWrapText(false);
-  Tree->FindWidget<UTextBlock>(StatusName)->SetAutoWrapText(false);
+  UButtonSlot* Slot = Button ? Cast<UButtonSlot>(Button->GetContentSlot()) : nullptr;
+  if (!Label || !Slot)
+  {
+   UE_LOG(LogTemp, Error, TEXT("Could not find the developer zone button label or slot for %s."), Text);
+   bFailed = true;
+   return;
+  }
+
+  const FText DesiredText = FText::FromString(Text);
+  if (!Label->GetText().EqualTo(DesiredText))
+  {
+   Label->SetText(DesiredText);
+   bChanged = true;
+  }
+  if (PlayerLabel && Label->GetFont() != PlayerLabel->GetFont())
+  {
+   Label->SetFont(PlayerLabel->GetFont());
+   bChanged = true;
+  }
+  if (Label->GetAutoWrapText() != bAutoWrap)
+  {
+   Label->SetAutoWrapText(bAutoWrap);
+   bChanged = true;
+  }
+  if (Slot->GetHorizontalAlignment() != Alignment)
+  {
+   Slot->SetHorizontalAlignment(Alignment);
+   bChanged = true;
+  }
  };
 
- const int32 DangerIndex = ZoneEventSection->GetChildIndex(DangerButton);
- AddToggle(DangerIndex + 1, TEXT("ShowAllCampsButton"), TEXT("ShowAllCampsLabel"), TEXT("ShowAllCampsStatusText"), TEXT("모든 캠프 표시"));
- AddToggle(DangerIndex + 2, TEXT("ShowAllChestsButton"), TEXT("ShowAllChestsLabel"), TEXT("ShowAllChestsStatusText"), TEXT("모든 상자 표시"));
- return true;
+ for (const FDeveloperZoneAction& Action : DeveloperZoneActions)
+ {
+  UButton* Button = Tree->FindWidget<UButton>(Action.ButtonName);
+  UpdateLabel(Button, Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr, Action.Label, HAlign_Left, true);
+ }
+
+ FAuthor A(BP);
+ int32 Index = ZoneEventSection->GetChildIndex(DangerButton) + 1;
+ const auto EnsureToggle = [&A, Tree, ZoneEventSection, &Index, &UpdateLabel, &bChanged](FName ButtonName, FName LabelName, FName StatusName, const TCHAR* Label)
+ {
+  UButton* Button = Tree->FindWidget<UButton>(ButtonName);
+  if (Button && Button->GetParent() == ZoneEventSection)
+  {
+   Index = FMath::Max(Index, ZoneEventSection->GetChildIndex(Button) + 1);
+  }
+  else
+  {
+   UVerticalBoxSlot* PreviousSlot = nullptr;
+   if (Button)
+   {
+    // 기존 스폰 링 행은 위젯과 슬롯 스타일을 유지하며 옮긴다.
+    PreviousSlot = Cast<UVerticalBoxSlot>(Button->Slot);
+    Button->RemoveFromParent();
+   }
+   else
+   {
+    Button = A.Button(ButtonName, nullptr);
+    UHorizontalBox* Row = A.Node<UHorizontalBox>();
+    Button->SetContent(Row);
+    Row->AddChildToHorizontalBox(A.Text(LabelName, Label))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    UTextBlock* StatusText = A.Text(StatusName, TEXT("OFF"), 14, ASMenuStyle::Accent);
+    StatusText->SetAutoWrapText(false);
+    Row->AddChildToHorizontalBox(StatusText)->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+   }
+
+   UVerticalBoxSlot* Slot = CastChecked<UVerticalBoxSlot>(ZoneEventSection->InsertChildAt(Index++, Button, PreviousSlot));
+   if (!PreviousSlot)
+   {
+    Slot->SetPadding(FMargin(0.0f, 3.0f));
+   }
+   bChanged = true;
+  }
+
+  UpdateLabel(Button, Tree->FindWidget<UTextBlock>(LabelName), Label, HAlign_Fill, false);
+ };
+
+ EnsureToggle(TEXT("ShowAllCampsButton"), TEXT("ShowAllCampsLabel"), TEXT("ShowAllCampsStatusText"), TEXT("DebugShowAllCamps  ·  모든 캠프 표시"));
+ EnsureToggle(TEXT("ShowAllChestsButton"), TEXT("ShowAllChestsLabel"), TEXT("ShowAllChestsStatusText"), TEXT("DebugShowAllChests  ·  모든 상자 표시"));
+ EnsureToggle(TEXT("SpawnRingButton"), TEXT("SpawnRingLabel"), TEXT("SpawnRingStatusText"), TEXT("DebugSpawnRing  ·  밤 스폰 반경 표시"));
+ EnsureToggle(TEXT("PingTeleportButton"), TEXT("PingTeleportLabel"), TEXT("PingTeleportStatusText"), TEXT("DebugPingTeleport  ·  핑 찍은 곳으로 이동"));
+ return bChanged;
 }
 
 void AuthorDeveloperMenu()
@@ -1375,7 +1415,8 @@ void AuthorDeveloperMenu()
    return;
   }
   const bool bAddedZoneEventSection = AddDeveloperZoneEventSection(BP);
-  if (bAddedZoneEventSection | AddDeveloperSpawnRingToggle(BP) | AddDeveloperMarkerToggles(BP)) Save(BP);
+  const bool bUpdatedZoneButtons = UpdateDeveloperZoneButtons(BP);
+  if (bAddedZoneEventSection || bUpdatedZoneButtons) Save(BP);
   return;
  }
  UWidgetBlueprint* BP = Asset(MenuPath, UASDeveloperMenuWidget::StaticClass());
@@ -1468,7 +1509,8 @@ void AuthorDeveloperMenu()
  Body->AddChildToVerticalBox(A.Button(TEXT("BackButton"), TEXT("뒤로 (ESC)")))
   ->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
  const bool bAddedZoneEventSection = AddDeveloperZoneEventSection(BP);
- if (bAddedZoneEventSection | AddDeveloperSpawnRingToggle(BP) | AddDeveloperMarkerToggles(BP)) Save(BP);
+ const bool bUpdatedZoneButtons = UpdateDeveloperZoneButtons(BP);
+ if (bAddedZoneEventSection || bUpdatedZoneButtons) Save(BP);
 }
 
 void FixModuleArtRedirectors()

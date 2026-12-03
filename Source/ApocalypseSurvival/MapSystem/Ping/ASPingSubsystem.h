@@ -46,6 +46,7 @@ protected:
 
 private:
 	friend class AASPingRelay;
+	friend class UASPingInputSubsystem;
 	friend class UASMapStateComponent;
 
 	struct FServerPlayer
@@ -65,7 +66,8 @@ private:
 	void RemoveRelay(APlayerController* Controller);
 	AASPingRelay* FindLocalRelay(const APlayerController* Controller);
 
-	void HandleServerRequest(APlayerController* Controller, EASPingType Type, const FVector& Location);
+	bool RequestPingForPlayer(APlayerController* Controller, EASPingType Type, const FVector& WorldLocation, bool bTeleport = false);
+	void HandleServerRequest(APlayerController* Controller, EASPingType Type, const FVector& Location, bool bTeleport = false);
 	void RemoveExpiredPings();
 	void ResetServerMatch();
 

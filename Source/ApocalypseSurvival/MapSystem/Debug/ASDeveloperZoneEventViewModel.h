@@ -8,6 +8,7 @@ class AASPlayerController;
 class APlayerController;
 class UASMapDefinition;
 class UASMapStateComponent;
+class UASPingInputSubsystem;
 class UASZoneEffectDefinition;
 
 USTRUCT(BlueprintType)
@@ -39,15 +40,21 @@ public:
 	bool ClosePicker();
 	void SelectEntry(FName EventId, int32 DangerLevel);
 	void StopEvents();
+	void ToggleSpawnRing();
+	void TogglePingTeleport();
 
 	const TArray<FASDeveloperZoneEventEntry>& GetEntries() const { return Entries; }
 	bool IsPickerOpen() const { return bPickerOpen; }
 	bool IsDangerPicker() const { return PickerMode == EPickerMode::Danger; }
 	const FText& GetPickerTitle() const { return PickerTitle; }
 	const FText& GetStatusText() const { return StatusText; }
+	const FText& GetSpawnRingStatusText() const { return SpawnRingStatusText; }
+	const FText& GetPingTeleportStatusText() const { return PingTeleportStatusText; }
 
 private:
 	void RebuildEntries();
+	void RefreshToggleStatuses();
+	UASPingInputSubsystem* GetPingInputSubsystem() const;
 	void UpdatePickerTitle();
 	/** bDangerAction이면 이벤트가 없어도 위험도 설정은 허용한다. */
 	bool RefreshActionAvailability(bool bDangerAction);
@@ -68,6 +75,12 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Developer", meta = (AllowPrivateAccess = "true"))
 	FText StatusText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Developer", meta = (AllowPrivateAccess = "true"))
+	FText SpawnRingStatusText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Developer", meta = (AllowPrivateAccess = "true"))
+	FText PingTeleportStatusText;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASZoneEffectDefinition> CurrentDefinition;

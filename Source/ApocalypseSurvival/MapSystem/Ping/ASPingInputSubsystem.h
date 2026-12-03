@@ -41,6 +41,11 @@ public:
 	virtual void Deinitialize() override;
 	virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;
 
+#if !UE_BUILD_SHIPPING
+	void SetPingTeleportEnabled(bool bEnabled) { bPingTeleportEnabled = bEnabled; }
+	bool IsPingTeleportEnabled() const { return bPingTeleportEnabled; }
+#endif
+
 private:
 	friend class AASMapTestPlayerController;
 	friend class FASPingInputProcessor;
@@ -87,4 +92,8 @@ private:
 	double DragThreshold = HubRadiusSlateUnits;
 	EASPingType SelectedType = EASPingType::Default;
 	bool bWheelShown = false;
+#if !UE_BUILD_SHIPPING
+	bool bPingTeleportEnabled = false;
+	bool bGestureFromMap = false;
+#endif
 };
