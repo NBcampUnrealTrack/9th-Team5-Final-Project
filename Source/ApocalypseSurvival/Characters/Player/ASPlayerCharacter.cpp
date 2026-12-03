@@ -1431,6 +1431,16 @@ void AASPlayerCharacter::HandleKnockdownPhaseTransition()
 	}
 }
 
+void AASPlayerCharacter::ReleaseGroggy()
+{
+	if (!HasAuthority() || GetKnockdownPhase() != EASKnockdownPhase::Groggy)
+	{
+		return;
+	}
+
+	ClearKnockdownPhase(true, true);
+}
+
 void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& ImpactContext)
 {
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();

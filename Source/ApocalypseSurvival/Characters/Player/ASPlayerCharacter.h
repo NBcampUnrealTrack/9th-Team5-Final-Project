@@ -152,6 +152,8 @@ public:
 	/** 서버 전용. 착지 피격 시 초기 캡슐 이격을 포함해 지정된 수평 거리만큼 밀어낸다. */
 	bool ApplyLandingKnockback(const FVector& Direction, float Distance, float Height, float Duration,
 		float InitialSeparationDistance);
+	/** 서버 전용. 그로기 상태이면 남은 시간을 기다리지 않고 즉시 해제한다. 그로기가 아니면 아무것도 하지 않는다. */
+	void ReleaseGroggy();
 	/** 넉다운 단계 길이와 전체 조작 잠금 시간을 계산한다. */
 	static FASKnockdownTiming ComputeKnockdownTiming(float DownTime, float FallDuration, float GetUpDuration, bool bLockDuringGetUp);
 	/** 복제된 단계 태그에서 현재 넉다운 단계를 반환한다. */
@@ -203,11 +205,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UASOverheadActivityComponent* GetOverheadActivityComponent() const { return OverheadActivityComponent; }
 
-	UFUNCTION(BlueprintPure, Category = "Mass|Monster|Targeting")
-	UASMonsterTargetableComponent* GetMonsterTargetableComponent() const { return MonsterTargetableComponent; }
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UASOverheadHealthBarComponent* GetOverheadHealthBarComponent() const { return OverheadHealthBarComponent; }
 
+	UFUNCTION(BlueprintPure, Category = "Mass|Monster|Targeting")
+	UASMonsterTargetableComponent* GetMonsterTargetableComponent() const { return MonsterTargetableComponent; }
 	
 	/** 현재 시야 반경(낮·밤 반영). 시야 정보가 없으면 -1 (모든 머신에서 같은 값) */
 	UFUNCTION(BlueprintPure, Category = "Vision")
@@ -771,11 +773,11 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASOverheadActivityComponent> OverheadActivityComponent;
 
-	/** 서버 Target Registry에 이 Pawn을 범용 몬스터 Primary 타깃으로 등록한다. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mass|Monster|Targeting", meta = (AllowPrivateAccess = "true"))
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASOverheadHealthBarComponent> OverheadHealthBarComponent;
 
+	/** 서버 Target Registry에 이 Pawn을 범용 몬스터 Primary 타깃으로 등록한다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mass|Monster|Targeting", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASMonsterTargetableComponent> MonsterTargetableComponent;
 
 	/**
