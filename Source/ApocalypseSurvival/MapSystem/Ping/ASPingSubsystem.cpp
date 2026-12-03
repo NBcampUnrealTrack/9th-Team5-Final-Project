@@ -278,15 +278,8 @@ void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPin
 		return;
 	}
 
+	// 연달아 찍어도 버리지 않고, 소유 핑이 가득 차면 가장 오래된 핑을 밀어낸다.
 	const double Now = GameState->GetServerWorldTimeSeconds();
-	Player->AcceptedTimes.RemoveAll([Now](double Time) { return Now - Time >= ASPing::RateWindowSeconds; });
-	if (Player->AcceptedTimes.Num() >= ASPing::MaxPerWindow)
-	{
-		UE_LOG(LogApocalypseSurvival, Verbose, TEXT("Ping request rate limit reached for player %d."), PlayerState->GetPlayerId());
-		return;
-	}
-	Player->AcceptedTimes.Add(Now);
-
 	TArray<FASPingState> Pings = MapState->GetPings();
 	Pings.RemoveAll([Now](const FASPingState& Ping) { return IsPingExpired(Ping, Now); });
 
@@ -360,10 +353,6 @@ void UASPingSubsystem::RemoveExpiredPings()
 void UASPingSubsystem::ResetServerMatch()
 {
 	GetWorld()->GetTimerManager().ClearTimer(ExpiryTimer);
-	for (auto& Entry : ServerPlayers)
-	{
-		Entry.Value.AcceptedTimes.Reset();
-	}
 }
 
 TArray<FASPingState> UASPingSubsystem::GetActivePings() const

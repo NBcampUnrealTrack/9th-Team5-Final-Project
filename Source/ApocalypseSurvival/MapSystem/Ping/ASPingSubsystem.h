@@ -52,7 +52,6 @@ private:
 	struct FServerPlayer
 	{
 		TWeakObjectPtr<AASPingRelay> Relay;
-		TArray<double> AcceptedTimes;
 	};
 
 	void HandlePostLogin(AGameModeBase* GameMode, APlayerController* Controller);
