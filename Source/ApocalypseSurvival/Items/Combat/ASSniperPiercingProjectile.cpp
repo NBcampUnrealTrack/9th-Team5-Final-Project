@@ -100,7 +100,8 @@ void AASSniperPiercingProjectile::ResolvePierceHits(const FVector& CurrentLocati
 		}
 
 		const float Multiplier = GetDamageMultiplier(HitCount);
-		const float AdditionalDamage = Definition->BaseDamage * (Multiplier - 1.0f);
+		// 관통 순서별 배율. 공격력 계수까지 포함한 무기 기본 피해 기준으로 더하거나 뺀다.
+		const float AdditionalDamage = UASItemAbilityLibrary::GetWeaponHitDamage(Definition, CurrentAbilitySystem) * (Multiplier - 1.0f);
 		const TArray<FGameplayEffectSpecHandle> pDamageSpecs = UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(
 			CurrentWeapon, CurrentAbilitySystem, AdditionalDamage, ModuleDamageBonus);
 		if (pDamageSpecs.IsEmpty())

@@ -4,6 +4,7 @@
 #include "Animation/AnimMontage.h"
 #include "Engine/World.h"
 #include "Skills/ASSkillTags.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 
 UASSkillShockTime::UASSkillShockTime()
@@ -124,6 +125,15 @@ float UASSkillShockTime::CalculateDamage_Implementation() const
 {
 	const float Scale = StageDamageScales.IsValidIndex(CurrentStage) ? StageDamageScales[CurrentStage] : 1.0f;
 	return Super::CalculateDamage_Implementation() * Scale;
+}
+
+USoundBase* UASSkillShockTime::GetHitSound() const
+{
+	if (StageHitSounds.IsValidIndex(CurrentStage) && StageHitSounds[CurrentStage])
+	{
+		return StageHitSounds[CurrentStage];
+	}
+	return Super::GetHitSound();
 }
 
 int32 UASSkillShockTime::GetStageCount() const

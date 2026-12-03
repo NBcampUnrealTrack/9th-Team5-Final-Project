@@ -48,6 +48,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Camera")
 	FVector GetFocusLocation() const { return FocusLocation; }
 
+	/** The interpolated focus used to frame the view. */
+	FVector GetViewFocusLocation() const { return ViewFocusLocation; }
+
 	/** 고정 상태에서는 카메라가 폰을 계속 따라가고 AddPanInput 을 무시한다. */
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void SetLockedToPawn(bool bInLocked) { bLockedToPawn = bInLocked; }
@@ -77,6 +80,9 @@ public:
 	void BeginBossIntro(const FVector& BossLocation);
 	void SetBossIntroBlend(float Alpha);
 	void EndBossIntro();
+	
+	/** Duration 초 동안 모션 블러를 끈다. 화면이 흔들릴 때 화면 전체가 번지지 않게 한다. */
+	void SuppressMotionBlur(float SuppressSeconds);
 
 protected:
 	virtual void PostInitializeComponents() override;
@@ -86,6 +92,9 @@ protected:
 
 	/** 매 프레임 시점(위치·회전·시야각)을 계산한다. 엔진이 이 결과로 화면을 그린다. */
 	virtual void UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime) override;
+	
+	/** 카메라 쉐이크 등을 적용한 뒤, 모션 블러를 끄는 중이면 후처리를 덧씌운다. */
+	virtual void ApplyCameraModifiers(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
 	friend class FASDebugZoomLimitsTest;
@@ -94,6 +103,9 @@ private:
 	friend class FASCameraAudioFocusTest;
 	bool bDebugZoomUnlocked = false;
 	bool IsFollowingPawn() const { return bLockedToPawn || bCentering; }
+	
+	/** 이 시각(월드 시간)까지 모션 블러를 끈다 */
+	double MotionBlurSuppressedUntil = 0.0;
 	
 	/* 관전 중 대상을 계속 따라간다 */
 	bool IsSpectating() const;

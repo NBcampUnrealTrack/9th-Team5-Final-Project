@@ -80,6 +80,7 @@ public class ApocalypseSurvival : ModuleRules
 			"Landscape",
 			"Json",
 			"CoreOnline",
+			"EngineCameras",
 			"EngineSettings",
 			"SlateCore",
 			"NavCorridor"

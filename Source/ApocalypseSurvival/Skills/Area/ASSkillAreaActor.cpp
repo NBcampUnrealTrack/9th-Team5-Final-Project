@@ -15,6 +15,9 @@
 #include "Particles/ParticleSystemComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
+#include "Core/Audio/ASSoundSubsystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -306,7 +309,7 @@ void AASSkillAreaActor::StopLoopFX()
 void AASSkillAreaActor::StartLocalPulseVFX()
 {
 	//데디서버는 화면이 없음
-	if (!PulseNiagara || GetNetMode() == NM_DedicatedServer)
+	if ((!PulseNiagara && !PulseSound) || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
@@ -336,8 +339,19 @@ void AASSkillAreaActor::PlayLocalPulseVFX()
 	--VFXPulsesRemaining;
 
 	//클라이언트는 복제된 위치 (따라가는 장판도 같이 움직임)
-	const float Scale = Radius / FMath::Max(1.0f, PulseNiagaraBaseRadius);
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PulseNiagara, GetFXLocation(), FRotator::ZeroRotator, FVector(Scale));
+	const FVector FXLocation = GetFXLocation();
+	if (PulseNiagara)
+	{
+		const float Scale = Radius / FMath::Max(1.0f, PulseNiagaraBaseRadius);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PulseNiagara, FXLocation, FRotator::ZeroRotator, FVector(Scale));
+	}
+
+	//펄스 소리 (사운드 매니저로 재생 → 효과음 볼륨 설정 적용)
+	if (PulseSound)
+	{
+		UASSoundSubsystem::PlayManagedSoundAtLocation(this, PulseSound, FXLocation, FRotator::ZeroRotator,
+			PulseSoundVolume, 1.0f, 0.0f, PulseSoundAttenuation, nullptr, this);
+	}
 
 	if (VFXPulsesRemaining <= 0)
 	{
@@ -388,6 +402,7 @@ void AASSkillAreaActor::DoDamageTick()
 
 	//DebugShowSkillDamage 1
 	ASSkillDamageDebug::Report(this, EffectSpecs, ApplyResult, Center);
+	ASSkillFX::PlayHitFeedback(EffectSpecs, ApplyResult, Center);
 	
 	if (ShouldDrawDebug())
 	{

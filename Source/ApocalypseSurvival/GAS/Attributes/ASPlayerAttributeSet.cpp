@@ -12,6 +12,11 @@ UASPlayerAttributeSet::UASPlayerAttributeSet()
 	InitMaxMana(100.0f);
 	InitAttackSpeed(1.0f);
 	InitLifesteal(0.0f);
+	// 회복속도(초당). 기존 GE 고정값과 같은 회복량이 나오게 맞춘 값이다.
+	// 스태미나는 빠른 회복 기준이고, 느린 회복(GE_StaminaRegen_Slow)은 이 값의 1/3이다.
+	InitHealthRegen(0.0f);
+	InitStaminaRegen(30.0f);
+	InitManaRegen(1.0f);
 }
 
 void UASPlayerAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -25,6 +30,9 @@ void UASPlayerAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, AttackSpeed, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, Lifesteal, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, BasicSkillCooldownReduction, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, HealthRegen, COND_None, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, StaminaRegen, COND_None, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UASPlayerAttributeSet, ManaRegen, COND_None, REPNOTIFY_Always);
 }
 
 void UASPlayerAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -70,6 +78,12 @@ void UASPlayerAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, 
 	{
 		NewValue = FMath::Clamp(NewValue, 0.0f, 1.0f);
 	}
+	else if (Attribute == GetHealthRegenAttribute() || Attribute == GetStaminaRegenAttribute()
+	|| Attribute == GetManaRegenAttribute())
+	{
+		// 회복속도가 음수가 되면 오히려 깎이므로 0 아래로 내려가지 않게 한다.
+		NewValue = FMath::Max(NewValue, 0.0f);
+	}
 }
 
 void UASPlayerAttributeSet::OnRep_Stamina(const FGameplayAttributeData& OldValue)
@@ -105,4 +119,18 @@ void UASPlayerAttributeSet::OnRep_Lifesteal(const FGameplayAttributeData& OldVal
 void UASPlayerAttributeSet::OnRep_BasicSkillCooldownReduction(const FGameplayAttributeData& OldValue)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, BasicSkillCooldownReduction, OldValue);
+}
+void UASPlayerAttributeSet::OnRep_HealthRegen(const FGameplayAttributeData& OldValue)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, HealthRegen, OldValue);
+}
+
+void UASPlayerAttributeSet::OnRep_StaminaRegen(const FGameplayAttributeData& OldValue)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, StaminaRegen, OldValue);
+}
+
+void UASPlayerAttributeSet::OnRep_ManaRegen(const FGameplayAttributeData& OldValue)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UASPlayerAttributeSet, ManaRegen, OldValue);
 }

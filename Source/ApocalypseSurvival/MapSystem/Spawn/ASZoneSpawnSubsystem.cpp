@@ -1,5 +1,6 @@
 ﻿#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 
+#include "AbilitySystemComponent.h"
 #include "ApocalypseSurvival.h"
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
@@ -11,6 +12,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapDayRows.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
@@ -189,6 +191,11 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	{
 		return;
 	}
+	// GameMode가 웨이브 수를 초기화한 뒤 호출한다.
+	if (UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this))
+	{
+		MapState->ServerWriteNightCampSpawnedCount(0);
+	}
 	StopWave();
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	Timers.ClearTimer(CampWakeTimer);
@@ -248,12 +255,22 @@ void UASZoneSpawnSubsystem::CarryOverExistingMonsters()
 	});
 
 	int32 ExistingCount = 0;
+	int32 ExistingCampCount = 0;
+	TArray<FMassEntityHandle> CarriedCampHandles;
 	// WavePack에 없는 Mass 소환수도 처치 수에 포함되므로 살아 있는 관리 Mass 전체를 이월한다.
 	// 위에서 생존을 확인한 WavePack에서는 Actor만 세어 Mass를 중복 집계하지 않는다.
 	// 이 시스템이 만들지 않은 Actor 몬스터(레벨 배치 등)는 이월 대상이 아니다. 지금 맵에는 없다고 가정한다.
 	for (const FPackMember& Member : WavePack.Members)
 	{
-		ExistingCount += Member.Entity.IsSet() ? 0 : 1;
+		if (!Member.Entity.IsSet())
+		{
+			++ExistingCount;
+			ExistingCampCount += Member.bFromCamp ? 1 : 0;
+		}
+		else if (Member.bFromCamp)
+		{
+			CarriedCampHandles.Add(Member.Entity);
+		}
 	}
 	if (UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
 	{
@@ -272,11 +289,25 @@ void UASZoneSpawnSubsystem::CarryOverExistingMonsters()
 		}
 		Mass->SetMonstersWorldBehavior(CampHandles, EASMassMonsterWorldBehavior::DayTerritory);
 		// 전환이 거절되어 0이 반환된 경우에도 캠프 차감이 Actor 수를 깎지 않게 한다.
-		ExistingCount += FMath::Max(0, MassCount - CampHandles.Num());
+		const int32 CarriedMassCount = FMath::Max(0, MassCount - CampHandles.Num());
+		ExistingCount += CarriedMassCount;
+		// 위에서 생존을 확인한 캠프 출신 Mass는 모두 이월 대상이다.
+		ExistingCampCount += FMath::Min(CarriedMassCount, CarriedCampHandles.Num());
 	}
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
+		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+		const int32 PreviousSpawned = GameState ? GameState->GetWaveSpawnedCount() : 0;
 		GameMode->ReportWaveSpawned(ExistingCount);
+		const int32 AddedCampCount = GameState
+			? FMath::Min(ExistingCampCount, GameState->GetWaveSpawnedCount() - PreviousSpawned) : 0;
+		if (AddedCampCount > 0)
+		{
+			if (UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this))
+			{
+				MapState->ServerWriteNightCampSpawnedCount(MapState->GetNightCampSpawnedCount() + AddedCampCount);
+			}
+		}
 	}
 }
 
@@ -335,7 +366,7 @@ void UASZoneSpawnSubsystem::WakeCamp(FCamp& Camp)
 	bCampMarkersDirty = true;
 	if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
 	{
-		GameMode->ReportWaveSpawned(LivingCount);
+		ReportCampWaveSpawned(*GameMode, LivingCount);
 	}
 	const AASMapZone* Zone = Camp.Zone.Get();
 	const FName ZoneId = Zone ? Zone->GetZoneId() : NAME_None;
@@ -355,6 +386,26 @@ void UASZoneSpawnSubsystem::WakeCamp(FCamp& Camp)
 			{
 				Controller->WakeForNight();
 			}
+		}
+	}
+}
+
+void UASZoneSpawnSubsystem::ReportCampWaveSpawned(AASGameMode& GameMode, int32 Count)
+{
+	const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+	if (!GameState)
+	{
+		return;
+	}
+
+	const int32 PreviousSpawned = GameState->GetWaveSpawnedCount();
+	GameMode.ReportWaveSpawned(Count);
+	const int32 Added = GameState->GetWaveSpawnedCount() - PreviousSpawned;
+	if (Added > 0)
+	{
+		if (UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this))
+		{
+			MapState->ServerWriteNightCampSpawnedCount(MapState->GetNightCampSpawnedCount() + Added);
 		}
 	}
 }
@@ -1197,26 +1248,52 @@ void UASZoneSpawnSubsystem::GatherCamps()
 
 void UASZoneSpawnSubsystem::ResetCampsAfterNight()
 {
+	// 체력이 0인 액터는 다음 틱에 사망 처리를 마친다.
+	const auto IsActorDeathPending = [](const FPackMember& Member)
+	{
+		const AASMonsterCharacter* Monster = Member.Entity.IsSet() ? nullptr : Member.Actor.Get();
+		const UAbilitySystemComponent* ASC = Monster ? Monster->GetAbilitySystemComponent() : nullptr;
+		const UASHealthAttributeSet* Health = ASC ? ASC->GetSet<UASHealthAttributeSet>() : nullptr;
+		return Health && Health->GetHealth() <= 0.0f && !Monster->IsDead();
+	};
+
 	const double Now = GetWorld()->GetTimeSeconds();
 	TArray<FPackMember> MembersToRemove;
 	for (FCamp& Camp : Camps)
 	{
 		if (Camp.bAwakened)
 		{
+			TArray<FPackMember> PendingDeaths;
 			for (FPackMember& Member : Camp.Pack.Members)
 			{
-				if (!Member.bDeathHandled && IsMemberAlive(Member))
+				if (IsActorDeathPending(Member))
 				{
+					PendingDeaths.Add(MoveTemp(Member));
+				}
+				else if (!Member.bDeathHandled && IsMemberAlive(Member))
+				{
+					Member.bFromCamp = true;
 					WavePack.Members.Add(MoveTemp(Member));
 				}
 			}
-			Camp.Pack.Members.Reset();
+			Camp.Pack.Members = MoveTemp(PendingDeaths);
 			Camp.bAwakened = false;
 			Camp.SpawnAt = Now + SpawnDefinition->AwakenedCampRespawnSeconds;
 		}
-		else if (HasLivingMembers(Camp.Pack))
+		else if (Camp.Pack.Members.ContainsByPredicate([this, &IsActorDeathPending](const FPackMember& Member)
 		{
-			MembersToRemove.Append(MoveTemp(Camp.Pack.Members));
+			return IsMemberAlive(Member) && !IsActorDeathPending(Member);
+		}))
+		{
+			Camp.Pack.Members.RemoveAll([&MembersToRemove, &IsActorDeathPending](const FPackMember& Member)
+			{
+				if (IsActorDeathPending(Member))
+				{
+					return false;
+				}
+				MembersToRemove.Add(Member);
+				return true;
+			});
 			Camp.bChasedAtNight = false;
 			Camp.SpawnAt = Now;
 		}
@@ -1380,7 +1457,7 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 				Member.bDeathHandled = true;
 				if (bNight && GameMode && !Member.bCountedInWave)
 				{
-					GameMode->ReportWaveSpawned(1);
+					ReportCampWaveSpawned(*GameMode, 1);
 				}
 			}
 		}
