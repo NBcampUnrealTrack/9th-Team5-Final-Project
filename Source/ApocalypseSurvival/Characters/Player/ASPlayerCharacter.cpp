@@ -1,5 +1,6 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/ASOverheadActivityComponent.h"
+#include "Characters/Player/ASOverheadHealthBarComponent.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 
 #include "Animation/AnimInstance.h"
@@ -136,6 +137,7 @@ AASPlayerCharacter::AASPlayerCharacter()
 
 	EquipmentComponent = CreateDefaultSubobject<UASEquipmentComponent>(TEXT("EquipmentComponent"));
 	OverheadActivityComponent = CreateDefaultSubobject<UASOverheadActivityComponent>(TEXT("OverheadActivityComponent"));
+	OverheadHealthBarComponent = CreateDefaultSubobject<UASOverheadHealthBarComponent>(TEXT("OverheadHealthBarComponent"));
 	MonsterTargetableComponent = CreateDefaultSubobject<UASMonsterTargetableComponent>(TEXT("MonsterTargetableComponent"));
 	MonsterTargetableComponent->ConfigureTargetProfile(
 		ASPlayerCharacterTargeting::GetCapabilities(),
@@ -309,6 +311,7 @@ float AASPlayerCharacter::GetMonsterTargetBaseScore_Implementation() const
 void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (OverheadActivityComponent && HasAuthority()) OverheadActivityComponent->ClearActivity();
+	if (OverheadHealthBarComponent) OverheadHealthBarComponent->Unbind();
 	GetWorldTimerManager().ClearTimer(ImpactReactionTimerHandle);
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
@@ -451,6 +454,7 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	Super::OnAbilitySystemInitialized();
 
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (OverheadHealthBarComponent) OverheadHealthBarComponent->BindAbilitySystem(ASC);
 
 	// PlayerState 가 다시 복제되면 또 불릴 수 있다. 두 번 걸리지 않게 먼저 푼다.
 	UnbindDeathDelegates();

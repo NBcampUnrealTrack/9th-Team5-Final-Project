@@ -11,6 +11,7 @@
 class UASAbilitySet;
 class UASEquipmentComponent;
 class UASOverheadActivityComponent;
+class UASOverheadHealthBarComponent;
 class UASMonsterTargetableComponent;
 class UASCharacterDefinition;
 class UASCharacterRoster;
@@ -204,6 +205,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mass|Monster|Targeting")
 	UASMonsterTargetableComponent* GetMonsterTargetableComponent() const { return MonsterTargetableComponent; }
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UASOverheadHealthBarComponent* GetOverheadHealthBarComponent() const { return OverheadHealthBarComponent; }
+
 	
 	/** 현재 시야 반경(낮·밤 반영). 시야 정보가 없으면 -1 (모든 머신에서 같은 값) */
 	UFUNCTION(BlueprintPure, Category = "Vision")
@@ -769,6 +773,9 @@ void StartRevive(AASPlayerCharacter* Reviver);
 
 	/** 서버 Target Registry에 이 Pawn을 범용 몬스터 Primary 타깃으로 등록한다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mass|Monster|Targeting", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UASOverheadHealthBarComponent> OverheadHealthBarComponent;
+
 	TObjectPtr<UASMonsterTargetableComponent> MonsterTargetableComponent;
 
 	/**
