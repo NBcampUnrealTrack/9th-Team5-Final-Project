@@ -3,6 +3,7 @@
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
 #include "Core/Settings/ASDisplayDefaultsSettings.h"
+#include "Core/Audio/ASAmbientAudioSettings.h"
 #include "Core/Audio/ASSoundSubsystem.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 #include "Engine/Engine.h"
@@ -82,6 +83,8 @@ void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		Settings = Cast<UASLocalSettingsSaveGame>(UGameplayStatics::LoadGameFromSlot(GetSaveSlot(), 0));
 	}
 	if (!Settings) Settings = NewObject<UASLocalSettingsSaveGame>(this);
+	InitializeAmbientVolume(Settings->AmbientVolume, Settings->bAmbientVolumeInitialized,
+		GetDefault<UASAmbientAudioSettings>()->DefaultAmbientVolume);
 	if (bHadSaveGame)
 	{
 		Settings->bDisplayDefaultsApplied = true;
@@ -218,6 +221,18 @@ float UASLocalSettingsSubsystem::ComputeEffectsVolume(const float Master, const 
 	return Master * SFX * (bDucked ? FMath::Clamp(DuckScale, 0.0f, 1.0f) : 1.0f);
 }
 
+float UASLocalSettingsSubsystem::ComputeAmbientVolume(const float Master, const float Ambient, const bool bDucked, const float DuckScale)
+{
+	return Master * Ambient * (bDucked ? FMath::Clamp(DuckScale, 0.0f, 1.0f) : 1.0f);
+}
+
+void UASLocalSettingsSubsystem::InitializeAmbientVolume(float& Ambient, bool& bInitialized, const float DefaultAmbient)
+{
+	if (bInitialized) return;
+	Ambient = FMath::Clamp(DefaultAmbient, 0.0f, 1.0f);
+	bInitialized = true;
+}
+
 void UASLocalSettingsSubsystem::SetResultAudioDucked(const bool bDucked)
 {
 	if (bResultAudioDucked == bDucked) return;
@@ -257,6 +272,20 @@ float UASLocalSettingsSubsystem::GetSFXVolume() const
 void UASLocalSettingsSubsystem::SetSFXVolume(const float Volume)
 {
 	Settings->SFXVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
+	ApplyMasterVolume();
+	SaveSettings();
+}
+
+float UASLocalSettingsSubsystem::GetAmbientVolume() const
+{
+	return Settings ? Settings->AmbientVolume : 1.0f;
+}
+
+void UASLocalSettingsSubsystem::SetAmbientVolume(const float Volume)
+{
+	if (!Settings) return;
+	Settings->AmbientVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
+	Settings->bAmbientVolumeInitialized = true;
 	ApplyMasterVolume();
 	SaveSettings();
 }
@@ -384,6 +413,14 @@ void UASLocalSettingsSubsystem::ApplyMasterVolume(const float FadeTime)
 				ComputeEffectsVolume(Settings->MasterVolume, Settings->SFXVolume, bResultAudioDucked,
 					GetDefault<UASFrontendSettings>()->ResultSfxVolumeScale), 1.0f, FadeTime, true);
 		}
+	}
+	const UASAmbientAudioSettings* AmbientSettings = GetDefault<UASAmbientAudioSettings>();
+	if (USoundClass* AmbientClass = AmbientSettings->AmbientSoundClass.LoadSynchronous())
+	{
+		const bool bDuckAmbient = bResultAudioDucked && AmbientSettings->bDuckOnResult;
+		UGameplayStatics::SetSoundMixClassOverride(World, VolumeMix, AmbientClass,
+			ComputeAmbientVolume(Settings->MasterVolume, Settings->AmbientVolume, bDuckAmbient,
+				GetDefault<UASFrontendSettings>()->ResultSfxVolumeScale), 1.0f, FadeTime, true);
 	}
 	if (AudioWorld != World)
 	{
