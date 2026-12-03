@@ -7,11 +7,12 @@
 class UASMapEventLegendRowWidget;
 class UASMapViewModel;
 class UASMapZoneEventRowWidget;
+class USizeBox;
 class UTextBlock;
 class UVerticalBox;
 class UWidget;
 
-/** 확장 맵 왼쪽 패널에 밤 웨이브 적 수, 팀 부활과 캠프·상자 현황, 단축키, 구역 이벤트를 표시한다. */
+/** 확장 맵 왼쪽 상단에 단축키와 범례를, 하단에 밤 웨이브와 지도 현황 및 현재 구역 이벤트를 표시한다. */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASMapSidePanelWidget : public UUserWidget
 {
@@ -26,9 +27,25 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	UPROPERTY(meta = (BindWidget))
 	UWidget* Panel = nullptr;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> StatusPanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<USizeBox> PanelWidthBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<USizeBox> StatusWidthBox;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> Body;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> StatusBody;
 
 	UPROPERTY(meta = (BindWidget))
 	UWidget* NightWaveBox = nullptr;
@@ -87,6 +104,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map Side Panel")
 	float MapGap = 8.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Map Side Panel", meta = (ClampMin = "0.0"))
+	float MinPanelContentWidth = 0.0f;
+
 private:
 	void RenderVisibility();
 	void RenderCounts();
@@ -95,7 +115,8 @@ private:
 	void RenderZoneEventTitle();
 	void RenderZoneEvents();
 	void RenderEventLegend();
-	void RenderPanelPosition();
+	void RenderPanelPosition(double CanvasHeight);
+	void RenderPanelWidth();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASMapViewModel> ViewModel;
