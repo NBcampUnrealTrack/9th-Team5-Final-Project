@@ -88,11 +88,14 @@ public:
 	FASOnMapStateEventSignature OnMatchReset;
 
 private:
+	friend class UASPingSubsystem;
+
 	UFUNCTION()
 	void OnRep_Snapshot(const FASMapStateSnapshot& OldSnapshot);
 
-	UFUNCTION()
-	void OnRep_Pings(const TArray<FASPingState>& OldPings);
+	/** 목록 복제 사이에 밀려난 핑도 모든 참가자에게 알려 준다. */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPingAdded(const FASPingState& Ping);
 
 	void BroadcastDifference(const FASMapStateSnapshot& OldSnapshot, const FASMapStateSnapshot& NewSnapshot);
 
@@ -114,6 +117,6 @@ private:
 	UPROPERTY(Replicated)
 	TArray<FASZoneEventState> ZoneEvents;
 
-	UPROPERTY(ReplicatedUsing = OnRep_Pings)
+	UPROPERTY(Replicated)
 	TArray<FASPingState> Pings;
 };
