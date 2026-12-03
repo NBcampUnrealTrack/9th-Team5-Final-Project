@@ -36,6 +36,16 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossComboStep
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bMovingDamage = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bMoveUntilHit = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bRequirePreviousHit = false;
+	/** 0보다 크면 공격 방향으로 적중한 플레이어를 넉백한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HitKnockbackDistance = 0.0f;
+	/** 0보다 크면 적중한 플레이어를 해당 시간 동안 그로기 상태로 만든다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HitGroggyDuration = 0.0f;
+	/** 적중한 플레이어의 그로기 상태를 즉시 해제한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bReleaseGroggyOnHit = false;
+	/** 적중한 경우 다음 몽타주를 현재 몽타주의 블렌드 아웃에 겹쳐 시작한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bChainWithoutIdle = false;
+	/** bChainWithoutIdle 적중 시, 타격 후 이 시간(초)이 지나면 남은 후딜을 건너뛰고 다음 단계로 넘어간다. 0이면 몽타주 끝까지 기다린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.0")) float ChainDelayAfterHit = 0.0f;
 	bool IsValid() const;
 };
 

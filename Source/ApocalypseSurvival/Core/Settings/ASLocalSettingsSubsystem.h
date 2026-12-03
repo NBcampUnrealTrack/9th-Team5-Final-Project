@@ -34,6 +34,8 @@ public:
 	void SetBGMVolume(float Volume);
 	float GetSFXVolume() const;
 	void SetSFXVolume(float Volume);
+	float GetAmbientVolume() const;
+	void SetAmbientVolume(float Volume);
 	UFUNCTION(BlueprintPure, Category = "Settings|Gameplay")
 	bool IsRightClickAttackEnabled() const;
 
@@ -107,6 +109,10 @@ public:
 	void SetResultAudioDucked(bool bDucked);
 	/** 마스터·SFX 슬라이더와 결과창 감쇠를 합친 효과음 클래스 볼륨. */
 	static float ComputeEffectsVolume(float Master, float SFX, bool bDucked, float DuckScale);
+	/** 마스터, 환경음, 결과창 감쇠를 곱한다. */
+	static float ComputeAmbientVolume(float Master, float Ambient, bool bDucked, float DuckScale);
+	/** 이전 세이브 또는 새 세이브에 환경음 기본값을 한 번 적용한다. */
+	static void InitializeAmbientVolume(float& Ambient, bool& bInitialized, float DefaultAmbient);
 
 private:
 	FString GetMappingId(const UInputMappingContext* Source, int32 MappingIndex) const;
