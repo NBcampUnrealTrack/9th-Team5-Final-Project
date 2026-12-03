@@ -133,6 +133,7 @@ void AASShotgunAttackSequence::InitShotgun(
 {
 	Avatar = Context.Avatar;
 	AbilitySystem = Context.AbilitySystem;
+	ModuleDamageBonus = Context.ModuleDamageBonus;
 	Weapon = Context.Weapon;
 	Profile = const_cast<UASShotgunAttackProfile*>(InProfile);
 	BaseImpact = Context.MakeBaseImpactContext();
@@ -247,7 +248,7 @@ void AASShotgunAttackSequence::SpawnPellets()
 
 		Pellet->InitShotgunPellet(this, PelletIndex);
 		Pellet->InitProjectile(
-			UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(CurrentWeapon, AbilitySystem.Get()),
+			UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(CurrentWeapon, AbilitySystem.Get(), 0.0f, ModuleDamageBonus),
 			CurrentAvatar, Direction, CurrentProfile->ProjectileSpeed, AttackRange,
 			0, false, MakeBaseImpactContext(SpawnLocation, Direction, PelletIndex));
 		++ActivePelletCount;

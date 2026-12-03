@@ -670,7 +670,6 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	TWeakObjectPtr<AASPlayerCharacter> ActiveReviver;
 
 	FTimerHandle ReviveTickTimerHandle;
-	float ReviveElapsed = 0.f;
 
 	/** 사망 예정 서버 시각. 쓰러질 때와 부활 취소로 타이머가 다시 돌 때 서버가 정한다 */
 	UPROPERTY(Replicated)
@@ -683,6 +682,9 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	/** 부활 시작 서버 시각 (진행률 계산용) */
 	UPROPERTY(Replicated)
 	float ReviveStartServerTime = 0.f;
+
+	UPROPERTY(Replicated)
+	float ActiveReviveDuration = 0.f;
 	
 	/** 지금 나를 부활시키는 파티원 (UI용으로 복제). 서버 판정은 ActiveReviver를 쓴다 */
 	UPROPERTY(Replicated)

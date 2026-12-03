@@ -78,7 +78,18 @@ public:
 	FGameplayAttributeData ManaRegen;
 	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, ManaRegen)
 
+	UPROPERTY(ReplicatedUsing = OnRep_BasicSkillCooldownReduction)
+	FGameplayAttributeData BasicSkillCooldownReduction;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, BasicSkillCooldownReduction)
+
+	UPROPERTY()
+	FGameplayAttributeData ReviveTimeReduction;
+	ATTRIBUTE_ACCESSORS_BASIC(UASPlayerAttributeSet, ReviveTimeReduction)
+
 protected:
+	UFUNCTION()
+	void OnRep_BasicSkillCooldownReduction(const FGameplayAttributeData& OldValue);
+
 	UFUNCTION()
 	void OnRep_Stamina(const FGameplayAttributeData& OldValue);
 
