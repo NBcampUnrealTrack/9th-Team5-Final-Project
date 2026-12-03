@@ -42,6 +42,8 @@ public:
 	void OpenInventoryMenuTab(EASPlayerMenuTab Tab);
 	UFUNCTION(BlueprintCallable, Category = "Item|Inventory")
 	void CloseInventory();
+	/** 다른 창으로 전환할 때 사용. 닫는 효과음 없이 닫는다. */
+	void CloseInventoryQuietly();
 	UFUNCTION(BlueprintPure, Category = "Item|Inventory")
 	bool IsInventoryOpen() const;
 	bool IsQuestJournalOpen() const;
@@ -111,6 +113,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void CloseInventoryInternal(bool bPlaySound);
 	UPROPERTY(Transient)
 	TObjectPtr<UASInventoryViewModel> InventoryViewModel;
 	UFUNCTION(Client, Reliable)

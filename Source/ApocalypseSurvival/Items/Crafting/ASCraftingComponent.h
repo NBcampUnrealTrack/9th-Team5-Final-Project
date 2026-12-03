@@ -72,6 +72,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Crafting|UI")
 	void CloseCrafting();
+	/** 다른 창으로 전환할 때 사용. 닫는 효과음 없이 닫는다. */
+	void CloseCraftingQuietly();
 
 	UFUNCTION(BlueprintPure, Category = "Crafting|UI")
 	bool IsCraftingOpen() const;
@@ -86,6 +88,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void CloseCraftingInternal(bool bPlaySound);
 	bool CanPlayerCraft() const;
 	UFUNCTION(Server, Reliable)
 	void ServerCraft(FName RecipeId);

@@ -1,4 +1,6 @@
 #include "Items/Crafting/ASCraftingComponent.h"
+#include "Core/Audio/ASSoundSubsystem.h"
+#include "Core/Audio/ASUISoundSettings.h"
 #include "Core/Settings/ASFrontendSettings.h"
 
 #include "AbilitySystemComponent.h"
@@ -111,6 +113,8 @@ void UASCraftingComponent::ServerCraft_Implementation(FName RecipeId)
 
 void UASCraftingComponent::ClientCraftFinished_Implementation(FName RecipeId, EASCraftingResult Result)
 {
+	if (Result == EASCraftingResult::Success)
+		UASSoundSubsystem::PlayUISoundVariation(this, GetDefault<UASUISoundSettings>()->CraftingSuccess);
 	OnCraftingFinished.Broadcast(RecipeId, Result);
 }
 
@@ -123,6 +127,7 @@ void UASCraftingComponent::ToggleCrafting()
 	if (CraftingWidget)
 	{
 		CraftingWidget->AddToViewport(15);
+		UASSoundSubsystem::PlayUISoundVariation(this, GetDefault<UASUISoundSettings>()->CraftingOpen);
 		FInputModeGameAndUI Mode;
 		Mode.SetWidgetToFocus(CraftingWidget->TakeWidget());
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
@@ -133,8 +138,20 @@ void UASCraftingComponent::ToggleCrafting()
 
 void UASCraftingComponent::CloseCrafting()
 {
+	CloseCraftingInternal(true);
+}
+
+void UASCraftingComponent::CloseCraftingQuietly()
+{
+	CloseCraftingInternal(false);
+}
+
+void UASCraftingComponent::CloseCraftingInternal(const bool bPlaySound)
+{
 	if (!IsCraftingOpen()) return;
 	CraftingWidget->RemoveFromParent();
+	if (bPlaySound && GetWorld() && !GetWorld()->bIsTearingDown)
+		UASSoundSubsystem::PlayUISoundVariation(this, GetDefault<UASUISoundSettings>()->CraftingClose);
 	AASPlayerController* Controller = Cast<AASPlayerController>(GetOwner());
 	if (!Controller || !GetWorld() || GetWorld()->bIsTearingDown || Controller->IsInGameMenuOpen()) return;
 	if (const AASGameState* State = GetWorld()->GetGameState<AASGameState>(); State && State->IsGameEnded()) return;
