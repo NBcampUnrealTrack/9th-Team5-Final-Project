@@ -42,18 +42,21 @@ namespace
 	}
 
 	void QueueDamageNumbers(UWorld* World, const AActor* Instigator, FASDamageNumberEntry Entry,
-		TFunctionRef<bool(const AASPlayerController&)> CanSeeTarget)
+		const bool bEnvironmentalDamageNumber, TFunctionRef<bool(const AASPlayerController&)> CanSeeTarget)
 	{
 		if (!World || World->GetNetMode() == NM_Client || !FMath::IsFinite(Entry.Damage) || Entry.Damage <= 0.0f)
 		{
 			return;
 		}
 		const AASPlayerState* Attacker = ResolveDamageNumberAttacker(Instigator);
-		if (!IsValid(Attacker) || Attacker->GetWorld() != World)
+		// 명시적으로 요청한 환경 피해만 공격자 없이 표시한다.
+		const bool bShowEnvironmentalDamage = bEnvironmentalDamageNumber && !Instigator;
+		if (!bShowEnvironmentalDamage && (!IsValid(Attacker) || Attacker->GetWorld() != World))
 		{
 			return;
 		}
 
+		Entry.bEnvironmental = bShowEnvironmentalDamage;
 		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 		{
 			AASPlayerController* Viewer = Cast<AASPlayerController>(It->Get());
@@ -61,8 +64,9 @@ namespace
 			{
 				continue;
 			}
-			Entry.bOwnDamage = Viewer->GetPlayerState<AASPlayerState>() == Attacker;
-			if (ShouldShowDamageNumber(Viewer->GetDamageNumberModeForDelivery(), Entry.bOwnDamage) && CanSeeTarget(*Viewer))
+			Entry.bOwnDamage = Attacker && Viewer->GetPlayerState<AASPlayerState>() == Attacker;
+			if (ShouldShowDamageNumber(Viewer->GetDamageNumberModeForDelivery(), Entry.bOwnDamage, Entry.bEnvironmental)
+				&& CanSeeTarget(*Viewer))
 			{
 				Viewer->QueueDamageNumber(Entry);
 			}
@@ -113,6 +117,7 @@ namespace ASCombatEvents
 {
 UE_DEFINE_GAMEPLAY_TAG(EnemyKilled, "GameplayEvent.EnemyKilled");
 UE_DEFINE_GAMEPLAY_TAG(DamageDealt, "GameplayEvent.DamageDealt");
+UE_DEFINE_GAMEPLAY_TAG(EnvironmentalDamageNumber, "DamageNumber.Environmental");
 
 void ReportDamageDealt(AActor* Instigator, AActor* Target, float Damage)
 {
@@ -127,7 +132,8 @@ void ReportDamageDealt(AActor* Instigator, AActor* Target, float Damage)
 	ASC->HandleGameplayEvent(DamageDealt, &Payload);
 }
 
-void ReportMonsterDamageNumber(const AActor* Instigator, const AASMonsterCharacter& Target, const float Damage)
+void ReportMonsterDamageNumber(const AActor* Instigator, const AASMonsterCharacter& Target, const float Damage,
+	const bool bEnvironmentalDamageNumber)
 {
 	const int32 ObjectIndex = GUObjectArray.ObjectToIndex(&Target);
 	const uint32 ObjectSerial = static_cast<uint32>(GUObjectArray.AllocateSerialNumber(ObjectIndex));
@@ -137,7 +143,7 @@ void ReportMonsterDamageNumber(const AActor* Instigator, const AASMonsterCharact
 	Entry.Height = Target.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	Entry.Damage = Damage;
 	const UASVisibilityComponent* Visibility = Target.FindComponentByClass<UASVisibilityComponent>();
-	QueueDamageNumbers(Target.GetWorld(), Instigator, Entry, [Visibility](const AASPlayerController& Viewer)
+	QueueDamageNumbers(Target.GetWorld(), Instigator, Entry, bEnvironmentalDamageNumber, [Visibility](const AASPlayerController& Viewer)
 	{
 		const APawn* Pawn = Viewer.GetPawn();
 		const UASVisionSourceComponent* Source = Pawn ? Pawn->FindComponentByClass<UASVisionSourceComponent>() : nullptr;
@@ -145,10 +151,11 @@ void ReportMonsterDamageNumber(const AActor* Instigator, const AASMonsterCharact
 	});
 }
 
-void ReportMonsterDamageNumber(const AActor* Instigator, const FMassEntityHandle& Target,
-	const FVector& WorldPosition, const float Height, const float Damage, const bool bCombatRevealed)
+void ReportMonsterDamageNumber(UWorld* TargetWorld, const AActor* Instigator, const FMassEntityHandle& Target,
+	const FVector& WorldPosition, const float Height, const float Damage, const bool bCombatRevealed,
+	const bool bEnvironmentalDamageNumber)
 {
-	UWorld* World = IsValid(Instigator) ? Instigator->GetWorld() : nullptr;
+	UWorld* World = IsValid(Instigator) ? Instigator->GetWorld() : TargetWorld;
 	const UASMassMonsterReplicationSubsystem* Replication = World
 		? World->GetSubsystem<UASMassMonsterReplicationSubsystem>()
 		: nullptr;
@@ -159,7 +166,7 @@ void ReportMonsterDamageNumber(const AActor* Instigator, const FMassEntityHandle
 	Entry.Damage = Damage;
 	Entry.bMassTarget = true;
 	Entry.bMassCombatRevealed = bCombatRevealed;
-	QueueDamageNumbers(World, Instigator, Entry, [Replication, &Target](const AASPlayerController& Viewer)
+	QueueDamageNumbers(World, Instigator, Entry, bEnvironmentalDamageNumber, [Replication, &Target](const AASPlayerController& Viewer)
 	{
 		return Viewer.IsLocalController() || (Replication && Replication->IsMonsterRelevantToPlayer(Target, Viewer));
 	});

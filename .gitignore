@@ -188,8 +188,9 @@ Plugins/**/Intermediate/*
 /Docs/
 
 /Content/FAB/
-/Content/CharacterTrail/
-/Content/CharacterTrail/*
+
+Content/Resources/Items/Relic/
+Content/Resources/Items/Relic/*
 
 # Local module authoring tools, design references and source artwork.
 # Runtime DataTables and imported icon assets remain versioned.

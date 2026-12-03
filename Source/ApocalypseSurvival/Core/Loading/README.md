@@ -2,15 +2,16 @@
 
 이 시스템은 목적지 맵 말고는 에셋을 로딩하지 않습니다. 각 기능이 기존 비동기 로딩 코드를 그대로 사용하고,
 공용 화면에는 준비 작업의 시작·완료·실패만 알려줍니다. 에셋 참조와 로딩 핸들 수명도 호출자가 관리합니다.
-기본 실행 맵은 MainMenu_Hub_Proto이며, 메인메뉴→개인 로비 및 로비→게임 시작은 실제 Loading_Proto 레벨을 거칩니다.
+기본 실행 맵은 MainMenu_Hub_Proto이며, 메인메뉴→개인 로비 및 로비→게임 시작은 `Loading_UI` 레벨을 거칩니다.
 로딩 프로필이나 RequiredAssets 목록을 등록할 필요는 없습니다.
 
-## 게임 시작 시 헬기 탑승 연출
+## 보관된 헬기 탑승 연출
 
-게임 시작 버튼으로 이동할 때 로비에서 확정한 캐릭터 목록을 로딩 맵으로 넘깁니다.
-목적지 프리로드가 진행되는 동안 카메라는 파티의 마지막 대원을 숄더뷰로 따라갑니다.
-대원이 경사로에 도착하면 카메라가 하늘을 향해 올라가고, 전원이 탑승한 뒤 헬기가 이륙합니다.
-헬기가 멀어지면 기존 로딩 UI를 표시하고, 서버는 종전의 준비 완료 조건에 따라 플레이 맵으로 이동합니다.
+현재 게임 흐름은 `Loading_UI`에 진입하면 `WBP_LoadingScreen`을 바로 표시합니다.
+헬기, 카메라, 배경을 배치한 원본은 `Maps/Loading_Proto`에 보관합니다.
+연출을 다시 사용하려면 `DA_LoadingDefinition`의 `Loading Map`을 `Loading_Proto`로 바꾸고 `Enable Boarding Cutscene`을 켜세요.
+패키징에도 적용하려면 `DefaultGame.ini`의 `MapsToCook`에서 `Loading_UI` 항목을 `Loading_Proto`로 바꾸세요.
+연출을 켠 상태에서 로비에서 매치를 시작하면 파티 탑승과 이륙 뒤 로딩 UI가 표시됩니다.
 
 헬기 에셋을 교체하려면 `Loading_Proto`에 `ASLoadingBoardingScene` 액터 또는 그 Blueprint를 한 개 배치하세요.
 `Helicopter` 컴포넌트의 Static Mesh와 트랜스폼을 설정하면 임시 헬기가 교체됩니다.
@@ -20,7 +21,7 @@
 
 ```text
 로비에서 캐릭터 선택 완료
-→ Loading_Proto로 서버·클라이언트 모두 이동
+→ Loading_UI로 서버·클라이언트 모두 이동하고 로딩 UI 표시
 → 로딩 레벨 안에서 OnLoadingStarted 호출
 → 각 팀원의 비동기 작업 + 목적지 맵 미리 읽기 + PSO 준비 완료
 → 서버가 모든 참가자의 준비 완료를 확인
@@ -29,7 +30,7 @@
 → 매치가 시작되는 순간 모든 머신에서 화면 종료 및 플레이
 ```
 
-Loading_Proto는 ASLoadingLevelGameMode를 사용하는 독립적인 작은 맵입니다.
+`Loading_UI`는 `ASLoadingLevelGameMode`를 사용하는 독립적인 작은 맵입니다.
 엔진이 내부적으로 사용하는 Seamless Travel의 중간 월드와는 별개입니다.
 `Core/Loading/DA_LoadingDefinition`에서 `Loading Map`, `Default Game Map`, `Preload Retry Interval`을 지정합니다.
 프리로드 재시도 간격은 기본 120초입니다.
@@ -99,7 +100,7 @@ OnLoadingStarted
 
 ## 맵 전환
 
-로비의 게임 시작은 설정에서 결정한 목적지로 `TravelThroughLoadingLevel(DestinationMap)`을 호출합니다.
+로비의 게임 시작은 설정에서 결정한 목적지로 `TravelToMatchThroughLoadingLevel(DestinationMap)`을 호출합니다.
 새로운 게임 진입 경로도 서버에서 이 API를 사용하면 로딩 레벨을 거칩니다.
 일반 OpenLevel / ServerTravel에는 로딩 UI를 자동 표시하지 않습니다.
 허브 메인메뉴의 게임 시작은 `TravelThroughLoadingLevel(PrivateLobbyMap)`을 명시적으로 호출합니다.
