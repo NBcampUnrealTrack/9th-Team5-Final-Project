@@ -656,7 +656,12 @@ bool UASSessionSubsystem::HostCurrentLobby()
 	FURL ListenURL = World->URL;
 	ListenURL.AddOption(TEXT("listen"));
 	const bool bListening = World->Listen(ListenURL);
-	if (bListening) World->GetAuthGameMode<AASPrivateLobbyGameMode>()->RefreshLobby();
+	if (bListening)
+	{
+		auto* Mode = World->GetAuthGameMode<AASPrivateLobbyGameMode>();
+		Mode->RefreshPawnVisibility();
+		Mode->RefreshLobby();
+	}
 	return bListening;
 }
 
