@@ -11,7 +11,7 @@ enum class EASModuleTrigger : uint8
 	None, WhileCondition, Kill, Hit, DamageTaken, BasicAttack, Dodge, Skill,
 	SkillQ, SkillW, SkillE, SkillR, ManaSpent, StaminaSpent,
 	LowHealth, LowMana, LowStamina, CombatStart, CombatEnd, MoveStart, MoveStop,
-	SkillEnd, DodgeEnd, ComboHit, KillStreak, HitAfterDodge, HitAfterDamage, AvatarReady
+	SkillEnd, DodgeEnd, ComboHit, KillStreak, HitAfterDodge, HitAfterDamage, AvatarReady, EnemyDamageTaken
 };
 
 UENUM(BlueprintType)
@@ -19,7 +19,7 @@ enum class EASModuleCondition : uint8
 {
 	Always, LowHealth, HighHealth, LowMana, HighMana, LowStamina, HighStamina,
 	Moving, Stationary, InCombat, OutOfCombat, Casting, Dodging,
-	HurtRecently, HitRecently, Alone, NearAlly, NearDownedAlly
+	HurtRecently, HitRecently, Alone, NearAlly, NearDownedAlly, OutOfEnemyCombat
 };
 
 UENUM(BlueprintType)
@@ -28,7 +28,8 @@ enum class EASModuleAction : uint8
 	StatBonus, RestoreHealth, RestoreMana, RestoreStamina, RegenerateHealth, RegenerateMana, RegenerateStamina,
 	RestoreAllyHealth, RestoreAllyMana, RestoreAllyStamina,
 	Barrier, RestoreRecentDamage, RefundMana, RefundStamina,
-	RegenerateAllyHealth, RegenerateAllyMana, RegenerateAllyStamina
+	RegenerateAllyHealth, RegenerateAllyMana, RegenerateAllyStamina,
+	NextBasicAttackDamage, ReduceEnemyDamage
 };
 
 /** CoreValue is the stat bonus, instant restoration, or restoration per second.

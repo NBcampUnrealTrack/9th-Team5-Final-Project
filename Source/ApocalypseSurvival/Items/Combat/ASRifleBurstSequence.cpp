@@ -170,6 +170,7 @@ void AASRifleBurstSequence::InitBurst(
 {
 	Avatar = Context.Avatar;
 	AbilitySystem = Context.AbilitySystem;
+	ModuleDamageBonus = Context.ModuleDamageBonus;
 	Inventory = Context.Inventory;
 	Weapon = Context.Weapon;
 	Profile = const_cast<UASRifleBurstAttackProfile*>(InProfile);
@@ -387,7 +388,7 @@ bool AASRifleBurstSequence::SpawnDirectionalShot(const int32 ShotIndex)
 
 	Projectile->InitBurstShot(this, ShotIndex);
 	Projectile->InitProjectile(
-		UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(CurrentWeapon, AbilitySystem.Get()),
+		UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(CurrentWeapon, AbilitySystem.Get(), 0.0f, ModuleDamageBonus),
 		CurrentAvatar, Direction, CurrentProfile->ProjectileSpeed, FMath::Max(0.0f, Definition->AttackRange),
 		0, false, MakeBaseImpactContext(SpawnLocation, Direction, ShotIndex));
 	++ActiveProjectileCount;
@@ -428,7 +429,7 @@ bool AASRifleBurstSequence::SpawnHomingShot(const int32 ShotIndex)
 
 	Projectile->InitBurstShot(this, ShotIndex, Target);
 	Projectile->InitHoming(
-		UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(CurrentWeapon, AbilitySystem.Get()),
+		UASItemAbilityLibrary::MakeWeaponHitEffectSpecs(CurrentWeapon, AbilitySystem.Get(), 0.0f, ModuleDamageBonus),
 		CurrentAvatar, Target, CurrentProfile->HomingProjectileSpeed,
 		MakeBaseImpactContext(SpawnLocation, Direction, ShotIndex));
 	++ActiveProjectileCount;

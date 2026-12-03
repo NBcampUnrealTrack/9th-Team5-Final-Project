@@ -253,9 +253,14 @@ void UASModuleComponent::SuspendForAvatar(AActor* Avatar)
 	}
 }
 
-float UASModuleComponent::AbsorbDamage(float Damage)
+float UASModuleComponent::AbsorbDamage(float Damage, const FGameplayEffectSpec& Spec)
 {
-	return Reactions ? Reactions->AbsorbDamage(Damage) : Damage;
+	return Reactions ? Reactions->AbsorbDamage(Damage, Spec) : Damage;
+}
+
+float UASModuleComponent::ConsumeBasicAttackDamageBonus()
+{
+	return Reactions ? Reactions->ConsumeBasicAttackDamageBonus() : 0.0f;
 }
 
 void UASModuleComponent::RemoveModuleEffects()

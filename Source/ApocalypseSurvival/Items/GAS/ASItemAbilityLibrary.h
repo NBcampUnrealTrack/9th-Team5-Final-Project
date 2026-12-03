@@ -44,4 +44,7 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Item|GAS|Weapon")
 	static TArray<FGameplayEffectSpecHandle> MakeWeaponHitEffectSpecs(
 		UObject* SourceObject, UAbilitySystemComponent* SourceASC, float AdditionalDamage = 0.0f);
+
+	static TArray<FGameplayEffectSpecHandle> MakeWeaponHitEffectSpecs(
+		UObject* SourceObject, UAbilitySystemComponent* SourceASC, float AdditionalDamage, float ModuleDamageBonus);
 };
