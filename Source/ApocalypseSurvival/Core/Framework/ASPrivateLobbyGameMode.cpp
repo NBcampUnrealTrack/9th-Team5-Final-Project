@@ -59,12 +59,29 @@ void AASPrivateLobbyGameMode::RestartPlayer(AController* NewPlayer)
 	Super::RestartPlayer(NewPlayer);
 	APawn* Pawn = NewPlayer ? NewPlayer->GetPawn() : nullptr;
 	if (!Pawn) return;
-	// Session membership is shared, but every player sees their own personal space.
-	Pawn->bOnlyRelevantToOwner = true;
+	ApplyPawnVisibility(Pawn);
+}
+
+void AASPrivateLobbyGameMode::ApplyPawnVisibility(APawn* Pawn)
+{
+	if (!Pawn) return;
 	if (auto* Character = Cast<AASPlayerCharacter>(Pawn))
 		Character->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	if (APlayerController* Local = GetWorld()->GetFirstPlayerController(); Local && Local != NewPlayer && Local->IsLocalController())
-		Local->HiddenActors.AddUnique(Pawn);
+	APlayerController* Local = GetWorld()->GetFirstPlayerController();
+	const bool bOtherPlayersPawn = Local && Local->IsLocalController() && Pawn->GetController() != Local;
+	// In an open room everyone shares one space. Alone, each player sees only their personal hub.
+	const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+	const bool bShared = Sessions && Sessions->HasActiveRoom();
+	Pawn->bOnlyRelevantToOwner = !bShared;
+	if (!bOtherPlayersPawn) return;
+	if (bShared) Local->HiddenActors.Remove(Pawn);
+	else Local->HiddenActors.AddUnique(Pawn);
+}
+
+void AASPrivateLobbyGameMode::RefreshPawnVisibility()
+{
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		if (const APlayerController* Player = It->Get()) ApplyPawnVisibility(Player->GetPawn());
 }
 
 UClass* AASPrivateLobbyGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
@@ -128,11 +145,7 @@ bool AASPrivateLobbyGameMode::ChangeCharacter(APlayerController* Player, const i
 	if (!Modules->ConfigureLoadout(Loadout, Error)) UE_LOG(LogTemp, Error, TEXT("[PrivateLobby] %s"), *Error);
 	if (Player->IsLocalController()) GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->SetSelectedCharacter(Definition);
 	Player->Possess(NewPawn);
-	NewPawn->bOnlyRelevantToOwner = true;
-	if (auto* Character = Cast<AASPlayerCharacter>(NewPawn))
-		Character->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	if (APlayerController* Local = GetWorld()->GetFirstPlayerController(); Local && Local != Player && Local->IsLocalController())
-		Local->HiddenActors.AddUnique(NewPawn);
+	ApplyPawnVisibility(NewPawn);
 	if (auto* LobbyPlayer = Cast<AASLobbyPlayerController>(Player)) LobbyPlayer->InvalidateReadyForModuleChange();
 	return true;
 }
