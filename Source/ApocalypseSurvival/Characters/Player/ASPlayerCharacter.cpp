@@ -948,11 +948,13 @@ void AASPlayerCharacter::PlayLocalHitFeedback(const bool bPeriodic, const float 
 
 void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
 {
-	if (!HitSound || !IsLocallyControlled())
+	// 도트 피해는 전용 사운드가 있으면 그걸 쓰고, 없으면 일반 피격음을 쓴다
+	USoundBase* Sound = (bPeriodic && DotHitSound) ? DotHitSound.Get() : HitSound.Get();
+	if (!Sound || !IsLocallyControlled())
 	{
 		return;
 	}
-	UGameplayStatics::PlaySound2D(this, HitSound, bPeriodic ? DotHitSoundVolume : 1.0f);
+	UGameplayStatics::PlaySound2D(this, Sound, bPeriodic ? DotHitSoundVolume : 1.0f);
 }
 
 void AASPlayerCharacter::PlayLocalHitVignette(const float Opacity)
@@ -1134,9 +1136,10 @@ void AASPlayerCharacter::OnRep_LyingDown()
 			UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
 				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 		}
-		if (ReviveSound)
+		// 부활 소리는 부활한 본인에게만 들린다 (이펙트는 모두에게 보임)
+		if (ReviveSound && IsLocallyControlled())
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, ReviveSound, GetActorLocation());
+			UGameplayStatics::PlaySound2D(this, ReviveSound);
 		}
 	}
 
@@ -2638,9 +2641,10 @@ void AASPlayerCharacter::HandleLevelChanged(int32 NewLevel)
 			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 	}
 	
-	if (LevelUpSound)
+	// 레벨업 소리는 본인에게만 들린다 (이펙트는 모두에게 보임)
+	if (LevelUpSound && IsLocallyControlled())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, LevelUpSound, GetActorLocation());
+		UGameplayStatics::PlaySound2D(this, LevelUpSound);
 	}
 	
 	OnLevelUp(NewLevel);

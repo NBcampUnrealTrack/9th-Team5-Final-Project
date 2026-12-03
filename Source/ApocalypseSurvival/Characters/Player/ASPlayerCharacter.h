@@ -404,6 +404,10 @@ protected:
 	/** 맞았을 때 본인에게만 들리는 피격음. 비워 두면 소리 없음 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
 	TObjectPtr<USoundBase> HitSound;
+	
+	/** 도트 피해(화상 등 주기 피해)일 때 피격음. 비어 있으면 HitSound를 쓴다. 우선순위를 일반 피격음과 따로 조절하려고 분리 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TObjectPtr<USoundBase> DotHitSound;
 
 	/** 도트 피해(화상 등 주기 피해)일 때 피격음 볼륨 배율 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
