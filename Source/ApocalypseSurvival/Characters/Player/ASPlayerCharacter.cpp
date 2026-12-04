@@ -50,6 +50,9 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Loot/ASDroppedItem.h"
+#include "Items/Interaction/ASItemInteractionComponent.h"
+#include "Items/Inventory/ASInventoryComponent.h"
 #include "NavigationSystem.h"
 #include "Blueprint/UserWidget.h"
 #include "InputAction.h"
@@ -2067,6 +2070,8 @@ void AASPlayerCharacter::OnRevivePressed()
 	AASPlayerCharacter* Target = FindReviveTarget();
 	if (!Target)
 	{
+		// 부활할 파티원이 없으면 F 는 주변 일반 등급 아이템 일괄 줍기
+		ServerPickupNearbyUncommonItems();
 		return;
 	}
 
@@ -2078,6 +2083,34 @@ void AASPlayerCharacter::OnRevivePressed()
 	GetCharacterMovement()->StopMovementImmediately();
 
 	ServerRequestRevive(Target);
+}
+
+void AASPlayerCharacter::ServerPickupNearbyUncommonItems_Implementation()
+{
+	if (IsDead() || IsDowned() || IsWebBound()) return;
+	const AController* OwnController = GetController();
+	const UASItemInteractionComponent* Interaction = OwnController ? OwnController->FindComponentByClass<UASItemInteractionComponent>() : nullptr;
+	UASInventoryComponent* PlayerInventory = Interaction ? Interaction->GetPlayerInventory() : nullptr;
+	if (!PlayerInventory) return;
+
+	// 범위는 BulkPickupRadius. Pickup 에도 같은 거리를 넘겨서 다시 검사한다.
+	TArray<AASDroppedItem*> NearbyDrops;
+	for (TActorIterator<AASDroppedItem> It(GetWorld()); It; ++It)
+	{
+		AASDroppedItem* Drop = *It;
+		const UASItemInstance* Item = Drop ? Drop->GetDroppedItem() : nullptr;
+		const UASItemDefinition* Definition = Item ? Item->GetItemDefinition() : nullptr;
+		// 일반 등급만, 무기는 장착 선택이 필요해서 일괄 줍기에서 뺀다
+		if (!Definition || Definition->Rarity != EASLootRarity::Uncommon || Definition->ItemType == EASItemType::Weapon) continue;
+		if (FVector::DistSquared(Drop->GetActorLocation(), GetActorLocation()) > FMath::Square(BulkPickupRadius)) continue;
+		NearbyDrops.Add(Drop);
+	}
+
+	// 줍는 중에 드롭 액터가 사라질 수 있어서 다 모은 뒤에 줍는다
+	for (AASDroppedItem* Drop : NearbyDrops)
+	{
+		if (IsValid(Drop)) Drop->Pickup(this, PlayerInventory, BulkPickupRadius);
+	}
 }
 
 AASPlayerCharacter* AASPlayerCharacter::FindReviveTarget() const
