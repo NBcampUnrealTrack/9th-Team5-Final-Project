@@ -20,4 +20,5 @@ protected:
 private:
 	FMassEntityQuery EntityQuery;
 	double NextSampleTime = 0.0;
+	TMap<uint32, double> NextGroupRequestTimes;
 };

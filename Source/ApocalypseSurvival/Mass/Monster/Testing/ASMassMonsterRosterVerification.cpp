@@ -56,6 +56,7 @@ namespace
 		Query.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FASMassMonsterFogVisibilityFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FASMassMonsterVATPlaybackFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+		Query.AddRequirement<FASMassMonsterMovementAudioFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 		Query.AddConstSharedRequirement<FASMassMonsterConfigFragment>();
 		Query.AddConstSharedRequirement<FASMassMonsterPresentationConfigFragment>();
 		FMassExecutionContext Context(Manager, 0.0f, false);
@@ -68,6 +69,7 @@ namespace
 			const auto Healths = Chunk.GetFragmentView<FASMassMonsterHealthFragment>();
 			const auto Fog = Chunk.GetFragmentView<FASMassMonsterFogVisibilityFragment>();
 			const auto Playbacks = Chunk.GetFragmentView<FASMassMonsterVATPlaybackFragment>();
+			const auto MovementAudio = Chunk.GetFragmentView<FASMassMonsterMovementAudioFragment>();
 			const auto& Config = Chunk.GetConstSharedFragment<FASMassMonsterPresentationConfigFragment>();
 			const auto& Monster = Chunk.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 			for (FMassExecutionContext::FEntityIterator It = Chunk.CreateEntityIterator(); It; ++It)
@@ -82,6 +84,10 @@ namespace
 					? ASMassMonsterTesting::SampleISM(*Representation, Entity, RenderState) : ASMassMonsterTesting::FISMSample{};
 				const auto Row = MakeShared<FJsonObject>();
 				Row->SetNumberField(TEXT("index"), Entity.Index);
+				if (!MovementAudio.IsEmpty())
+				{
+					Row->SetNumberField(TEXT("audio_spawn_group"), MovementAudio[It].SpawnGroupId);
+				}
 				Row->SetNumberField(TEXT("serial"), Entity.SerialNumber);
 				Row->SetStringField(TEXT("monster_type"), Monster.MonsterTypeId.ToString());
 				Row->SetStringField(TEXT("mesh"), GetPathNameSafe(Config.SkeletalMesh.Get()));

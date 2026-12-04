@@ -66,7 +66,7 @@ namespace
 		const FASMassMonsterConfigFragment& Config, const FVector& Location)
 	{
 		const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get();
-		if (Health.CurrentHealth > 0.0f && Profile)
+		if (Health.CurrentHealth > 0.0f && Profile && !(Health.bIncapacitated && Profile->DownedSound))
 		{
 			++Health.AudioHitSequence;
 			Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::Hit, Location);
@@ -179,11 +179,18 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 	UMassEntityConfigAsset& EntityConfig,
 	const TConstArrayView<FTransform> SpawnTransforms,
 	const EASMassMonsterWorldBehavior WorldBehavior,
-	TArray<FMassEntityHandle>& OutEntities)
+	TArray<FMassEntityHandle>& OutEntities,
+	const TConstArrayView<uint32> AudioSpawnGroupIds)
 {
 	FASMassMonsterSpawnResult Result;
 	Result.RequestedCount = SpawnTransforms.Num();
 	OutEntities.Reset();
+	if (!AudioSpawnGroupIds.IsEmpty() && AudioSpawnGroupIds.Num() != SpawnTransforms.Num())
+	{
+		Result.Status = EASMassMonsterSpawnStatus::InvalidRequest;
+		Result.ErrorMessage = TEXT("Each spawn transform needs a matching audio spawn group entry.");
+		return Result;
+	}
 	const AASGameState* State = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
 	if (State && State->IsGameEnded())
 	{
@@ -265,6 +272,9 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 	}
 
 	FMassEntityManager& EntityManager = SpawnerSubsystem->GetEntityManagerChecked();
+	const auto* Config = EntityManager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(SpawnedEntities[0]);
+	const bool bGroupMovement = Config && Config->AudioProfile && Config->AudioProfile->bOneMovementSoundPerSpawnGroup;
+	const uint32 BatchGroupId = bGroupMovement && AudioSpawnGroupIds.IsEmpty() ? ReserveAudioSpawnGroupId() : 0;
 	for (int32 Index = 0; Index < SpawnedEntities.Num(); ++Index)
 	{
 		const FMassEntityHandle Entity = SpawnedEntities[Index];
@@ -275,7 +285,10 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 			EntityManager.GetFragmentDataChecked<FASMassMonsterBehaviorFragment>(Entity);
 		Behavior.State = EASMassMonsterState::Idle;
 		Behavior.WorldBehavior = WorldBehavior;
-
+		if (FASMassMonsterMovementAudioFragment* Audio = EntityManager.GetFragmentDataPtr<FASMassMonsterMovementAudioFragment>(Entity))
+		{
+			Audio->SpawnGroupId = bGroupMovement && !AudioSpawnGroupIds.IsEmpty() ? AudioSpawnGroupIds[Index] : BatchGroupId;
+		}
 	}
 
 	ManagedEntities.Append(SpawnedEntities);
@@ -284,6 +297,12 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 	Result.SpawnedCount = SpawnedEntities.Num();
 	CreationContext.Reset();
 	return Result;
+}
+
+uint32 UASMassMonsterSubsystem::ReserveAudioSpawnGroupId()
+{
+	LastAudioSpawnGroupId = LastAudioSpawnGroupId % MAX_uint32 + 1;
+	return LastAudioSpawnGroupId;
 }
 
 void UASMassMonsterSubsystem::ScheduleQueuedMonsterSpawnFlush()

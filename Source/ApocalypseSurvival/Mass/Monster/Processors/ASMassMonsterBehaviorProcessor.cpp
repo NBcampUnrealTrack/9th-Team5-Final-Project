@@ -1,6 +1,7 @@
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 
 #include "ApocalypseSurvival.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
@@ -376,8 +377,15 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 				if (ReviveConfig && !Revives.IsEmpty() && !RuntimeStats.IsEmpty() && !VisualStates.IsEmpty())
 				{
 					FASMassMonsterReviveFragment& Revive = Revives[EntityIt];
+					const bool bWasGettingUp = Revive.State == EASMassMonsterReviveState::GettingUp;
 					ASMassMonsterRevive::Update(Revive, *ReviveConfig, VisualStates[EntityIt],
 						RuntimeStats[EntityIt], Healths[EntityIt], Combats[EntityIt], CurrentTime);
+					if (const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get();
+						bWasGettingUp && Revive.State == EASMassMonsterReviveState::Enraged && Profile && Profile->GetUpSound)
+					{
+						++Healths[EntityIt].ReviveAudio.GetUpSequence;
+						Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::GetUp, EntityLocation);
+					}
 				}
 				if (Healths[EntityIt].bIncapacitated)
 				{

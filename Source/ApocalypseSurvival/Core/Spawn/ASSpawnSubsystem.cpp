@@ -480,6 +480,7 @@ void UASSpawnSubsystem::StartWave(int32 Day, UDataTable* WaveDataTable,
 	else
 	{
 		// 기존 DT_WaveData 에셋이 즉시 깨지지 않도록 직접 Units를 한시적으로 지원한다.
+		UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>();
 		for (const FASWaveUnitEntry& Unit : WaveData->Units)
 		{
 			if (Unit.Count <= 0)
@@ -496,6 +497,10 @@ void UASSpawnSubsystem::StartWave(int32 Day, UDataTable* WaveDataTable,
 				{
 					UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 Mass Entity Config가 비어 있어 제외함"), *RowName.ToString());
 					continue;
+				}
+				if (Mass)
+				{
+					PendingSpawn.AudioSpawnGroupId = Mass->ReserveAudioSpawnGroupId();
 				}
 			}
 			else
@@ -542,6 +547,7 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 	const int32 RepeatCount, const FString& SourceName)
 {
 	bool bAddedAny = false;
+	UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>();
 	for (const FASMonsterSpawnGroupUnitEntry& Unit : MonsterGroupData.Units)
 	{
 		if (Unit.Count <= 0)
@@ -572,10 +578,16 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 			}
 		}
 
-		const int32 SpawnCount = Unit.Count * RepeatCount;
-		for (int32 Index = 0; Index < SpawnCount; ++Index)
+		for (int32 Repeat = 0; Repeat < RepeatCount; ++Repeat)
 		{
-			PendingWaveMonsters.Add(PendingSpawn);
+			if (Mass && PendingSpawn.SpawnBackend == EASMonsterSpawnBackend::Mass)
+			{
+				PendingSpawn.AudioSpawnGroupId = Mass->ReserveAudioSpawnGroupId();
+			}
+			for (int32 Index = 0; Index < Unit.Count; ++Index)
+			{
+				PendingWaveMonsters.Add(PendingSpawn);
+			}
 		}
 		bAddedAny = true;
 	}
@@ -644,18 +656,21 @@ void UASSpawnSubsystem::SpawnWaveTick()
 		}
 
 		TArray<FTransform> MassTransforms;
+		TArray<uint32> AudioSpawnGroupIds;
 		MassTransforms.Reserve(MassGroup.Value.Num());
+		AudioSpawnGroupIds.Reserve(MassGroup.Value.Num());
 		for (const int32 PendingIndex : MassGroup.Value)
 		{
 			const int32 AttemptIndex = PendingWaveMonsters.Num() - 1 - PendingIndex;
 			if (Locations.IsValidIndex(AttemptIndex))
 			{
 				MassTransforms.Emplace(FRotator::ZeroRotator, Locations[AttemptIndex]);
+				AudioSpawnGroupIds.Add(PendingWaveMonsters[PendingIndex].AudioSpawnGroupId);
 			}
 		}
 
 		const int32 MassSpawned = SpawnMassMonsters(*MassGroup.Key, MassTransforms,
-			EASMassMonsterWorldBehavior::NightAssault);
+			EASMassMonsterWorldBehavior::NightAssault, nullptr, AudioSpawnGroupIds);
 		if (MassSpawned == MassTransforms.Num())
 		{
 			SuccessfulIndices.Append(MassGroup.Value);
@@ -997,7 +1012,8 @@ int32 UASSpawnSubsystem::SpawnMassMonsters(
 	UMassEntityConfigAsset& EntityConfig,
 	const TConstArrayView<FTransform> SpawnTransforms,
 	const EASMassMonsterWorldBehavior WorldBehavior,
-	const AASMonsterSpawnPoint* HomeSpawnPoint)
+	const AASMonsterSpawnPoint* HomeSpawnPoint,
+	const TConstArrayView<uint32> AudioSpawnGroupIds)
 {
 	UASMassMonsterSubsystem* MassMonsterSubsystem = GetWorld()
 		? GetWorld()->GetSubsystem<UASMassMonsterSubsystem>()
@@ -1009,7 +1025,7 @@ int32 UASSpawnSubsystem::SpawnMassMonsters(
 
 	TArray<FMassEntityHandle> SpawnedEntities;
 	const FASMassMonsterSpawnResult Result = MassMonsterSubsystem->SpawnMonsters(
-		EntityConfig, SpawnTransforms, WorldBehavior, SpawnedEntities);
+		EntityConfig, SpawnTransforms, WorldBehavior, SpawnedEntities, AudioSpawnGroupIds);
 	if (!Result.IsSuccess())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] Mass 몬스터 생성 실패: %s"), *Result.ErrorMessage);

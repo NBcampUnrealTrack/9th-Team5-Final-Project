@@ -20,6 +20,7 @@ struct FASPendingWaveMonsterSpawn
 	GENERATED_BODY()
 
 	EASMonsterSpawnBackend SpawnBackend = EASMonsterSpawnBackend::Actor;
+	uint32 AudioSpawnGroupId = 0;
 
 	UPROPERTY()
 	TSubclassOf<AASMonsterCharacter> MonsterClass;
@@ -70,7 +71,8 @@ private:
 	AASMonsterCharacter* SpawnMonster(TSubclassOf<AASMonsterCharacter> MonsterClass, const FTransform& SpawnTransform,
 		bool bCanAggroDuringDay, const AASMonsterSpawnPoint* HomeSpawnPoint = nullptr, APawn* InitialBossTarget = nullptr);
 	int32 SpawnMassMonsters(UMassEntityConfigAsset& EntityConfig, TConstArrayView<FTransform> SpawnTransforms,
-		EASMassMonsterWorldBehavior WorldBehavior, const AASMonsterSpawnPoint* HomeSpawnPoint = nullptr);
+		EASMassMonsterWorldBehavior WorldBehavior, const AASMonsterSpawnPoint* HomeSpawnPoint = nullptr,
+		TConstArrayView<uint32> AudioSpawnGroupIds = {});
 	int32 CountAliveManagedActorMonsters();
 
 	UPROPERTY(Config, EditAnywhere, Category = "Spawn|Boss", meta = (ClampMin = "0.0", Units = "cm"))

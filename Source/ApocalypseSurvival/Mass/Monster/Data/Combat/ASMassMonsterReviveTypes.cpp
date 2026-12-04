@@ -1,6 +1,8 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
 
 #include "MassEntityManager.h"
+#include "MassCommonFragments.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 
@@ -38,6 +40,15 @@ void ASMassMonsterRevive::ApplyDamage(FMassEntityManager& EntityManager, const F
 		Visual->State = EASMassMonsterVisualState::Downed;
 		Visual->StartTimeSeconds = Now;
 		Visual->PlayRate = 1.0f;
+		const auto* Monster = EntityManager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(Entity);
+		const auto* Transform = EntityManager.GetFragmentDataPtr<FTransformFragment>(Entity);
+		if (const UASMassMonsterAudioProfile* Profile = Monster ? Monster->AudioProfile.Get() : nullptr;
+			Profile && Profile->DownedSound && Transform)
+		{
+			++Health.ReviveAudio.DownedSequence;
+			Profile->PlayEventAtLocation(EntityManager.GetWorld(), EASMassMonsterAudioEvent::Downed,
+				Transform->GetTransform().GetLocation());
+		}
 		if (FASMassMonsterCombatFragment* Combat = EntityManager.GetFragmentDataPtr<FASMassMonsterCombatFragment>(Entity))
 		{
 			Combat->AttackState = EASMassMonsterAttackState::Ready;
@@ -47,6 +58,7 @@ void ASMassMonsterRevive::ApplyDamage(FMassEntityManager& EntityManager, const F
 		return;
 	}
 
+	Health.ReviveAudio.bFinishedWhileDowned = Damage > 0.0f && Revive->State == EASMassMonsterReviveState::Downed;
 	Revive->State = EASMassMonsterReviveState::Dead;
 	Revive->StateEndTimeSeconds = 0.0;
 	Health.bIncapacitated = false;

@@ -121,7 +121,7 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 			}
 			if (const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get())
 			{
-				Profile->PlayEventAtLocation(ScoreWorld, EASMassMonsterAudioEvent::Death,
+				Profile->PlayEventAtLocation(ScoreWorld, Profile->GetDeathEvent(Health.ReviveAudio.bFinishedWhileDowned),
 					Transforms[EntityIt].GetTransform().GetLocation());
 			}
 			FASPendingQuestKill& QuestKill = PendingQuestKills.AddDefaulted_GetRef();

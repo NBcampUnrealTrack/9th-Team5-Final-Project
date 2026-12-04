@@ -43,6 +43,12 @@ USoundBase* UASMassMonsterAudioProfile::GetSound(const EASMassMonsterAudioEvent 
 	case EASMassMonsterAudioEvent::FieldImpact: return FieldImpactSound.Get();
 	case EASMassMonsterAudioEvent::FieldLoop: return FieldLoopSound.Get();
 	case EASMassMonsterAudioEvent::ChargeStep: return ChargeStepSound.Get();
+	case EASMassMonsterAudioEvent::Downed: return DownedSound.Get();
+	case EASMassMonsterAudioEvent::GetUp: return GetUpSound.Get();
+	case EASMassMonsterAudioEvent::Finish: return FinishSound.Get();
+	case EASMassMonsterAudioEvent::CastLoop: return CastLoopSound.Get();
+	case EASMassMonsterAudioEvent::ReviveSuccess: return ReviveSuccessSound.Get();
+	case EASMassMonsterAudioEvent::Movement: return MovementSound.Get();
 	case EASMassMonsterAudioEvent::PatternTelegraph:
 	case EASMassMonsterAudioEvent::PatternStrike:
 	case EASMassMonsterAudioEvent::PatternBody:
@@ -144,6 +150,10 @@ USoundConcurrency* UASMassMonsterAudioProfile::GetConcurrency(const EASMassMonst
 
 USoundAttenuation* UASMassMonsterAudioProfile::GetAttenuation(const EASMassMonsterAudioEvent EventType) const
 {
+	if (EventType == EASMassMonsterAudioEvent::GetUp && GetUpAttenuation)
+	{
+		return GetUpAttenuation.Get();
+	}
 	return EventType == EASMassMonsterAudioEvent::SuicideWarning && SuicideWarningAttenuation
 		? SuicideWarningAttenuation.Get() : Attenuation.Get();
 }
@@ -168,6 +178,12 @@ float UASMassMonsterAudioProfile::GetVolumeDb(const EASMassMonsterAudioEvent Eve
 	case EASMassMonsterAudioEvent::FieldImpact: return FieldImpactVolumeDb;
 	case EASMassMonsterAudioEvent::FieldLoop: return FieldLoopVolumeDb;
 	case EASMassMonsterAudioEvent::ChargeStep: return ChargeStepVolumeDb;
+	case EASMassMonsterAudioEvent::Downed: return DownedVolumeDb;
+	case EASMassMonsterAudioEvent::GetUp: return GetUpVolumeDb;
+	case EASMassMonsterAudioEvent::Finish: return FinishVolumeDb;
+	case EASMassMonsterAudioEvent::CastLoop: return CastLoopVolumeDb;
+	case EASMassMonsterAudioEvent::ReviveSuccess: return ReviveSuccessVolumeDb;
+	case EASMassMonsterAudioEvent::Movement: return MovementVolumeDb;
 	case EASMassMonsterAudioEvent::PatternTelegraph:
 	case EASMassMonsterAudioEvent::PatternStrike:
 	case EASMassMonsterAudioEvent::PatternBody:

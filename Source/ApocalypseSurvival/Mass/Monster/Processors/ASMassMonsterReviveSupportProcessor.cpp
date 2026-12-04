@@ -7,6 +7,8 @@
 #include "MassCommonTypes.h"
 #include "MassEntityManager.h"
 #include "MassExecutionContext.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
@@ -28,6 +30,7 @@ namespace
 	struct FRequestedRaise
 	{
 		FMassEntityHandle Entity;
+		FMassEntityHandle Caster;
 		FVector Origin;
 		float Range = 0.0f;
 	};
@@ -99,12 +102,20 @@ namespace
 		Health.bIncapacitated = true;
 		Health.bDeathTimerStarted = false;
 		Health.DeathTimeRemaining = 0.0f;
+		Health.ReviveAudio.bFinishedWhileDowned = false;
 		Health.LastDamageInstigator = {};
 		Manager.GetFragmentDataChecked<FASMassMonsterBehaviorFragment>(Entity).State = EASMassMonsterState::Idle;
 		auto& Visual = Manager.GetFragmentDataChecked<FASMassMonsterVisualStateFragment>(Entity);
 		Visual.State = EASMassMonsterVisualState::GettingUp;
 		Visual.StartTimeSeconds = Now;
 		Visual.PlayRate = PlayRate;
+		const auto* Monster = Manager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(Entity);
+		if (const UASMassMonsterAudioProfile* Profile = Monster ? Monster->AudioProfile.Get() : nullptr;
+			!Config.bCanSelfRevive && Profile && Profile->GetUpSound)
+		{
+			++Health.ReviveAudio.GetUpSequence;
+			Profile->PlayEventAtLocation(Manager.GetWorld(), EASMassMonsterAudioEvent::GetUp, Location);
+		}
 		Context.Defer().RemoveTag<FASMassMonsterDeadTag>(Entity);
 		return true;
 	}
@@ -123,13 +134,14 @@ UASMassMonsterReviveSupportProcessor::UASMassMonsterReviveSupportProcessor()
 void UASMassMonsterReviveSupportProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	Doctors.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	Doctors.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
+	Doctors.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadWrite);
 	Doctors.AddRequirement<FASMassMonsterReviveSupportFragment>(EMassFragmentAccess::ReadWrite);
 	Doctors.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadWrite);
 	Doctors.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
 	Doctors.AddRequirement<FASMassMonsterAttackTimingFragment>(EMassFragmentAccess::ReadWrite);
 	Doctors.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	Doctors.AddConstSharedRequirement<FASMassMonsterReviveSupportConfigFragment>(EMassFragmentPresence::All);
+	Doctors.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::Optional);
 
 	Corpses.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	Corpses.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadWrite);
@@ -169,10 +181,11 @@ void UASMassMonsterReviveSupportProcessor::Execute(FMassEntityManager& EntityMan
 	});
 
 	const double Now = World->GetTimeSeconds();
+	UASMonsterAudioDirector* Director = World->GetSubsystem<UASMonsterAudioDirector>();
 	TArray<FRequestedRaise> RequestedRaises;
-	Doctors.ForEachEntityChunk(Context, [World, Now, &AvailableCorpses, &RequestedRaises](FMassExecutionContext& Chunk)
+	Doctors.ForEachEntityChunk(Context, [World, Director, Now, &AvailableCorpses, &RequestedRaises](FMassExecutionContext& Chunk)
 	{
-		const auto Healths = Chunk.GetFragmentView<FASMassMonsterHealthFragment>();
+		const auto Healths = Chunk.GetMutableFragmentView<FASMassMonsterHealthFragment>();
 		const auto Transforms = Chunk.GetFragmentView<FTransformFragment>();
 		const auto HitReactions = Chunk.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const auto Supports = Chunk.GetMutableFragmentView<FASMassMonsterReviveSupportFragment>();
@@ -180,12 +193,16 @@ void UASMassMonsterReviveSupportProcessor::Execute(FMassEntityManager& EntityMan
 		const auto Combats = Chunk.GetMutableFragmentView<FASMassMonsterCombatFragment>();
 		const auto Timings = Chunk.GetMutableFragmentView<FASMassMonsterAttackTimingFragment>();
 		const auto& Config = Chunk.GetConstSharedFragment<FASMassMonsterReviveSupportConfigFragment>();
+		const auto* Monster = Chunk.GetConstSharedFragmentPtr<FASMassMonsterConfigFragment>();
+		const UASMassMonsterAudioProfile* Profile = Monster ? Monster->AudioProfile.Get() : nullptr;
 		for (FMassExecutionContext::FEntityIterator It = Chunk.CreateEntityIterator(); It; ++It)
 		{
 			auto& Support = Supports[It];
 			auto& Visual = Visuals[It];
 			auto& Combat = Combats[It];
-			const bool bAlive = Healths[It].CurrentHealth > 0.0f;
+			auto& Health = Healths[It];
+			const bool bAlive = Health.CurrentHealth > 0.0f;
+			const FMassEntityHandle Caster = Chunk.GetEntity(It);
 			const FVector Origin = Transforms[It].GetTransform().GetLocation();
 			if (!Support.Targets.IsEmpty())
 			{
@@ -197,9 +214,17 @@ void UASMassMonsterReviveSupportProcessor::Execute(FMassEntityManager& EntityMan
 				{
 					for (const FMassEntityHandle Target : Support.Targets)
 					{
-						RequestedRaises.Add({Target, Origin, Config.CastRange});
+						RequestedRaises.Add({Target, Caster, Origin, Config.CastRange});
 					}
 					Support.ReadyTimeSeconds = Now + Config.Cooldown;
+				}
+				if (Health.ReviveAudio.CastEndServerTimeSeconds > 0.0f)
+				{
+					Health.ReviveAudio.CastEndServerTimeSeconds = 0.0f;
+					if (Director)
+					{
+						Director->StopMassCastLoop(Caster, !bAlive);
+					}
 				}
 				StopCast(Support, Visual, Combat, Now);
 				continue;
@@ -257,10 +282,19 @@ void UASMassMonsterReviveSupportProcessor::Execute(FMassEntityManager& EntityMan
 			Visual.State = EASMassMonsterVisualState::Casting;
 			Visual.StartTimeSeconds = Now;
 			Visual.PlayRate = 1.0f;
+			if (Profile && Profile->CastLoopSound)
+			{
+				Health.ReviveAudio.CastEndServerTimeSeconds = static_cast<float>(Support.CastEndTimeSeconds);
+				if (Director)
+				{
+					Director->StartMassCastLoop(*Profile, Caster, Origin, Support.CastEndTimeSeconds - Now);
+				}
+			}
 		}
 	});
 
 	int32 RaisedCount = 0;
+	TSet<FMassEntityHandle> SuccessfulCasters;
 	for (const FRequestedRaise& Raise : RequestedRaises)
 	{
 		if (!TryRaise(EntityManager, Context, Raise, Now))
@@ -268,6 +302,19 @@ void UASMassMonsterReviveSupportProcessor::Execute(FMassEntityManager& EntityMan
 			continue;
 		}
 		++RaisedCount;
+		bool bAlreadyPlayed = false;
+		SuccessfulCasters.Add(Raise.Caster, &bAlreadyPlayed);
+		if (!bAlreadyPlayed)
+		{
+			const auto* Monster = EntityManager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(Raise.Caster);
+			if (const UASMassMonsterAudioProfile* Profile = Monster ? Monster->AudioProfile.Get() : nullptr;
+				Profile && Profile->ReviveSuccessSound)
+			{
+				auto& Health = EntityManager.GetFragmentDataChecked<FASMassMonsterHealthFragment>(Raise.Caster);
+				++Health.ReviveAudio.ReviveSuccessSequence;
+				Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::ReviveSuccess, Raise.Origin);
+			}
+		}
 	}
 	if (RaisedCount > 0)
 	{

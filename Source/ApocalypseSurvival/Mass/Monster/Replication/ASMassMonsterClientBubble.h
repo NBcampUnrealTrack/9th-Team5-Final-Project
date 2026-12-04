@@ -46,6 +46,8 @@ public:
 			&& CurrentVisualData.DamageSequence == NewVisualData.DamageSequence
 			&& CurrentVisualData.AudioHitSequence == NewVisualData.AudioHitSequence
 			&& CurrentVisualData.AudioAttackSequence == NewVisualData.AudioAttackSequence
+			&& CurrentVisualData.AudioSpawnGroupId == NewVisualData.AudioSpawnGroupId
+			&& CurrentVisualData.ReviveAudio == NewVisualData.ReviveAudio
 			&& CurrentVisualData.SuicideWarningEndServerTimeSeconds == NewVisualData.SuicideWarningEndServerTimeSeconds
 			&& CurrentVisualData.bAudioDead == NewVisualData.bAudioDead)
 		{

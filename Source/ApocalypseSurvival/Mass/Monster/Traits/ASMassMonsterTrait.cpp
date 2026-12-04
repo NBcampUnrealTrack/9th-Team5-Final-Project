@@ -6,6 +6,7 @@
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
 #include "Mass/Monster/Crowd/ASMassCrowdFragments.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
@@ -123,6 +124,10 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	Health.CurrentHealth = Config.MaxHealth;
 
 	BuildContext.AddFragment<FASMassMonsterBehaviorFragment>();
+	if (Config.AudioProfile && Config.AudioProfile->MovementSound)
+	{
+		BuildContext.AddFragment<FASMassMonsterMovementAudioFragment>();
+	}
 	BuildContext.AddFragment<FASMassMonsterTargetFragment>();
 	BuildContext.AddFragment<FASMassMonsterThreatFragment>();
 	BuildContext.AddFragment<FASMassMonsterCombatFragment>();

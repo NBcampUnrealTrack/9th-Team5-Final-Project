@@ -81,6 +81,18 @@ UASMonsterAudioSettings::UASMonsterAudioSettings()
 	PatternSustainRule.MaxActive = 3;
 	PatternSustainRule.Importance = 0.3f;
 	PatternSustainRule.bAllowPitchVariation = false;
+	for (FASMonsterAudioEventRule* Rule : {&DownedRule, &GetUpRule, &FinishRule, &CastLoopRule, &ReviveSuccessRule})
+	{
+		Rule->bAllowMerge = false;
+		Rule->bAllowStartJitter = false;
+		Rule->MinInterval = 0.0f;
+		Rule->Importance = AttackRule.Importance;
+	}
+	DownedRule.Importance = SuicideWarningRule.Importance;
+	DownedRule.bUseCombatAttenuation = true;
+	GetUpRule.bIgnoreCullDistance = true;
+	FinishRule.bUseCombatAttenuation = true;
+	CastLoopRule.bAllowPitchVariation = false;
 }
 
 const FASMonsterAudioEventRule& UASMonsterAudioSettings::GetRule(const EASMassMonsterAudioEvent Event) const
@@ -107,6 +119,12 @@ const FASMonsterAudioEventRule& UASMonsterAudioSettings::GetRule(const EASMassMo
 	case EASMassMonsterAudioEvent::PatternStrike: return PatternStrikeRule;
 	case EASMassMonsterAudioEvent::PatternBody: return PatternBodyRule;
 	case EASMassMonsterAudioEvent::PatternSustain: return PatternSustainRule;
+	case EASMassMonsterAudioEvent::Downed: return DownedRule;
+	case EASMassMonsterAudioEvent::GetUp: return GetUpRule;
+	case EASMassMonsterAudioEvent::Finish: return FinishRule;
+	case EASMassMonsterAudioEvent::CastLoop: return CastLoopRule;
+	case EASMassMonsterAudioEvent::ReviveSuccess: return ReviveSuccessRule;
+	case EASMassMonsterAudioEvent::Movement: return MovementRule;
 	}
 	return HitRule;
 }

@@ -64,6 +64,12 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	UPROPERTY(Transient)
 	uint16 AudioAttackSequence = 0;
 
+	UPROPERTY(Transient)
+	uint32 AudioSpawnGroupId = 0;
+
+	UPROPERTY(Transient)
+	FASMassMonsterReviveAudioState ReviveAudio;
+
 	/** Audio for a countdown already in progress can be synchronized against server time. */
 	UPROPERTY(Transient)
 	float SuicideWarningEndServerTimeSeconds = 0.0f;

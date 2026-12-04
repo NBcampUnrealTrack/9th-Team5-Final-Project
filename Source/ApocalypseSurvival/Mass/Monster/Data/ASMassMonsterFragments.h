@@ -29,6 +29,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterHealthFragment : public FMassFragmen
 	bool bDeathTimerStarted = false;
 	bool bIncapacitated = false;
 	uint16 AudioHitSequence = 0;
+	FASMassMonsterReviveAudioState ReviveAudio;
 	/** 가장 최근에 피해를 준 등록 타깃. 경험치 수령자 판정에만 쓴다. */
 	FASTargetHandle LastDamageInstigator;
 };
@@ -41,6 +42,16 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterBehaviorFragment : public FMassFragm
 
 	EASMassMonsterState State = EASMassMonsterState::Idle;
 	EASMassMonsterWorldBehavior WorldBehavior = EASMassMonsterWorldBehavior::DayTerritory;
+};
+
+/** Spawn membership is assigned by authority. Ungrouped voices keep their own local cooldown. */
+USTRUCT()
+struct FASMassMonsterMovementAudioFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	uint32 SpawnGroupId = 0;
+	double NextRequestTime = 0.0;
 };
 
 /** 타깃 Snapshot을 참조하기 위한 식별자와 마지막으로 확인한 위치. */

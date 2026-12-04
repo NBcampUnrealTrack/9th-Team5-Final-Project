@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
+#include "Mass/EntityHandle.h"
 #include "UObject/ObjectKey.h"
 #include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -15,6 +16,26 @@ class UASMonsterAudioSettings;
 class USoundAttenuation;
 class USoundConcurrency;
 class USoundCue;
+
+USTRUCT()
+struct FASMonsterSwarmBedState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> Component;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> LoadedSound;
+
+	FVector Centroid = FVector::ZeroVector;
+	float TargetDensity = 0.0f;
+	float Density = 0.0f;
+	float BelowThresholdTime = 0.0f;
+	float LastDebugDensity = 0.0f;
+	FName LastDebugSound;
+	bool bSoundLoaded = false;
+};
 
 struct FASMonsterAudioRequest
 {
@@ -30,6 +51,8 @@ struct FASMonsterAudioRequest
 	FObjectKey Source;
 	/** Tag sounds: which take plays (0 = Sound, 1.. = Variants). */
 	int32 Take = 0;
+	FMassEntityHandle MassCastOwner;
+	double MassCastEndTime = 0.0;
 };
 
 /** One voice chosen to play this frame, possibly standing for several merged requests. */
@@ -48,6 +71,8 @@ struct FASMonsterAudioPlan
 	/** Negative trim from voices of the same event already playing (StackAttenuationDb). */
 	float StackGainDb = 0.0f;
 	double Score = 0.0;
+	FMassEntityHandle MassCastOwner;
+	double MassCastEndTime = 0.0;
 };
 
 /** Voices currently playing plus when each event last started, per tier. */
@@ -181,8 +206,13 @@ public:
 	/** Submits the request to selection after DelaySeconds, so timed events land on their frame. */
 	void RequestSoundAfter(const UASMassMonsterAudioProfile& Profile, EASMassMonsterAudioEvent Event,
 		const FVector& Location, float DelaySeconds);
+
+	void StartMassCastLoop(const UASMassMonsterAudioProfile& Profile, FMassEntityHandle Owner,
+		const FVector& Location, double RemainingSeconds);
+	void StopMassCastLoop(FMassEntityHandle Owner, bool bCancelled);
 	void GatherListenerPositions(UWorld& World, TArray<FVector, TInlineAllocator<4>>& OutPositions) const;
 	void SetSwarmDensity(float WeightedCount, FVector Centroid);
+	void SetSwarmDensity(EASMonsterSwarmBed Bed, float WeightedCount, FVector Centroid);
 
 	/** Profile bound to this actor's class in settings, or to the nearest owner that is bound. */
 	const UASMassMonsterAudioProfile* FindActorProfile(const AActor* Actor,
@@ -238,6 +268,8 @@ private:
 		TWeakObjectPtr<UAudioComponent> Component;
 		EASMassMonsterAudioEvent Event;
 		EASMonsterAudioTier Tier;
+		FMassEntityHandle MassCastOwner;
+		double MassCastEndTime = 0.0;
 	};
 
 	struct FScheduledVoice
@@ -294,11 +326,13 @@ private:
 	/** Zoom of the first local player's top-down camera; full zoom-out when there is none. */
 	float GetLocalCameraZoomAlpha(UWorld& World) const;
 	void ApplyCombatAttenuationShape(const UASMonsterAudioSettings& Settings, float ZoomAlpha);
-	/** Follows the camera zoom: resizes the combat attenuation and re-applies it to the bed and actor loops. */
+	/** Follows the camera zoom: resizes the combat attenuation and re-applies it to the beds and actor loops. */
 	void UpdateCombatAttenuation(UWorld& World, const UASMonsterAudioSettings& Settings);
-	void UpdateSwarmBed(UWorld& World, float DeltaSeconds, const UASMonsterAudioSettings& Settings);
-	void StopSwarmBed();
+	void UpdateSwarmBed(UWorld& World, float DeltaSeconds, const UASMonsterAudioSettings& Settings,
+		FASMonsterSwarmBedState& Bed, const TSoftObjectPtr<USoundBase>& Sound);
+	void StopSwarmBeds();
 	void RefreshBudget(const UASMonsterAudioSettings& Settings);
+	void StopMassCastVoice(UWorld& World, FActiveVoice& Voice, bool bCancelled);
 	bool StartVoice(UWorld& World, const FASMonsterAudioPlan& Plan, float Volume, float Pitch);
 	/** Routes the sound through the profile's submix. */
 	USoundBase* GetRoutedSound(const UASMassMonsterAudioProfile& Profile, USoundBase* Sound);
@@ -322,13 +356,8 @@ private:
 	TMap<TPair<FObjectKey, FGameplayTag>, int32> LastActorCueTakes;
 	int32 LastDebugActive = 0;
 	int32 LastDebugScheduled = 0;
-	float TargetBedDensity = 0.0f;
-	float BedDensity = 0.0f;
-	float BedBelowThresholdTime = 0.0f;
-	FVector BedCentroid = FVector::ZeroVector;
-	bool bBedAssetsLoaded = false;
-	float LastDebugBedDensity = 0.0f;
-	bool bLastDebugBedPlaying = false;
+	bool bBedAttenuationLoaded = false;
+	bool bLoggedInitialAudioDebugState = false;
 	/** Zoom whose shape CombatAttenuation holds (used by new voices). */
 	float CombatAttenuationZoomAlpha = -1.0f;
 	/** Zoom last pushed to long-lived voices with AdjustAttenuation. */
@@ -336,10 +365,10 @@ private:
 	float PreviousFrameZoomAlpha = -1.0f;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UAudioComponent> BedComponent;
+	FASMonsterSwarmBedState DefaultBed;
 
 	UPROPERTY(Transient)
-	TObjectPtr<USoundBase> LoadedBedSound;
+	FASMonsterSwarmBedState ZombieBed;
 
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> LoadedBedAttenuation;

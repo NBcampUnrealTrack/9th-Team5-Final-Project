@@ -261,7 +261,8 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 	for (const FASMonsterAudioRequest& Request : Requests)
 	{
 		const UASMassMonsterAudioProfile* Profile = Request.Profile.Get();
-		if (!Profile || !GetRequestSound(*Profile, Request.Event, Request.Tag, Request.Take))
+		if (!Profile || (Request.MassCastOwner.IsSet() && Now >= Request.MassCastEndTime)
+			|| !GetRequestSound(*Profile, Request.Event, Request.Tag, Request.Take))
 		{
 			++Stats.Rejected;
 			continue;
@@ -279,7 +280,7 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 			continue;
 		}
 
-		if (Profile->Tier == EASMonsterAudioTier::Swarm && Rule.bAllowMerge)
+		if (Profile->Tier == EASMonsterAudioTier::Swarm && Rule.bAllowMerge && !Request.MassCastOwner.IsSet())
 		{
 			FGroup* Existing = Groups.FindByPredicate([&](const FGroup& Group)
 			{
@@ -306,6 +307,8 @@ TArray<FASMonsterAudioPlan> ASMonsterAudio::SelectPlans(const TConstArrayView<FA
 		Group.Plan.Index = Request.Index;
 		Group.Plan.Source = Request.Source;
 		Group.Plan.Take = Request.Take;
+		Group.Plan.MassCastOwner = Request.MassCastOwner;
+		Group.Plan.MassCastEndTime = Request.MassCastEndTime;
 		Group.LocationSum = Request.Location;
 		Group.Distance = Distance;
 	}
@@ -926,88 +929,117 @@ void UASMonsterAudioDirector::Deinitialize()
 	LastActorCueTimes.Reset();
 	LastActorCueTakes.Reset();
 	StopActorLoops();
-	StopSwarmBed();
+	StopSwarmBeds();
 	PendingRequests.Reset();
 	DelayedRequests.Reset();
 	ScheduledVoices.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		for (FActiveVoice& Voice : ActiveVoices)
+		{
+			if (Voice.MassCastOwner.IsSet())
+			{
+				StopMassCastVoice(*World, Voice, false);
+			}
+		}
+	}
 	ActiveVoices.Reset();
 	Super::Deinitialize();
 }
 
 void UASMonsterAudioDirector::SetSwarmDensity(const float WeightedCount, const FVector Centroid)
 {
+	SetSwarmDensity(EASMonsterSwarmBed::Default, WeightedCount, Centroid);
+}
+
+void UASMonsterAudioDirector::SetSwarmDensity(const EASMonsterSwarmBed BedType, const float WeightedCount,
+	const FVector Centroid)
+{
 	check(IsInGameThread());
-	TargetBedDensity = ASMonsterAudio::NormalizeSwarmDensity(WeightedCount, GetDefault<UASMonsterAudioSettings>()->FullDensityCount);
-	if (TargetBedDensity > 0.0f)
+	if (BedType == EASMonsterSwarmBed::None)
 	{
-		BedCentroid = Centroid;
+		return;
+	}
+	FASMonsterSwarmBedState& Bed = BedType == EASMonsterSwarmBed::Zombie ? ZombieBed : DefaultBed;
+	Bed.TargetDensity = ASMonsterAudio::NormalizeSwarmDensity(WeightedCount, GetDefault<UASMonsterAudioSettings>()->FullDensityCount);
+	if (Bed.TargetDensity > 0.0f)
+	{
+		Bed.Centroid = Centroid;
 	}
 }
 
-void UASMonsterAudioDirector::StopSwarmBed()
+void UASMonsterAudioDirector::StopSwarmBeds()
 {
-	if (IsValid(BedComponent))
+	for (FASMonsterSwarmBedState* Bed : {&DefaultBed, &ZombieBed})
 	{
-		BedComponent->DestroyComponent();
+		if (IsValid(Bed->Component))
+		{
+			Bed->Component->DestroyComponent();
+		}
+		Bed->Component = nullptr;
+		Bed->Density = 0.0f;
+		Bed->TargetDensity = 0.0f;
+		Bed->BelowThresholdTime = 0.0f;
 	}
-	BedComponent = nullptr;
-	BedDensity = 0.0f;
-	TargetBedDensity = 0.0f;
-	BedBelowThresholdTime = 0.0f;
 }
 
-void UASMonsterAudioDirector::UpdateSwarmBed(UWorld& World, const float DeltaSeconds, const UASMonsterAudioSettings& Settings)
+void UASMonsterAudioDirector::UpdateSwarmBed(UWorld& World, const float DeltaSeconds,
+	const UASMonsterAudioSettings& Settings, FASMonsterSwarmBedState& Bed, const TSoftObjectPtr<USoundBase>& Sound)
 {
-	BedDensity = ASMonsterAudio::SmoothSwarmDensity(BedDensity, TargetBedDensity, DeltaSeconds, Settings);
-	const bool bPlaying = IsValid(BedComponent) && BedComponent->IsPlaying();
+	Bed.Density = ASMonsterAudio::SmoothSwarmDensity(Bed.Density, Bed.TargetDensity, DeltaSeconds, Settings);
+	const bool bPlaying = IsValid(Bed.Component) && Bed.Component->IsPlaying();
 	const ASMonsterAudio::ESwarmBedAction Action = ASMonsterAudio::UpdateSwarmBedPlayback(
-		BedDensity, DeltaSeconds, bPlaying, Settings, BedBelowThresholdTime);
+		Bed.Density, DeltaSeconds, bPlaying, Settings, Bed.BelowThresholdTime);
 
 	if (!bPlaying)
 	{
-		if (IsValid(BedComponent))
+		if (IsValid(Bed.Component))
 		{
-			BedComponent->DestroyComponent();
+			Bed.Component->DestroyComponent();
 		}
-		BedComponent = nullptr;
+		Bed.Component = nullptr;
 	}
 	if (Action == ASMonsterAudio::ESwarmBedAction::Start)
 	{
-		if (!bBedAssetsLoaded)
+		if (!Bed.bSoundLoaded)
 		{
-			LoadedBedSound = Settings.BedSound.LoadSynchronous();
-			LoadedBedAttenuation = Settings.BedAttenuation.LoadSynchronous();
-			bBedAssetsLoaded = true;
+			Bed.LoadedSound = Sound.LoadSynchronous();
+			Bed.bSoundLoaded = true;
 		}
-		if (!LoadedBedSound)
+		if (!Bed.LoadedSound)
 		{
 			return;
 		}
+		if (!bBedAttenuationLoaded)
+		{
+			LoadedBedAttenuation = Settings.BedAttenuation.LoadSynchronous();
+			bBedAttenuationLoaded = true;
+		}
 		FAudioDevice::FCreateComponentParams Params(&World);
-		Params.SetLocation(BedCentroid);
+		Params.SetLocation(Bed.Centroid);
 		Params.AttenuationSettings = CombatAttenuation ? CombatAttenuation.Get() : LoadedBedAttenuation.Get();
 		Params.bPlay = false;
-		BedComponent = FAudioDevice::CreateComponent(LoadedBedSound, Params);
-		if (BedComponent)
+		Bed.Component = FAudioDevice::CreateComponent(Bed.LoadedSound, Params);
+		if (Bed.Component)
 		{
-			BedComponent->bAutoDestroy = true;
+			Bed.Component->bAutoDestroy = true;
 			if (const UASSoundSubsystem* Audio = World.GetGameInstance()->GetSubsystem<UASSoundSubsystem>())
 			{
-				BedComponent->SoundClassOverride = Audio->GetEffectsSoundClass();
+				Bed.Component->SoundClassOverride = Audio->GetEffectsSoundClass();
 			}
-			BedComponent->SetVolumeMultiplier(FMath::Pow(10.0f, Settings.BedVolumeDb / 20.0f));
-			BedComponent->SetFloatParameter(Settings.BedDensityParameterName, BedDensity);
-			BedComponent->FadeIn(Settings.BedFadeTime);
+			Bed.Component->SetVolumeMultiplier(FMath::Pow(10.0f, Settings.BedVolumeDb / 20.0f));
+			Bed.Component->SetFloatParameter(Settings.BedDensityParameterName, Bed.Density);
+			Bed.Component->FadeIn(Settings.BedFadeTime);
 		}
 		return;
 	}
 	if (bPlaying)
 	{
-		BedComponent->SetWorldLocation(BedCentroid);
-		BedComponent->SetFloatParameter(Settings.BedDensityParameterName, BedDensity);
-		if (Action == ASMonsterAudio::ESwarmBedAction::Stop && BedComponent->GetPlayState() != EAudioComponentPlayState::FadingOut)
+		Bed.Component->SetWorldLocation(Bed.Centroid);
+		Bed.Component->SetFloatParameter(Settings.BedDensityParameterName, Bed.Density);
+		if (Action == ASMonsterAudio::ESwarmBedAction::Stop && Bed.Component->GetPlayState() != EAudioComponentPlayState::FadingOut)
 		{
-			BedComponent->FadeOut(Settings.BedFadeTime, 0.0f);
+			Bed.Component->FadeOut(Settings.BedFadeTime, 0.0f);
 		}
 	}
 }
@@ -1053,6 +1085,72 @@ void UASMonsterAudioDirector::RequestSoundAfter(const UASMassMonsterAudioProfile
 	}
 	DelayedRequests.Emplace(World->GetTimeSeconds() + FMath::Max(0.0f, DelaySeconds),
 		FASMonsterAudioRequest{&Profile, Event, Location, 0.0f});
+}
+
+void UASMonsterAudioDirector::StartMassCastLoop(const UASMassMonsterAudioProfile& Profile,
+	const FMassEntityHandle Owner, const FVector& Location, const double RemainingSeconds)
+{
+	check(IsInGameThread());
+	const UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || !Owner.IsSet() || RemainingSeconds <= 0.0
+		|| !Profile.CastLoopSound)
+	{
+		return;
+	}
+	StopMassCastLoop(Owner, false);
+	FASMonsterAudioRequest Request{&Profile, EASMassMonsterAudioEvent::CastLoop, Location};
+	Request.MassCastOwner = Owner;
+	Request.MassCastEndTime = World->GetTimeSeconds() + RemainingSeconds;
+	AddRequest(Request);
+}
+
+void UASMonsterAudioDirector::StopMassCastLoop(const FMassEntityHandle Owner, const bool bCancelled)
+{
+	check(IsInGameThread());
+	UWorld* World = GetWorld();
+	if (!World || !Owner.IsSet())
+	{
+		return;
+	}
+	PendingRequests.RemoveAllSwap([Owner](const FASMonsterAudioRequest& Request)
+	{
+		return Request.MassCastOwner == Owner;
+	});
+	ScheduledVoices.RemoveAllSwap([Owner](const FScheduledVoice& Voice)
+	{
+		return Voice.Plan.MassCastOwner == Owner;
+	});
+	for (FActiveVoice& Voice : ActiveVoices)
+	{
+		if (Voice.MassCastOwner == Owner)
+		{
+			StopMassCastVoice(*World, Voice, bCancelled);
+		}
+	}
+}
+
+void UASMonsterAudioDirector::StopMassCastVoice(UWorld& World, FActiveVoice& Voice, const bool bCancelled)
+{
+	Voice.MassCastOwner.Reset();
+	Voice.MassCastEndTime = 0.0;
+	if (UAudioComponent* Component = Voice.Component.Get(); Component && Component->IsPlaying())
+	{
+		const float FadeTime = bCancelled ? GetDefault<UASMonsterAudioSettings>()->CastCancelFadeTime : 0.0f;
+		if (FadeTime > 0.0f)
+		{
+			Component->FadeOut(FadeTime, 0.0f);
+		}
+		else
+		{
+			Component->Stop();
+		}
+		if (GMonsterAudioDebug > 1)
+		{
+			UE_LOG(LogASMonsterAudio, Display, TEXT("%s net %d cast loop %s fade %.3f game time %.3f"),
+				*World.GetName(), static_cast<int32>(World.GetNetMode()), bCancelled ? TEXT("cancelled") : TEXT("stopped"),
+				FadeTime, World.GetTimeSeconds());
+		}
+	}
 }
 
 void UASMonsterAudioDirector::RequestMonsterSound(const UObject* WorldContextObject,
@@ -1169,9 +1267,12 @@ void UASMonsterAudioDirector::UpdateCombatAttenuation(UWorld& World, const UASMo
 		LongVoiceAttenuationZoomAlpha, Settings.CombatAttenuationRefreshZoomDelta))
 	{
 		const FSoundAttenuationSettings& Attenuation = CombatAttenuation->Attenuation;
-		if (IsValid(BedComponent) && BedComponent->IsPlaying())
+		for (const FASMonsterSwarmBedState* Bed : {&DefaultBed, &ZombieBed})
 		{
-			BedComponent->AdjustAttenuation(Attenuation);
+			if (IsValid(Bed->Component) && Bed->Component->IsPlaying())
+			{
+				Bed->Component->AdjustAttenuation(Attenuation);
+			}
 		}
 		for (const FActorLoopGroup& Group : ActorLoops)
 		{
@@ -1246,7 +1347,7 @@ bool UASMonsterAudioDirector::StartVoice(UWorld& World, const FASMonsterAudioPla
 {
 	UGameInstance* GameInstance = World.GetGameInstance();
 	UASSoundSubsystem* Audio = GameInstance ? GameInstance->GetSubsystem<UASSoundSubsystem>() : nullptr;
-	if (!Audio || !Plan.Profile)
+	if (!Audio || !Plan.Profile || (Plan.MassCastOwner.IsSet() && World.GetTimeSeconds() >= Plan.MassCastEndTime))
 	{
 		return false;
 	}
@@ -1263,7 +1364,7 @@ bool UASMonsterAudioDirector::StartVoice(UWorld& World, const FASMonsterAudioPla
 		Pitch, Attenuation, Concurrency, FRotator::ZeroRotator, Plan.StartTime);
 	if (Component)
 	{
-		ActiveVoices.Add({Component, Plan.Event, Plan.Profile->Tier});
+		ActiveVoices.Add({Component, Plan.Event, Plan.Profile->Tier, Plan.MassCastOwner, Plan.MassCastEndTime});
 		// The monster has one voice: a new roar cuts the previous one instead of stacking.
 		const FASMonsterTagSound* Entry = Plan.Profile->FindTagSound(Plan.Tag);
 		if (Entry && Plan.Source != FObjectKey())
@@ -1290,9 +1391,10 @@ bool UASMonsterAudioDirector::StartVoice(UWorld& World, const FASMonsterAudioPla
 		if (GMonsterAudioDebug > 1)
 		{
 			// Game time: log timestamps are stamped when the log thread writes, so they are not exact per frame.
-			UE_LOG(LogASMonsterAudio, Display, TEXT("%s net %d started %s (%s) at clip offset %.3f game time %.3f"),
+			UE_LOG(LogASMonsterAudio, Display, TEXT("%s net %d started %s (%s) at clip offset %.3f game time %.3f volume %.2f dB"),
 				*World.GetName(), static_cast<int32>(World.GetNetMode()), *UEnum::GetValueAsString(Plan.Event),
-				*GetNameSafe(Sound), Plan.StartTime, World.GetTimeSeconds());
+				*GetNameSafe(Sound), Plan.StartTime, World.GetTimeSeconds(),
+				20.0f * FMath::LogX(10.0f, FMath::Max(Volume, UE_SMALL_NUMBER)));
 		}
 	}
 	return Component != nullptr;
@@ -1320,17 +1422,32 @@ void UASMonsterAudioDirector::Flush(UWorld* World, ELevelTick, const float Delta
 		PendingRequests.Reset();
 		DelayedRequests.Reset();
 		ScheduledVoices.Reset();
-		StopSwarmBed();
+		for (FActiveVoice& Voice : ActiveVoices)
+		{
+			if (Voice.MassCastOwner.IsSet())
+			{
+				StopMassCastVoice(*World, Voice, false);
+			}
+		}
+		StopSwarmBeds();
 		StopActorLoops();
 		return;
 	}
 
 	const UASMonsterAudioSettings& Settings = *GetDefault<UASMonsterAudioSettings>();
 	UpdateCombatAttenuation(*World, Settings);
-	UpdateSwarmBed(*World, DeltaSeconds, Settings);
+	UpdateSwarmBed(*World, DeltaSeconds, Settings, DefaultBed, Settings.BedSound);
+	UpdateSwarmBed(*World, DeltaSeconds, Settings, ZombieBed, Settings.ZombieBedSound);
 	UpdateActorLoops(*World, DeltaSeconds, Settings);
 	const double Now = World->GetTimeSeconds();
 	int32 Started = 0;
+	for (FActiveVoice& Voice : ActiveVoices)
+	{
+		if (Voice.MassCastOwner.IsSet() && Now >= Voice.MassCastEndTime)
+		{
+			StopMassCastVoice(*World, Voice, false);
+		}
+	}
 
 	// Start delayed voices whose time has come before counting the budget for new requests.
 	for (int32 Index = ScheduledVoices.Num() - 1; Index >= 0; --Index)
@@ -1398,20 +1515,35 @@ void UASMonsterAudioDirector::Flush(UWorld* World, ELevelTick, const float Delta
 
 	if (GMonsterAudioDebug && GEngine)
 	{
-		const bool bBedPlaying = IsValid(BedComponent) && BedComponent->IsPlaying();
+		const auto GetPlayingBedName = [](const FASMonsterSwarmBedState& Bed)
+		{
+			return IsValid(Bed.Component) && Bed.Component->IsPlaying() ? GetFNameSafe(Bed.Component->GetSound()) : NAME_None;
+		};
+		const FName DefaultBedSound = GetPlayingBedName(DefaultBed);
+		const FName ZombieBedSound = GetPlayingBedName(ZombieBed);
 		const FString Message = FString::Printf(
-			TEXT("MonsterAudio  req %d  culled %d  merged %d  rejected %d  played %d  active %d (+%d scheduled)  bed density %.3f  bed playing %d"),
+			TEXT("MonsterAudio  req %d  culled %d  merged %d  rejected %d  played %d  active %d (+%d scheduled)  bed density %.3f  bed playing %d  bed sound %s  zombie bed density %.3f  zombie bed playing %d  zombie bed sound %s"),
 			Stats.Requests, Stats.Culled, Stats.Merged, Stats.Rejected, Started, ActiveVoices.Num(), ScheduledVoices.Num(),
-			BedDensity, bBedPlaying);
+			DefaultBed.Density, !DefaultBedSound.IsNone(), *DefaultBedSound.ToString(),
+			ZombieBed.Density, !ZombieBedSound.IsNone(), *ZombieBedSound.ToString());
 		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 0.5f, FColor::Cyan, Message);
-		if (Stats.Requests || Started || ActiveVoices.Num() != LastDebugActive || ScheduledVoices.Num() != LastDebugScheduled
-			|| !FMath::IsNearlyEqual(BedDensity, LastDebugBedDensity) || bBedPlaying != bLastDebugBedPlaying)
+		if (!bLoggedInitialAudioDebugState || Stats.Requests || Started || ActiveVoices.Num() != LastDebugActive
+			|| ScheduledVoices.Num() != LastDebugScheduled || !FMath::IsNearlyEqual(DefaultBed.Density, DefaultBed.LastDebugDensity)
+			|| !FMath::IsNearlyEqual(ZombieBed.Density, ZombieBed.LastDebugDensity)
+			|| DefaultBedSound != DefaultBed.LastDebugSound || ZombieBedSound != ZombieBed.LastDebugSound)
 		{
 			UE_LOG(LogASMonsterAudio, Display, TEXT("%s net %d %s"), *World->GetName(), static_cast<int32>(World->GetNetMode()), *Message);
+			bLoggedInitialAudioDebugState = true;
 			LastDebugActive = ActiveVoices.Num();
 			LastDebugScheduled = ScheduledVoices.Num();
-			LastDebugBedDensity = BedDensity;
-			bLastDebugBedPlaying = bBedPlaying;
+			DefaultBed.LastDebugDensity = DefaultBed.Density;
+			DefaultBed.LastDebugSound = DefaultBedSound;
+			ZombieBed.LastDebugDensity = ZombieBed.Density;
+			ZombieBed.LastDebugSound = ZombieBedSound;
 		}
+	}
+	else
+	{
+		bLoggedInitialAudioDebugState = false;
 	}
 }
