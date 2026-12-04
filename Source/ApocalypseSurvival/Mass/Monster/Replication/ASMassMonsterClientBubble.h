@@ -38,8 +38,12 @@ public:
 			&& CurrentVisualData.AttackState == NewVisualData.AttackState
 			&& CurrentVisualData.AttackSequence == NewVisualData.AttackSequence
 			&& CurrentVisualData.AttackStartServerTimeSeconds == NewVisualData.AttackStartServerTimeSeconds
+			&& CurrentVisualData.AnimationState == NewVisualData.AnimationState
+			&& CurrentVisualData.AnimationStartServerTimeSeconds == NewVisualData.AnimationStartServerTimeSeconds
+			&& CurrentVisualData.AnimationPlayRate == NewVisualData.AnimationPlayRate
 			&& CurrentVisualData.ImpactReaction == NewVisualData.ImpactReaction
 			&& CurrentVisualData.ImpactReactionSequence == NewVisualData.ImpactReactionSequence
+			&& CurrentVisualData.DamageSequence == NewVisualData.DamageSequence
 			&& CurrentVisualData.AudioHitSequence == NewVisualData.AudioHitSequence
 			&& CurrentVisualData.AudioAttackSequence == NewVisualData.AudioAttackSequence
 			&& CurrentVisualData.SuicideWarningEndServerTimeSeconds == NewVisualData.SuicideWarningEndServerTimeSeconds

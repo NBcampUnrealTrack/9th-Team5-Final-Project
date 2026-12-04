@@ -5,6 +5,7 @@
 #include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
 #include "MassEntityQuery.h"
 #include "MassEntityView.h"
@@ -174,11 +175,19 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 		Combat->AttackStartTimeSeconds = VisualData.AttackStartServerTimeSeconds;
 	}
 
+	if (FASMassMonsterVisualStateFragment* Animation = EntityView.GetFragmentDataPtr<FASMassMonsterVisualStateFragment>())
+	{
+		Animation->State = VisualData.AnimationState;
+		Animation->StartTimeSeconds = VisualData.AnimationStartServerTimeSeconds;
+		Animation->PlayRate = VisualData.AnimationPlayRate;
+	}
+
 	if (FASMassMonsterHitReactionFragment* HitReaction =
 		EntityView.GetFragmentDataPtr<FASMassMonsterHitReactionFragment>())
 	{
 		HitReaction->Reaction = VisualData.ImpactReaction;
 		HitReaction->ReactionSequence = VisualData.ImpactReactionSequence;
+		HitReaction->DamageSequence = VisualData.DamageSequence;
 	}
 
 	bool bPlaySuicideWarning = false;

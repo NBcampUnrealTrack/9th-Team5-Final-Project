@@ -18,6 +18,94 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterVATProcessor)
 
+namespace
+{
+	struct FASMassMonsterVATCustomData
+	{
+		float Frame = 0.0f;
+		float EnrageAmount = 0.0f;
+		float PreviousFrame = 0.0f;
+		float PreviousWeight = 0.0f;
+	};
+
+	float GetClipDuration(const FAnimToTextureAnimInfo& Frames, const float SampleRate)
+	{
+		return (Frames.EndFrame - Frames.StartFrame) / SampleRate;
+	}
+
+	void ApplyVisualState(const FASMassMonsterVisualStateFragment& Visual,
+		const FASMassMonsterPresentationConfigFragment& Config, const UAnimToTextureDataAsset& VAT,
+		const double ServerTime, EASMassMonsterVATClip& Clip, TOptional<float>& ExplicitTime)
+	{
+		const float Elapsed = static_cast<float>(FMath::Max(0.0, ServerTime - Visual.StartTimeSeconds));
+		const int32 DeathIndex = Config.GetVATAnimationIndex(EASMassMonsterVATClip::Death);
+		const FAnimToTextureAnimInfo& DeathFrames = VAT.Animations[DeathIndex];
+		const float DeathDuration = GetClipDuration(DeathFrames, VAT.SampleRate);
+		switch (Visual.State)
+		{
+		case EASMassMonsterVisualState::Downed:
+			if (Elapsed < DeathDuration || !Config.DownedLoopAnimation)
+			{
+				Clip = EASMassMonsterVATClip::Death;
+				ExplicitTime = FMath::Min(Elapsed, DeathDuration);
+			}
+			else
+			{
+				Clip = EASMassMonsterVATClip::DownedLoop;
+				ExplicitTime = Elapsed - DeathDuration;
+			}
+			break;
+		case EASMassMonsterVisualState::GettingUp:
+			Clip = Config.GetUpAnimation ? EASMassMonsterVATClip::GetUp : EASMassMonsterVATClip::Death;
+			ExplicitTime = Elapsed * Visual.PlayRate;
+			if (!Config.GetUpAnimation)
+			{
+				ExplicitTime = DeathDuration - ExplicitTime.GetValue();
+			}
+			break;
+		case EASMassMonsterVisualState::Casting:
+			Clip = Config.CastAnimation ? EASMassMonsterVATClip::Cast : EASMassMonsterVATClip::Attack;
+			ExplicitTime = Elapsed * Visual.PlayRate;
+			break;
+		case EASMassMonsterVisualState::Enraged:
+			if (Clip == EASMassMonsterVATClip::Walk && Config.RunAnimation)
+			{
+				Clip = EASMassMonsterVATClip::Run;
+			}
+			break;
+		case EASMassMonsterVisualState::Automatic:
+			break;
+		}
+	}
+
+	void UpdateBlend(FASMassMonsterVATPlaybackFragment& Playback,
+		const FASMassMonsterPresentationConfigFragment& Config, EASMassMonsterVATClip Clip,
+		const FASMassMonsterVisualStateFragment* ExplicitVisual, bool bHadPreviousFrame, float DeltaTime)
+	{
+		const EASMassMonsterVisualState State = ExplicitVisual ? ExplicitVisual->State : EASMassMonsterVisualState::Automatic;
+		const double StartTime = ExplicitVisual ? ExplicitVisual->StartTimeSeconds : 0.0;
+		const bool bEnteringExplicitState = ExplicitVisual
+			&& (State != Playback.ExplicitVisualState || StartTime != Playback.ExplicitVisualStartTimeSeconds);
+		Playback.ExplicitVisualState = State;
+		Playback.ExplicitVisualStartTimeSeconds = StartTime;
+
+		if (bHadPreviousFrame && (Playback.Clip != Clip || bEnteringExplicitState))
+		{
+			Playback.PreviousClip = Playback.Clip;
+			Playback.PreviousPlaybackTime = Playback.PlaybackTime;
+			Playback.PreviousFrame = Playback.Frame;
+			Playback.ActiveBlendDuration = FMath::Max(0.0f, Config.BlendDuration);
+			Playback.BlendTimeRemaining = Playback.ActiveBlendDuration;
+		}
+		else
+		{
+			Playback.BlendTimeRemaining = FMath::Max(0.0f, Playback.BlendTimeRemaining - DeltaTime);
+		}
+		Playback.PreviousWeight = Playback.ActiveBlendDuration > UE_SMALL_NUMBER
+			? Playback.BlendTimeRemaining / Playback.ActiveBlendDuration : 0.0f;
+	}
+}
+
 UASMassMonsterVATProcessor::UASMassMonsterVATProcessor()
 	: EntityQuery(*this)
 {
@@ -34,6 +122,7 @@ void UASMassMonsterVATProcessor::ConfigureQueries(const TSharedRef<FMassEntityMa
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadWrite);
@@ -57,7 +146,7 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	const double ServerTime = UASVisionFunctionLibrary::GetServerTimeSeconds(World);
 	FMassInstancedStaticMeshInfoArrayView MeshInfos = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
-	TSet<FMassLODSignificanceRange*> Batches;
+	TMap<FMassLODSignificanceRange*, bool> Batches;
 
 	EntityQuery.ForEachEntityChunk(Context, [&](FMassExecutionContext& ChunkContext)
 	{
@@ -79,6 +168,7 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		const auto Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const auto Behaviors = ChunkContext.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const auto Combats = ChunkContext.GetFragmentView<FASMassMonsterCombatFragment>();
+		const auto VisualStates = ChunkContext.GetFragmentView<FASMassMonsterVisualStateFragment>();
 		const auto Healths = ChunkContext.GetFragmentView<FASMassMonsterHealthFragment>();
 		const auto Reactions = ChunkContext.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const auto Representations = ChunkContext.GetMutableFragmentView<FMassRepresentationFragment>();
@@ -89,6 +179,8 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		{
 			FASMassMonsterVATPlaybackFragment& Playback = Playbacks[It];
 			Playback.bSubmittedISMThisFrame = false;
+			Playback.EnrageAmount = 0.0f;
+			const bool bHadPreviousFrame = Playback.bHasPreviousLocation;
 			const FTransform& Transform = Transforms[It].GetTransform();
 			const FVector Location = Transform.GetLocation();
 			const double MovementDistanceSquared = FVector::DistSquared2D(Playback.PreviousLocation, Location);
@@ -125,7 +217,8 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 				&& bAttackInProgress && !Playback.bAttackInterrupted
 				&& !Reaction.IsControlActive(ServerTime);
 			EASMassMonsterVATClip Clip = bMoving ? EASMassMonsterVATClip::Walk : EASMassMonsterVATClip::Idle;
-			if (Healths[It].CurrentHealth <= 0.0f)
+			const bool bDead = Healths[It].CurrentHealth <= 0.0f;
+			if (bDead)
 			{
 				Clip = EASMassMonsterVATClip::Death;
 			}
@@ -134,13 +227,28 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 				Clip = EASMassMonsterVATClip::Attack;
 			}
 
-			const FAnimToTextureAnimInfo& Frames = VAT.Animations[static_cast<int32>(Clip)];
-			const float Duration = (Frames.EndFrame - Frames.StartFrame) / VAT.SampleRate;
-			const bool bLoop = Clip == EASMassMonsterVATClip::Idle || Clip == EASMassMonsterVATClip::Walk;
+			TOptional<float> ExplicitTime;
+			const FASMassMonsterVisualStateFragment* ExplicitVisual = nullptr;
+			if (!VisualStates.IsEmpty())
+			{
+				const FASMassMonsterVisualStateFragment& Visual = VisualStates[It];
+				Playback.EnrageAmount = Visual.State == EASMassMonsterVisualState::Enraged ? 1.0f : 0.0f;
+				if (!bDead && Visual.State != EASMassMonsterVisualState::Automatic)
+				{
+					ApplyVisualState(Visual, Config, VAT, ServerTime, Clip, ExplicitTime);
+					ExplicitVisual = ExplicitTime.IsSet() ? &Visual : nullptr;
+				}
+			}
+			const FAnimToTextureAnimInfo& Frames = VAT.Animations[Config.GetVATAnimationIndex(Clip)];
+			const float Duration = GetClipDuration(Frames, VAT.SampleRate);
+			const bool bLoop = Clip == EASMassMonsterVATClip::Idle || Clip == EASMassMonsterVATClip::Walk
+				|| Clip == EASMassMonsterVATClip::Run || Clip == EASMassMonsterVATClip::DownedLoop;
 			const float AnimationAdvance = Clip == EASMassMonsterVATClip::Walk ? WalkAdvance : DeltaTime;
-			const float Elapsed = Clip == EASMassMonsterVATClip::Attack
-				? AttackTime * AttackDuration / FMath::Max(UE_SMALL_NUMBER, AttackPlaybackWindow)
-				: (Playback.Clip == Clip ? Playback.PlaybackTime + AnimationAdvance : 0.0f);
+			const float Elapsed = ExplicitTime.IsSet() ? ExplicitTime.GetValue()
+				: Clip == EASMassMonsterVATClip::Attack
+					? AttackTime * AttackDuration / FMath::Max(UE_SMALL_NUMBER, AttackPlaybackWindow)
+					: (Playback.Clip == Clip ? Playback.PlaybackTime + AnimationAdvance : 0.0f);
+			UpdateBlend(Playback, Config, Clip, ExplicitVisual, bHadPreviousFrame, DeltaTime);
 			Playback.Clip = Clip;
 			Playback.PlaybackTime = bLoop && Duration > UE_SMALL_NUMBER
 				? FMath::Fmod(Elapsed, Duration)
@@ -169,7 +277,7 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 							MeshInfo, Transform, Representation.PrevTransform, Significance);
 						Representation.PrevTransform = Transform;
 					}
-					Batches.Add(Batch);
+					Batches.Add(Batch, Config.bUseExtendedVATCustomData);
 				}
 			}
 		}
@@ -177,7 +285,7 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 
 	// 각 ISM 배치의 Transform 요청 순서에 맞춰 동일한 Entity의 프레임을 기록한다.
 	TSet<FISMCSharedDataKey> WrittenComponents;
-	for (FMassLODSignificanceRange* Batch : Batches)
+	for (const auto& [Batch, bUseExtendedCustomData] : Batches)
 	{
 		// VAT Descriptor는 단일 Mesh를 쓰므로 이 범위의 CustomData는 한 컴포넌트에만 추가된다.
 		if (!ensure(Batch->StaticMeshRefs.Num() == 1))
@@ -200,7 +308,18 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 			FASMassMonsterVATPlaybackFragment* Playback = EntityManager.IsEntityValid(Entity)
 				? EntityManager.GetFragmentDataPtr<FASMassMonsterVATPlaybackFragment>(Entity)
 				: nullptr;
-			Batch->AddBatchedCustomData(Playback ? Playback->Frame : 0.0f, {});
+			if (bUseExtendedCustomData)
+			{
+				const FASMassMonsterVATCustomData CustomData = Playback
+					? FASMassMonsterVATCustomData{Playback->Frame, Playback->EnrageAmount,
+						Playback->PreviousFrame, Playback->PreviousWeight}
+					: FASMassMonsterVATCustomData{};
+				Batch->AddBatchedCustomData(CustomData, {});
+			}
+			else
+			{
+				Batch->AddBatchedCustomData(Playback ? Playback->Frame : 0.0f, {});
+			}
 			if (Playback)
 			{
 				Playback->bSubmittedISMThisFrame = true;

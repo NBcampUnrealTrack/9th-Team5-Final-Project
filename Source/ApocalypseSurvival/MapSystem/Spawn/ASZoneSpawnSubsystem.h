@@ -123,12 +123,13 @@ private:
 	void FinishWave(bool bNightEnding);
 	TArray<FCandidate> CollectWaveCandidates(TConstArrayView<FVector> Players) const;
 	TArray<FCandidate> CollectFallbackWaveCandidates(TConstArrayView<FVector> Players) const;
-	/** 지점별 누적 몫을 갱신하고 후보와 생성할 정수 수량을 반환한다. */
+	/** 지점별 누적 몫을 갱신하고 후보와 배치할 밤 웨이브 항목 수를 반환한다. */
 	TArray<int32> ComputeWaveQuotas(TConstArrayView<FCandidate> Candidates, TArray<FCandidate>& QuotaCandidates, bool bFlush);
 	int32 SpawnWaveQuotas(TConstArrayView<FCandidate> Candidates, TConstArrayView<int32> DueCounts,
 		TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits = nullptr);
+	/** 배치에 성공한 웨이브 항목 수를 반환하고 실제 생성 개체 수를 OutSpawnedEntities에 더한다. */
 	int32 SpawnWaveUnitsAtPoint(const FCandidate& Candidate, int32 Due, TArray<FVector>& UsedLocations,
-		TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits);
+		int32& OutSpawnedEntities, TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits);
 	void StopWave();
 	FSpawnPack SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
 		const FTransform& Anchor, const FASZoneSpawnSettings& Settings,
@@ -182,7 +183,7 @@ private:
 	int32 WavePendingRounds = 0;
 	/** 밤 시작 시 GameState->PlayerArray.Num(): 생존 여부와 무관한 접속 인원. */
 	int32 WavePlayerCount = 0;
-	/** 생성 성공분을 뺀 웨이브 전체 잔량. */
+	/** 배치에 성공한 단일 개체 또는 무리를 한 항목씩 뺀 웨이브 전체 잔량. */
 	double WaveQuotaRemaining = 0.0;
 	/** 배치 지점 선택에 쓰는 (구역, 원본 지점 인덱스)별 누적 몫. */
 	TMap<TWeakObjectPtr<AASMapZone>, TMap<int32, double>> WavePointAccumulators;

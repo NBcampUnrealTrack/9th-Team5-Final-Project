@@ -178,7 +178,7 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 				continue;
 			}
 
-			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
+			if (Healths[EntityIt].bIncapacitated || HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				Combat.AttackState = EASMassMonsterAttackState::Ready;
 				Combat.PhaseEndTimeSeconds = 0.0;
@@ -340,7 +340,8 @@ void UASMassMonsterMeleeAttackProcessor::Execute(FMassEntityManager& EntityManag
 						ImpactContext);
 				}
 
-				const float BaseCooldown = ASMassMonsterMelee::GetAttackCooldown(Config, MeleeConfig, bUseFallbackMelee);
+				const float BaseCooldown = ASMassMonsterMelee::GetAttackCooldown(Config, MeleeConfig, bUseFallbackMelee)
+					* Combat.AttackCooldownMultiplier;
 				const float Cooldown = Timing
 					? ASMassMonsterAttackTiming::GetCooldown(Entity, Combat.AttackSequence, BaseCooldown, Config.AttackCooldownVariance)
 					: BaseCooldown;

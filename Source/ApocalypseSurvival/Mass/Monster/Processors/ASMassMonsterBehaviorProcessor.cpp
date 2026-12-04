@@ -2,8 +2,10 @@
 
 #include "ApocalypseSurvival.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Engine/World.h"
 #include "MassCommonFragments.h"
@@ -302,7 +304,10 @@ void UASMassMonsterBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterReviveFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHomeFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
@@ -311,6 +316,7 @@ void UASMassMonsterBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterMeleeConfigFragment>(EMassFragmentPresence::Optional);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterReviveConfigFragment>(EMassFragmentPresence::Optional);
 }
 
 void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -331,7 +337,10 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 	{
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
 		const TArrayView<FASMassMonsterHealthFragment> Healths = Context.GetMutableFragmentView<FASMassMonsterHealthFragment>();
-		const TConstArrayView<FASMassMonsterCombatFragment> Combats = Context.GetFragmentView<FASMassMonsterCombatFragment>();
+		const auto Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
+		const auto Revives = Context.GetMutableFragmentView<FASMassMonsterReviveFragment>();
+		const auto RuntimeStats = Context.GetMutableFragmentView<FASMassMonsterRuntimeStatsFragment>();
+		const auto VisualStates = Context.GetMutableFragmentView<FASMassMonsterVisualStateFragment>();
 		const TConstArrayView<FASMassMonsterHomeFragment> Homes = Context.GetFragmentView<FASMassMonsterHomeFragment>();
 		const TArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetMutableFragmentView<FASMassMonsterBehaviorFragment>();
 		const TArrayView<FASMassMonsterTargetFragment> Targets = Context.GetMutableFragmentView<FASMassMonsterTargetFragment>();
@@ -341,6 +350,8 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 		const FASMassMonsterMeleeConfigFragment* MeleeConfig =
 			Context.GetConstSharedFragmentPtr<FASMassMonsterMeleeConfigFragment>();
+		const FASMassMonsterReviveConfigFragment* ReviveConfig =
+			Context.GetConstSharedFragmentPtr<FASMassMonsterReviveConfigFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
@@ -359,6 +370,20 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 				Target.Reset();
 				Threat.Reset();
 				continue;
+			}
+			if (Healths[EntityIt].bIncapacitated)
+			{
+				if (ReviveConfig && !Revives.IsEmpty() && !RuntimeStats.IsEmpty() && !VisualStates.IsEmpty())
+				{
+					FASMassMonsterReviveFragment& Revive = Revives[EntityIt];
+					ASMassMonsterRevive::Update(Revive, *ReviveConfig, VisualStates[EntityIt],
+						RuntimeStats[EntityIt], Healths[EntityIt], Combats[EntityIt], CurrentTime);
+				}
+				if (Healths[EntityIt].bIncapacitated)
+				{
+					Behavior.State = EASMassMonsterState::Idle;
+					continue;
+				}
 			}
 
 			Target.TargetLockTimeRemaining = FMath::Max(0.0f, Target.TargetLockTimeRemaining - DeltaTime);

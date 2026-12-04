@@ -4,6 +4,7 @@
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Rewards/ASRunRewardComponent.h"
@@ -66,7 +67,10 @@ void UASMassMonsterDeathProcessor::ConfigureQueries(const TSharedRef<FMassEntity
 	NewlyDeadQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	NewlyDeadQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadWrite);
 	NewlyDeadQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
+	NewlyDeadQuery.AddRequirement<FASMassMonsterReviveFragment>(EMassFragmentAccess::ReadWrite,
+		EMassFragmentPresence::Optional);
 	NewlyDeadQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
+	NewlyDeadQuery.AddConstSharedRequirement<FASMassMonsterReviveConfigFragment>(EMassFragmentPresence::Optional);
 	NewlyDeadQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::None);
 
 	DeadQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadWrite);
@@ -95,7 +99,9 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
 		const TArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetMutableFragmentView<FASMassMonsterBehaviorFragment>();
 		const TArrayView<FASMassMonsterTargetFragment> Targets = Context.GetMutableFragmentView<FASMassMonsterTargetFragment>();
+		const TArrayView<FASMassMonsterReviveFragment> Revives = Context.GetMutableFragmentView<FASMassMonsterReviveFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
+		const FASMassMonsterReviveConfigFragment* ReviveConfig = Context.GetConstSharedFragmentPtr<FASMassMonsterReviveConfigFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
@@ -106,8 +112,13 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 			}
 
 			Health.CurrentHealth = 0.0f;
-			Health.DeathTimeRemaining = Config.DeathDespawnDelay;
+			Health.DeathTimeRemaining = ReviveConfig && ReviveConfig->bCanSelfRevive
+				? ReviveConfig->CorpseDuration : Config.DeathDespawnDelay;
 			Health.bDeathTimerStarted = true;
+			if (!Revives.IsEmpty())
+			{
+				Revives[EntityIt].State = EASMassMonsterReviveState::Dead;
+			}
 			if (const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get())
 			{
 				Profile->PlayEventAtLocation(ScoreWorld, EASMassMonsterAudioEvent::Death,
@@ -126,14 +137,15 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 					if (AController* KillerController = KillerPawn ? KillerPawn->GetController() : nullptr)
 					{
 						QuestKill.Killer = KillerController;
-						if (Config.ExperienceReward > 0)
+					const bool bAwardDropsAndExperience = Revives.IsEmpty() || !Revives[EntityIt].bRaisedByOther;
+					if (bAwardDropsAndExperience && Config.ExperienceReward > 0)
 						{
 							FASPendingExperience& Experience = PendingExperience.AddDefaulted_GetRef();
 							Experience.BaseExperience = Config.ExperienceReward;
 							Experience.DeathLocation = Transforms[EntityIt].GetTransform().GetLocation();
 							Experience.Killer = KillerController;
 						}
-						if (Config.DropGroup.DataTable && !Config.DropGroup.RowName.IsNone())
+					if (bAwardDropsAndExperience && Config.DropGroup.DataTable && !Config.DropGroup.RowName.IsNone())
 						{
 							FASPendingMonsterDrop& PendingDrop = PendingDrops.AddDefaulted_GetRef();
 							PendingDrop.DropGroup = Config.DropGroup;

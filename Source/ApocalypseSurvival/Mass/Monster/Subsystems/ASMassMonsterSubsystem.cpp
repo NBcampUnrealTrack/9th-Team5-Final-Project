@@ -18,6 +18,7 @@
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Core/Framework/ASGameMode.h"
@@ -1202,9 +1203,12 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Candidate.Entity, CurrentTime);
 		const float HealthBeforeDamage = Health->CurrentHealth;
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
+		ASMassMonsterRevive::ApplyDamage(EntityManager, Candidate.Entity, *Health, FinalDamage, CurrentTime);
+		const FASMassMonsterReviveFragment* Revive =
+			EntityManager.GetFragmentDataPtr<FASMassMonsterReviveFragment>(Candidate.Entity);
+		const bool bIncapacitated = Revive && Revive->IsIncapacitated();
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (Health->CurrentHealth > 0.0f)
+		if (Health->CurrentHealth > 0.0f && !bIncapacitated)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config,
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
@@ -1235,7 +1239,8 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 			}
 		}
 
-		if (Health->CurrentHealth < HealthBeforeDamage)
+		// 쓰러짐으로 체력이 1에 머물러도 치명타의 피드백은 필요하다.
+		if (Health->CurrentHealth < HealthBeforeDamage || (bIncapacitated && FinalDamage >= HealthBeforeDamage))
 		{
 			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, Candidate.Location);
 			ReportMassDamageNumber(DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
@@ -1331,9 +1336,11 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Entity, CurrentTime);
 		const float HealthBeforeDamage = Health->CurrentHealth;
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
+		ASMassMonsterRevive::ApplyDamage(EntityManager, Entity, *Health, FinalDamage, CurrentTime);
+		const FASMassMonsterReviveFragment* Revive = EntityManager.GetFragmentDataPtr<FASMassMonsterReviveFragment>(Entity);
+		const bool bIncapacitated = Revive && Revive->IsIncapacitated();
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (Health->CurrentHealth > 0.0f)
+		if (Health->CurrentHealth > 0.0f && !bIncapacitated)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Entity, *Config,
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
@@ -1369,7 +1376,8 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			}
 		}
 
-		if (Health->CurrentHealth < HealthBeforeDamage)
+		// 쓰러짐으로 체력이 1에 머물러도 치명타의 피드백은 필요하다.
+		if (Health->CurrentHealth < HealthBeforeDamage || (bIncapacitated && FinalDamage >= HealthBeforeDamage))
 		{
 			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, RelicTargetLocation);
 			ReportMassDamageNumber(DamageInstigator, EntityManager, Entity, RelicTargetLocation,

@@ -162,6 +162,32 @@ bool FASMassCrowdPairSeparationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdDenseContactTest,
+	"AS.Mass.Crowd.Solver.DenseContact", SolverTestFlags)
+
+bool FASMassCrowdDenseContactTest::RunTest(const FString& Parameters)
+{
+	UASMassCrowdSettings& Settings = MakeSolverSettings();
+	Settings.SolverIterations = 1;
+	const FVector2D Origin = FVector2D::ZeroVector;
+	const FVector2D Near(-61.0, 0.0);
+	const FVector2D Far(-62.0, 0.0);
+	TArray<FASCrowdSolverBody> OneNeighbor = {MakeBody(1, Origin, Origin), MakeBody(2, Near, Near)};
+	OneNeighbor[1].bObstacleExempt = true;
+	TArray<FASCrowdSolverBody> TwoNeighbors = OneNeighbor;
+	TwoNeighbors.Add(MakeBody(3, Far, Far));
+	TwoNeighbors[2].bObstacleExempt = true;
+
+	Solve(OneNeighbor, Settings);
+	const FASCrowdFrameStats Stats = Solve(TwoNeighbors, Settings);
+	TestTrue(TEXT("The one body still moves out of its neighbor"),
+		OneNeighbor[0].Position.X > PositionTolerance);
+	TestTrue(TEXT("Two aligned contacts cannot push harder than the strongest contact"),
+		TwoNeighbors[0].Position.Equals(OneNeighbor[0].Position, PositionTolerance));
+	TestEqual(TEXT("The solver reports both monster contacts"), Stats.SolverPairs, 2);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdFrontPriorityTest,
 	"AS.Mass.Crowd.Solver.FrontPriority", SolverTestFlags)
 

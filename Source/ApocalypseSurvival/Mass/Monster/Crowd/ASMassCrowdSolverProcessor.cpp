@@ -302,8 +302,10 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 				Body.Z = static_cast<float>(Proposal.Z);
 				Body.Radius = FMath::Max(1.0f, Radii[It].Radius);
 				const auto* Crowd = Crowds.IsEmpty() ? nullptr : &Crowds[It];
+				const bool bIncapacitated = Health[It].bIncapacitated;
 				Body.bFlow = Crowd && Crowd->bFlowActive;
-				Body.PairRadius = Crowd && Crowd->SqueezeRemainingSeconds > 0.0f ? Body.Radius * 0.8f : Body.Radius;
+				Body.PairRadius = !bIncapacitated && Crowd && Crowd->SqueezeRemainingSeconds > 0.0f
+					? Body.Radius * 0.8f : Body.Radius;
 				if (Body.bFlow)
 				{
 					Body.FlowDirection = FVector2D(Crowd->FlowDirection);
@@ -318,7 +320,7 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 					MoveParams ? MoveParams->MaxSpeed : TNumericLimits<float>::Max()) * SlowMultiplier;
 				Body.StableId = SolverId(Entity);
 				// Match ActorSeparation's exclusion. Melee locks still get the obstacle and wall checks.
-				Body.bObstacleExempt = Hits[It].IsControlActive(Now)
+				Body.bObstacleExempt = bIncapacitated || Hits[It].IsControlActive(Now)
 					|| (Pattern == EASMassMonsterAttackPattern::Charge
 						&& Combats[It].AttackState == EASMassMonsterAttackState::Executing)
 					|| (Pattern == EASMassMonsterAttackPattern::RangedProjectile

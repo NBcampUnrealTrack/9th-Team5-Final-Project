@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterTypes.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "MassClientBubbleHandler.h"
 #include "MassReplicationTransformHandlers.h"
 #include "MassReplicationTypes.h"
@@ -36,6 +37,16 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	UPROPERTY(Transient)
 	float AttackStartServerTimeSeconds = 0.0f;
 
+	/** 서버가 지정한 표현 상태와 재생 정보다. */
+	UPROPERTY(Transient)
+	EASMassMonsterVisualState AnimationState = EASMassMonsterVisualState::Automatic;
+
+	UPROPERTY(Transient)
+	double AnimationStartServerTimeSeconds = 0.0;
+
+	UPROPERTY(Transient)
+	float AnimationPlayRate = 1.0f;
+
 	/** 마지막으로 서버가 실제 제어 반응을 적용한 종류. 클라이언트 표현 전용이다. */
 	UPROPERTY(Transient)
 	EASResolvedHitReaction ImpactReaction = EASResolvedHitReaction::VisualOnly;
@@ -43,6 +54,9 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	/** 실제 제어 반응마다 증가하는 1바이트 시퀀스. 동일 체력의 연속 경직도 표현할 수 있다. */
 	UPROPERTY(Transient)
 	uint8 ImpactReactionSequence = 0;
+
+	UPROPERTY(Transient)
+	uint8 DamageSequence = 0;
 
 	UPROPERTY(Transient)
 	uint16 AudioHitSequence = 0;

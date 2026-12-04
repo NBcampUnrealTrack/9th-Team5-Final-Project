@@ -9,6 +9,7 @@
 #include "ASMassMonsterSkeletalPresentationActor.generated.h"
 
 class UAnimSequence;
+class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class USceneComponent;
@@ -31,6 +32,7 @@ public:
 
 	void ApplyConfiguration(const FASMassMonsterPresentationConfigFragment& Config);
 	void UpdatePresentation(
+		const FASMassMonsterPresentationConfigFragment& Config,
 		EASMassMonsterState BehaviorState,
 		EASMassMonsterAttackState AttackState,
 		uint8 AttackSequence,
@@ -69,6 +71,9 @@ private:
 		Dead
 	};
 
+	void ApplyVATPlayback(const FASMassMonsterPresentationConfigFragment& Config,
+		const FASMassMonsterVATPlaybackFragment& Playback);
+	void SetEnrageAmount(float Amount);
 	void PlayState(EAnimationState NewState);
 	void EvaluatePresentationPose();
 	void ResetPresentationState();
@@ -97,6 +102,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> RangedCharge;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> MaterialOverride;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EnrageMaterials;
+
 	EAnimationState CurrentAnimationState = EAnimationState::None;
 	FVector PreviousEntityLocation = FVector::ZeroVector;
 	float AttackTimeRemaining = 0.0f;
@@ -104,6 +115,7 @@ private:
 	float WalkSpeedThreshold = 10.0f;
 	float HitFlashDuration = 0.12f;
 	FName ColorParameter = TEXT("Color");
+	FName EnrageParameter;
 	FLinearColor BaseColor = FLinearColor::White;
 	FLinearColor HitFlashColor = FLinearColor(1.0f, 0.03f, 0.03f, 1.0f);
 	uint8 PreviousAttackSequence = 0;

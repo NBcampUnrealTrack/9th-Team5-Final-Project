@@ -68,12 +68,16 @@ void UASMassMonsterVisualizationTrait::BuildTemplate(
 	FASMassMonsterPresentationConfigFragment Presentation = SkeletalPresentation;
 	if (const UAnimToTextureDataAsset* VAT = Presentation.VertexAnimation)
 	{
-		const UAnimSequence* Clips[] =
+		TArray<const UAnimSequence*, TInlineAllocator<8>> Clips;
+		for (int32 Index = 0; Index <= static_cast<int32>(EASMassMonsterVATClip::Cast); ++Index)
 		{
-			Presentation.IdleAnimation, Presentation.WalkAnimation,
-			Presentation.AttackAnimation, Presentation.DeathAnimation
-		};
-		constexpr int32 ClipCount = UE_ARRAY_COUNT(Clips);
+			const auto Clip = static_cast<EASMassMonsterVATClip>(Index);
+			if (const UAnimSequence* Animation = Presentation.GetAnimation(Clip);
+				Animation || Clip <= EASMassMonsterVATClip::Death)
+			{
+				Clips.Add(Animation);
+			}
+		}
 		const bool bMatchingMeshes = Presentation.SkeletalMesh && VAT->GetSkeletalMesh() == Presentation.SkeletalMesh
 			&& RuntimeISMDesc.IsValid() && RuntimeISMDesc.Meshes.Num() == 1
 			&& RuntimeISMDesc.Meshes[0].Mesh == VAT->GetStaticMesh();
@@ -90,10 +94,10 @@ void UASMassMonsterVisualizationTrait::BuildTemplate(
 			VATTransform.SetScale3D(Presentation.MeshRelativeTransform.GetScale3D());
 		}
 
-		if (bMatchingMeshes && VAT->SampleRate > 0.0f && VAT->Animations.Num() == ClipCount
-			&& VAT->AnimSequences.Num() == ClipCount)
+		if (bMatchingMeshes && VAT->SampleRate > 0.0f && VAT->Animations.Num() == Clips.Num()
+			&& VAT->AnimSequences.Num() == Clips.Num())
 		{
-			for (int32 Index = 0; Index < ClipCount; ++Index)
+			for (int32 Index = 0; Index < Clips.Num(); ++Index)
 			{
 				if (!Clips[Index] || VAT->AnimSequences[Index].AnimSequence.Get() != Clips[Index]
 					|| !VAT->AnimSequences[Index].bEnabled)

@@ -379,7 +379,9 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 
 	struct FCorrection
 	{
-		FVector2D Delta = FVector2D::ZeroVector;
+		FVector2D MonsterDelta = FVector2D::ZeroVector;
+		FVector2D PlayerDelta = FVector2D::ZeroVector;
+		double MaxMonsterCorrection = 0.0;
 		int32 Pairs = 0;
 		bool bContact = false;
 	};
@@ -423,7 +425,16 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 				}
 				const double Distance = FMath::Sqrt(DistanceSquared);
 				const FVector2D Direction = Distance > UE_DOUBLE_SMALL_NUMBER ? Offset / Distance : GetCoincidentDirection(Body, Other);
-				Correction.Delta += Direction * ((Minimum - Distance) * GetPairWeight(Body, Other, Settings, Iteration));
+				const double Magnitude = (Minimum - Distance) * GetPairWeight(Body, Other, Settings, Iteration);
+				if (Other.bPlayer)
+				{
+					Correction.PlayerDelta += Direction * Magnitude;
+				}
+				else
+				{
+					Correction.MonsterDelta += Direction * Magnitude;
+					Correction.MaxMonsterCorrection = FMath::Max(Correction.MaxMonsterCorrection, Magnitude);
+				}
 				Correction.bContact = true;
 				Correction.Pairs += Body.StableId < Other.StableId || !CanMoveForPair(Other, Body, Iteration) ? 1 : 0;
 			});
@@ -434,7 +445,10 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 		{
 			FASCrowdSolverBody& Body = Bodies[Index];
 			const FCorrection& Correction = Corrections[Index];
-			const FVector2D PairDelta = (Correction.Delta * Settings.Relaxation).GetClampedToMaxSize(GetPairRadius(Body) * 0.5);
+			// Keep the combined direction, with the largest individual contact as the displacement limit.
+			const FVector2D MonsterDelta = Correction.MonsterDelta.GetClampedToMaxSize(Correction.MaxMonsterCorrection);
+			const FVector2D PairDelta = ((MonsterDelta + Correction.PlayerDelta) * Settings.Relaxation)
+				.GetClampedToMaxSize(GetPairRadius(Body) * 0.5);
 			Body.Position += PairDelta;
 			PairOffsets[Index] += PairDelta;
 			Body.bBodyContact |= Correction.bContact;

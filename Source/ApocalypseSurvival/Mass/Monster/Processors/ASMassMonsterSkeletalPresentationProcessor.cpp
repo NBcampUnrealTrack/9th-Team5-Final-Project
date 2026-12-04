@@ -96,6 +96,7 @@ void UASMassMonsterSkeletalPresentationProcessor::Execute(
 			const FASMassMonsterVATPlaybackFragment* VATPlayback =
 				VATPlaybacks.IsEmpty() ? nullptr : &VATPlaybacks[EntityIt];
 			PresentationActor->UpdatePresentation(
+				Config,
 				Behaviors[EntityIt].State,
 				Combats[EntityIt].AttackState,
 				Combats[EntityIt].AttackSequence,
