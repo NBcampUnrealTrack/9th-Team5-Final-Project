@@ -31,6 +31,10 @@
 
 namespace
 {
+	// Slate reserves INDEX_NONE to append the overlay slot above existing slots.
+	constexpr int32 LootScreenZOrder = 0;
+	constexpr int32 InventoryBarZOrder = 1;
+
 	bool IsDeadPawn(const AASPlayerController* PC)
 	{
 		const AASPlayerCharacter* Pawn = PC ? Cast<AASPlayerCharacter>(PC->GetPawn()) : nullptr;
@@ -252,15 +256,26 @@ void UASItemInteractionComponent::ServerInteract_Implementation(AActor* Target)
 void UASItemInteractionComponent::RequestLoot(AASLootChest* Chest, const FGuid InstanceId, const int32 Quantity)
 {
 	if (GetASController() && GetASController()->IsLocalController() && IsValid(Chest)
-		&& InstanceId.IsValid() && Quantity > 0) ServerTakeLoot(Chest, InstanceId, Quantity);
+		&& InstanceId.IsValid() && Quantity > 0) ServerTakeLoot(Chest, InstanceId, Quantity, INDEX_NONE, FGuid());
 }
 
-void UASItemInteractionComponent::ServerTakeLoot_Implementation(AASLootChest* Chest, const FGuid InstanceId, const int32 Quantity)
+void UASItemInteractionComponent::RequestLootToQuickSlot(AASLootChest* Chest, const FGuid InstanceId, const int32 Quantity,
+	const int32 TargetSlot, const FGuid ExpectedTarget)
 {
+	const AASPlayerController* PC = GetASController();
+	if (PC && PC->IsLocalController() && IsLootOpen() && IsValid(Chest) && Chest == OpenChest.Get()
+		&& InstanceId.IsValid() && Quantity > 0 && TargetSlot >= 0)
+		ServerTakeLoot(Chest, InstanceId, Quantity, TargetSlot, ExpectedTarget);
+}
+
+void UASItemInteractionComponent::ServerTakeLoot_Implementation(AASLootChest* Chest, const FGuid InstanceId,
+	const int32 Quantity, const int32 TargetSlot, const FGuid ExpectedTarget)
+{
+	AASPlayerController* PC = GetASController();
 	UASInventoryComponent* Inventory = GetPlayerInventory();
-	if (!Inventory || Quantity <= 0 || !InstanceId.IsValid() || Chest != ServerOpenChest.Get()
-		|| ServerLootPawn.Get() != GetASController()->GetPawn() || !CanReachTarget(Chest)) return;
-	Chest->TakeLoot(GetASController()->GetPawn(), Inventory, InstanceId, Quantity);
+	if (!PC || !Inventory || Quantity <= 0 || !InstanceId.IsValid() || Chest != ServerOpenChest.Get()
+		|| ServerLootPawn.Get() != PC->GetPawn() || !CanReachTarget(Chest)) return;
+	Chest->TakeLootToSlot(PC->GetPawn(), Inventory, InstanceId, Quantity, TargetSlot, ExpectedTarget);
 }
 
 void UASItemInteractionComponent::RequestDropLoot(AASLootChest* Chest, const FGuid InstanceId)
@@ -365,7 +380,7 @@ void UASItemInteractionComponent::InitializeInventoryBar()
 		if (InventoryBar)
 		{
 			InventoryBar->SetInventory(GetPlayerInventory());
-			InventoryBar->AddToPlayerScreen(0);
+			InventoryBar->AddToPlayerScreen(InventoryBarZOrder);
 		}
 	}
 }
@@ -553,7 +568,12 @@ void UASItemInteractionComponent::ClientOpenLoot_Implementation(AASLootChest* Ch
 	LootPawn = PC->GetPawn();
 	LootWidget->SetLootContext(Chest->GetLootInventory(), GetPlayerInventory());
 	LootWidget->OnLootClosed.AddUniqueDynamic(this, &UASItemInteractionComponent::HandleLootClosed);
-	LootWidget->AddToViewport();
+	if (!LootWidget->AddToPlayerScreen(LootScreenZOrder))
+	{
+		HandleLootClosed();
+		return;
+	}
+	if (!IsLootOpen()) return;
 	FInputModeGameAndUI Mode;
 	Mode.SetWidgetToFocus(LootWidget->TakeWidget());
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
@@ -564,6 +584,12 @@ void UASItemInteractionComponent::ClientOpenLoot_Implementation(AASLootChest* Ch
 bool UASItemInteractionComponent::IsLootOpen() const
 {
 	return IsValid(LootWidget) && LootWidget->IsInViewport();
+}
+
+bool UASItemInteractionComponent::IsOverLootPanel(const FVector2D& ScreenPosition) const
+{
+	const UWidget* Panel = IsLootOpen() ? LootWidget->GetWidgetFromName(TEXT("LootPanel")) : nullptr;
+	return Panel && Panel->GetCachedGeometry().IsUnderLocation(ScreenPosition);
 }
 
 void UASItemInteractionComponent::CloseLoot()

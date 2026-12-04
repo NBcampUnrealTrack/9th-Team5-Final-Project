@@ -103,6 +103,9 @@ bool UASInventoryBarWidget::NativeOnDrop(const FGeometry& Geometry, const FDragD
 	// Dropping in gaps or back onto the source slot is a no-op, not a discard.
 	UWidget* Bounds = GetInventoryBounds();
 	if (!Bounds || Bounds->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition())) return true;
+	const APlayerController* PC = GetOwningPlayer();
+	const auto* Interaction = PC ? PC->FindComponentByClass<UASItemInteractionComponent>() : nullptr;
+	if (Interaction && Interaction->IsOverLootPanel(Event.GetScreenSpacePosition())) return true;
 	if (ViewModel) ViewModel->DropSlot(Drag->FromSlot, Drag->ItemId);
 	return true;
 }

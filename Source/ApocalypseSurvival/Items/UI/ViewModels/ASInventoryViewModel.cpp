@@ -240,6 +240,19 @@ void UASInventoryViewModel::LootItem(FGuid Expected)
 	if (Interaction.IsValid() && GetLootChest() && Item) Interaction->RequestLoot(GetLootChest(), Expected, Item->GetQuantity());
 }
 
+void UASInventoryViewModel::LootItemToQuickSlot(FGuid ExpectedItem, int32 Slot, FGuid ExpectedTarget)
+{
+	AASLootChest* Chest = GetLootChest();
+	const UASInventoryComponent* TargetInventory = Interaction.IsValid() ? Interaction->GetPlayerInventory() : nullptr;
+	if (!Chest || !TargetInventory || Slot < 0 || Slot >= TargetInventory->GetQuickSlotCount()) return;
+	const UASItemInstance* Item = Inventory->FindItemById(ExpectedItem);
+	if (!IsLootItemVisible(Item) || !TargetInventory->CanPlaceItemAtSlot(Item->GetItemDefinition(), Slot)) return;
+	const UASItemInstance* Target = TargetInventory->GetItemAtSlot(Slot);
+	if ((Target ? Target->GetInstanceId() : FGuid()) != ExpectedTarget) return;
+	if (Target && (!Target->CanStackWith(Item) || Target->GetRemainingStackSpace() <= 0)) return;
+	Interaction->RequestLootToQuickSlot(Chest, ExpectedItem, Item->GetQuantity(), Slot, ExpectedTarget);
+}
+
 void UASInventoryViewModel::DropLootItem(FGuid Expected)
 {
 	if (Interaction.IsValid() && GetLootChest() && Inventory->FindItemById(Expected)) Interaction->RequestDropLoot(GetLootChest(), Expected);

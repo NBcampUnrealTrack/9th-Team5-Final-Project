@@ -89,6 +89,8 @@ public:
 	/** Server revalidates range, recipient ownership and remaining quantity for every pickup. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot")
 	int32 TakeLoot(APawn* Interactor, UASInventoryComponent* TargetInventory, FGuid InstanceId, int32 Quantity);
+	int32 TakeLootToSlot(APawn* Interactor, UASInventoryComponent* TargetInventory, FGuid InstanceId, int32 Quantity,
+		int32 TargetSlot, FGuid ExpectedTarget);
 
 	/** Server-only: transfer a whole stack directly from this chest to a nearby replicated world drop. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot")

@@ -237,6 +237,13 @@ int32 UASInventoryComponent::TransferItemTo(
 	UASItemInstance* ItemInstance,
 	const int32 RequestedQuantity)
 {
+	return TransferItemToSlot(TargetInventory, ItemInstance, RequestedQuantity, INDEX_NONE, FGuid());
+}
+
+int32 UASInventoryComponent::TransferItemToSlot(
+	UASInventoryComponent* TargetInventory, UASItemInstance* ItemInstance, const int32 RequestedQuantity,
+	const int32 TargetSlot, const FGuid ExpectedTarget)
+{
 	if (!HasInventoryAuthority()
 		|| !IsValid(TargetInventory)
 		|| !TargetInventory->HasInventoryAuthority()
@@ -257,6 +264,14 @@ int32 UASInventoryComponent::TransferItemTo(
 
 	const int32 QuantityToTransfer = FMath::Min(RequestedQuantity, ItemInstance->GetQuantity());
 	int32 RemainingQuantity = QuantityToTransfer;
+	const bool bTargetSpecificSlot = TargetSlot != INDEX_NONE;
+	UASItemInstance* TargetStack = nullptr;
+	if (bTargetSpecificSlot)
+	{
+		if (!TargetInventory->CanPlaceItemAtSlot(ItemInstance->GetItemDefinition(), TargetSlot)) return 0;
+		TargetStack = TargetInventory->GetItemAtSlot(TargetSlot);
+		if ((TargetStack ? TargetStack->GetInstanceId() : FGuid()) != ExpectedTarget) return 0;
+	}
 
 	// Merge only with compatible instances. CanStackWith must be extended when
 	// durability or other per-instance properties affect stacking compatibility.
@@ -267,7 +282,8 @@ int32 UASInventoryComponent::TransferItemTo(
 			break;
 		}
 
-		if (IsValid(TargetItem) && TargetItem->InventorySlot >= 0 && TargetItem->CanStackWith(ItemInstance))
+		if (IsValid(TargetItem) && TargetItem->InventorySlot >= 0
+			&& (!bTargetSpecificSlot || TargetItem == TargetStack) && TargetItem->CanStackWith(ItemInstance))
 		{
 			const int32 AddedQuantity = TargetItem->AddQuantity(RemainingQuantity);
 			ItemInstance->RemoveQuantity(AddedQuantity);
@@ -278,7 +294,8 @@ int32 UASInventoryComponent::TransferItemTo(
 	// A duplicated UObject preserves all current and future UPROPERTY state. A
 	// split stack receives a new identity, while a completely moved instance
 	// retains its original identity.
-	const int32 FreeTargetSlot = TargetInventory->FindFreeSlotIndex(ItemInstance->GetItemDefinition());
+	const int32 FreeTargetSlot = bTargetSpecificSlot ? (TargetStack ? INDEX_NONE : TargetSlot)
+		: TargetInventory->FindFreeSlotIndex(ItemInstance->GetItemDefinition());
 	if (RemainingQuantity > 0 && FreeTargetSlot != INDEX_NONE)
 	{
 		const int32 NewInstanceQuantity = FMath::Min(RemainingQuantity, ItemInstance->GetQuantity());
