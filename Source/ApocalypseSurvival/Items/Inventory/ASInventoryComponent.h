@@ -147,6 +147,10 @@ public:
 		UASItemInstance* ItemInstance,
 		int32 RequestedQuantity);
 
+	/** Transfers into the selected slot if it still contains the expected item or is still empty. */
+	int32 TransferItemToSlot(UASInventoryComponent* TargetInventory, UASItemInstance* ItemInstance,
+		int32 RequestedQuantity, int32 TargetSlot, FGuid ExpectedTarget);
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetItemCount(const UASItemDefinition* ItemDefinition) const;
 

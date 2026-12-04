@@ -56,6 +56,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void DropSlot(int32 Slot, FGuid Expected, bool bSingle = false);
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void MoveSlot(int32 From, int32 To, FGuid ExpectedFrom, FGuid ExpectedTo);
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void LootItem(FGuid Expected);
+	void LootItemToQuickSlot(FGuid ExpectedItem, int32 Slot, FGuid ExpectedTarget);
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void DropLootItem(FGuid Expected);
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void CloseInventory();
 	UFUNCTION(BlueprintCallable, Category="Inventory|ViewModel") void OpenCrafting();
