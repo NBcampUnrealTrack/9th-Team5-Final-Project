@@ -210,6 +210,13 @@ void UASItemInteractionComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	UpdateDroppedItemHover();
 	if (InventoryBar && InventoryBar->GetInventory() != GetPlayerInventory())
 		InventoryBar->SetInventory(GetPlayerInventory());
+	// 사망(관전) 중에는 퀵슬롯 바를 숨긴다. 리스폰으로 새 폰이 살아 있으면 다시 보인다.
+	if (InventoryBar)
+	{
+		const ESlateVisibility BarVisibility = IsDeadPawn(PC)
+			? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible;
+		if (InventoryBar->GetVisibility() != BarVisibility) InventoryBar->SetVisibility(BarVisibility);
+	}
 	if (PendingTarget.IsValid())
 	{
 		if (!IsValid(PC->GetPawn()) || GetWorld()->GetTimeSeconds() - PendingStartedAt > 10.0)
