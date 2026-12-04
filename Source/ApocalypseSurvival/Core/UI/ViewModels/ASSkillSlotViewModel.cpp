@@ -1,5 +1,6 @@
 #include "Core/UI/ViewModels/ASSkillSlotViewModel.h"
 
+#include "AbilitySystemComponent.h"
 #include "Engine/Texture2D.h"
 
 void UASSkillSlotViewModel::InitializeSlot(const FText& InKeyBindText)
@@ -35,4 +36,16 @@ void UASSkillSlotViewModel::SetOnCooldown(bool bInIsOnCooldown)
 void UASSkillSlotViewModel::SetHasSkill(bool bInHasSkill)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(bHasSkill, bInHasSkill);
+}
+
+void UASSkillSlotViewModel::SetTooltipSource(const UASSkillAbility* InSkill, UAbilitySystemComponent* InAbilitySystem)
+{
+	TooltipSkill = InSkill;
+	TooltipAbilitySystem = InAbilitySystem;
+}
+
+FASSkillTooltipData UASSkillSlotViewModel::GetTooltipData() const
+{
+	const UASSkillAbility* Skill = TooltipSkill.Get();
+	return Skill ? Skill->BuildTooltipData(TooltipAbilitySystem.Get()) : FASSkillTooltipData();
 }

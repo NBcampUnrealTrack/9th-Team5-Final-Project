@@ -136,6 +136,18 @@ USoundBase* UASSkillShockTime::GetHitSound() const
 	return Super::GetHitSound();
 }
 
+void UASSkillShockTime::AddTooltipArguments(FFormatNamedArguments& Args, const FASSkillStatsRow& Stats, const float TotalDamage) const
+{
+	Super::AddTooltipArguments(Args, Stats, TotalDamage);
+
+	//단계별 피해 = 피해 × 단계 배율
+	for (int32 Index = 0; Index < StageDamageScales.Num(); ++Index)
+	{
+		Args.Add(FString::Printf(TEXT("Stage%dDamage"), Index + 1), FormatTooltipNumber(TotalDamage * StageDamageScales[Index]));
+	}
+	Args.Add(TEXT("RecastWindow"), FormatTooltipNumber(RecastWindow));
+}
+
 int32 UASSkillShockTime::GetStageCount() const
 {
 	return FMath::Max(1, FMath::Max(StageDamageScales.Num(), StageMontages.Num()));
