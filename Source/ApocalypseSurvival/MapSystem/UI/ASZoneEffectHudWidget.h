@@ -10,7 +10,7 @@
 
 class UVerticalBox;
 
-/** 현재 구역의 이벤트와 효과 표시를 계산한다. */
+/** 현재 구역의 이벤트와 효과, 잔류 피폭 피해 표시를 계산한다. */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASZoneEffectHudViewModel : public UMVVMViewModelBase
 {

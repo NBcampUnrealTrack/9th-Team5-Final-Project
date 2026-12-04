@@ -172,6 +172,7 @@ private:
 	FTimerHandle WaveDeadlineTimer;
 	FTimerHandle CampWakeTimer;
 	double WaveDeadlineWorldTime = -1.0;
+	double CampWakeDeadlineWorldTime = -1.0;
 	/** 밤 웨이브 에셋을 매치 동안 붙잡아 두는 비동기 로드 핸들. */
 	TSharedPtr<FStreamableHandle> WavePreloadHandle;
 	/** 행의 총량과 구성 비율을 보존하며 소진할 때마다 다시 섞는 순환 목록. */

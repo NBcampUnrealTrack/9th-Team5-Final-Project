@@ -24,6 +24,9 @@ public:
 protected:
 	virtual void ConfigureArea(AASSkillAreaActor* Area) override;
 
+	//툴팁 자리표시: {BurstDamage} {BurstBonusPerTarget} {BurstRadiusPerTarget} {MaxBurstTargets} {StunChance} {StunRollCount}
+	virtual void AddTooltipArguments(FFormatNamedArguments& Args, const FASSkillStatsRow& Stats, float TotalDamage) const override;
+
 	//스턴 GE (Has Duration, Granted Tag = State.Monster.HitReact). 비우면 스턴 없음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|ZeroGravity")
 	TSubclassOf<UGameplayEffect> StunEffect;

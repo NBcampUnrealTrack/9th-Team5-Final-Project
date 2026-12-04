@@ -10,6 +10,7 @@ void UASRadiationGaugeViewModel::SetRadiation(float Value, bool bInDamaging)
 	const float Rounded = FMath::RoundToFloat(Clamped * 10.0f) / 10.0f;
 	const bool bRadiationChanged = Radiation != Rounded;
 	const bool bDamagingChanged = bDamaging != bInDamaging;
+	const float OldGaugeRange = GetGaugeRange();
 	const ESlateVisibility OldVisibility = GetGaugeVisibility();
 	const EASRadiationGaugeState OldState = GetGaugeState();
 	const EASRadiationTrend OldTrend = Trend;
@@ -30,6 +31,10 @@ void UASRadiationGaugeViewModel::SetRadiation(float Value, bool bInDamaging)
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Radiation);
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetRadiationPercent);
+		if (OldGaugeRange != GetGaugeRange())
+		{
+			UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetExposurePercent);
+		}
 	}
 	if (bDamagingChanged)
 	{
@@ -51,7 +56,17 @@ void UASRadiationGaugeViewModel::SetRadiation(float Value, bool bInDamaging)
 
 float UASRadiationGaugeViewModel::GetRadiationPercent() const
 {
-	return Radiation / UASRadiationAttributeSet::MaxRadiation;
+	return Radiation / GetGaugeRange();
+}
+
+float UASRadiationGaugeViewModel::GetExposurePercent() const
+{
+	return UASRadiationAttributeSet::ExposureRadiation / GetGaugeRange();
+}
+
+float UASRadiationGaugeViewModel::GetGaugeRange() const
+{
+	return FMath::Clamp(Radiation + GaugeHeadroom, MinimumGaugeRange, UASRadiationAttributeSet::MaxRadiation);
 }
 
 ESlateVisibility UASRadiationGaugeViewModel::GetGaugeVisibility() const

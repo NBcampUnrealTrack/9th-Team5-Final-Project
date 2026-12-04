@@ -6,10 +6,29 @@
 #include "GameFramework/Character.h"
 #include "Skills/Data/ASSkillData.h"
 #include "Skills/Projectile/ASSkillProjectileActor.h"
+#include "Skills/Jaei/ASSpreadOrbActor.h"
 
 UASSkillProjectile::UASSkillProjectile()
 {
 	ProjectileClass = AASSkillProjectileActor::StaticClass();
+}
+
+void UASSkillProjectile::AddTooltipArguments(FFormatNamedArguments& Args, const FASSkillStatsRow& Stats, const float TotalDamage) const
+{
+	Super::AddTooltipArguments(Args, Stats, TotalDamage);
+
+	//관통 횟수 (DT PierceCount + 강화, -1 = 무제한)
+	Args.Add(TEXT("PierceText"), Stats.PierceCount < 0
+		? NSLOCTEXT("ASSkillTooltip", "PierceUnlimited", "무제한")
+		: FText::Format(NSLOCTEXT("ASSkillTooltip", "PierceCount", "{0}회"), FText::AsNumber(Stats.PierceCount)));
+
+	//퍼지는 구체: 튕겨 갈 최대 대상 수와 작은 구체 피해
+	if (const AASSpreadOrbActor* SpreadOrb = ProjectileClass ? Cast<AASSpreadOrbActor>(ProjectileClass->GetDefaultObject()) : nullptr)
+	{
+		Args.Add(TEXT("SpreadCount"), FText::AsNumber(SpreadOrb->GetSpreadCount()));
+		Args.Add(TEXT("SpreadDamage"), FormatTooltipNumber(TotalDamage * SpreadOrb->GetSpreadDamageScale()));
+		Args.Add(TEXT("SpreadDamageScale"), FormatTooltipNumber(SpreadOrb->GetSpreadDamageScale() * 100.0f));
+	}
 }
 
 void UASSkillProjectile::OnSkillEffect_Implementation()

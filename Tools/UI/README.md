@@ -70,6 +70,12 @@ Frontend > Widgets 및 Maps에서 공용 UI 클래스와 로비 맵을 지정한
 | 퀘스트 목록 | `QuestInventoryVM` |
 | 퀘스트 항목 | `QuestEntryVM` |
 | NPC 대화 | `QuestDialogueVM` |
+| 머리 위 체력바 | `HealthBarVM` |
+
+`UnrealEditor-Cmd <uproject> -run=ASOverheadHealthBarAuthoring -unattended -nullrhi`로
+`/Game/ApocalypseSurvival/Core/UI/World/WBP_OverheadHealthBar`를 생성하거나 갱신한다. 이 WBP는
+`UASOverheadHealthBarWidget`을 부모로 사용하며, `HealthProgressBar.Percent`와 `FillColorAndOpacity`를
+Manual `HealthBarVM` 컨텍스트의 `DisplayHealthPercent`와 `FillColor`에 바인딩한다.
 
 View Bindings에는 표시 데이터만 연결한다. C++이 런타임 모델을 Manual 컨텍스트에 공급한다.
 색상이나 폰트가 데이터 바인딩에 포함되지 않은 위젯은 Designer 설정이 그대로 유지된다.

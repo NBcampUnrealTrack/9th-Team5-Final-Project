@@ -412,19 +412,31 @@ bool AASLootChest::IsWithinInteractionRange(const AActor* Interactor) const
 int32 AASLootChest::TakeLoot(APawn* Interactor, UASInventoryComponent* TargetInventory,
 	const FGuid InstanceId, const int32 Quantity)
 {
+	return TakeLootToSlot(Interactor, TargetInventory, InstanceId, Quantity, INDEX_NONE, FGuid());
+}
+
+int32 AASLootChest::TakeLootToSlot(APawn* Interactor, UASInventoryComponent* TargetInventory,
+	const FGuid InstanceId, const int32 Quantity, const int32 TargetSlot, const FGuid ExpectedTarget)
+{
 	if (!HasAuthority() || !IsValid(Interactor) || !IsValid(TargetInventory) || !InstanceId.IsValid() || Quantity <= 0
 		|| (TargetInventory->GetOwner() != Interactor
 			&& TargetInventory->GetOwner() != Interactor->GetPlayerState()
 			&& TargetInventory->GetOwner() != Interactor->GetController())
 		|| !IsWithinInteractionRange(Interactor) || !IASInteractable::Execute_CanInteract(this, Interactor)) return 0;
 	UASItemInstance* Item = LootInventory->FindItemById(InstanceId);
-	if (Item && Item->GetItemDefinition()->ItemType == EASItemType::Quest)
+	if (!Item) return 0;
+	if (TargetSlot != INDEX_NONE)
+	{
+		if (TargetSlot < 0 || TargetSlot >= TargetInventory->GetQuickSlotCount()) return 0;
+		return LootInventory->TransferItemToSlot(TargetInventory, Item, Quantity, TargetSlot, ExpectedTarget);
+	}
+	if (Item->GetItemDefinition()->ItemType == EASItemType::Quest)
 	{
 		UASQuestComponent* Quests = Interactor->GetPlayerState() ? Interactor->GetPlayerState()->FindComponentByClass<UASQuestComponent>() : nullptr;
 		// Quest contents are personal entitlements. Leave the shared template for other players.
 		return Quests ? Quests->CollectQuestItem(Item->GetItemDefinition(), FMath::Min(Quantity, Item->GetQuantity())) : 0;
 	}
-	return Item ? LootInventory->TransferItemTo(TargetInventory, Item, Quantity) : 0;
+	return LootInventory->TransferItemTo(TargetInventory, Item, Quantity);
 }
 
 AASDroppedItem* AASLootChest::DropLoot(APawn* Interactor, const FGuid InstanceId)

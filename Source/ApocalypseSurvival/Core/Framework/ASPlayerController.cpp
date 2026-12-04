@@ -160,7 +160,7 @@ void AASPlayerController::ToggleCrafting()
 		OnMoveCompleted();
 		ItemInteractionComponent->CloseLoot();
 	}
-	ItemInteractionComponent->CloseInventory();
+	ItemInteractionComponent->CloseInventoryQuietly();
 	CraftingComponent->ToggleCrafting();
 }
 
@@ -378,6 +378,11 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 	if (IsLocalController() && Params.Key == EKeys::Escape && Params.Event == IE_Pressed && !IsResultPhase())
 	{
+		if (ItemInteractionComponent->IsLootOpen())
+		{
+			ItemInteractionComponent->CloseLoot();
+			return true;
+		}
 		if (ItemInteractionComponent->IsInventoryOpen())
 		{
 			ItemInteractionComponent->CloseInventory();

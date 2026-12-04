@@ -1,11 +1,12 @@
 ﻿#include "MapSystem/UI/ASRadiationGaugeWidget.h"
 
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Engine/World.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/UI/ASRadiationGaugeViewModel.h"
-#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 
 #define LOCTEXT_NAMESPACE "ASRadiationGaugeWidget"
 
@@ -16,8 +17,6 @@ UASRadiationGaugeWidget::UASRadiationGaugeWidget(const FObjectInitializer& Objec
 	HighLabelText = LOCTEXT("HighLabel", "방사능 높음");
 	WarningLabelText = LOCTEXT("WarningLabel", "곧 피폭");
 	DamagingLabelText = LOCTEXT("DamagingLabel", "방사능 피폭");
-	RisingMark = LOCTEXT("RisingMark", "↑ ");
-	FallingMark = LOCTEXT("FallingMark", "↓ ");
 }
 
 void UASRadiationGaugeWidget::NativeConstruct()
@@ -50,14 +49,15 @@ void UASRadiationGaugeWidget::TryBindViewModel()
 	using FDelegate = INotifyFieldValueChanged::FFieldValueChangedDelegate;
 	ViewModel->AddFieldValueChangedDelegate(FFields::Radiation, FDelegate::CreateWeakLambda(this,
 		[this](UObject*, UE::FieldNotification::FFieldId) { RenderValue(); }));
-	ViewModel->AddFieldValueChangedDelegate(FFields::Trend, FDelegate::CreateWeakLambda(this,
-		[this](UObject*, UE::FieldNotification::FFieldId) { RenderValue(); }));
+	ViewModel->AddFieldValueChangedDelegate(FFields::GetExposurePercent, FDelegate::CreateWeakLambda(this,
+		[this](UObject*, UE::FieldNotification::FFieldId) { RenderExposureDivider(); }));
 	ViewModel->AddFieldValueChangedDelegate(FFields::GetGaugeState, FDelegate::CreateWeakLambda(this,
 		[this](UObject*, UE::FieldNotification::FFieldId) { RenderStyle(); }));
 	ViewModel->AddFieldValueChangedDelegate(FFields::GetGaugeVisibility, FDelegate::CreateWeakLambda(this,
 		[this](UObject*, UE::FieldNotification::FFieldId) { RenderVisibility(); }));
 
 	RenderValue();
+	RenderExposureDivider();
 	RenderStyle();
 	RenderVisibility();
 }
@@ -96,19 +96,24 @@ void UASRadiationGaugeWidget::RenderValue()
 	if (ValueText)
 	{
 		const int32 Value = ViewModel ? FMath::RoundToInt(ViewModel->GetRadiation()) : 0;
-		const FText FormattedValue = FText::Format(LOCTEXT("Value", "{0} / {1}"),
-			FText::AsNumber(Value), FText::AsNumber(static_cast<int32>(UASRadiationAttributeSet::MaxRadiation)));
-		const EASRadiationTrend Trend = ViewModel ? ViewModel->GetTrend() : EASRadiationTrend::Steady;
-		if (Trend == EASRadiationTrend::Steady)
-		{
-			ValueText->SetText(FormattedValue);
-		}
-		else
-		{
-			const FText& Mark = Trend == EASRadiationTrend::Rising ? RisingMark : FallingMark;
-			ValueText->SetText(FText::Format(LOCTEXT("ValueWithTrend", "{0}{1}"), Mark, FormattedValue));
-		}
+		ValueText->SetText(FText::AsNumber(Value));
 	}
+}
+
+void UASRadiationGaugeWidget::RenderExposureDivider()
+{
+	UHorizontalBoxSlot* SafeSlot = SafeBackground ? Cast<UHorizontalBoxSlot>(SafeBackground->Slot) : nullptr;
+	UHorizontalBoxSlot* ExposureSlot = ExposureBackground ? Cast<UHorizontalBoxSlot>(ExposureBackground->Slot) : nullptr;
+	if (!SafeSlot || !ExposureSlot)
+	{
+		return;
+	}
+
+	FSlateChildSize Size(ESlateSizeRule::Fill);
+	Size.Value = ViewModel->GetExposurePercent();
+	SafeSlot->SetSize(Size);
+	Size.Value = 1.0f - Size.Value;
+	ExposureSlot->SetSize(Size);
 }
 
 void UASRadiationGaugeWidget::RenderStyle()

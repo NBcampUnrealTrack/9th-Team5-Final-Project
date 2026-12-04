@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "MVVMViewModelBase.h"
+#include "Skills/ASSkillAbility.h"
 #include "ASSkillSlotViewModel.generated.h"
 
 class UTexture2D;
+class UAbilitySystemComponent;
 
 /** QWER 스킬 바의 한 칸을 표현하는 MVVM 데이터 모델이다. */
 UCLASS(BlueprintType)
@@ -55,6 +57,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Slot")
 	bool GetHasSkill() const { return bHasSkill; }
 
+	//툴팁 정보를 만들 스킬 (스킬바가 연결, 비우면 툴팁 없음)
+	void SetTooltipSource(const UASSkillAbility* InSkill, UAbilitySystemComponent* InAbilitySystem);
+
+	//마우스를 올린 순간의 툴팁 내용 (현재 공격력·강화 반영). WBP_SkillSlot의 Tool Tip Widget 바인딩에서 사용
+	UFUNCTION(BlueprintPure, Category = "HUD|Skill Slot")
+	FASSkillTooltipData GetTooltipData() const;
+
 private:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Slot", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UTexture2D> SkillIcon = nullptr;
@@ -76,4 +85,7 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Slot", meta = (AllowPrivateAccess = "true"))
 	bool bHasSkill = false;
+
+	TWeakObjectPtr<const UASSkillAbility> TooltipSkill;
+	TWeakObjectPtr<UAbilitySystemComponent> TooltipAbilitySystem;
 };

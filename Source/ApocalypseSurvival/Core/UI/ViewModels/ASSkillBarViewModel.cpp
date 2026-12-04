@@ -287,7 +287,8 @@ void UASSkillBarViewModel::BindSlot(int32 SlotIndex)
 
 	//스킬은 스킬 아이콘, 회피는 회피 아이콘을 표시. 그 외 어빌리티는 아이콘 없이 표시
 	UTexture2D* Icon = nullptr;
-	if (const UASSkillAbility* SkillAbility = Cast<UASSkillAbility>(Ability))
+	const UASSkillAbility* SkillAbility = Cast<UASSkillAbility>(Ability);
+	if (SkillAbility)
 	{
 		Icon = SkillAbility->GetSkillIcon();
 	}
@@ -296,6 +297,8 @@ void UASSkillBarViewModel::BindSlot(int32 SlotIndex)
 		Icon = DodgeAbility->GetDodgeIcon();
 	}
 	SlotViewModel->SetSkillIcon(Icon);
+	//툴팁은 스킬만 (회피 등은 nullptr)
+	SlotViewModel->SetTooltipSource(SkillAbility, ASC);
 	SlotViewModel->SetHasSkill(true);
 
 	if (const FGameplayTagContainer* CooldownTags = Ability->GetCooldownTags())
@@ -345,6 +348,7 @@ void UASSkillBarViewModel::UnbindSlot(int32 SlotIndex)
 	if (UASSkillSlotViewModel* SlotViewModel = GetSlotByIndex(SlotIndex))
 	{
 		SlotViewModel->SetSkillIcon(nullptr);
+		SlotViewModel->SetTooltipSource(nullptr, nullptr);
 		SlotViewModel->SetHasSkill(false);
 		SlotViewModel->SetOnCooldown(false);
 		SlotViewModel->SetCooldownPercent(0.0f);

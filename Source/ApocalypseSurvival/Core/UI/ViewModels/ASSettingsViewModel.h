@@ -42,6 +42,8 @@ struct FASSettingsValues
 	float BGMVolume = 1.0f;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float SFXVolume = 1.0f;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	float AmbientVolume = 1.0f;
 	/** 화면 스크롤 속도 배율. 1 이 기본 속도다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	float CameraScrollSpeed = 1.0f;
@@ -79,6 +81,7 @@ public:
 	const FText& GetMasterVolumeText() const { return MasterVolumeText; }
 	const FText& GetBGMVolumeText() const { return BGMVolumeText; }
 	const FText& GetSFXVolumeText() const { return SFXVolumeText; }
+	const FText& GetAmbientVolumeText() const { return AmbientVolumeText; }
 	const FText& GetCameraScrollSpeedText() const { return CameraScrollSpeedText; }
 	const FText& GetStatusText() const { return StatusText; }
 
@@ -91,6 +94,8 @@ private:
 	FText BGMVolumeText;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FText SFXVolumeText;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	FText AmbientVolumeText;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FText CameraScrollSpeedText;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))

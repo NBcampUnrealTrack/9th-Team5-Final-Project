@@ -1,4 +1,5 @@
 #include "Core/Framework/ASMoveCursorIndicator.h"
+#include "Core/Framework/ASMoveCursorSettings.h"
 
 #include "CollisionQueryParams.h"
 #include "Components/DynamicMeshComponent.h"
@@ -24,7 +25,6 @@ namespace
 	constexpr float RingOutlineWidth = 1.4f;
 	constexpr float SurfaceLift = 2.0f;
 	constexpr float TravelDuration = 0.375f;
-	constexpr float Duration = 0.55f;
 	const FVector2D ApproachStart(33.5, 13.0);
 	const FVector2D ApproachControlIn(17.0, 13.0);
 	const FVector2D ApproachControlOut(0.0, 8.0);
@@ -132,7 +132,7 @@ namespace
 AASMoveCursorIndicator::AASMoveCursorIndicator()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	InitialLifeSpan = Duration;
+	InitialLifeSpan = 1.25f; // Replaced by the Move Cursor settings in Initialize().
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 
 	Ring = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("Ring"));
@@ -188,6 +188,8 @@ void AASMoveCursorIndicator::Spawn(AActor& Owner, const FVector& Destination, UN
 
 void AASMoveCursorIndicator::Initialize(UNiagaraSystem* RingFX)
 {
+	const UASMoveCursorSettings* Settings = GetDefault<UASMoveCursorSettings>();
+	SetLifeSpan(FMath::Max(Settings->FadeDelay + Settings->FadeDuration, TravelDuration));
 	// Existing MoveCursorFX assignments can still supply the ring.
 	const bool bSpawnedRing = IsValid(RingFX) && UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 		this, RingFX, GetActorLocation(), GetActorRotation());
@@ -228,8 +230,9 @@ void AASMoveCursorIndicator::UpdatePresentation()
 	const float Remaining = 1.0f - Time;
 	if (RingMaterial)
 	{
-		const float Fade = 1.0f - FMath::SmoothStep(0.40f, Duration, Age);
-		RingMaterial->SetScalarParameterValue(OpacityParameter, Fade);
+		const UASMoveCursorSettings* Settings = GetDefault<UASMoveCursorSettings>();
+		RingMaterial->SetScalarParameterValue(OpacityParameter, UASMoveCursorSettings::ComputeFadeOpacity(
+			Age, Settings->FadeDelay, Settings->FadeDuration, Settings->MinOpacity, Settings->bSmoothFade));
 	}
 
 	const float ArrowFade = 1.0f - FMath::SmoothStep(0.62f, 0.97f, Time);

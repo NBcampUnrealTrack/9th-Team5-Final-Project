@@ -34,6 +34,7 @@ public:
 	void CancelPendingInteraction();
 	bool HasPendingInteraction() const { return PendingTarget.IsValid(); }
 	bool IsLootOpen() const;
+	bool IsOverLootPanel(const FVector2D& ScreenPosition) const;
 	bool IsCursorOverInventory() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Item|Inventory")
@@ -42,6 +43,8 @@ public:
 	void OpenInventoryMenuTab(EASPlayerMenuTab Tab);
 	UFUNCTION(BlueprintCallable, Category = "Item|Inventory")
 	void CloseInventory();
+	/** 다른 창으로 전환할 때 사용. 닫는 효과음 없이 닫는다. */
+	void CloseInventoryQuietly();
 	UFUNCTION(BlueprintPure, Category = "Item|Inventory")
 	bool IsInventoryOpen() const;
 	bool IsQuestJournalOpen() const;
@@ -74,6 +77,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Item")
 	void RequestLoot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity);
+	void RequestLootToQuickSlot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity, int32 TargetSlot, FGuid ExpectedTarget);
 
 	/** Drop the current whole loot stack without requiring a free player-inventory slot. */
 	UFUNCTION(BlueprintCallable, Category = "Loot")
@@ -111,6 +115,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void CloseInventoryInternal(bool bPlaySound);
 	UPROPERTY(Transient)
 	TObjectPtr<UASInventoryViewModel> InventoryViewModel;
 	UFUNCTION(Client, Reliable)
@@ -143,7 +148,7 @@ private:
 	void ServerInteract(AActor* Target);
 
 	UFUNCTION(Server, Reliable)
-	void ServerTakeLoot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity);
+	void ServerTakeLoot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity, int32 TargetSlot, FGuid ExpectedTarget);
 
 	UFUNCTION(Server, Reliable)
 	void ServerDropLoot(AASLootChest* Chest, FGuid InstanceId);

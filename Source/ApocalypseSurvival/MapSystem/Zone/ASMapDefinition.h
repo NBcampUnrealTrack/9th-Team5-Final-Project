@@ -17,6 +17,7 @@ class UASSpawnDefinition;
 class UASVisionDefinition;
 class UASZoneEffectDefinition;
 class UASZoneEffectHudWidget;
+class USoundBase;
 
 /** 위험도 한 단계의 표시 색과 밤 웨이브 배율. */
 USTRUCT(BlueprintType)
@@ -117,6 +118,10 @@ public:
 	/** 확장 맵 왼쪽 패널. 비우면 패널을 띄우지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSoftClassPtr<UASMapSidePanelWidget> MapSidePanelWidgetClass;
+
+	/** 모든 핑에 쓰는 소리. 거리와 관계없이 방향만 들리게 재생한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ping")
+	TSoftObjectPtr<USoundBase> PingSound;
 
 	/** 핑 종류 휠. 비우면 휠 없이 기본 핑을 보낸다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")

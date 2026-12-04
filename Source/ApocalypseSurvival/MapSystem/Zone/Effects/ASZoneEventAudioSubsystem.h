@@ -6,7 +6,6 @@
 #include "TimerManager.h"
 #include "ASZoneEventAudioSubsystem.generated.h"
 
-class UASSoundSubsystem;
 class UASMapStateComponent;
 class UAudioComponent;
 class USoundAttenuation;
@@ -55,8 +54,8 @@ private:
 	};
 
 	void Refresh();
-	void PlayLoop(UASSoundSubsystem& Audio, FLoopPlayback& Playback, USoundBase* Sound, float Volume, float FadeInSeconds);
-	void PlayCue(UASSoundSubsystem& Audio, FSoundLoad& Load, const TSoftObjectPtr<USoundBase>& Sound,
+	void PlayLoop(FLoopPlayback& Playback, USoundBase* Sound, float Volume, float FadeInSeconds);
+	void PlayCue(FSoundLoad& Load, const TSoftObjectPtr<USoundBase>& Sound,
 		float Volume, bool& bPlayed);
 	void LeaveEvent();
 	void ResetPlayback();

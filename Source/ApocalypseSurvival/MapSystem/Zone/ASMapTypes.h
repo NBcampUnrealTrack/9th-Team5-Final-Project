@@ -4,6 +4,8 @@
 #include "Engine/NetSerialization.h"
 #include "ASMapTypes.generated.h"
 
+class APlayerState;
+
 namespace ASMap
 {
 	constexpr int32 MinDangerLevel = 1;
@@ -157,6 +159,24 @@ struct APOCALYPSESURVIVAL_API FASLootChestMarkerState
 	bool operator==(const FASLootChestMarkerState& Other) const
 	{
 		return ChestId == Other.ChestId && Location == Other.Location;
+	}
+};
+
+/** 죽은 플레이어의 사망 위치. 서버가 사망 태그를 보고 쓰며, 폰이 사라져도 지도 마커를 유지한다. */
+USTRUCT()
+struct APOCALYPSESURVIVAL_API FASDeathMarkerState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<APlayerState> PlayerState;
+
+	UPROPERTY()
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	bool operator==(const FASDeathMarkerState& Other) const
+	{
+		return PlayerState == Other.PlayerState && Location == Other.Location;
 	}
 };
 

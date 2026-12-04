@@ -70,7 +70,7 @@ private:
 	void RemoveExpiredPings();
 	void ResetServerMatch();
 
-	void BroadcastAddedPings(const TArray<FASPingState>& OldPings, const TArray<FASPingState>& NewPings);
+	void BroadcastAddedPing(const FASPingState& Ping);
 
 	TMap<TObjectKey<APlayerController>, FServerPlayer> ServerPlayers;
 	TWeakObjectPtr<AASPingRelay> LocalRelay;

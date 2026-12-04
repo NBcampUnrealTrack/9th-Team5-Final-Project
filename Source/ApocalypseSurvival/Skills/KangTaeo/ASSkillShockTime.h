@@ -68,6 +68,9 @@ protected:
 	//단계별 타격음 (StageHitSounds[단계], 비어 있으면 부모의 Hit Sound)
 	virtual USoundBase* GetHitSound() const override;
 
+	//툴팁 자리표시: {Stage1Damage} {Stage2Damage} {Stage3Damage}, {RecastWindow}
+	virtual void AddTooltipArguments(FFormatNamedArguments& Args, const FASSkillStatsRow& Stats, float TotalDamage) const override;
+
 	//단계별 몽타주 (0 = 1타). 비어 있는 단계는 부모의 AnimMontage 사용
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Taeo|ShockTime")
 	TArray<TObjectPtr<UAnimMontage>> StageMontages;
