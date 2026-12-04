@@ -40,12 +40,19 @@ public:
 	float GetRadiationPercent() const;
 
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
+	float GetExposurePercent() const;
+
+	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetGaugeVisibility() const;
 
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	EASRadiationGaugeState GetGaugeState() const;
 
 private:
+	float GetGaugeRange() const;
+
+	static constexpr float MinimumGaugeRange = 120.0f;
+	static constexpr float GaugeHeadroom = 20.0f;
 	static constexpr float HighRadiation = 50.0f;
 	static constexpr float WarningRadiation = 80.0f;
 

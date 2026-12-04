@@ -5,6 +5,7 @@
 #include "ASRadiationGaugeWidget.generated.h"
 
 class UASRadiationGaugeViewModel;
+class UImage;
 class UProgressBar;
 class UTextBlock;
 
@@ -33,6 +34,12 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Label;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> SafeBackground;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> ExposureBackground;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FLinearColor NormalFillColor = FLinearColor(0.5f, 0.85f, 0.12f, 1.0f);
 
@@ -58,12 +65,6 @@ protected:
 	FText DamagingLabelText;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FText RisingMark;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FText FallingMark;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	float DamagingPulseMinAlpha = 0.45f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
@@ -71,6 +72,7 @@ protected:
 
 private:
 	void RenderValue();
+	void RenderExposureDivider();
 	void RenderStyle();
 	void RenderVisibility();
 
