@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameplayEffect.h"
 #include "Skills/ASSkillAbility.h"
+#include "GAS/Abilities/ASGameplayAbility_Dodge.h"
 #include "GAS/ASAbilityTags.h"
 #include "Core/Framework/ASGameState.h"
 #include "TimerManager.h"
@@ -225,9 +226,17 @@ void UASSkillBarViewModel::BindSlot(int32 SlotIndex)
 
 	Binding.bBound = true;
 
-	//스킬이 아닌 어빌리티(UASSkillAbility가 아닌 것)는 아이콘 없이 표시
-	const UASSkillAbility* SkillAbility = Cast<UASSkillAbility>(FoundSpec->Ability);
-	SlotViewModel->SetSkillIcon(SkillAbility ? SkillAbility->GetSkillIcon() : nullptr);
+	//스킬은 스킬 아이콘, 회피는 회피 아이콘을 표시. 그 외 어빌리티는 아이콘 없이 표시
+	UTexture2D* Icon = nullptr;
+	if (const UASSkillAbility* SkillAbility = Cast<UASSkillAbility>(FoundSpec->Ability))
+	{
+		Icon = SkillAbility->GetSkillIcon();
+	}
+	else if (const UASGameplayAbility_Dodge* DodgeAbility = Cast<UASGameplayAbility_Dodge>(FoundSpec->Ability))
+	{
+		Icon = DodgeAbility->GetDodgeIcon();
+	}
+	SlotViewModel->SetSkillIcon(Icon);
 	SlotViewModel->SetHasSkill(true);
 
 	if (const FGameplayTagContainer* CooldownTags = FoundSpec->Ability->GetCooldownTags())
