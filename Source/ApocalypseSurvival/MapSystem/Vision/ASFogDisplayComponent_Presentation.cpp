@@ -653,7 +653,7 @@ void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 		// 방사능 누출이 진행 중인 구역 안에서만 화면에 피폭 연출을 보인다.
 		const bool bShowRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation) && IsInActiveRadiationEvent(Pawn);
 		const float TargetAmount = bShowRadiation
-			? FMath::Min(Radiation / UASRadiationAttributeSet::GaugeRadiation, 1.0f) : 0.0f;
+			? FMath::Min(Radiation / UASRadiationAttributeSet::FullGlowRadiation, 1.0f) : 0.0f;
 		NewAmount = FMath::FInterpConstantTo(RadiationAmount, TargetAmount, DeltaTime, RadiationAmountInterpSpeed);
 		NewPulse = bShowRadiation && ASMapAbilityUtils::HasIrradiatedTag(Pawn)
 			? static_cast<float>(0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * RadiationPulseHz))
