@@ -46,7 +46,7 @@ namespace
 
 	const FName AllyColorParameter(TEXT("AllyColor"));
 	const FName EnemyColorParameter(TEXT("EnemyColor"));
-	const FName OpacityParameter(TEXT("Opacity"));
+	const FName SilhouetteOpacityParameter(TEXT("Opacity"));
 	const FName DepthBiasParameter(TEXT("DepthBias"));
 	const FName FarGapParameter(TEXT("FarGap"));
 	const FName SmallWidthParameter(TEXT("SmallWidth"));
@@ -304,7 +304,7 @@ bool UASOcclusionSilhouetteSubsystem::EnsurePostProcess()
 	// 프로젝트 설정에서 값을 바꾸면 다음 검사 때 바로 반영된다.
 	SilhouetteMaterial->SetVectorParameterValue(AllyColorParameter, Settings->AllyColor);
 	SilhouetteMaterial->SetVectorParameterValue(EnemyColorParameter, Settings->EnemyColor);
-	SilhouetteMaterial->SetScalarParameterValue(OpacityParameter, Settings->Opacity);
+	SilhouetteMaterial->SetScalarParameterValue(SilhouetteOpacityParameter, Settings->Opacity);
 	SilhouetteMaterial->SetScalarParameterValue(DepthBiasParameter, Settings->DepthBias);
 
 	// 높이 판정(픽셀 단위 규칙)의 값이다. 몸 판정은 RefreshTargets 에서 캐릭터 단위로 하고 UpdateHiddenSpheres 가 넘긴다.
