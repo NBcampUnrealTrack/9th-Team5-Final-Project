@@ -228,6 +228,7 @@ void UASSkillBarViewModel::BindSlot(int32 SlotIndex)
 	//스킬이 아닌 어빌리티(UASSkillAbility가 아닌 것)는 아이콘 없이 표시
 	const UASSkillAbility* SkillAbility = Cast<UASSkillAbility>(FoundSpec->Ability);
 	SlotViewModel->SetSkillIcon(SkillAbility ? SkillAbility->GetSkillIcon() : nullptr);
+	SlotViewModel->SetTooltipSource(SkillAbility, ASC);
 	SlotViewModel->SetHasSkill(true);
 
 	if (const FGameplayTagContainer* CooldownTags = FoundSpec->Ability->GetCooldownTags())
@@ -277,6 +278,7 @@ void UASSkillBarViewModel::UnbindSlot(int32 SlotIndex)
 	if (UASSkillSlotViewModel* SlotViewModel = GetSlotByIndex(SlotIndex))
 	{
 		SlotViewModel->SetSkillIcon(nullptr);
+		SlotViewModel->SetTooltipSource(nullptr, nullptr);
 		SlotViewModel->SetHasSkill(false);
 		SlotViewModel->SetOnCooldown(false);
 		SlotViewModel->SetCooldownPercent(0.0f);

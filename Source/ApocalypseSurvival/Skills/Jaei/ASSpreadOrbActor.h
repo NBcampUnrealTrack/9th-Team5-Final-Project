@@ -19,6 +19,10 @@ class APOCALYPSESURVIVAL_API AASSpreadOrbActor : public AASSkillProjectileActor
 public:
 	virtual void Tick(float DeltaSeconds) override;
 
+	//툴팁 표시용
+	int32 GetSpreadCount() const { return SpreadCount; }
+	float GetSpreadDamageScale() const { return SpreadDamageScale; }
+
 protected:
 	virtual void OnTargetsHit(const FASCombatApplyResult& Result, const FVector& HitLocation) override;
 
