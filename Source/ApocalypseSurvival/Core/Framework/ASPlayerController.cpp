@@ -3,6 +3,9 @@
 #include <Core/Input/ASInputTags.h>
 
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayEffect.h"
 #include "ApocalypseSurvival.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -1172,6 +1175,7 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	UpdateAmmoShortcut();
 	UpdateOverheadActivity();
+	UpdateLocalViewTarget();
 	if (const ULocalPlayer* Local = GetLocalPlayer(); Local && IsValid(GetPawn()) && !IsInState(NAME_Spectating))
 	{
 		if (auto* Discoveries = Local->GetSubsystem<UASEncyclopediaDiscoverySubsystem>())
@@ -1207,6 +1211,125 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	}
 
 	if (!CraftingComponent->IsCraftingOpen() && !ItemInteractionComponent->IsInventoryOpen()) UpdateCameraEdgeScroll(DeltaTime);
+}
+
+void AASPlayerController::ServerRequestSpectatePlayer_Implementation(APlayerState* Target)
+{
+	if (AASGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AASGameMode>() : nullptr)
+	{
+		GameMode->SpectatePlayer(this, Target);
+	}
+}
+
+void AASPlayerController::WatchSpectateTargetCooldowns(AActor* Target)
+{
+	if (!HasAuthority()) return;
+	StopWatchingSpectateCooldowns();
+	ClientClearSpectateCooldowns();
+
+	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Target);
+	if (!TargetASC) return;
+
+	// 관전 대상이 가진 어빌리티들의 쿨타임 태그만 모은다. 서버에는 스펙이 모두 있다.
+	for (const FGameplayAbilitySpec& Spec : TargetASC->GetActivatableAbilities())
+	{
+		if (const FGameplayTagContainer* AbilityCooldownTags = Spec.Ability ? Spec.Ability->GetCooldownTags() : nullptr)
+		{
+			WatchedCooldownTags.AppendTags(*AbilityCooldownTags);
+		}
+	}
+	if (WatchedCooldownTags.IsEmpty()) return;
+
+	WatchedCooldownASC = TargetASC;
+	WatchedEffectAddedHandle = TargetASC->OnActiveGameplayEffectAddedDelegateToSelf.AddUObject(this, &ThisClass::HandleWatchedEffectAdded);
+	WatchedEffectRemovedHandle = TargetASC->OnAnyGameplayEffectRemovedDelegate().AddUObject(this, &ThisClass::HandleWatchedEffectRemoved);
+
+	// 이미 돌고 있는 쿨타임을 한 번에 보낸다
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FGameplayEffectQuery Query = FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(WatchedCooldownTags);
+	for (const FActiveGameplayEffectHandle& Handle : TargetASC->GetActiveEffects(Query))
+	{
+		const FActiveGameplayEffect* Effect = TargetASC->GetActiveGameplayEffect(Handle);
+		if (!Effect || Effect->GetDuration() <= 0.0f) continue;
+		FGameplayTagContainer Granted;
+		Effect->Spec.GetAllGrantedTags(Granted);
+		const float Elapsed = Effect->GetDuration() - Effect->GetTimeRemaining(Now);
+		ClientSetSpectateCooldown(Granted.Filter(WatchedCooldownTags), Now - Elapsed, Effect->GetDuration());
+	}
+}
+
+void AASPlayerController::StopWatchingSpectateCooldowns()
+{
+	if (UAbilitySystemComponent* ASC = WatchedCooldownASC.Get())
+	{
+		ASC->OnActiveGameplayEffectAddedDelegateToSelf.Remove(WatchedEffectAddedHandle);
+		ASC->OnAnyGameplayEffectRemovedDelegate().Remove(WatchedEffectRemovedHandle);
+	}
+	WatchedCooldownASC.Reset();
+	WatchedCooldownTags.Reset();
+	WatchedEffectAddedHandle.Reset();
+	WatchedEffectRemovedHandle.Reset();
+}
+
+void AASPlayerController::HandleWatchedEffectAdded(UAbilitySystemComponent* TargetASC, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle)
+{
+	FGameplayTagContainer Granted;
+	Spec.GetAllGrantedTags(Granted);
+	const FGameplayTagContainer CooldownTags = Granted.Filter(WatchedCooldownTags);
+	// 쿨감은 GE 를 만들 때 지속시간에 이미 반영되어 있다
+	if (CooldownTags.IsEmpty() || Spec.GetDuration() <= 0.0f) return;
+	ClientSetSpectateCooldown(CooldownTags, GetWorld()->GetTimeSeconds(), Spec.GetDuration());
+}
+
+void AASPlayerController::HandleWatchedEffectRemoved(const FActiveGameplayEffect& Effect)
+{
+	FGameplayTagContainer Granted;
+	Effect.Spec.GetAllGrantedTags(Granted);
+	const FGameplayTagContainer CooldownTags = Granted.Filter(WatchedCooldownTags);
+	if (!CooldownTags.IsEmpty()) ClientSetSpectateCooldown(CooldownTags, 0.0, 0.0f);
+}
+
+void AASPlayerController::ClientSetSpectateCooldown_Implementation(const FGameplayTagContainer& CooldownTags, double StartServerTime, float CooldownDuration)
+{
+	SpectateCooldowns.RemoveAll([&CooldownTags](const FASSpectateCooldown& Entry)
+	{
+		return Entry.CooldownTags.HasAny(CooldownTags);
+	});
+	if (CooldownDuration > 0.0f)
+	{
+		SpectateCooldowns.Add({CooldownTags, StartServerTime, CooldownDuration});
+	}
+}
+
+void AASPlayerController::ClientClearSpectateCooldowns_Implementation()
+{
+	SpectateCooldowns.Reset();
+}
+
+float AASPlayerController::GetSpectateCooldownPercent(const FGameplayTagContainer& CooldownTags) const
+{
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	if (!GameState) return 0.0f;
+	// 서버와 같은 시계로 계산해야 본인 HUD 와 같은 진행률이 나온다
+	const double Now = GameState->GetServerWorldTimeSeconds();
+	float Percent = 0.0f;
+	for (const FASSpectateCooldown& Entry : SpectateCooldowns)
+	{
+		if (!Entry.CooldownTags.HasAny(CooldownTags)) continue;
+		const double Remaining = Entry.StartServerTime + Entry.Duration - Now;
+		Percent = FMath::Max(Percent, static_cast<float>(FMath::Clamp(Remaining / Entry.Duration, 0.0, 1.0)));
+	}
+	return Percent;
+}
+
+void AASPlayerController::UpdateLocalViewTarget()
+{
+	if (!IsLocalController()) return;
+	// 빙의 전에는 뷰 타깃이 컨트롤러 자신이라 알리지 않는다.
+	AActor* ViewTarget = GetViewTarget();
+	if (!IsValid(ViewTarget) || ViewTarget == this || ViewTarget == LastLocalViewTarget.Get()) return;
+	LastLocalViewTarget = ViewTarget;
+	OnLocalViewTargetChanged.Broadcast(ViewTarget);
 }
 
 void AASPlayerController::UpdateOverheadActivity()
@@ -1992,6 +2115,20 @@ void AASPlayerController::OnTeamViewPressed(int32 Index)
 
 	const APlayerState* LocalPlayerState = GetPlayerState<APlayerState>();
 	if (!IsValid(LocalPlayerState)) return;
+	// 사망(관전) 중이면 카메라 이동 대신 관전 대상을 바꾼다. 0 = 내 시체, 1부터 팀 HUD 순서의 팀원
+	if (IsPawnDead())
+	{
+		APlayerState* SpectateTarget = const_cast<APlayerState*>(LocalPlayerState);
+		if (Index > 0)
+		{
+			const AASGameState* TeamState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+			TArray<AASPlayerState*> HudTeammates;
+			if (TeamState) TeamState->GetTeammatesInHudOrder(LocalPlayerState, HudTeammates);
+			SpectateTarget = HudTeammates.IsValidIndex(Index - 1) ? HudTeammates[Index - 1] : nullptr;
+		}
+		if (SpectateTarget) ServerRequestSpectatePlayer(SpectateTarget);
+		return;
+	}
 	if (Index == 0)
 	{
 		if (const AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager();

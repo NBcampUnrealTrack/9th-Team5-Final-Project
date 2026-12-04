@@ -201,6 +201,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Equipment")
 	UASEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+	
+	/** 이 캐릭터가 처음부터 갖는 어빌리티 세트(회피 등). 관전 HUD가 아이콘을 찾을 때 쓴다. */
+	const UASAbilitySet* GetDefaultAbilitySet() const { return DefaultAbilitySet; }
 
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UASOverheadActivityComponent* GetOverheadActivityComponent() const { return OverheadActivityComponent; }
@@ -370,6 +373,10 @@ protected:
 	/** 부활을 시작하고 유지할 수 있는 거리 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "50.0", Units = "cm"))
 	float ReviveRange = 250.f;
+	
+	/** F 일괄 줍기 반경. 기본값은 회피 거리(400)의 2.5배를 지름으로 하는 원 */
+	UPROPERTY(EditDefaultsOnly, Category = "Item", meta = (ClampMin = "0.0", Units = "cm"))
+	float BulkPickupRadius = 500.f;
 
 	/** 부활이 시작되거나 끝날 때(완료/취소) 모든 머신에서 불린다. 진행 바 같은 UI는 BP에서 붙인다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Downed")
@@ -731,6 +738,10 @@ void StartRevive(AASPlayerCharacter* Reviver);
 
 	UFUNCTION(Server, Reliable)
 	void ServerRequestRevive(AASPlayerCharacter* Target);
+	
+	/** F 키에서 부활 대상이 없을 때. 주변 일반(Uncommon) 등급 드롭 아이템을 한 번에 줍는다. 무기는 제외한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerPickupNearbyUncommonItems();
 
 	/** 서버 전용. 부활시키는 사람이 어빌리티를 쓰면 부활 취소 */
 	void HandleReviverAbilityActivated(UGameplayAbility* Ability);

@@ -105,7 +105,8 @@ public:
 	static constexpr float GroundAnchorHeight = 30.0f;
 	UASInventoryComponent* GetLootInventory() const { return DroppedInventory; }
 	UASItemInstance* GetDroppedItem() const;
-	int32 Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory);
+	/** MaxDistance 가 0 보다 크면 상호작용 거리 대신 그 거리로 검사한다 (F 일괄 줍기용). */
+	int32 Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory, float MaxDistance = -1.0f);
 	/** Local cosmetic state only; each player's item interaction component updates it. */
 	void SetWorldHovered(bool bHovered);
 	UFUNCTION()

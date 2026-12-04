@@ -100,6 +100,9 @@ bool IsMultiplayerRules() const;
 	// 관전 중인 플레이어가 좌클릭으로 다음 파티원 화면으로 넘길 때 캐릭터가 호출 (서버 전용)
 	void SpectateNext(APlayerController* Spectator);
 	
+	// 관전 중인 플레이어가 F1~F3 으로 대상을 고를 때 컨트롤러가 호출 (서버 전용). 자기 자신이면 자기 시체를 본다
+	void SpectatePlayer(APlayerController* Spectator, const APlayerState* TargetState);
+	
 	// 팀 부활 횟수를 다 썼을 때 캐릭터가 호출 (서버 전용).
 	// 쓰러져 있는 사람은 더 살릴 수 없으므로 바로 사망 처리한다. (임시 규칙, 팀 상의 예정)
 	void KillUnrevivablePlayers();
