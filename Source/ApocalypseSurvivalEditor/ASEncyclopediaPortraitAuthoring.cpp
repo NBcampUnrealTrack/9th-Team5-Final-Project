@@ -188,6 +188,14 @@ bool SaveAsset(UObject& Asset)
 	return UPackage::SavePackage(Package, &Asset, *File, Args);
 }
 
+bool SavePortraitPng(const FString& Folder, const FString& Name, const TArray<FColor>& Pixels)
+{
+	IFileManager::Get().MakeDirectory(*Folder, true);
+	TArray64<uint8> PNG;
+	FImageUtils::PNGCompressImageArray(PortraitSize, PortraitSize, MakeArrayView64(Pixels.GetData(), Pixels.Num()), PNG);
+	return FFileHelper::SaveArrayToFile(PNG, *(Folder / (Name + TEXT(".png"))));
+}
+
 UTexture2D* SavePortrait(const FString& Name, const TArray<FColor>& Pixels)
 {
 	const FString PackageName = PortraitFolder + Name;
@@ -206,25 +214,21 @@ UTexture2D* SavePortrait(const FString& Name, const TArray<FColor>& Pixels)
 	if (!SaveAsset(*Texture)) return nullptr;
 
 	const FString PreviewFolder = FPaths::ProjectSavedDir() / TEXT("EncyclopediaPortraits");
-	IFileManager::Get().MakeDirectory(*PreviewFolder, true);
-	TArray64<uint8> PNG;
-	FImageUtils::PNGCompressImageArray(PortraitSize, PortraitSize, MakeArrayView64(Pixels.GetData(), Pixels.Num()), PNG);
-	FFileHelper::SaveArrayToFile(PNG, *(PreviewFolder / (Name + TEXT(".png"))));
+	SavePortraitPng(PreviewFolder, Name, Pixels);
 	UE_LOG(LogTemp, Display, TEXT("Saved monster portrait: %s"), *Texture->GetPathName());
 	return Texture;
 }
 
-UTexture2D* CaptureMassPortrait(const FString& Name)
+bool CaptureMassPortrait(const FString& Name, TArray<FColor>& Pixels)
 {
 	const FString ConfigName = TEXT("DA_MassMonster_") + Name;
 	const FString ConfigPath = EnemyDataFolder + TEXT("MassEntityConfigs/") + ConfigName + TEXT(".") + ConfigName;
 	const auto* Config = LoadObject<UMassEntityConfigAsset>(nullptr, *ConfigPath);
-	if (!Config) return nullptr;
+	if (!Config) return false;
 
 	FPreviewScene Scene(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false));
 	const FBox Bounds = AddMassModel(Scene, *Config);
-	TArray<FColor> Pixels;
-	return CapturePortrait(Scene, Bounds, Pixels) ? SavePortrait(TEXT("T_Portrait_") + Name, Pixels) : nullptr;
+	return CapturePortrait(Scene, Bounds, Pixels);
 }
 
 UTexture2D* CaptureActorPortrait(const FString& RelativePath, const FString& Name, FName OnlyComponent)
@@ -258,7 +262,7 @@ UTexture2D* CaptureActorPortrait(const FString& RelativePath, const FString& Nam
 }
 }
 
-bool ASAuthorEncyclopediaPortraits()
+bool ASAuthorEncyclopediaPortraits(const FString& PreviewMassName)
 {
 	if (!FApp::CanEverRender())
 	{
@@ -267,6 +271,46 @@ bool ASAuthorEncyclopediaPortraits()
 	}
 	// The shared UI authoring commandlet otherwise creates a dummy scene, even with an active RHI.
 	TGuardValue<bool> RenderAsClient(GIsClient, true);
+	if (!PreviewMassName.IsEmpty())
+	{
+		if (FName::IsValidXName(PreviewMassName, INVALID_OBJECTNAME_CHARACTERS)
+			&& FPackageName::GetShortName(PreviewMassName) == PreviewMassName)
+		{
+			TArray<FColor> Pixels;
+			const FString Name = TEXT("T_Portrait_") + PreviewMassName;
+			const FString PreviewFolder = FPaths::ProjectSavedDir() / TEXT("EncyclopediaPortraits/Preview");
+			if (CaptureMassPortrait(PreviewMassName, Pixels) && SavePortraitPng(PreviewFolder, Name, Pixels))
+			{
+				UE_LOG(LogTemp, Display, TEXT("Saved Mass monster portrait preview: %s/%s.png"),
+					*PreviewFolder, *Name);
+				const FString ReferencePath = PortraitFolder + Name + TEXT(".") + Name;
+				if (UTexture2D* Reference = LoadObject<UTexture2D>(nullptr, *ReferencePath);
+					Reference && Reference->Source.GetFormat() == TSF_BGRA8
+					&& Reference->Source.GetSizeX() == PortraitSize && Reference->Source.GetSizeY() == PortraitSize)
+				{
+					TArray64<uint8> ReferenceBytes;
+					if (Reference->Source.GetMipData(ReferenceBytes, 0)
+						&& ReferenceBytes.Num() == Pixels.Num() * sizeof(FColor))
+					{
+						const TArrayView<const FColor> ReferencePixels(
+							reinterpret_cast<const FColor*>(ReferenceBytes.GetData()), Pixels.Num());
+						int32 DifferentPixels = 0;
+						int32 DifferentSilhouettePixels = 0;
+						for (int32 Index = 0; Index < Pixels.Num(); ++Index)
+						{
+							DifferentPixels += Pixels[Index] != ReferencePixels[Index];
+							DifferentSilhouettePixels += (Pixels[Index].A > 127) != (ReferencePixels[Index].A > 127);
+						}
+						UE_LOG(LogTemp, Display, TEXT("Mass monster portrait reference %s: %d/%d changed pixels, %d changed silhouette pixels."),
+							*ReferencePath, DifferentPixels, Pixels.Num(), DifferentSilhouettePixels);
+					}
+				}
+				return true;
+			}
+		}
+		UE_LOG(LogTemp, Error, TEXT("Could not capture the Mass monster portrait preview: %s"), *PreviewMassName);
+		return false;
+	}
 	auto* Catalog = GetDefault<UASEncyclopediaSettings>()->MonsterCatalog.LoadSynchronous();
 	if (!Catalog) return false;
 
@@ -275,7 +319,8 @@ bool ASAuthorEncyclopediaPortraits()
 	{
 		FString Name = Entry.MonsterStats.ToSoftObjectPath().GetAssetName();
 		if (!Name.RemoveFromStart(TEXT("DA_MonsterStats_"))) continue;
-		UTexture2D* Portrait = CaptureMassPortrait(Name);
+		TArray<FColor> Pixels;
+		UTexture2D* Portrait = CaptureMassPortrait(Name, Pixels) ? SavePortrait(TEXT("T_Portrait_") + Name, Pixels) : nullptr;
 		if (!Portrait)
 		{
 			UE_LOG(LogTemp, Error, TEXT("Could not capture the Mass monster portrait: %s"), *Name);

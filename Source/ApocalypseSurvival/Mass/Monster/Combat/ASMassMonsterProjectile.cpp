@@ -9,6 +9,7 @@
 #include "GameplayEffect.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterChargePresentationSubsystem.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
@@ -78,19 +79,24 @@ void AASMassMonsterProjectile::BeginPlay()
 
 void AASMassMonsterProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsValid(TransferredChargeVFX))
-	{
-		TransferredChargeVFX->DestroyComponent();
-		TransferredChargeVFX = nullptr;
-	}
+	UASMassMonsterChargePresentationSubsystem::ReleaseCharge(TransferredChargeVFX);
+	TransferredChargeVFX = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
 
 void AASMassMonsterProjectile::InitializeRangedPattern(
-	const FASMassMonsterRangedConfigFragment& Pattern, UNiagaraComponent* ChargeVFX)
+	const FASMassMonsterRangedConfigFragment& Pattern, UNiagaraComponent* ChargeVFX,
+	const FMassNetworkID Shooter, const uint8 AttackSequence, const float AttackStartTime)
 {
 	FlightVisual.System = Pattern.ProjectileVFX;
 	FlightVisual.Scale = Pattern.ProjectileScale;
+	if (Pattern.ProjectileVFX && Shooter.IsValid())
+	{
+		FlightVisual.Shooter = Shooter;
+		FlightVisual.AttackSequence = AttackSequence;
+		FlightVisual.AttackStartTime = AttackStartTime;
+		FlightVisual.ChargeEndTime = AttackStartTime + Pattern.Windup;
+	}
 	TransferredChargeVFX = ChargeVFX;
 	OnHitStatusEffect = Pattern.OnHitStatusEffect;
 	if (Pattern.bStopOnWorldStatic)
@@ -108,9 +114,19 @@ void AASMassMonsterProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 
 void AASMassMonsterProjectile::OnRep_FlightVisual()
 {
-	if (!FlightVisual.System || GetNetMode() == NM_DedicatedServer || bEnded)
+	if (!FlightVisual.System || GetNetMode() == NM_DedicatedServer || bEnded || bFlightVisualStarted)
 	{
 		return;
+	}
+	bFlightVisualStarted = true;
+
+	if (!HasAuthority() && FlightVisual.Shooter.IsValid())
+	{
+		if (UASMassMonsterChargePresentationSubsystem* Charges = GetWorld()->GetSubsystem<UASMassMonsterChargePresentationSubsystem>())
+		{
+			TransferredChargeVFX = Charges->TakeReplicatedCharge(FlightVisual.Shooter, FlightVisual.AttackSequence,
+				FlightVisual.AttackStartTime, FlightVisual.ChargeEndTime);
+		}
 	}
 
 	const FVector Scale(FlightVisual.Scale);
@@ -121,9 +137,10 @@ void AASMassMonsterProjectile::OnRep_FlightVisual()
 		if (TransferredChargeVFX->AttachToComponent(CollisionComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale))
 		{
 			TransferredChargeVFX->SetWorldScale3D(Scale);
+			TransferredChargeVFX->SetVisibility(true);
 			return;
 		}
-		TransferredChargeVFX->DestroyComponent();
+		UASMassMonsterChargePresentationSubsystem::ReleaseCharge(TransferredChargeVFX);
 		TransferredChargeVFX = nullptr;
 	}
 

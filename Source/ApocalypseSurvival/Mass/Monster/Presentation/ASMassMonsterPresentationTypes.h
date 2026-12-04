@@ -79,6 +79,12 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterPresentationConfigFragment : public 
 	UPROPERTY(EditAnywhere, Category = "VAT|Blend", meta = (ClampMin = "0.0", Units = "s"))
 	float BlendDuration = 0.15f;
 
+	UPROPERTY(EditAnywhere, Category = "VAT|Blend", meta = (ClampMin = "0.0", Units = "s"))
+	float AttackBlendDuration = 0.08f;
+
+	UPROPERTY(EditAnywhere, Category = "VAT|Blend", meta = (ClampMin = "0.0", Units = "s"))
+	float DeathBlendDuration = 0.1f;
+
 	UPROPERTY(EditAnywhere, Category = "VAT")
 	bool bUseExtendedVATCustomData = false;
 
@@ -139,12 +145,14 @@ struct FASMassMonsterVATPlaybackFragment : public FMassFragment
 	float PreviousWeight = 0.0f;
 	float BlendTimeRemaining = 0.0f;
 	float ActiveBlendDuration = 0.0f;
+	float HitFlashTimeRemaining = 0.0f;
+	float HitFlashAmount = 0.0f;
 	float EnrageAmount = 0.0f;
 	EASMassMonsterVisualState ExplicitVisualState = EASMassMonsterVisualState::Automatic;
 	double ExplicitVisualStartTimeSeconds = 0.0;
 	uint8 AttackSequence = 0;
 	uint8 ReactionSequence = 0;
+	uint8 DamageSequence = 0;
 	bool bHasPreviousLocation = false;
 	bool bAttackInterrupted = false;
-	bool bSubmittedISMThisFrame = false;
 };

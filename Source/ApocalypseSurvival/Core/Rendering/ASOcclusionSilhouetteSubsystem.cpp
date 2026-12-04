@@ -27,7 +27,6 @@
 #include "GenericTeamAgentInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "MapSystem/Vision/ASBuildingCutaway.h"
-#include "Mass/Monster/Presentation/ASMassMonsterSkeletalPresentationActor.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassVisualizationComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -112,7 +111,7 @@ namespace
 	void GatherIndicatorOccluders(const AActor& Actor, const UASOcclusionSilhouetteSettings& Settings,
 		bool bCutawayTarget, bool bLevelPlaced, TArray<TWeakObjectPtr<UPrimitiveComponent>>& OutComponents)
 	{
-		if (IsPartOfPawn(&Actor) || Actor.IsA<AASMassMonsterSkeletalPresentationActor>())
+		if (IsPartOfPawn(&Actor))
 		{
 			return;
 		}
@@ -382,14 +381,7 @@ void UASOcclusionSilhouetteSubsystem::RefreshTargets()
 	}
 	HiddenCharacters = MoveTemp(NowHidden);
 
-	// Mass 몬스터는 캡슐이 없어 몸 판정을 하지 않는다: 가까이 있을 때의 스켈레탈 표시 액터도, 멀리 있을 때의 인스턴스 메시도
-	// 높이 판정만 받는다.
-	for (TActorIterator<AASMassMonsterSkeletalPresentationActor> It(World); It; ++It)
-	{
-		MarkActor(*It, EnemyStencil, Seen);
-	}
-
-	// Mass 몬스터는 액터가 아니라 Visualizer 액터의 인스턴스 메시로 그려진다.
+	// Mass 몬스터의 인스턴스 메시는 캡슐이 없어 높이 판정만 받는다.
 	if (const UMassRepresentationSubsystem* Representation = World->GetSubsystem<UMassRepresentationSubsystem>())
 	{
 		const UMassVisualizationComponent* Visualization = Representation->GetVisualizationComponent();

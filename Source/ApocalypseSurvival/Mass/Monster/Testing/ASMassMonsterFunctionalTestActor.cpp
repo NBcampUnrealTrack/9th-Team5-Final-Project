@@ -11,16 +11,18 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
+#include "MassCommonFragments.h"
 #include "MassEntityConfigAsset.h"
-#include "MassActorSubsystem.h"
 #include "MassEntityQuery.h"
 #include "MassEntitySubsystem.h"
 #include "MassExecutionContext.h"
 #include "MassRepresentationFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
-#include "Mass/Monster/Presentation/ASMassMonsterSkeletalPresentationActor.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
+#include "Mass/Monster/Testing/ASMassMonsterISMSample.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "NavigationSystem.h"
@@ -294,21 +296,22 @@ void AASMassMonsterFunctionalTestActor::HandleSpawnComplete()
 void AASMassMonsterFunctionalTestActor::CheckMeleeVerification()
 {
 	UMassEntitySubsystem* EntitySubsystem = GetWorld()->GetSubsystem<UMassEntitySubsystem>();
-	if (!EntitySubsystem)
+	UMassRepresentationSubsystem* RepresentationSubsystem = GetWorld()->GetSubsystem<UMassRepresentationSubsystem>();
+	if (!EntitySubsystem || !RepresentationSubsystem)
 	{
 		return;
 	}
 
 	int32 EntityCount = 0;
 	uint8 HighestAttackSequence = 0;
-	bool bActorAlignedThisCheck = false;
+	bool bISMAlignedThisCheck = false;
 	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 	FMassEntityQuery Query(EntityManager.AsShared());
 	Query.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
 	Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	Query.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
-	Query.AddRequirement<FMassActorFragment>(EMassFragmentAccess::ReadOnly);
 	Query.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadOnly);
+	Query.AddRequirement<FASMassMonsterVATPlaybackFragment>(EMassFragmentAccess::ReadOnly);
 	Query.AddConstSharedRequirement<FASMassMonsterPresentationConfigFragment>();
 	FMassExecutionContext Context(EntityManager, 0.0f, false);
 	Query.ForEachEntityChunk(Context, [&](FMassExecutionContext& ChunkContext)
@@ -317,19 +320,16 @@ void AASMassMonsterFunctionalTestActor::CheckMeleeVerification()
 			ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FASMassMonsterCombatFragment> Combats =
 			ChunkContext.GetFragmentView<FASMassMonsterCombatFragment>();
-		const TConstArrayView<FMassActorFragment> Actors =
-			ChunkContext.GetFragmentView<FMassActorFragment>();
 		const TConstArrayView<FMassRepresentationFragment> Representations =
 			ChunkContext.GetFragmentView<FMassRepresentationFragment>();
+		const auto VAT = ChunkContext.GetFragmentView<FASMassMonsterVATPlaybackFragment>();
 		const FASMassMonsterPresentationConfigFragment& PresentationConfig =
 			ChunkContext.GetConstSharedFragment<FASMassMonsterPresentationConfigFragment>();
-		bMeleeVerificationSawMaterialConfig |= PresentationConfig.OverrideMaterial != nullptr
-			&& PresentationConfig.DiffuseTexture != nullptr
-			&& !PresentationConfig.DiffuseTextureParameter.IsNone();
 		for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			++EntityCount;
-			const FVector EntityLocation = Transforms[EntityIt].GetTransform().GetLocation();
+			const FTransform& EntityTransform = Transforms[EntityIt].GetTransform();
+			const FVector EntityLocation = EntityTransform.GetLocation();
 			if (!bMeleeVerificationHasInitialLocation)
 			{
 				MeleeVerificationInitialLocation = EntityLocation;
@@ -340,29 +340,37 @@ void AASMassMonsterFunctionalTestActor::CheckMeleeVerification()
 				EntityLocation) >= FMath::Square(100.0f);
 			HighestAttackSequence = FMath::Max(HighestAttackSequence, Combats[EntityIt].AttackSequence);
 			bMeleeVerificationSawAttack |= Combats[EntityIt].AttackSequence > 0;
-			bMeleeVerificationSawHighRepresentation |=
-				Representations[EntityIt].CurrentRepresentation == EMassRepresentationType::HighResSpawnedActor;
-			const AASMassMonsterSkeletalPresentationActor* PresentationActor =
-				Cast<AASMassMonsterSkeletalPresentationActor>(Actors[EntityIt].Get());
-			bMeleeVerificationSawReadySkeletalActor |=
-				PresentationActor && PresentationActor->IsVisualReady();
-			bActorAlignedThisCheck |= PresentationActor
-				&& FVector::DistSquared(PresentationActor->GetActorLocation(), EntityLocation)
-					<= FMath::Square(5.0f);
+			const auto& Representation = Representations[EntityIt];
+			const auto Instance = ASMassMonsterTesting::SampleISM(*RepresentationSubsystem,
+				ChunkContext.GetEntity(EntityIt), Representation);
+			const bool bSingleISM = Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance
+				&& Instance.Count == 1;
+			const bool bVATReady = bSingleISM && Instance.CustomData.IsValidIndex(0)
+				&& FMath::IsNearlyEqual(Instance.CustomData[0], VAT[EntityIt].Frame);
+			bMeleeVerificationSawSingleISM |= bSingleISM;
+			bMeleeVerificationSawReadyVAT |= bVATReady;
+			bMeleeVerificationSawVATAttack |= bVATReady && VAT[EntityIt].Clip == EASMassMonsterVATClip::Attack;
+			const FVector ExpectedLocation = (Instance.TransformOffset * EntityTransform).GetLocation();
+			bISMAlignedThisCheck |= bSingleISM
+				&& FVector::DistSquared(Instance.InstanceTransform.GetLocation(), ExpectedLocation) <= FMath::Square(5.0f);
+			UMaterialInterface* AppliedMaterial = bSingleISM ? Instance.Component->GetMaterial(0) : nullptr;
+			bMeleeVerificationSawMaterialConfig |= PresentationConfig.VertexAnimation && Instance.ConfiguredMaterial
+				&& AppliedMaterial && AppliedMaterial->IsDependent(Instance.ConfiguredMaterial);
 		}
 	});
-	bMeleeVerificationSawAlignedSkeletalActor |= bActorAlignedThisCheck;
+	bMeleeVerificationSawAlignedISM |= bISMAlignedThisCheck;
 
 	if (EntityCount == 1
 		&& bMeleeVerificationSawAttack
 		&& bMeleeVerificationSawMovement
-		&& bMeleeVerificationSawHighRepresentation
-		&& bMeleeVerificationSawReadySkeletalActor
-		&& bActorAlignedThisCheck
+		&& bMeleeVerificationSawSingleISM
+		&& bMeleeVerificationSawReadyVAT
+		&& bMeleeVerificationSawVATAttack
+		&& bISMAlignedThisCheck
 		&& bMeleeVerificationSawMaterialConfig)
 	{
 		FinishMeleeVerification(true, FString::Printf(
-			TEXT("Entities=%d AttackSequence=%u Moved=1 HighRepresentation=1 SkeletalReady=1 ActorAligned=1 MaterialConfig=1"),
+			TEXT("Entities=%d AttackSequence=%u Moved=1 SingleISM=1 VATReady=1 VATAttack=1 ISMAligned=1 MaterialConfig=1"),
 			EntityCount,
 			HighestAttackSequence));
 		return;
@@ -371,14 +379,15 @@ void AASMassMonsterFunctionalTestActor::CheckMeleeVerification()
 	if (GetWorld()->GetTimeSeconds() >= MeleeVerificationDeadline)
 	{
 		FinishMeleeVerification(false, FString::Printf(
-			TEXT("Timeout Entities=%d AttackSequence=%u SawAttack=%d SawMovement=%d SawHighRepresentation=%d SawSkeletalReady=%d SawActorAligned=%d MaterialConfig=%d"),
+			TEXT("Timeout Entities=%d AttackSequence=%u SawAttack=%d SawMovement=%d SawSingleISM=%d SawVATReady=%d SawVATAttack=%d SawISMAligned=%d MaterialConfig=%d"),
 			EntityCount,
 			HighestAttackSequence,
 			bMeleeVerificationSawAttack,
 			bMeleeVerificationSawMovement,
-			bMeleeVerificationSawHighRepresentation,
-			bMeleeVerificationSawReadySkeletalActor,
-			bMeleeVerificationSawAlignedSkeletalActor,
+			bMeleeVerificationSawSingleISM,
+			bMeleeVerificationSawReadyVAT,
+			bMeleeVerificationSawVATAttack,
+			bMeleeVerificationSawAlignedISM,
 			bMeleeVerificationSawMaterialConfig));
 	}
 }

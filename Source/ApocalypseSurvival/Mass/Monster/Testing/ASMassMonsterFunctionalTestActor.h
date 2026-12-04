@@ -184,9 +184,10 @@ private:
 	bool bCommandLineMeleeVerification = false;
 	bool bMeleeVerificationSawAttack = false;
 	bool bMeleeVerificationSawMovement = false;
-	bool bMeleeVerificationSawHighRepresentation = false;
-	bool bMeleeVerificationSawReadySkeletalActor = false;
-	bool bMeleeVerificationSawAlignedSkeletalActor = false;
+	bool bMeleeVerificationSawSingleISM = false;
+	bool bMeleeVerificationSawReadyVAT = false;
+	bool bMeleeVerificationSawVATAttack = false;
+	bool bMeleeVerificationSawAlignedISM = false;
 	bool bMeleeVerificationSawMaterialConfig = false;
 	bool bMeleeVerificationHasInitialLocation = false;
 	FVector MeleeVerificationInitialLocation = FVector::ZeroVector;
