@@ -28,6 +28,9 @@ struct FASSkillSlotBinding
 
 	//쿨타임 진행 중인가
 	bool bOnCooldown = false;
+	
+	//스펙 없이 캐릭터 데이터로 연결한 슬롯인가 (관전 대상). 발동 가능 여부를 스펙으로 구할 수 없다
+	bool bFromData = false;
 };
 
 /** HUD에 고정 배치되는 Q, W, E, R 및 Shift 회피 슬롯을 소유한다. */

@@ -1078,6 +1078,11 @@ void AASGameMode::StartSpectating(APlayerController* Spectator)
 	
 	// 서버에서 바꾸면 해당 클라이언트의 카메라에도 전달된다.
 	Spectator->SetViewTargetWithBlend(Nearest, 0.5f);
+	// 관전 대상의 스킬 쿨타임을 이 관전자에게만 보내기 시작한다
+	if (AASPlayerController* ASSpectator = Cast<AASPlayerController>(Spectator))
+	{
+		ASSpectator->WatchSpectateTargetCooldowns(Nearest);
+	}
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %s 관전: %s"), *GetNameSafe(Spectator), *GetNameSafe(Nearest));
 }
 
@@ -1118,6 +1123,10 @@ void AASGameMode::SpectateNext(APlayerController* Spectator)
 	const int32 NextIndex = (CurrentIndex == INDEX_NONE) ? 0 : (CurrentIndex + 1) % Candidates.Num();
 	
 	Spectator->SetViewTargetWithBlend(Candidates[NextIndex], 0.3f);
+	if (AASPlayerController* ASSpectator = Cast<AASPlayerController>(Spectator))
+	{
+		ASSpectator->WatchSpectateTargetCooldowns(Candidates[NextIndex]);
+	}
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %s 관전 전환: %s"), *GetNameSafe(Spectator), *GetNameSafe(Candidates[NextIndex]));
 }
 

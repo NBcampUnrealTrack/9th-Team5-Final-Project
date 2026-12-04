@@ -198,6 +198,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Equipment")
 	UASEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+	
+	/** 이 캐릭터가 처음부터 갖는 어빌리티 세트(회피 등). 관전 HUD가 아이콘을 찾을 때 쓴다. */
+	const UASAbilitySet* GetDefaultAbilitySet() const { return DefaultAbilitySet; }
 
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UASOverheadActivityComponent* GetOverheadActivityComponent() const { return OverheadActivityComponent; }
