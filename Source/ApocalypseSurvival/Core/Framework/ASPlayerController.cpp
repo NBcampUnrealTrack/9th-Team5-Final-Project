@@ -1208,6 +1208,14 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	if (!CraftingComponent->IsCraftingOpen() && !ItemInteractionComponent->IsInventoryOpen()) UpdateCameraEdgeScroll(DeltaTime);
 }
 
+void AASPlayerController::ServerRequestSpectatePlayer_Implementation(APlayerState* Target)
+{
+	if (AASGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AASGameMode>() : nullptr)
+	{
+		GameMode->SpectatePlayer(this, Target);
+	}
+}
+
 void AASPlayerController::WatchSpectateTargetCooldowns(AActor* Target)
 {
 	if (!HasAuthority()) return;
@@ -2102,6 +2110,20 @@ void AASPlayerController::OnTeamViewPressed(int32 Index)
 
 	const APlayerState* LocalPlayerState = GetPlayerState<APlayerState>();
 	if (!IsValid(LocalPlayerState)) return;
+	// 사망(관전) 중이면 카메라 이동 대신 관전 대상을 바꾼다. 0 = 내 시체, 1부터 팀 HUD 순서의 팀원
+	if (IsPawnDead())
+	{
+		APlayerState* SpectateTarget = const_cast<APlayerState*>(LocalPlayerState);
+		if (Index > 0)
+		{
+			const AASGameState* TeamState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+			TArray<AASPlayerState*> HudTeammates;
+			if (TeamState) TeamState->GetTeammatesInHudOrder(LocalPlayerState, HudTeammates);
+			SpectateTarget = HudTeammates.IsValidIndex(Index - 1) ? HudTeammates[Index - 1] : nullptr;
+		}
+		if (SpectateTarget) ServerRequestSpectatePlayer(SpectateTarget);
+		return;
+	}
 	if (Index == 0)
 	{
 		if (const AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager();

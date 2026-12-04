@@ -315,6 +315,10 @@ private:
 	/** 관전 대상이 바뀔 때 받아 둔 쿨타임을 모두 지운다. */
 	UFUNCTION(Client, Reliable)
 	void ClientClearSpectateCooldowns();
+	
+	/** 관전 중 F1~F3 으로 관전 대상을 고를 때. 서버가 GameMode 에 넘겨 검증한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerRequestSpectatePlayer(APlayerState* Target);
 
 	// 서버: 지금 쿨타임을 지켜보는 관전 대상의 ASC와 구독 핸들
 	void StopWatchingSpectateCooldowns();

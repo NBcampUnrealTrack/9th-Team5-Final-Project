@@ -1130,6 +1130,38 @@ void AASGameMode::SpectateNext(APlayerController* Spectator)
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %s 관전 전환: %s"), *GetNameSafe(Spectator), *GetNameSafe(Candidates[NextIndex]));
 }
 
+void AASGameMode::SpectatePlayer(APlayerController* Spectator, const APlayerState* TargetState)
+{
+	if (!Spectator || !Spectators.Contains(Spectator) || IsGameEnded() || !TargetState)
+	{
+		return;
+	}
+
+	// 자기 자신이면 자기 시체, 아니면 살아 있는 파티원만 허용
+	const bool bOwnBody = TargetState == Spectator->PlayerState;
+	AActor* NewTarget = bOwnBody ? Spectator->GetPawn() : nullptr;
+	if (!bOwnBody)
+	{
+		AASPlayerCharacter* Candidate = TargetState->GetPawn<AASPlayerCharacter>();
+		if (GetSpectateCandidates(Spectator).Contains(Candidate))
+		{
+			NewTarget = Candidate;
+		}
+	}
+	if (!NewTarget || Spectator->GetViewTarget() == NewTarget)
+	{
+		return;
+	}
+
+	Spectator->SetViewTargetWithBlend(NewTarget, 0.3f);
+	// 자기 시체를 볼 때는 내 HUD 가 원래 경로로 동작하므로 쿨타임 감시를 끈다
+	if (AASPlayerController* ASSpectator = Cast<AASPlayerController>(Spectator))
+	{
+		ASSpectator->WatchSpectateTargetCooldowns(bOwnBody ? nullptr : NewTarget);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[GameMode] %s 관전 선택: %s"), *GetNameSafe(Spectator), *GetNameSafe(NewTarget));
+}
+
 void AASGameMode::KillUnrevivablePlayers()
 {
 	if (!IsMultiplayerRules() || IsGameEnded())
