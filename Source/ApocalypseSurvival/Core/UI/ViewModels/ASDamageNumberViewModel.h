@@ -24,6 +24,9 @@ struct FASDamageNumberPresentation
 	UPROPERTY(BlueprintReadOnly)
 	bool bOwnDamage = false;
 
+	UPROPERTY(BlueprintReadOnly)
+	bool bEnvironmental = false;
+
 	int32 StackRow = 0;
 	uint64 TargetId = 0;
 	bool bMassTarget = false;

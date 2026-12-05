@@ -205,7 +205,24 @@ void AASSkillAreaActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopLoopFX();
 
+	//시간이 다 돼서 사라질 때만 (레벨 종료 등은 제외). 클라이언트는 서버가 장판을 지울 때 같이 사라짐
+	if (EndPlayReason == EEndPlayReason::Destroyed)
+	{
+		PlayLocalEndSound();
+	}
+
 	Super::EndPlay(EndPlayReason);
+}
+
+void AASSkillAreaActor::PlayLocalEndSound() const
+{
+	if (!EndSound || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	UASSoundSubsystem::PlayManagedSoundAtLocation(this, EndSound, GetFXLocation(), FRotator::ZeroRotator,
+		EndSoundVolume, 1.0f, 0.0f, EndSoundAttenuation, nullptr, this);
 }
 
 void AASSkillAreaActor::StartLoopFX()

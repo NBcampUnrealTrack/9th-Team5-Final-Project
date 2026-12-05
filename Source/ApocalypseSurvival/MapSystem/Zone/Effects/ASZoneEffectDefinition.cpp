@@ -5,6 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameplayEffect.h"
 #include "GenericTeamAgentInterface.h"
+#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneStrikeMarker.h"
 #include "MapSystem/Zone/Effects/ASZoneStaminaRegenCalculation.h"
 #include "NativeGameplayTags.h"
@@ -148,6 +149,14 @@ bool FASZoneEventWindSettings::IsValid() const
 		&& MaxGustChangeSeconds <= MinGustIntervalSeconds
 		&& FMath::IsFinite(MinSpeedAmbientVolumeScale) && FMath::IsFinite(MaxSpeedAmbientVolumeScale)
 		&& MinSpeedAmbientVolumeScale >= 0.0f && MinSpeedAmbientVolumeScale <= MaxSpeedAmbientVolumeScale;
+}
+
+float FASZoneRadiationSettings::GetDamagePerTick(float Radiation) const
+{
+	const float ClampedRadiation = FMath::Clamp(Radiation, 0.0f, UASRadiationAttributeSet::MaxRadiation);
+	// 피폭 중 100 아래로 내려가도 기본 피해는 유지한다.
+	const float Damage = DamagePerTick * FMath::Max(1.0f, ClampedRadiation / UASRadiationAttributeSet::ExposureRadiation);
+	return FMath::RoundToFloat(Damage * 10.0f) / 10.0f;
 }
 
 const FASZoneEventSettings* UASZoneEffectDefinition::FindEvent(FName EventId) const
@@ -468,10 +477,6 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 	{
 		OutErrors.Add(AssetName + TEXT(": UpdateInterval must be finite and greater than 0."));
 	}
-	if (!FMath::IsFinite(ZoneEventGapSeconds) || ZoneEventGapSeconds < 0.0f)
-	{
-		OutErrors.Add(AssetName + TEXT(": ZoneEventGapSeconds must be finite and non-negative."));
-	}
 	const auto IsValidFogValue = [](float Value)
 	{
 		return FMath::IsFinite(Value) && Value >= 0.0f && Value <= 1.0f;
@@ -529,18 +534,12 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 				ValidateEventTime(TEXT("Strike.StrikeVFXScale"), Strike.StrikeVFXScale);
 			}
 		}
-		ValidateEventTime(TEXT("MinIntervalSeconds"), Event.MinIntervalSeconds);
-		ValidateEventTime(TEXT("MaxIntervalSeconds"), Event.MaxIntervalSeconds);
 		ValidateEventTime(TEXT("DurationSeconds"), Event.DurationSeconds);
 		ValidateEventTime(TEXT("WarningSeconds"), Event.WarningSeconds);
 		if (bValidUpdateInterval && FMath::IsFinite(Event.DurationSeconds) && Event.DurationSeconds > 0.0f
 			&& Event.DurationSeconds < UpdateInterval)
 		{
 			OutErrors.Add(EventPath + TEXT(".DurationSeconds must be greater than or equal to UpdateInterval."));
-		}
-		if (Event.MinIntervalSeconds > Event.MaxIntervalSeconds)
-		{
-			OutErrors.Add(EventPath + TEXT(".MinIntervalSeconds must be less than or equal to MaxIntervalSeconds."));
 		}
 		if (bIncludePresentation)
 		{
@@ -574,6 +573,16 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 			if (!FMath::IsFinite(Event.MapPatternTileSize) || Event.MapPatternTileSize <= 0.0f)
 			{
 				OutErrors.Add(EventPath + TEXT(".MapPatternTileSize must be finite and greater than 0."));
+			}
+			if (!FMath::IsFinite(Event.MapPatternPulseAmplitude)
+				|| Event.MapPatternPulseAmplitude < 0.0f || Event.MapPatternPulseAmplitude > 0.35f)
+			{
+				OutErrors.Add(EventPath + TEXT(".MapPatternPulseAmplitude must be finite and between 0 and 0.35."));
+			}
+			if (!FMath::IsFinite(Event.MapPatternFlickerAmount)
+				|| Event.MapPatternFlickerAmount < 0.0f || Event.MapPatternFlickerAmount > 1.0f)
+			{
+				OutErrors.Add(EventPath + TEXT(".MapPatternFlickerAmount must be finite and between 0 and 1."));
 			}
 			if (!FMath::IsFinite(Event.MapPatternColor.R) || !FMath::IsFinite(Event.MapPatternColor.G)
 				|| !FMath::IsFinite(Event.MapPatternColor.B) || !FMath::IsFinite(Event.MapPatternColor.A))

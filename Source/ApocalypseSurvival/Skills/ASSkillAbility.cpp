@@ -1577,3 +1577,111 @@ UTexture2D* UASSkillAbility::GetSkillIcon() const
 	}
 	return SkillIcon;
 }
+
+FText UASSkillAbility::FormatTooltipNumber(const float Value)
+{
+	FNumberFormattingOptions Options;
+	Options.SetUseGrouping(false);
+	Options.SetMinimumFractionalDigits(0);
+	Options.SetMaximumFractionalDigits(1);
+	return FText::AsNumber(Value, &Options);
+}
+
+FASSkillTooltipData UASSkillAbility::BuildTooltipData(const UAbilitySystemComponent* ASC) const
+{
+	FASSkillTooltipData Data;
+	Data.Icon = GetSkillIcon();
+	if (!SkillData)
+	{
+		return Data;
+	}
+	Data.bValid = true;
+	Data.Name = SkillData->DisplayName;
+
+	//수치: DT 행 + 이 플레이어가 고른 강화 (발동 때와 같은 계산, DT가 없으면 BP 값)
+	FASSkillStatsRow Stats;
+	if (const FASSkillStatsRow* BaseStats = SkillData->FindStats())
+	{
+		Stats = *BaseStats;
+		//ASC가 PlayerState에 있으므로 OwnerActor = PlayerState (강화 장부가 있는 곳)
+		const AActor* Owner = ASC ? ASC->GetOwnerActor() : nullptr;
+		if (const UASSkillUpgradeComponent* Upgrades = Owner ? Owner->FindComponentByClass<UASSkillUpgradeComponent>() : nullptr)
+		{
+			Upgrades->ApplyStatModifiers(SkillData, Stats);
+		}
+	}
+	else
+	{
+		Stats.BaseDamage = BaseDamage;
+		Stats.AttackPowerScale = AttackPowerScale;
+	}
+
+	//피해 = 기본 피해 + 공격력 × 계수 (CalculateDamage와 같은 식)
+	float AttackPower = 0.0f;
+	if (ASC && AttackPowerAttribute.IsValid())
+	{
+		bool bFound = false;
+		AttackPower = ASC->GetGameplayAttributeValue(AttackPowerAttribute, bFound);
+	}
+	const bool bScalesWithAttack = AttackPowerAttribute.IsValid() && Stats.AttackPowerScale > 0.0f;
+	const float TotalDamage = FMath::Max(0.0f, Stats.BaseDamage + (bScalesWithAttack ? AttackPower * Stats.AttackPowerScale : 0.0f));
+	const FText DamageText = bScalesWithAttack
+		? FText::Format(NSLOCTEXT("ASSkillTooltip", "DamageWithScale", "{0} ({1} + 공격력 {2}%)"),
+			FormatTooltipNumber(TotalDamage), FormatTooltipNumber(Stats.BaseDamage), FormatTooltipNumber(Stats.AttackPowerScale * 100.0f))
+		: FormatTooltipNumber(TotalDamage);
+
+	//쿨타임: DT 값, 없으면 쿨타임 GE의 고정 시간
+	float Cooldown = Stats.Cooldown;
+	if (Cooldown <= 0.0f)
+	{
+		if (const UGameplayEffect* CooldownEffect = GetCooldownGameplayEffect())
+		{
+			float Magnitude = 0.0f;
+			if (CooldownEffect->DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Magnitude))
+			{
+				Cooldown = Magnitude;
+			}
+		}
+	}
+	if (Cooldown > 0.0f)
+	{
+		Data.CooldownText = FText::Format(NSLOCTEXT("ASSkillTooltip", "Cooldown", "쿨타임 {0}초"), FormatTooltipNumber(Cooldown));
+	}
+
+	//소모: DT 값 (0이면 표시 안 함)
+	TArray<FText> Costs;
+	if (Stats.ManaCost > 0.0f)
+	{
+		Costs.Add(FText::Format(NSLOCTEXT("ASSkillTooltip", "ManaCost", "마나 {0}"), FormatTooltipNumber(Stats.ManaCost)));
+	}
+	if (Stats.StaminaCost > 0.0f)
+	{
+		Costs.Add(FText::Format(NSLOCTEXT("ASSkillTooltip", "StaminaCost", "스태미나 {0}"), FormatTooltipNumber(Stats.StaminaCost)));
+	}
+	Data.CostText = FText::Join(NSLOCTEXT("ASSkillTooltip", "CostSeparator", " · "), Costs);
+
+	//설명 자리표시 (DA Description에 {이름}으로 사용)
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("Damage"), DamageText);
+	Args.Add(TEXT("TotalDamage"), FormatTooltipNumber(TotalDamage));
+	Args.Add(TEXT("BaseDamage"), FormatTooltipNumber(Stats.BaseDamage));
+	Args.Add(TEXT("AttackPowerScale"), FormatTooltipNumber(Stats.AttackPowerScale * 100.0f));
+	Args.Add(TEXT("Cooldown"), FormatTooltipNumber(Cooldown));
+	Args.Add(TEXT("ManaCost"), FormatTooltipNumber(Stats.ManaCost));
+	Args.Add(TEXT("StaminaCost"), FormatTooltipNumber(Stats.StaminaCost));
+	Args.Add(TEXT("MaxCastRange"), FormatTooltipNumber(Stats.MaxCastRange));
+	Args.Add(TEXT("MeleeRadius"), FormatTooltipNumber(Stats.MeleeRadius));
+	Args.Add(TEXT("Angle"), FormatTooltipNumber(Stats.Angle));
+	Args.Add(TEXT("Speed"), FormatTooltipNumber(Stats.Speed));
+	Args.Add(TEXT("MaxRange"), FormatTooltipNumber(Stats.MaxRange));
+	Args.Add(TEXT("PierceCount"), FText::AsNumber(Stats.PierceCount));
+	Args.Add(TEXT("AreaRadius"), FormatTooltipNumber(Stats.AreaRadius));
+	Args.Add(TEXT("Duration"), FormatTooltipNumber(Stats.Duration));
+	Args.Add(TEXT("TickInterval"), FormatTooltipNumber(Stats.TickInterval));
+	Args.Add(TEXT("DashDistance"), FormatTooltipNumber(Stats.DashDistance));
+	Args.Add(TEXT("BuffDuration"), FormatTooltipNumber(Stats.BuffDuration));
+	AddTooltipArguments(Args, Stats, TotalDamage);
+
+	Data.Description = FText::Format(FTextFormat(SkillData->Description), Args);
+	return Data;
+}

@@ -159,6 +159,9 @@ struct APOCALYPSESURVIVAL_API FASCombatImpactContext
 	/** Confirmed hits from this attack can play the selected ammunition's cosmetic. */
 	bool bElementalAmmo = false;
 
+	/** Mass 피해 판정으로 전달하는 환경 피해 숫자 표시 요청이다. */
+	bool bEnvironmentalDamageNumber = false;
+
 	/** Projectile approach and per-shot variation used only for the impact visual. */
 	TOptional<FVector> AmmoTraceOrigin;
 	FVector AmmoTraceDirection = FVector::ZeroVector;

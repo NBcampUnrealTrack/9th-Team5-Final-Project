@@ -80,6 +80,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|Sound")
 	TObjectPtr<USoundAttenuation> PulseSoundAttenuation;
 
+	//장판이 시간이 다 돼서 사라질 때 각 화면에서 재생할 소리 (폭발·소멸음 등, 비우면 안 함)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|Sound")
+	TObjectPtr<USoundBase> EndSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|Sound", meta = (ClampMin = "0.0"))
+	float EndSoundVolume = 1.0f;
+
+	//비우면 사운드 에셋에 지정된 Attenuation
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|Sound")
+	TObjectPtr<USoundAttenuation> EndSoundAttenuation;
+
 	//장판이 있는 동안 계속 재생할 이펙트 (Niagara·Cascade 루프 에셋, 비우면 안 함)
 	//각 화면에서 직접 재생, 장판을 따라다니고 장판이 사라지면 서서히 꺼짐
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Area|VFX")
@@ -136,6 +147,9 @@ private:
 	//LoopFX 시작·종료 (서버·클라 각각, 데디서버 제외)
 	void StartLoopFX();
 	void StopLoopFX();
+
+	//EndSound 재생 (서버·클라 각각, 데디서버 제외)
+	void PlayLocalEndSound() const;
 
 	//LoopFX 팝 인·아웃 크기 갱신 (Tick, 각 화면)
 	void UpdateLoopFXPop(float DeltaSeconds);

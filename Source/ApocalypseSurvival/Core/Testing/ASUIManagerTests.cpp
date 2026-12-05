@@ -572,7 +572,14 @@ bool FASMatchmakingBrowserTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Join back action label"), JoinBackLabel)) return false;
 	for (const UButton* Button : {OpenCreate, OpenJoin, Back})
 	{
-		const auto* Label = Button == Back ? JoinBackLabel : CastChecked<UTextBlock>(Button->GetContent());
+		const UTextBlock* Label = JoinBackLabel;
+		if (Button != Back)
+		{
+			const auto* CardLabels = Cast<UVerticalBox>(Button->GetContent());
+			if (!TestNotNull(TEXT("Matchmaking card label column"), CardLabels)) return false;
+			Label = Cast<UTextBlock>(CardLabels->GetChildAt(0));
+			if (!TestNotNull(TEXT("Matchmaking card title"), Label)) return false;
+		}
 		const FLinearColor LabelColor = Label->GetColorAndOpacity().GetSpecifiedColor();
 		TestTrue(TEXT("Matchmaking action labels contrast with the button background"),
 			ContrastRatio(LabelColor, Button->GetStyle().Normal.TintColor.GetSpecifiedColor()) >= 4.5f);

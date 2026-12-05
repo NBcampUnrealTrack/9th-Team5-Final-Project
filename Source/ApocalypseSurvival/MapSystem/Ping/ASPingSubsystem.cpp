@@ -1,6 +1,8 @@
 ﻿#include "MapSystem/Ping/ASPingSubsystem.h"
 
 #include "ApocalypseSurvival.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/GameModeBase.h"
@@ -9,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
+#include "MapSystem/Ping/ASPingInputSubsystem.h"
 #include "MapSystem/Ping/ASPingRelay.h"
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
@@ -16,6 +19,12 @@
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "Math/Box2D.h"
 #include "TimerManager.h"
+
+#if !UE_BUILD_SHIPPING
+#include "AbilitySystemComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "GAS/ASAbilityTags.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "ASPing"
 
@@ -199,6 +208,11 @@ AASPingRelay* UASPingSubsystem::FindLocalRelay(const APlayerController* Controll
 
 bool UASPingSubsystem::RequestPing(EASPingType Type, const FVector& WorldLocation)
 {
+	return RequestPingForPlayer(UGameplayStatics::GetPlayerController(this, 0), Type, WorldLocation);
+}
+
+bool UASPingSubsystem::RequestPingForPlayer(APlayerController* Controller, EASPingType Type, const FVector& WorldLocation, bool bTeleport)
+{
 	const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 	if (!MapState || !MapState->GetSnapshot().bMapRunning || !MapState->GetMapDefinition()
 		|| WorldLocation.ContainsNaN())
@@ -206,7 +220,6 @@ bool UASPingSubsystem::RequestPing(EASPingType Type, const FVector& WorldLocatio
 		return false;
 	}
 
-	APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0);
 	if (!Controller || !Controller->IsLocalController() || ASMapAbilityUtils::HasJammedTag(Controller->GetPawn()))
 	{
 		return false;
@@ -220,8 +233,14 @@ bool UASPingSubsystem::RequestPing(EASPingType Type, const FVector& WorldLocatio
 
 	if (Controller->HasAuthority())
 	{
-		HandleServerRequest(Controller, Type, WorldLocation);
+		HandleServerRequest(Controller, Type, WorldLocation, bTeleport);
 	}
+#if !UE_BUILD_SHIPPING
+	else if (bTeleport)
+	{
+		Relay->ServerRequestPingTeleport(Type, FVector_NetQuantize(WorldLocation));
+	}
+#endif
 	else
 	{
 		Relay->ServerRequestPing(Type, FVector_NetQuantize(WorldLocation));
@@ -229,7 +248,7 @@ bool UASPingSubsystem::RequestPing(EASPingType Type, const FVector& WorldLocatio
 	return true;
 }
 
-void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPingType Type, const FVector& Location)
+void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPingType Type, const FVector& Location, bool bTeleport)
 {
 	if (!IsValid(Controller) || !Controller->HasAuthority()
 		|| Type > EASPingType::Enemy || Location.ContainsNaN() || LastPingId == MAX_int32)
@@ -262,15 +281,8 @@ void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPin
 		return;
 	}
 
+	// 연달아 찍어도 버리지 않고, 소유 핑이 가득 차면 가장 오래된 핑을 밀어낸다.
 	const double Now = GameState->GetServerWorldTimeSeconds();
-	Player->AcceptedTimes.RemoveAll([Now](double Time) { return Now - Time >= ASPing::RateWindowSeconds; });
-	if (Player->AcceptedTimes.Num() >= ASPing::MaxPerWindow)
-	{
-		UE_LOG(LogApocalypseSurvival, Verbose, TEXT("Ping request rate limit reached for player %d."), PlayerState->GetPlayerId());
-		return;
-	}
-	Player->AcceptedTimes.Add(Now);
-
 	TArray<FASPingState> Pings = MapState->GetPings();
 	Pings.RemoveAll([Now](const FASPingState& Ping) { return IsPingExpired(Ping, Now); });
 
@@ -306,6 +318,22 @@ void UASPingSubsystem::HandleServerRequest(APlayerController* Controller, EASPin
 		Timers.SetTimer(ExpiryTimer, this, &UASPingSubsystem::RemoveExpiredPings, 0.5f, true);
 	}
 	MapState->ServerWritePings(Pings);
+	MapState->MulticastPingAdded(Ping);
+
+#if !UE_BUILD_SHIPPING
+	if (bTeleport && IsValid(Controller))
+	{
+		APawn* Pawn = Controller->GetPawn();
+		const UCapsuleComponent* Capsule = IsValid(Pawn) ? Pawn->FindComponentByClass<UCapsuleComponent>() : nullptr;
+		const UAbilitySystemComponent* Abilities = ASMapAbilityUtils::FindAbilitySystemComponent(Pawn);
+		if (Capsule && Abilities && !Abilities->HasMatchingGameplayTag(ASGameplayTags::State_Dead))
+		{
+			// 서버가 경계 안으로 보정한 핑 좌표를 캡슐 중심 높이로 올린다.
+			const FVector Destination = Ping.Location + FVector(0.0, 0.0, Capsule->GetScaledCapsuleHalfHeight());
+			Pawn->TeleportTo(Destination, Pawn->GetActorRotation());
+		}
+	}
+#endif
 }
 
 void UASPingSubsystem::RemoveExpiredPings()
@@ -329,10 +357,6 @@ void UASPingSubsystem::RemoveExpiredPings()
 void UASPingSubsystem::ResetServerMatch()
 {
 	GetWorld()->GetTimerManager().ClearTimer(ExpiryTimer);
-	for (auto& Entry : ServerPlayers)
-	{
-		Entry.Value.AcceptedTimes.Reset();
-	}
 }
 
 TArray<FASPingState> UASPingSubsystem::GetActivePings() const
@@ -356,22 +380,21 @@ float UASPingSubsystem::GetPingAge(const UObject* WorldContext, const FASPingSta
 	return GameState ? static_cast<float>(FMath::Max(0.0, GameState->GetServerWorldTimeSeconds() - Ping.StartServerTime)) : 0.0f;
 }
 
-void UASPingSubsystem::BroadcastAddedPings(const TArray<FASPingState>& OldPings, const TArray<FASPingState>& NewPings)
+void UASPingSubsystem::BroadcastAddedPing(const FASPingState& Ping)
 {
-	if (!OnPingAdded.IsBound())
+	UWorld* World = GetWorld();
+	// 입력 전처리기나 위젯이 아직 없어도 로컬 플레이어에게 핑 소리를 전달한다.
+	if (const UGameInstance* GameInstance = World->GetGameInstance())
 	{
-		return;
+		for (ULocalPlayer* Player : GameInstance->GetLocalPlayers())
+		{
+			if (UASPingInputSubsystem* Input = Player->GetSubsystem<UASPingInputSubsystem>())
+			{
+				Input->HandlePingAdded(World, Ping);
+			}
+		}
 	}
-
-	// 알림 중 요청이 다시 들어와도 복제 배열을 순회하는 도중에 바뀌지 않도록 복사한다.
-	const TArray<FASPingState> AddedPings = NewPings.FilterByPredicate([&OldPings](const FASPingState& Ping)
-	{
-		return !OldPings.ContainsByPredicate([&Ping](const FASPingState& Old) { return Old.PingId == Ping.PingId; });
-	});
-	for (const FASPingState& Ping : AddedPings)
-	{
-		OnPingAdded.Broadcast(Ping);
-	}
+	OnPingAdded.Broadcast(Ping);
 }
 
 FLinearColor UASPingSubsystem::GetTypeColor(EASPingType Type)

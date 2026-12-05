@@ -10,6 +10,14 @@
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/PlayerController.h"
+#include "MapSystem/Ping/ASPingInputSubsystem.h"
+#include "MapSystem/UI/ASMapViewModelSubsystem.h"
+
+#include <type_traits>
+
 namespace ASMapDebugCommandsPrivate
 {
 	UASMapGameFlowComponent* FindMapFlow(UWorld* World)
@@ -36,6 +44,70 @@ namespace ASMapDebugCommandsPrivate
 	{
 		return ASZoneEventDebug::FindPawnZoneId(UASMapFunctionLibrary::GetLocalPlayerPawn(World));
 	}
+
+	template <typename SubsystemType>
+	void RunLocalToggle(const TArray<FString>& Args, UWorld* World, const TCHAR* CommandName,
+		bool (SubsystemType::*IsEnabled)() const, void (SubsystemType::*SetEnabled)(bool))
+	{
+		if (Args.Num() > 1 || (Args.Num() == 1 && Args[0] != TEXT("0") && Args[0] != TEXT("1")))
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: %s [0|1]"), CommandName);
+			return;
+		}
+
+		const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		const APlayerController* Player = GameInstance ? GameInstance->GetFirstLocalPlayerController(World) : nullptr;
+		const ULocalPlayer* LocalPlayer = Player && Player->GetWorld() == World ? Player->GetLocalPlayer() : nullptr;
+		if (!LocalPlayer)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s: no local player in this world."), CommandName);
+			return;
+		}
+
+		SubsystemType* Subsystem = nullptr;
+		if constexpr (std::is_base_of_v<ULocalPlayerSubsystem, SubsystemType>)
+		{
+			Subsystem = LocalPlayer->GetSubsystem<SubsystemType>();
+		}
+		else
+		{
+			Subsystem = World->GetSubsystem<SubsystemType>();
+		}
+
+		if (!Subsystem)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s: required subsystem is unavailable."), CommandName);
+			return;
+		}
+
+		const bool bEnabled = Args.IsEmpty() ? !(Subsystem->*IsEnabled)() : Args[0] == TEXT("1");
+		(Subsystem->*SetEnabled)(bEnabled);
+		UE_LOG(LogApocalypseSurvival, Log, TEXT("%s: %s"), CommandName, (Subsystem->*IsEnabled)() ? TEXT("ON") : TEXT("OFF"));
+	}
+
+	static FAutoConsoleCommandWithWorldAndArgs ShowAllCampsCommand(
+		TEXT("DebugShowAllCamps"),
+		TEXT("DebugShowAllCamps [0|1]: toggle all camp markers for the local player, or set their visibility."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASMapViewModelSubsystem>, TEXT("DebugShowAllCamps"),
+			&UASMapViewModelSubsystem::AreAllCampMarkersShown, &UASMapViewModelSubsystem::SetShowAllCampMarkers));
+
+	static FAutoConsoleCommandWithWorldAndArgs ShowAllChestsCommand(
+		TEXT("DebugShowAllChests"),
+		TEXT("DebugShowAllChests [0|1]: toggle all loot chest markers for the local player, or set their visibility."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASMapViewModelSubsystem>, TEXT("DebugShowAllChests"),
+			&UASMapViewModelSubsystem::AreAllLootChestMarkersShown, &UASMapViewModelSubsystem::SetShowAllLootChestMarkers));
+
+	static FAutoConsoleCommandWithWorldAndArgs SpawnRingCommand(
+		TEXT("DebugSpawnRing"),
+		TEXT("DebugSpawnRing [0|1]: toggle the night spawn ring for the local player, or set its visibility."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASMapViewModelSubsystem>, TEXT("DebugSpawnRing"),
+			&UASMapViewModelSubsystem::IsNightSpawnRingShown, &UASMapViewModelSubsystem::SetShowNightSpawnRing));
+
+	static FAutoConsoleCommandWithWorldAndArgs PingTeleportCommand(
+		TEXT("DebugPingTeleport"),
+		TEXT("DebugPingTeleport [0|1]: toggle ping teleport for the local player, or set its enabled state."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASPingInputSubsystem>, TEXT("DebugPingTeleport"),
+			&UASPingInputSubsystem::IsPingTeleportEnabled, &UASPingInputSubsystem::SetPingTeleportEnabled));
 
 	void RunZoneEventCommand(const TArray<FString>& Args, UWorld* World)
 	{

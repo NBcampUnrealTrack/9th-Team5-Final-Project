@@ -21,6 +21,36 @@ class USoundBase;
 class UFXSystemAsset;
 class UASSkillData;
 class UASSkillUpgradeComponent;
+class UAbilitySystemComponent;
+
+//스킬바 툴팁에 보여줄 내용 (마우스를 올린 순간의 공격력·강화 반영)
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASSkillTooltipData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText Name;
+
+	//DA Description의 {Damage} 같은 자리표시를 현재 값으로 바꾼 설명
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText Description;
+
+	//예: "쿨타임 8초" (없으면 빈 칸)
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText CooldownText;
+
+	//예: "마나 10", "스태미나 20" (없으면 빈 칸)
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText CostText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	TObjectPtr<UTexture2D> Icon = nullptr;
+
+	//SkillData가 있는 스킬인가 (없으면 툴팁을 띄우지 않음)
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	bool bValid = false;
+};
 
 /*
  * Base for Skills
@@ -92,6 +122,10 @@ public:
 	//데미지 계산에 쓰는 공격력 속성 (강화 UI 미리보기에서 사용)
 	const FGameplayAttribute& GetAttackPowerAttribute() const { return AttackPowerAttribute; }
 
+	//스킬바 툴팁 내용. CDO에서도 호출 가능 (공격력·강화는 ASC에서 읽음)
+	//DA Description에 {Damage} {Cooldown} {AreaRadius} 같은 자리표시를 쓰면 현재 값으로 바뀜
+	FASSkillTooltipData BuildTooltipData(const UAbilitySystemComponent* ASC) const;
+
 	/** Allows other cursor-targeted abilities to share this character's configured indicator visuals. */
 	TSubclassOf<AASSkillRangeIndicatorActor> GetRangeIndicatorClass() const { return RangeIndicatorClass; }
 
@@ -134,6 +168,12 @@ public:
 protected:
 	//DT 행 값을 이 인스턴스의 수치에 덮어씀 (발동 시마다 호출, 자식은 자기 수치를 추가로 덮어씀)
 	virtual void ApplySkillStats(const FASSkillStatsRow& Stats);
+
+	//자식 스킬 전용 툴팁 자리표시 추가 (예: 쇼크타임 {Stage3Damage}). TotalDamage = 기본 피해 + 공격력 반영
+	virtual void AddTooltipArguments(FFormatNamedArguments& Args, const FASSkillStatsRow& Stats, float TotalDamage) const {}
+
+	//툴팁 숫자 표시 (소수 한 자리까지, 쉼표 없음)
+	static FText FormatTooltipNumber(float Value);
 
 	//스킬 효과. 타격 타이밍마다 호출
 	UFUNCTION(BlueprintNativeEvent, Category = "AS|Skill")

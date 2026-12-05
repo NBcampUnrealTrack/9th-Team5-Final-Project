@@ -342,10 +342,11 @@ void AASDroppedItem::Interact_Implementation(AActor* Interactor)
 	if (Interaction) Pickup(Pawn, Interaction->GetPlayerInventory());
 }
 
-int32 AASDroppedItem::Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory)
+int32 AASDroppedItem::Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory, float MaxDistance)
 {
 	if (!HasAuthority() || !IsValid(Interactor) || !IsValid(TargetInventory)
-		|| FVector::DistSquared(Interactor->GetActorLocation(), GetActorLocation()) > FMath::Square(GetInteractionRange_Implementation())) return 0;
+		|| FVector::DistSquared(Interactor->GetActorLocation(), GetActorLocation())
+			> FMath::Square(MaxDistance > 0.0f ? MaxDistance : GetInteractionRange_Implementation())) return 0;
 	UAbilitySystemComponent* ASC = UASItemAbilityLibrary::ResolveInventoryAbilitySystem(TargetInventory, Interactor);
 	UASItemInstance* Item = GetDroppedItem();
 	if (!ASC || ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead) || !Item) return 0;

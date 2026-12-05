@@ -19,3 +19,13 @@ void AASPingRelay::ServerRequestPing_Implementation(EASPingType Type, FVector_Ne
 		Subsystem->HandleServerRequest(Cast<APlayerController>(GetOwner()), Type, Location);
 	}
 }
+
+void AASPingRelay::ServerRequestPingTeleport_Implementation(EASPingType Type, FVector_NetQuantize Location)
+{
+#if !UE_BUILD_SHIPPING
+	if (UASPingSubsystem* Subsystem = UASPingSubsystem::Get(this))
+	{
+		Subsystem->HandleServerRequest(Cast<APlayerController>(GetOwner()), Type, Location, true);
+	}
+#endif
+}

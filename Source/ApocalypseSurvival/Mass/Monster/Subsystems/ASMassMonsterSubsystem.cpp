@@ -48,18 +48,20 @@ namespace
 		});
 	}
 
-	void ReportMassDamageNumber(const AActor* Instigator, FMassEntityManager& EntityManager,
+	void ReportMassDamageNumber(UWorld* World, const AActor* Instigator, FMassEntityManager& EntityManager,
 		const FMassEntityHandle Target, const FVector& Position, const float HitRadius, const float Damage,
-		const bool bPlayerDamageRevealed)
+		const bool bPlayerDamageRevealed, const bool bEnvironmentalDamageNumber)
 	{
-		if (!Instigator)
+		// 낙뢰 피해는 공격자가 없어도 기존 Mass 가시성 규칙으로 숫자를 표시한다.
+		if (!Instigator && !bEnvironmentalDamageNumber)
 		{
 			return;
 		}
 		const FASMassMonsterCombatFragment* Combat = EntityManager.GetFragmentDataPtr<FASMassMonsterCombatFragment>(Target);
 		const bool bCombatRevealed = bPlayerDamageRevealed
 			|| (Combat && Combat->AttackState != EASMassMonsterAttackState::Ready);
-		ASCombatEvents::ReportMonsterDamageNumber(Instigator, Target, Position, HitRadius * 2.0f, Damage, bCombatRevealed);
+		ASCombatEvents::ReportMonsterDamageNumber(World, Instigator, Target, Position, HitRadius * 2.0f, Damage,
+			bCombatRevealed, bEnvironmentalDamageNumber);
 	}
 
 	void PlayNonlethalDamageAudio(UWorld* World, FASMassMonsterHealthFragment& Health,
@@ -1262,8 +1264,9 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		if (Health->CurrentHealth < HealthBeforeDamage || (bIncapacitated && FinalDamage >= HealthBeforeDamage))
 		{
 			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, Candidate.Location);
-			ReportMassDamageNumber(DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
-				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+			ReportMassDamageNumber(GetWorld(), DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
+				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds,
+				ImpactContext.bEnvironmentalDamageNumber);
 			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Candidate.Entity, Candidate.Location, Config->HitRadius * 2.0f);
 		}
 		InOutHitEntityIndices.Add(Candidate.Entity.Index);
@@ -1399,8 +1402,9 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 		if (Health->CurrentHealth < HealthBeforeDamage || (bIncapacitated && FinalDamage >= HealthBeforeDamage))
 		{
 			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, RelicTargetLocation);
-			ReportMassDamageNumber(DamageInstigator, EntityManager, Entity, RelicTargetLocation,
-				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+			ReportMassDamageNumber(GetWorld(), DamageInstigator, EntityManager, Entity, RelicTargetLocation,
+				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds,
+				ImpactContext.bEnvironmentalDamageNumber);
 			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Entity, RelicTargetLocation, Config->HitRadius * 2.0f);
 		}
 		++DamagedCount;

@@ -139,6 +139,7 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 
 	StopWave();
 	GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
+	CampWakeDeadlineWorldTime = -1.0;
 	bRunning = true;
 	SettleCampDeaths();
 	if (bWasNight)
@@ -205,6 +206,12 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 	bCampMarkersDirty = true;
 	const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
 	WavePlayerCount = GameState ? GameState->PlayerArray.Num() : 0;
+	const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
+	const float NightDuration = GameMode ? GameMode->GetNightDuration(Day) : 0.0f;
+	const float StopBeforeEnd = SpawnDefinition->NightSpawnStopBeforeEndSeconds;
+	const float DeadlineOffset = FMath::Max(0.0f, NightDuration - StopBeforeEnd);
+	// 웨이브가 없는 밤에도 캠프 기상은 스폰 마감까지만 허용한다.
+	CampWakeDeadlineWorldTime = NightDuration > 0.0f ? GetWorld()->GetTimeSeconds() + DeadlineOffset : -1.0;
 	CarryOverExistingMonsters();
 	Timers.SetTimer(CampWakeTimer, this, &UASZoneSpawnSubsystem::CheckCampWake, 0.5f, true);
 	CheckCampWake();
@@ -220,10 +227,6 @@ void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
 		return;
 	}
 	Shuffle(WaveUnits, Random);
-	const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
-	const float NightDuration = GameMode ? GameMode->GetNightDuration(Day) : 0.0f;
-	const float StopBeforeEnd = SpawnDefinition->NightSpawnStopBeforeEndSeconds;
-	const float DeadlineOffset = FMath::Max(0.0f, NightDuration - StopBeforeEnd);
 	WaveReleaseCount = ASSpawnRules::CountWaveRounds(NightDuration, StopBeforeEnd, Wave->FirstSpawnDelay, Wave->IntervalSeconds);
 	WaveRoundsRemaining = WaveReleaseCount;
 	WaveDeadlineWorldTime = GetWorld()->GetTimeSeconds() + DeadlineOffset;
@@ -315,6 +318,12 @@ void UASZoneSpawnSubsystem::CheckCampWake()
 {
 	if (!IsActive() || !IsNight())
 	{
+		return;
+	}
+	if (CampWakeDeadlineWorldTime >= 0.0 && GetWorld()->GetTimeSeconds() >= CampWakeDeadlineWorldTime)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
+		UE_LOG(LogApocalypseSurvival, Log, TEXT("[ZoneSpawn] Camp wake window closed."));
 		return;
 	}
 
@@ -459,6 +468,7 @@ void UASZoneSpawnSubsystem::HandleNightEnded()
 	}
 	StopWave();
 	GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
+	CampWakeDeadlineWorldTime = -1.0;
 	SettleCampDeaths();
 	bCampMarkersDirty = true;
 }
@@ -780,6 +790,7 @@ void UASZoneSpawnSubsystem::StopAll()
 	bWasNight = false;
 	StopWave();
 	GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
+	CampWakeDeadlineWorldTime = -1.0;
 	for (FCamp& Camp : Camps)
 	{
 		Camp.SpawnAt = -1.0;

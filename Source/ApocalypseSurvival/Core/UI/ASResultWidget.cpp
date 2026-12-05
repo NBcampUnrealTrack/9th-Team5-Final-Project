@@ -55,9 +55,9 @@ void UASResultWidget::RefreshResult()
   FText Status = NSLOCTEXT("RunResult", "Saving", "개인 보상을 저장하는 중...");
   if (!bHasResult) Status = NSLOCTEXT("RunResult", "AwaitingRewards", "서버의 결과를 기다리는 중...");
   else if (!SaveError.IsEmpty()) Status = FText::FromString(SaveError);
-  else if (bSaved) Status = Result.bVictory
-   ? FText::Format(NSLOCTEXT("RunResult", "Saved", "모듈 {0}개를 개인 보관함에 저장했습니다."), FText::AsNumber(Result.Modules.Num()))
-   : NSLOCTEXT("RunResult", "NoClearReward", "최종보스 처치에 성공하면 모듈 보상을 획득합니다.");
+  else if (bSaved) Status = Result.Modules.IsEmpty()
+   ? NSLOCTEXT("RunResult", "NoModulesEarned", "이번 원정에서 획득한 모듈이 없습니다.")
+   : FText::Format(NSLOCTEXT("RunResult", "Saved", "모듈 {0}개를 개인 보관함에 저장했습니다."), FText::AsNumber(Result.Modules.Num()));
   RewardStatusText->SetText(Status);
  }
  if (RetrySaveButton) RetrySaveButton->SetVisibility(bHasResult && !bSaved && Result.RewardError.IsEmpty() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);

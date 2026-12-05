@@ -56,6 +56,19 @@ int32 UASHumanoidBossCommandlet::Main(const FString& Params)
 	if (FParse::Param(*Params, TEXT("WallStunMontage"))) return AuthorHumanoidWallStunMontage(Base);
 	if (FParse::Param(*Params, TEXT("DeathMontage"))) return ApplyHumanoidDeathMontage(Base);
 	if (FParse::Param(*Params, TEXT("MechatitanFingerAnimation"))) return RestoreHumanoidMechatitanFingerAnimation();
+	if (FParse::Param(*Params, TEXT("MechatitanHandAlign")))
+	{
+		float ToleranceDeg = 3.0f;
+		FParse::Value(*Params, TEXT("HandAlignToleranceDeg="), ToleranceDeg);
+		return AlignHumanoidMechatitanHands(ToleranceDeg);
+	}
+	if (FParse::Param(*Params, TEXT("MechatitanHandRestore"))) return RestoreHumanoidMechatitanOriginalHands();
+	if (FParse::Param(*Params, TEXT("MechatitanFist")))
+	{
+		float CurlScale = 1.0f;
+		FParse::Value(*Params, TEXT("FistCurlScale="), CurlScale);
+		return SetHumanoidMechatitanFistPose(CurlScale, FParse::Param(*Params, TEXT("FistLockWrist")));
+	}
 	if (FParse::Param(*Params, TEXT("MechatitanSkeleton"))) return PrepareHumanoidMechatitanSkeleton();
 	if (FParse::Param(*Params, TEXT("MechatitanRetarget"))) return ApplyHumanoidMechatitanRetarget(Base);
 	if (FParse::Param(*Params, TEXT("SawSword")))

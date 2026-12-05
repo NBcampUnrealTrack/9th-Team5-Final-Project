@@ -95,12 +95,13 @@ public:
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetExpandedMapVisibility() const;
 
-	// 확장 지도가 열려 있고 콘텐츠 폭이 양수일 때만 패널을 표시한다.
+	// 확장 지도가 열려 있고 그려진 콘텐츠가 있을 때만 패널을 표시한다.
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetMapSidePanelVisibility() const;
 
 	float GetExpandedMapContentWidth() const { return ExpandedMapContentWidth; }
-	void SetExpandedMapContentWidth(float InWidth);
+	float GetExpandedMapContentHeight() const { return ExpandedMapContentHeight; }
+	void SetExpandedMapContentSize(const FVector2D& InSize);
 
 	const FText& GetToggleMapKeyText() const { return ToggleMapKeyText; }
 	void SetToggleMapKeyText(const FText& InText);
@@ -162,6 +163,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	float ExpandedMapContentWidth = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	float ExpandedMapContentHeight = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	FText ToggleMapKeyText;

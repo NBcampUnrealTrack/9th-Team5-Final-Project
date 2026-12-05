@@ -63,6 +63,8 @@ namespace ASMapWidgetPrivate
 
 	constexpr int32 VisibilityMarkerLayersPerType = 2;
 	constexpr int32 VisibilityMarkerLayerCount = VisibilityMarkerLayersPerType * static_cast<int32>(EVisibilityMarkerRank::Count);
+	constexpr int32 DeathMarkerLayerOffset = 7;
+	constexpr int32 PlayerLayerCount = DeathMarkerLayerOffset + 2;
 
 	EVisibilityMarkerRank GetVisibilityMarkerRank(EASMapMarkerType MarkerType)
 	{
@@ -823,6 +825,8 @@ void UASMapWidget::RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effect
 		}
 		Instance->SetVectorParameterValue(TEXT("Scroll"),
 			FLinearColor(static_cast<float>(Event.MapPatternScroll.X), static_cast<float>(Event.MapPatternScroll.Y), 0.0f, 0.0f));
+		Instance->SetScalarParameterValue(TEXT("PulseAmplitude"), Event.MapPatternPulseAmplitude);
+		Instance->SetScalarParameterValue(TEXT("FlickerAmount"), Event.MapPatternFlickerAmount);
 		ZoneEventPatternInstances.Add(Instance);
 		ZoneEventPatternBrushes.Add(Event.EventId).SetResourceObject(Instance);
 	}
@@ -834,9 +838,9 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	const UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
 	UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
-	if (Mode == EASMapWidgetMode::Expanded && PaintedDefinition.IsValid() && ViewModel)
+	if (Mode == EASMapWidgetMode::Expanded && ViewModel)
 	{
-		ViewModel->SetExpandedMapContentWidth(static_cast<float>(PaintedView.Size.X));
+		ViewModel->SetExpandedMapContentSize(PaintedDefinition.IsValid() ? PaintedView.Size : FVector2D::ZeroVector);
 	}
 
 	// 이벤트가 움직이는 동안과 마지막 표시가 사라질 때도 다시 그린다.
@@ -1493,7 +1497,6 @@ int32 UASMapWidget::NativePaint(
 	DrawQuestMarkers(Context, Layer);
 	Layer += 3; // 플레이어 마커 바로 아래 레이어는 밤 스폰 링에 쓴다.
 
-	constexpr int32 PlayerLayerCount = 7;
 	constexpr int32 JammingLayerCount = 3;
 	const int32 JammingLayer = Layer + PlayerLayerCount;
 	const int32 LocalPlayerBaseLayer = bLocalJammed ? JammingLayer + JammingLayerCount : Layer;
@@ -2410,21 +2413,31 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 	const int32 LocalLayer = LocalPlayerBaseLayer + 5;
 	const APawn* LocalPawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
 	const double Now = World.GetTimeSeconds();
+	const UASMapStateComponent* MapState = GameState->FindComponentByClass<UASMapStateComponent>();
 	for (const APlayerState* PlayerState : GameState->PlayerArray)
 	{
-		const APawn* Pawn = IsValid(PlayerState) ? PlayerState->GetPawn() : nullptr;
-		if (!IsValid(Pawn))
+		if (!IsValid(PlayerState))
 		{
 			continue;
 		}
 
-		if (ASMapAbilityUtils::HasDeadTag(Pawn))
+		const AASPlayerState* ASPlayerState = Cast<AASPlayerState>(PlayerState);
+		const APawn* Pawn = PlayerState->GetPawn();
+		FVector DeathLocation = FVector::ZeroVector;
+		const bool bHasDeathLocation = MapState && MapState->GetDeathLocation(PlayerState, DeathLocation);
+		if (bHasDeathLocation || (IsValid(Pawn) && ASMapAbilityUtils::HasDeadTag(Pawn)))
 		{
 			if (DeadPlayerColor.A > 0.0f)
 			{
-				DrawMarker(Context, EASMapIconType::DeadPlayer, Context.WorldToLocal(Pawn->GetActorLocation()),
-					MarkerSize, DeadPlayerColor, Layer);
+				const FVector Location = bHasDeathLocation ? DeathLocation : Pawn->GetActorLocation();
+				// 겹친 초상화 위에 사망 아이콘을 그리되 전파 방해 레이어 아래로 둔다.
+				DrawMarker(Context, EASMapIconType::DeadPlayer, Context.WorldToLocal(Location),
+					MarkerSize, DeadPlayerColor, Layer + DeathMarkerLayerOffset);
 			}
+			continue;
+		}
+		if (!IsValid(Pawn))
+		{
 			continue;
 		}
 
@@ -2476,7 +2489,6 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 				HalfAngle, LocalFacingConeLength, LocalFacingConeColor * Context.ColorAndOpacityTint);
 		}
 
-		const AASPlayerState* ASPlayerState = Pawn->GetPlayerState<AASPlayerState>();
 		const UASCharacterDefinition* CharacterDefinition = ASPlayerState ? ASPlayerState->GetCharacterDefinition() : nullptr;
 		UTexture2D* Portrait = CharacterDefinition ? CharacterDefinition->Icon.Get() : nullptr;
 		const FSlateBrush* PortraitBrush = Context.bCanDrawCustomVerts && Portrait ? PlayerPortraitBrushes.Find(Portrait) : nullptr;

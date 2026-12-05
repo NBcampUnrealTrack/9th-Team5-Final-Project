@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
@@ -51,6 +52,8 @@ bool FASHumanoidBossComboStep::IsValid() const
 		&& FMath::IsFinite(Damage) && Damage >= 0 && FMath::IsFinite(TravelDistance) && TravelDistance >= 0
 		&& FMath::IsFinite(LaunchHeight) && LaunchHeight >= 0
 		&& FMath::IsFinite(SecondHitDelay) && SecondHitDelay >= 0
+		&& FMath::IsFinite(HitKnockbackDistance) && HitKnockbackDistance >= 0
+		&& FMath::IsFinite(HitGroggyDuration) && HitGroggyDuration >= 0
 		&& FMath::IsFinite(EnragedDamageMultiplier) && EnragedDamageMultiplier >= 0;
 }
 
@@ -311,6 +314,11 @@ void UASHumanoidBossComboAbility::ApplyHit(const FVector& Start, const FVector& 
 	if (Step.bRequirePreviousHit) Query.ExplicitActor = Target.Get();
 	if (Config.Steps.IsValidIndex(StepIndex + 1) && Config.Steps[StepIndex + 1].bRequirePreviousHit) Query.MaxTargets = 1;
 	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy; Impact.HitDirection = Facing; Impact.HitLocation = End;
+	const bool bApplyGroggyAfterKnockback = !Step.bReleaseGroggyOnHit && Step.HitGroggyDuration > 0.0f;
+	if (Step.bReleaseGroggyOnHit || bApplyGroggyAfterKnockback)
+	{
+		Impact.Preset = EASImpactPreset::None;
+	}
 	// Each swing may hit a player once, including when the boss crosses them over many frames.
 	const auto Candidates = Subsystem->FindActorTargets(Query);
 	for (AActor* Actor : Candidates)
@@ -322,6 +330,20 @@ void UASHumanoidBossComboAbility::ApplyHit(const FVector& Start, const FVector& 
 		// The candidate already passed the swing geometry; immunity does not turn contact into a miss.
 		HitActors.Add(Actor); bPreviousHit = true;
 		if (Config.Steps.IsValidIndex(StepIndex + 1) && Config.Steps[StepIndex + 1].bRequirePreviousHit) Target = Actor;
+		if (auto* Player = Cast<AASPlayerCharacter>(Actor))
+		{
+			if (Step.HitKnockbackDistance > 0.0f)
+				Player->ApplyChargeKnockback(Facing, Result.HasAnyHit(), Step.HitKnockbackDistance);
+			if (Step.bReleaseGroggyOnHit)
+				Player->ReleaseGroggy();
+			else if (bApplyGroggyAfterKnockback && Result.HasAnyHit())
+			{
+				FASCombatImpactContext GroggyImpact;
+				GroggyImpact.Preset = EASImpactPreset::Knockdown;
+				GroggyImpact.PlayerGroggyDuration = Step.HitGroggyDuration;
+				Player->ApplyImpactReaction(GroggyImpact);
+			}
+		}
 		if (Result.HasAnyHit() && Step.LaunchHeight > 0)
 			if (auto* Character = Cast<ACharacter>(Actor)) Character->LaunchCharacter(Facing * 150 + FVector(0, 0, Step.LaunchHeight), true, true);
 	}
@@ -456,7 +478,15 @@ void UASHumanoidBossComboAbility::TickExecution()
 	if (!IsActive()) return;
 	if (Step.bMovingDamage && Step.SecondHitDelay <= 0 && bStepHit) ApplyHit(PreviousLocation, Location, true);
 	PreviousLocation = Location;
-	if (Elapsed >= Step.Duration)
+	const bool bChainToNext = Step.bChainWithoutIdle && bPreviousHit && Config.Steps.IsValidIndex(StepIndex + 1);
+	const float ChainOverlap = bChainToNext
+		? FMath::Max(Step.Montage->BlendOut.GetBlendTime(), Config.Steps[StepIndex + 1].Montage->BlendIn.GetBlendTime())
+		: 0.0f;
+	// 적중 연계 시 몽타주 후딜을 기다리지 않고 타격 후 ChainDelayAfterHit 뒤에 다음 단계로 넘어간다.
+	const float ChainStart = (bChainToNext && Step.ChainDelayAfterHit > 0.0f)
+		? FMath::Min(Step.Duration - ChainOverlap, Step.Windup + Step.ChainDelayAfterHit)
+		: Step.Duration - ChainOverlap;
+	if (Elapsed >= FMath::Max(0.0f, ChainStart))
 	{
 		StopMove(); DestroyWindupIndicator();
 		if (!StartStep(StepIndex + 1)) FinishPattern(false);

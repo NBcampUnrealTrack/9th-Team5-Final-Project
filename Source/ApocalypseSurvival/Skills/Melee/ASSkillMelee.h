@@ -34,4 +34,8 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Melee", meta = (ClampMin = "1.0", ClampMax = "360.0", Units = "deg"))
 	float Angle = 360.0f;
+
+private:
+	//Mass가 처리 중일 때 판정을 다음 틱으로 미루는 타이머
+	FTimerHandle DeferredHitTimer;
 };

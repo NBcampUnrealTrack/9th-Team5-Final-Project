@@ -107,7 +107,7 @@ bool UASLoadingFlowSubsystem::TravelToMatchThroughLoadingLevel(const FString& De
 	return StartLoadingLevelTravel(DestinationMap, true);
 }
 
-bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& DestinationMap, bool bBoarding)
+bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& DestinationMap, bool bIsMatchTravel)
 {
 	UWorld* World = GetWorld();
 	AGameModeBase* Mode = World ? World->GetAuthGameMode() : nullptr;
@@ -136,14 +136,18 @@ bool UASLoadingFlowSubsystem::StartLoadingLevelTravel(const FString& Destination
 	ExpectedPlayers = 0;
 	ExpectedParty.Reset();
 	PendingBoardingParty.Reset();
+	const bool bGatherBoardingParty = bIsMatchTravel && Definition->bEnableBoardingCutscene;
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* Player = It->Get();
 		if (!Player || !Player->PlayerState) continue;
 		++ExpectedPlayers;
-		if (bBoarding)
+		if (bIsMatchTravel)
 		{
 			ExpectedParty.Add({ Player->PlayerState->GetPlayerId(), Player->PlayerState->GetPlayerName() });
+		}
+		if (bGatherBoardingParty)
+		{
 			const AASPlayerState* PlayerState = Player->GetPlayerState<AASPlayerState>();
 			if (PlayerState && PlayerState->GetCharacterDefinition()) PendingBoardingParty.Add(PlayerState->GetCharacterDefinition());
 		}

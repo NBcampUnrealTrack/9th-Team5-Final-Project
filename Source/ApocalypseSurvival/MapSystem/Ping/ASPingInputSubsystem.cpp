@@ -9,6 +9,7 @@
 #include "Engine/HitResult.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineDefines.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
@@ -29,7 +30,9 @@
 #include "Math/Box2D.h"
 #include "Slate/SObjectWidget.h"
 #include "Slate/SceneViewport.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundConcurrency.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 
@@ -216,6 +219,27 @@ void UASPingInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	WheelViewModel = NewObject<UASPingWheelViewModel>(this);
+
+	// 거리 컬링과 감쇠 없이 가까운 핑까지 방향만 전달한다.
+	PingAttenuation = NewObject<USoundAttenuation>(this);
+	FSoundAttenuationSettings& Attenuation = PingAttenuation->Attenuation;
+	Attenuation.bAttenuate = false;
+	Attenuation.FalloffDistance = static_cast<float>(WORLD_MAX);
+	Attenuation.bSpatialize = true;
+	Attenuation.SpatializationAlgorithm = SPATIALIZATION_Default;
+	Attenuation.StereoSpread = 0.0f;
+	Attenuation.NonSpatializedRadiusStart = 0.0f;
+	Attenuation.NonSpatializedRadiusEnd = 0.0f;
+	Attenuation.bAttenuateWithLPF = false;
+	Attenuation.bEnableOcclusion = false;
+	Attenuation.bEnableReverbSend = false;
+	Attenuation.bEnablePriorityAttenuation = false;
+	Attenuation.bEnableListenerFocus = false;
+
+	PingConcurrency = NewObject<USoundConcurrency>(this);
+	PingConcurrency->Concurrency.MaxCount = 16;
+	PingConcurrency->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopOldest;
+
 	FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &UASPingInputSubsystem::HandleWorldTick);
 	FWorldDelegates::OnWorldCleanup.AddUObject(this, &UASPingInputSubsystem::HandleWorldCleanup);
 }
@@ -269,7 +293,6 @@ void UASPingInputSubsystem::HandleWorldTick(UWorld* World, ELevelTick, float)
 		}
 		PingSubsystem = Subsystem;
 		Slate.OnApplicationActivationStateChanged().AddUObject(this, &UASPingInputSubsystem::HandleApplicationActivationChanged);
-		Subsystem->OnPingAdded.AddUObject(this, &UASPingInputSubsystem::HandlePingAdded);
 	}
 	if (bWheelShown)
 	{
@@ -329,10 +352,6 @@ void UASPingInputSubsystem::DetachFromWorld()
 		Slate.UnregisterInputPreProcessor(InputProcessor);
 	}
 	InputProcessor.Reset();
-	if (UASPingSubsystem* Subsystem = PingSubsystem.Get())
-	{
-		Subsystem->OnPingAdded.RemoveAll(this);
-	}
 	PingSubsystem.Reset();
 
 	if (WheelWidget)
@@ -421,6 +440,10 @@ bool UASPingInputSubsystem::BeginGestureAtScreen(const FVector2D& ScreenPosition
 					&& ResolveMapPingPoint(*Controller, WorldPoint))
 				{
 					TargetPoint = WorldPoint;
+#if !UE_BUILD_SHIPPING
+					// 확장 맵과 미니맵 어느 쪽에서 찍은 핑이든 텔레포트 대상이다.
+					bGestureFromMap = true;
+#endif
 				}
 				// 좌표가 없거나 맵 경계를 벗어나도 클릭을 소비해 맵 뒤 월드에 핑을 찍지 않는다.
 				return true;
@@ -547,15 +570,23 @@ bool UASPingInputSubsystem::EndGesture()
 
 	const TOptional<FVector> Point = TargetPoint;
 	const EASPingType Type = SelectedType;
+	bool bTeleport = false;
+#if !UE_BUILD_SHIPPING
+	bTeleport = bPingTeleportEnabled && bGestureFromMap;
+#endif
 	CancelGesture();
 	UASPingSubsystem* Subsystem = PingSubsystem.Get();
-	return Point.IsSet() && Subsystem && !HasBlockingScreen() && Subsystem->RequestPing(Type, Point.GetValue());
+	return Point.IsSet() && Subsystem && !HasBlockingScreen()
+		&& Subsystem->RequestPingForPlayer(GetLocalPlayerChecked()->PlayerController.Get(), Type, Point.GetValue(), bTeleport);
 }
 
 bool UASPingInputSubsystem::CancelGesture()
 {
 	const bool bHadTarget = TargetPoint.IsSet();
 	TargetPoint.Reset();
+#if !UE_BUILD_SHIPPING
+	bGestureFromMap = false;
+#endif
 	SelectedType = EASPingType::Default;
 	bWheelShown = false;
 	if (WheelViewModel)
@@ -565,18 +596,45 @@ bool UASPingInputSubsystem::CancelGesture()
 	return bHadTarget;
 }
 
-void UASPingInputSubsystem::HandlePingAdded(const FASPingState& Ping) const
+void UASPingInputSubsystem::HandlePingAdded(UWorld* World, const FASPingState& Ping)
 {
-	const FASPingSoundEntry* Entry = PingSounds.FindByPredicate([&Ping](const FASPingSoundEntry& Candidate)
+	const UASMapDefinition* Definition = IsValid(World) ? UASMapFunctionLibrary::GetMapDefinition(World) : nullptr;
+	const FSoftObjectPath SoundPath = Definition ? Definition->PingSound.ToSoftObjectPath() : FSoftObjectPath();
+	if (!RequestedPingSoundPath.IsSet() || RequestedPingSoundPath.GetValue() != SoundPath)
 	{
-		return Candidate.Type == Ping.Type && !Candidate.Sound.IsNull();
-	});
-	APlayerController* Controller = GetLocalPlayerChecked()->PlayerController.Get();
-	if (Entry && Controller)
-	{
-		if (USoundBase* Sound = Entry->Sound.LoadSynchronous())
+		RequestedPingSoundPath = SoundPath;
+		LoadedPingSound = Cast<USoundBase>(SoundPath.TryLoad(nullptr, LOAD_NoWarn));
+
+		// 맵 정의가 아직 복제되지 않았거나 참조가 깨졌으면 기본 핑 소리를 쓴다.
+		if (!LoadedPingSound)
 		{
-			UGameplayStatics::PlaySound2D(Controller, Sound);
+			static const FSoftObjectPath FallbackSoundPath(
+				TEXT("/Game/ApocalypseSurvival/MapSystem/Sounds/SW_Ping.SW_Ping"));
+			if (SoundPath != FallbackSoundPath)
+			{
+				LoadedPingSound = Cast<USoundBase>(FallbackSoundPath.TryLoad(nullptr, LOAD_NoWarn));
+			}
 		}
+	}
+
+	if (IsValid(World) && !Ping.Location.ContainsNaN() && LoadedPingSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, LoadedPingSound, Ping.Location, FRotator::ZeroRotator,
+			1.0f, 1.0f, 0.0f, PingAttenuation, PingConcurrency);
+		return;
+	}
+
+	if (!bLoggedPingSoundFallback)
+	{
+		bLoggedPingSoundFallback = true;
+		UE_LOG(LogApocalypseSurvival, Warning,
+			TEXT("Ping sound could not play spatially (world=%s, location=%s, asset='%s', sound=%s). Trying 2D playback."),
+			*GetNameSafe(World), *Ping.Location.ToString(), *SoundPath.ToString(), *GetNameSafe(LoadedPingSound.Get()));
+	}
+
+	UWorld* PlaybackWorld = IsValid(World) ? World : GetLocalPlayerChecked()->GetWorld();
+	if (IsValid(PlaybackWorld) && LoadedPingSound)
+	{
+		UGameplayStatics::PlaySound2D(PlaybackWorld, LoadedPingSound, 1.0f, 1.0f, 0.0f, PingConcurrency);
 	}
 }

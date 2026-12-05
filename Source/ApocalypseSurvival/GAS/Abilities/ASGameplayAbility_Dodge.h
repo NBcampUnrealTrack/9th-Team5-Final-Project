@@ -5,6 +5,7 @@
 #include "ASGameplayAbility_Dodge.generated.h"
 
 class UAnimMontage;
+class UTexture2D;
 
 /**
  * 회피. 커서 방향으로 짧고 빠르게 이동한다.
@@ -23,6 +24,9 @@ class APOCALYPSESURVIVAL_API UASGameplayAbility_Dodge : public UGameplayAbility
 
 public:
 	UASGameplayAbility_Dodge();
+
+	/** 스킬바 Shift 칸 아이콘. 비어 있으면 아이콘 없이 표시된다. */
+	UTexture2D* GetDodgeIcon() const { return DodgeIcon; }
 
 protected:
 	virtual void ActivateAbility(
@@ -66,4 +70,8 @@ private:
 	/** true면 몽타주 길이를 DodgeDuration에 맞춰 재생 속도를 조절한다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Dodge|Animation")
 	bool bScaleMontageToDuration = true;
+
+	/** HUD 스킬바 Shift 칸에 표시할 회피 아이콘. */
+	UPROPERTY(EditDefaultsOnly, Category = "Dodge|UI")
+	TObjectPtr<UTexture2D> DodgeIcon;
 };

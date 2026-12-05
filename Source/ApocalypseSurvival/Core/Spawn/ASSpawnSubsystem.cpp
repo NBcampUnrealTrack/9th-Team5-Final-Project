@@ -186,11 +186,18 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 				// NavMesh 좌표에 실제 바닥이 있는지 보스 캡슐을 내려 확인한다.
 				const FVector CandidateCenter = Candidate.Location + CapsuleCenterOffset;
 				FHitResult GroundHit;
-				if (!World->SweepSingleByChannel(GroundHit, CandidateCenter + GroundProbeOffset,
+				const bool bGroundHit = World->SweepSingleByChannel(GroundHit, CandidateCenter + GroundProbeOffset,
 					CandidateCenter - GroundProbeOffset, FQuat::Identity, Capsule->GetCollisionObjectType(),
-					SpawnCapsule, GroundQuery, GroundResponse) || !Movement->IsWalkable(GroundHit))
+					SpawnCapsule, GroundQuery, GroundResponse);
+				if (!bGroundHit || !Movement->IsWalkable(GroundHit))
 				{
 					++GroundFail;
+					if (BossSpawnFailureCount < 3 && GroundFail <= 3)
+					{
+						UE_LOG(LogTemp, Warning, TEXT("[Boss] Ground fail: Hit=%d Penetrating=%d Walkable=%d Actor=%s Normal=%s Z=%.1f Center=%.1f"),
+							bGroundHit, bGroundHit && GroundHit.bStartPenetrating, bGroundHit && Movement->IsWalkable(GroundHit),
+							*GetNameSafe(GroundHit.GetActor()), *GroundHit.ImpactNormal.ToString(), GroundHit.Location.Z, CandidateCenter.Z);
+					}
 					continue;
 				}
 				// 캡슐이 NavMesh 바닥보다 높은 곳(소품·바위 위)에 걸렸다면 그 후보는 버린다.
@@ -198,6 +205,10 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 				if (FMath::Abs(GroundHit.Location.Z - CandidateCenter.Z) > BossSpawnGroundHeightTolerance)
 				{
 					++GroundFail;
+					if (BossSpawnFailureCount < 3 && GroundFail <= 3)
+					{
+						UE_LOG(LogTemp, Warning, TEXT("[Boss] Height fail: HitZ=%.1f Center=%.1f Tolerance=%.1f"), GroundHit.Location.Z, CandidateCenter.Z, BossSpawnGroundHeightTolerance);
+					}
 					continue;
 				}
 

@@ -1,5 +1,6 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Player/ASOverheadActivityComponent.h"
+#include "Characters/Player/ASOverheadHealthBarComponent.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 
 #include "Animation/AnimInstance.h"
@@ -50,6 +51,9 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Loot/ASDroppedItem.h"
+#include "Items/Interaction/ASItemInteractionComponent.h"
+#include "Items/Inventory/ASInventoryComponent.h"
 #include "NavigationSystem.h"
 #include "Blueprint/UserWidget.h"
 #include "InputAction.h"
@@ -136,6 +140,7 @@ AASPlayerCharacter::AASPlayerCharacter()
 
 	EquipmentComponent = CreateDefaultSubobject<UASEquipmentComponent>(TEXT("EquipmentComponent"));
 	OverheadActivityComponent = CreateDefaultSubobject<UASOverheadActivityComponent>(TEXT("OverheadActivityComponent"));
+	OverheadHealthBarComponent = CreateDefaultSubobject<UASOverheadHealthBarComponent>(TEXT("OverheadHealthBarComponent"));
 	MonsterTargetableComponent = CreateDefaultSubobject<UASMonsterTargetableComponent>(TEXT("MonsterTargetableComponent"));
 	MonsterTargetableComponent->ConfigureTargetProfile(
 		ASPlayerCharacterTargeting::GetCapabilities(),
@@ -309,6 +314,7 @@ float AASPlayerCharacter::GetMonsterTargetBaseScore_Implementation() const
 void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (OverheadActivityComponent && HasAuthority()) OverheadActivityComponent->ClearActivity();
+	if (OverheadHealthBarComponent) OverheadHealthBarComponent->Unbind();
 	GetWorldTimerManager().ClearTimer(ImpactReactionTimerHandle);
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(StaggerProtectionTimerHandle);
@@ -451,6 +457,7 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	Super::OnAbilitySystemInitialized();
 
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (OverheadHealthBarComponent) OverheadHealthBarComponent->BindAbilitySystem(ASC);
 
 	// PlayerState 가 다시 복제되면 또 불릴 수 있다. 두 번 걸리지 않게 먼저 푼다.
 	UnbindDeathDelegates();
@@ -948,11 +955,13 @@ void AASPlayerCharacter::PlayLocalHitFeedback(const bool bPeriodic, const float 
 
 void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
 {
-	if (!HitSound || !IsLocallyControlled())
+	// 도트 피해는 전용 사운드가 있으면 그걸 쓰고, 없으면 일반 피격음을 쓴다
+	USoundBase* Sound = (bPeriodic && DotHitSound) ? DotHitSound.Get() : HitSound.Get();
+	if (!Sound || !IsLocallyControlled())
 	{
 		return;
 	}
-	UGameplayStatics::PlaySound2D(this, HitSound, bPeriodic ? DotHitSoundVolume : 1.0f);
+	UGameplayStatics::PlaySound2D(this, Sound, bPeriodic ? DotHitSoundVolume : 1.0f);
 }
 
 void AASPlayerCharacter::PlayLocalHitVignette(const float Opacity)
@@ -1134,9 +1143,10 @@ void AASPlayerCharacter::OnRep_LyingDown()
 			UNiagaraFunctionLibrary::SpawnSystemAttached(ReviveEffect, GetRootComponent(), NAME_None,
 				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 		}
-		if (ReviveSound)
+		// 부활 소리는 부활한 본인에게만 들린다 (이펙트는 모두에게 보임)
+		if (ReviveSound && IsLocallyControlled())
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, ReviveSound, GetActorLocation());
+			UGameplayStatics::PlaySound2D(this, ReviveSound);
 		}
 	}
 
@@ -1425,6 +1435,16 @@ void AASPlayerCharacter::HandleKnockdownPhaseTransition()
 	default:
 		break;
 	}
+}
+
+void AASPlayerCharacter::ReleaseGroggy()
+{
+	if (!HasAuthority() || GetKnockdownPhase() != EASKnockdownPhase::Groggy)
+	{
+		return;
+	}
+
+	ClearKnockdownPhase(true, true);
 }
 
 void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& ImpactContext)
@@ -2064,6 +2084,8 @@ void AASPlayerCharacter::OnRevivePressed()
 	AASPlayerCharacter* Target = FindReviveTarget();
 	if (!Target)
 	{
+		// 부활할 파티원이 없으면 F 는 주변 일반 등급 아이템 일괄 줍기
+		ServerPickupNearbyUncommonItems();
 		return;
 	}
 
@@ -2075,6 +2097,34 @@ void AASPlayerCharacter::OnRevivePressed()
 	GetCharacterMovement()->StopMovementImmediately();
 
 	ServerRequestRevive(Target);
+}
+
+void AASPlayerCharacter::ServerPickupNearbyUncommonItems_Implementation()
+{
+	if (IsDead() || IsDowned() || IsWebBound()) return;
+	const AController* OwnController = GetController();
+	const UASItemInteractionComponent* Interaction = OwnController ? OwnController->FindComponentByClass<UASItemInteractionComponent>() : nullptr;
+	UASInventoryComponent* PlayerInventory = Interaction ? Interaction->GetPlayerInventory() : nullptr;
+	if (!PlayerInventory) return;
+
+	// 범위는 BulkPickupRadius. Pickup 에도 같은 거리를 넘겨서 다시 검사한다.
+	TArray<AASDroppedItem*> NearbyDrops;
+	for (TActorIterator<AASDroppedItem> It(GetWorld()); It; ++It)
+	{
+		AASDroppedItem* Drop = *It;
+		const UASItemInstance* Item = Drop ? Drop->GetDroppedItem() : nullptr;
+		const UASItemDefinition* Definition = Item ? Item->GetItemDefinition() : nullptr;
+		// 일반 등급만, 무기는 장착 선택이 필요해서 일괄 줍기에서 뺀다
+		if (!Definition || Definition->Rarity != EASLootRarity::Uncommon || Definition->ItemType == EASItemType::Weapon) continue;
+		if (FVector::DistSquared(Drop->GetActorLocation(), GetActorLocation()) > FMath::Square(BulkPickupRadius)) continue;
+		NearbyDrops.Add(Drop);
+	}
+
+	// 줍는 중에 드롭 액터가 사라질 수 있어서 다 모은 뒤에 줍는다
+	for (AASDroppedItem* Drop : NearbyDrops)
+	{
+		if (IsValid(Drop)) Drop->Pickup(this, PlayerInventory, BulkPickupRadius);
+	}
 }
 
 AASPlayerCharacter* AASPlayerCharacter::FindReviveTarget() const
@@ -2638,9 +2688,10 @@ void AASPlayerCharacter::HandleLevelChanged(int32 NewLevel)
 			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 	}
 	
-	if (LevelUpSound)
+	// 레벨업 소리는 본인에게만 들린다 (이펙트는 모두에게 보임)
+	if (LevelUpSound && IsLocallyControlled())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, LevelUpSound, GetActorLocation());
+		UGameplayStatics::PlaySound2D(this, LevelUpSound);
 	}
 	
 	OnLevelUp(NewLevel);

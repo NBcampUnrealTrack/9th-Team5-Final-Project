@@ -52,6 +52,15 @@ int32 ApplyHumanoidMechatitanRetarget(const FString& Base);
 
 int32 RestoreHumanoidMechatitanFingerAnimation();
 
+/** Mechatitan retarget sequence hand and finger rotations are aligned to Manny. Tolerance is in degrees. */
+int32 AlignHumanoidMechatitanHands(float ToleranceDeg = 3.0f);
+
+/** Fixes every Mechatitan finger bone to a constant fist pose built from the 2H idle grip. CurlScale multiplies the grip curl (1 = grip, valid 0 < scale <= 2). bLockWrist also fixes hand_l/hand_r to the mesh reference-pose rotation. Originals go to Saved/MechatitanFistBackup. */
+int32 SetHumanoidMechatitanFistPose(float CurlScale = 1.0f, bool bLockWrist = false);
+
+/** Puts every Mechatitan retarget sequence back to the state saved in Saved/MechatitanHandAlignBackup (before hand alignment, fist and wrist lock). */
+int32 RestoreHumanoidMechatitanOriginalHands();
+
 int32 ConfigureHumanoidCombatTuning(UBlueprint* Boss, UASHumanoidBossPatternSet* Patterns);
 
 int32 ConfigureHumanoidCastRanges(UASHumanoidBossPatternSet* Patterns);

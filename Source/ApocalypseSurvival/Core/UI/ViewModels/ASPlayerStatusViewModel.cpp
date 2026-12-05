@@ -8,6 +8,8 @@
 #include "Characters/Player/Data/ASCharacterDefinition.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "GAS/Attributes/ASPlayerAttributeSet.h"
+#include "Characters/Player/ASOverheadHealthBarComponent.h"
+#include "Characters/Player/ASOverheadHealthBarSettings.h"
 #include "Characters/Player/Components/ASProgressionComponent.h"
 #include "Core/Framework/ASPlayerState.h"
 #include "GameFramework/Pawn.h"
@@ -56,7 +58,21 @@ void UASPlayerStatusViewModel::Initialize(UAbilitySystemComponent* InAbilitySyst
 		->GetGameplayAttributeValueChangeDelegate(UASPlayerAttributeSet::GetMaxStaminaAttribute())
 		.AddUObject(this, &ThisClass::HandleMaxStaminaChanged);
 
+	if (const UASOverheadHealthBarSettings* Settings = GetDefault<UASOverheadHealthBarSettings>())
+	{
+		for (const FASOverheadHealthStatusColor& Row : Settings->StatusColors)
+		{
+			if (Row.StatusTag.IsValid() && !StatusTagHandles.Contains(Row.StatusTag))
+			{
+				StatusTagHandles.Add(Row.StatusTag, InAbilitySystemComponent
+					->RegisterGameplayTagEvent(Row.StatusTag, EGameplayTagEventType::NewOrRemoved)
+					.AddUObject(this, &ThisClass::HandleStatusTagChanged));
+			}
+		}
+	}
+
 	// 델리게이트는 값이 바뀔 때만 실행되므로, 구독 직후 현재값을 별도로 반영한다.
+	RefreshHealthColor();
 	RefreshHealth();
 	RefreshMana();
 	RefreshStamina();
@@ -156,6 +172,16 @@ void UASPlayerStatusViewModel::Deinitialize()
 			->GetGameplayAttributeValueChangeDelegate(UASPlayerAttributeSet::GetMaxStaminaAttribute())
 			.Remove(MaxStaminaChangedHandle);
 	}
+
+	if (AbilitySystemComponent.IsValid())
+	{
+		for (const TPair<FGameplayTag, FDelegateHandle>& Pair : StatusTagHandles)
+		{
+			AbilitySystemComponent->RegisterGameplayTagEvent(Pair.Key, EGameplayTagEventType::NewOrRemoved).Remove(Pair.Value);
+		}
+	}
+	StatusTagHandles.Reset();
+	UE_MVVM_SET_PROPERTY_VALUE(HealthFillColor, FLinearColor::White);
 
 	AbilitySystemComponent.Reset();
 	HealthChangedHandle.Reset();
@@ -265,6 +291,23 @@ void UASPlayerStatusViewModel::HandleStaminaChanged(const FOnAttributeChangeData
 void UASPlayerStatusViewModel::HandleMaxStaminaChanged(const FOnAttributeChangeData&)
 {
 	RefreshStamina();
+}
+
+void UASPlayerStatusViewModel::HandleStatusTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	RefreshHealthColor();
+}
+
+void UASPlayerStatusViewModel::RefreshHealthColor()
+{
+	const UASOverheadHealthBarSettings* Settings = GetDefault<UASOverheadHealthBarSettings>();
+	FGameplayTagContainer OwnedTags;
+	if (AbilitySystemComponent.IsValid())
+	{
+		AbilitySystemComponent->GetOwnedGameplayTags(OwnedTags);
+	}
+	UE_MVVM_SET_PROPERTY_VALUE(HealthFillColor, UASOverheadHealthBarComponent::ResolveFillColor(
+		Settings->StatusColors, OwnedTags, Settings->BaseFillColor));
 }
 
 void UASPlayerStatusViewModel::RefreshHealth()
