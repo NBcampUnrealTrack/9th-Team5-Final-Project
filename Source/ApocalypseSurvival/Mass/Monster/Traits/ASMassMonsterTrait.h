@@ -3,7 +3,10 @@
 #include "CoreMinimal.h"
 #include "MassEntityTraitBase.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterFlankTypes.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterReviveSupportTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "ASMassMonsterTrait.generated.h"
 
@@ -34,6 +37,19 @@ protected:
 	/** Mass 전용 공격 패턴·쿨다운·갱신 주기와 Definition이 없을 때 사용할 기본값. */
 	UPROPERTY(EditAnywhere, Category = "Monster")
 	FASMassMonsterConfigFragment Parameters;
+
+	/** Adds the authoritative timeline for an opt-in presentation state. */
+	UPROPERTY(EditAnywhere, Category = "Monster|Presentation")
+	bool bUseVisualState = false;
+
+	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Revive")
+	FASMassMonsterReviveConfigFragment ReviveParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Revive Support")
+	FASMassMonsterReviveSupportConfigFragment ReviveSupportParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Monster|Movement|Flank")
+	FASMassMonsterFlankConfigFragment FlankParameters;
 
 	/** Melee 종류와 Summon의 fallback 근접 공격에만 Archetype Fragment로 추가한다. */
 	UPROPERTY(EditAnywhere, Category = "Monster|Combat|Melee")

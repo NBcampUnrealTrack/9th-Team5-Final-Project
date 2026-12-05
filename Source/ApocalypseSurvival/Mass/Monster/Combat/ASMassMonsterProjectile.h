@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "GameFramework/Actor.h"
+#include "MassCommonTypes.h"
 #include "ASMassMonsterProjectile.generated.h"
 
 class UProjectileMovementComponent;
@@ -22,6 +23,18 @@ struct FASMassMonsterProjectileVisual
 
 	UPROPERTY()
 	float Scale = 1.0f;
+
+	UPROPERTY()
+	FMassNetworkID Shooter;
+
+	UPROPERTY()
+	float AttackStartTime = 0.0f;
+
+	UPROPERTY()
+	float ChargeEndTime = 0.0f;
+
+	UPROPERTY()
+	uint8 AttackSequence = 0;
 };
 
 /** ASC를 갖지 않는 Mass 원거리 몬스터가 발사하는 서버 권위 직선 투사체. */
@@ -36,7 +49,8 @@ public:
 	void InitializeProjectile(float InDamage, const FVector& InSourceLocation,
 		const FVector& Direction, float Speed, float MaxRange,
 		const FASCombatImpactContext& InImpactContext = FASCombatImpactContext());
-	void InitializeRangedPattern(const FASMassMonsterRangedConfigFragment& Pattern, UNiagaraComponent* ChargeVFX);
+	void InitializeRangedPattern(const FASMassMonsterRangedConfigFragment& Pattern, UNiagaraComponent* ChargeVFX,
+		FMassNetworkID Shooter, uint8 AttackSequence, float AttackStartTime);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
@@ -77,6 +91,7 @@ private:
 	FVector SourceLocation = FVector::ZeroVector;
 	FASCombatImpactContext ImpactContext;
 	float FlightTime = 1.0f;
+	bool bFlightVisualStarted = false;
 	bool bEnded = false;
 	FTimerHandle RangeTimerHandle;
 };

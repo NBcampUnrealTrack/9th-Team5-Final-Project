@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mass/Monster/Combat/ASMassMonsterBodyCollision.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetTypes.h"
 
 class UASMassCrowdSettings;
@@ -17,11 +18,13 @@ struct FASCrowdSolverBody
 	float PairRadius = 0.0f;
 	float ChaseSpeed = 0.0f;
 	float Z = 0.0f;
+	float Height = 0.0f;
 	FASTargetHandle Target;
 	uint64 StableId = 0;
 	bool bFlow = false;
 	bool bPairFixed = false;
 	bool bObstacleExempt = false;
+	bool bStandingReservation = false;
 	bool bPlayer = false;
 	int32 PairIterations = MAX_int32;
 	bool bBodyContact = false;
@@ -49,5 +52,6 @@ namespace ASMassCrowd
 	void SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArrayView<FASCrowdObstacle> Obstacles,
 		const FASCrowdSolverQueries& Queries, const UASMassCrowdSettings& Settings, float DeltaTime,
 		float ObstaclePadding, FASCrowdFrameStats& Stats, bool bLimitPairCorrection = true,
-		TConstArrayView<FVector2D> PlayerLocations = {});
+		TConstArrayView<FVector2D> PlayerLocations = {},
+		TConstArrayView<ASMassMonsterBodyCollision::FBody> StandingReservations = {});
 }

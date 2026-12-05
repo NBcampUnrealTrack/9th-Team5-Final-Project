@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterTypes.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "MassClientBubbleHandler.h"
 #include "MassReplicationTransformHandlers.h"
 #include "MassReplicationTypes.h"
@@ -36,6 +37,16 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	UPROPERTY(Transient)
 	float AttackStartServerTimeSeconds = 0.0f;
 
+	/** 서버가 지정한 표현 상태와 재생 정보다. */
+	UPROPERTY(Transient)
+	EASMassMonsterVisualState AnimationState = EASMassMonsterVisualState::Automatic;
+
+	UPROPERTY(Transient)
+	double AnimationStartServerTimeSeconds = 0.0;
+
+	UPROPERTY(Transient)
+	float AnimationPlayRate = 1.0f;
+
 	/** 마지막으로 서버가 실제 제어 반응을 적용한 종류. 클라이언트 표현 전용이다. */
 	UPROPERTY(Transient)
 	EASResolvedHitReaction ImpactReaction = EASResolvedHitReaction::VisualOnly;
@@ -45,10 +56,19 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	uint8 ImpactReactionSequence = 0;
 
 	UPROPERTY(Transient)
+	uint8 DamageSequence = 0;
+
+	UPROPERTY(Transient)
 	uint16 AudioHitSequence = 0;
 
 	UPROPERTY(Transient)
 	uint16 AudioAttackSequence = 0;
+
+	UPROPERTY(Transient)
+	uint32 AudioSpawnGroupId = 0;
+
+	UPROPERTY(Transient)
+	FASMassMonsterReviveAudioState ReviveAudio;
 
 	/** Audio for a countdown already in progress can be synchronized against server time. */
 	UPROPERTY(Transient)

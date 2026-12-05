@@ -9,10 +9,12 @@
 #include "Mass/Monster/Crowd/ASMassCrowdSettings.h"
 #include "Mass/Monster/Crowd/ASMassCrowdTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterFlankTypes.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterRangedAttackProcessor.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterEngagementSubsystem.h"
@@ -26,6 +28,7 @@
 #include "MassMovementFragments.h"
 #include "MassNavigationFragments.h"
 #include "MassNavMeshNavigationFragments.h"
+#include "Math/RandomStream.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "MassNavMeshNavigationProcessors.h"
@@ -41,6 +44,52 @@ namespace ASMassMonsterNavigation
 	static TAutoConsoleVariable<float> CVarChaseBoundaryInsetScale(
 		TEXT("as.MassMonster.Navigation.ChaseBoundaryInsetScale"), 2.0f,
 		TEXT("Agent-radius multiplier for the ordinary melee chase corridor inset. Set to 0 for the legacy inset."));
+
+	static FVector MakeProjectionExtent(const float AgentRadius, const float AgentHeight)
+	{
+		const float HorizontalExtent = FMath::Max(AgentRadius * 2.0f, 100.0f);
+		return FVector(HorizontalExtent, HorizontalExtent, FMath::Max(AgentHeight, 300.0f));
+	}
+
+	static bool ResolveFlankGoal(UWorld& World, const FVector& Location, const FVector& TargetLocation,
+		const FASTargetHandle Target, const FMassEntityHandle Entity, const double Now, const float AgentRadius,
+		const float AgentHeight, const FASMassMonsterFlankConfigFragment& Config, FASMassMonsterFlankFragment& Flank)
+	{
+		if (FVector::DistSquared2D(Location, TargetLocation) <= FMath::Square(Config.FlankEngageDistance))
+		{
+			Flank.Target = {};
+			Flank.bHasFlankGoal = false;
+			return false;
+		}
+
+		if (Flank.Target != Target || Now >= Flank.NextGoalRefreshTimeSeconds)
+		{
+			if (!Flank.bAngleInitialized)
+			{
+				FRandomStream Random(static_cast<int32>(GetTypeHash(Entity.AsNumber())));
+				const float Magnitude = Random.FRandRange(Config.MinimumAngleDegrees, Config.MaximumAngleDegrees);
+				Flank.SignedAngleDegrees = Random.RandRange(0, 1) == 0 ? Magnitude : -Magnitude;
+				Flank.bAngleInitialized = true;
+			}
+			Flank.Target = Target;
+			Flank.NextGoalRefreshTimeSeconds = Now + Config.FlankRefreshInterval;
+			const FVector Outward = (Location - TargetLocation).GetSafeNormal2D();
+			const FVector Candidate = TargetLocation
+				+ Outward.RotateAngleAxis(Flank.SignedAngleDegrees, FVector::UpVector) * Config.FlankGoalRadius;
+			FNavAgentProperties Properties(AgentRadius, AgentHeight);
+			Properties.SetPreferredNavData(ARecastNavMesh::StaticClass());
+			const auto* Navigation = Cast<UNavigationSystemV1>(World.GetNavigationSystem());
+			const ANavigationData* NavData = Navigation ? Navigation->GetNavDataForProps(Properties, Location) : nullptr;
+			FNavLocation Projected;
+			Flank.bHasFlankGoal = NavData
+				&& Navigation->ProjectPointToNavigation(Candidate, Projected, MakeProjectionExtent(AgentRadius, AgentHeight), NavData);
+			if (Flank.bHasFlankGoal)
+			{
+				Flank.FlankGoal = Projected.Location;
+			}
+		}
+		return Flank.bHasFlankGoal;
+	}
 
 	static void ResetCachedPath(FMassNavMeshCachedPathFragment& CachedPath, FMassNavMeshShortPathFragment& ShortPath)
 	{
@@ -171,10 +220,7 @@ namespace ASMassMonsterNavigation
 				return false;
 			}
 
-			const FVector ProjectionExtent(
-				FMath::Max(AgentRadius * 2.0f, 100.0f),
-				FMath::Max(AgentRadius * 2.0f, 100.0f),
-				FMath::Max(AgentHeight, 300.0f));
+			const FVector ProjectionExtent = MakeProjectionExtent(AgentRadius, AgentHeight);
 			if (!NavigationSystem->ProjectPointToNavigation(Goal, ProjectedGoal, ProjectionExtent, NavData))
 			{
 				return false;
@@ -356,6 +402,7 @@ void UASMassMonsterNavigationProcessor::ConfigureQueries(const TSharedRef<FMassE
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterModifierFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassElementStatusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
@@ -363,11 +410,13 @@ void UASMassMonsterNavigationProcessor::ConfigureQueries(const TSharedRef<FMassE
 	EntityQuery.AddRequirement<FASMassMonsterTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHomeFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterNavigationFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FASMassMonsterFlankFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterCrowdFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterSummonRuntimeFragment>(
 		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterMeleeConfigFragment>(EMassFragmentPresence::Optional);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterFlankConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::All);
 }
 
@@ -412,6 +461,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const TConstArrayView<FASMassMonsterHealthFragment> Healths = Context.GetFragmentView<FASMassMonsterHealthFragment>();
 		const TConstArrayView<FASMassMonsterCombatFragment> Combats = Context.GetFragmentView<FASMassMonsterCombatFragment>();
+		const auto VisualStates = Context.GetFragmentView<FASMassMonsterVisualStateFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const TConstArrayView<FASMassMonsterModifierFragment> Modifiers = Context.GetFragmentView<FASMassMonsterModifierFragment>();
 		const auto ElementStatuses = Context.GetFragmentView<FASMassElementStatusFragment>();
@@ -429,6 +479,9 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 		const FASMassMonsterMeleeConfigFragment* MeleeConfig =
 			Context.GetConstSharedFragmentPtr<FASMassMonsterMeleeConfigFragment>();
+		const auto FlankStates = Context.GetMutableFragmentView<FASMassMonsterFlankFragment>();
+		const FASMassMonsterFlankConfigFragment* FlankConfig =
+			Context.GetConstSharedFragmentPtr<FASMassMonsterFlankConfigFragment>();
 		const FMassMovementParameters& MovementParameters = Context.GetConstSharedFragment<FMassMovementParameters>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -469,7 +522,9 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 
 			const bool bUseFallbackMelee = !SummonRuntimes.IsEmpty()
 				&& SummonRuntimes[EntityIt].bUseFallbackMelee;
-			if (Healths[EntityIt].CurrentHealth <= 0.0f)
+			const bool bCasting = !VisualStates.IsEmpty()
+				&& VisualStates[EntityIt].State == EASMassMonsterVisualState::Casting;
+			if (Healths[EntityIt].CurrentHealth <= 0.0f || Healths[EntityIt].bIncapacitated || bCasting)
 			{
 				StopMovement();
 				continue;
@@ -522,7 +577,10 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			bool bShouldMove = false;
 
 			const FASTargetHandle ActiveTarget = Target.GetActiveTarget();
-			const auto* EngagementGoal = Engagement ? Engagement->FindGoal(Entity, ActiveTarget) : nullptr;
+			FASMassMonsterFlankFragment* Flank = FlankStates.IsEmpty() ? nullptr : &FlankStates[EntityIt];
+			const bool bFlankChase = Flank && FlankConfig && Behavior.State == EASMassMonsterState::Chase
+				&& Target.HasPrimaryTarget() && !Target.HasBlockingTarget();
+			const auto* EngagementGoal = Engagement && !bFlankChase ? Engagement->FindGoal(Entity, ActiveTarget) : nullptr;
 			const bool bFollowingSlot = EngagementGoal && EngagementGoal->HasSlot();
 			if (Behavior.State == EASMassMonsterState::Chase && Target.HasTarget())
 			{
@@ -536,6 +594,13 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 						: Config.AttackRange;
 				EndDistanceThreshold = bFollowingSlot ? 8.0f
 					: EngagementGoal ? 20.0f : FMath::Max(20.0f, EffectiveAttackRange);
+				if (bFlankChase && ASMassMonsterNavigation::ResolveFlankGoal(*World, EntityLocation,
+					Target.GetActiveTargetLocation(), ActiveTarget, Entity, CurrentTime, AgentRadii[EntityIt].Radius,
+					AgentHeights[EntityIt].Height, *FlankConfig, *Flank))
+				{
+					Goal = Flank->FlankGoal;
+					EndDistanceThreshold = 20.0f;
+				}
 				bShouldMove = true;
 			}
 			else if (Behavior.State == EASMassMonsterState::ReturnHome)
@@ -554,7 +619,7 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 
 			const bool bUseChaseInset = Behavior.State == EASMassMonsterState::Chase
 				&& Config.AttackPattern == EASMassMonsterAttackPattern::Melee && Target.HasPrimaryTarget()
-				&& !Target.HasBlockingTarget() && !EngagementGoal;
+				&& !Target.HasBlockingTarget() && !EngagementGoal && !bFlankChase;
 			if (EngagementGoal && !bFollowingSlot
 				&& FVector::DistSquared2D(EntityLocation, Goal) <= FMath::Square(EndDistanceThreshold)
 				&& FMath::Abs(EntityLocation.Z - Goal.Z) <= 60.0)
@@ -705,7 +770,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			}
 
 			const bool bPathUnavailable = !CachedPath.NavPath.IsValid() || ShortPath.IsDone();
-			const bool bRefreshDue = NavigationState.PathRefreshTimeRemaining <= 0.0f;
+			const bool bRefreshDue = NavigationState.PathRefreshTimeRemaining <= 0.0f
+				&& (!bFlankChase || CurrentTime >= Flank->NextPathRequestTimeSeconds);
 			if (TrySelectStalledBlockingTarget(bProgressStalled, bRefreshDue, false))
 			{
 				StopMovement();
@@ -749,6 +815,10 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 			}
 
 			--RemainingPathRequests;
+			if (bFlankChase)
+			{
+				Flank->NextPathRequestTimeSeconds = CurrentTime + FlankConfig->FlankRefreshInterval;
+			}
 			float RequestedSpeed = ChaseSpeed;
 			if (Behavior.State == EASMassMonsterState::ReturnHome)
 			{
@@ -825,7 +895,8 @@ void UASMassMonsterNavigationProcessor::Execute(FMassEntityManager& EntityManage
 
 			NavigationState.LastRequestedGoal = Goal;
 			NavigationState.bHasRequestedGoal = true;
-			NavigationState.PathRefreshTimeRemaining = ASMassMonsterNavigation::MakeRefreshInterval(Config.PathRefreshInterval, Entity);
+			NavigationState.PathRefreshTimeRemaining = bFlankChase ? FlankConfig->FlankRefreshInterval
+				: ASMassMonsterNavigation::MakeRefreshInterval(Config.PathRefreshInterval, Entity);
 		}
 	});
 	if (Benchmark && CrowdSubsystem)

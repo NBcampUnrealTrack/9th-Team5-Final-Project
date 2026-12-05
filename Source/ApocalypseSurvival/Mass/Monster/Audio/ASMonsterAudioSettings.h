@@ -200,6 +200,27 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers")
 	FASMonsterAudioEventRule PatternSustainRule;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Mass Monsters")
+	FASMonsterAudioEventRule DownedRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Mass Monsters")
+	FASMonsterAudioEventRule GetUpRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Mass Monsters")
+	FASMonsterAudioEventRule FinishRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Mass Monsters")
+	FASMonsterAudioEventRule CastLoopRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Mass Monsters")
+	FASMonsterAudioEventRule ReviveSuccessRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Mass Monsters")
+	FASMonsterAudioEventRule MovementRule;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Mass Monsters", meta = (ClampMin = "0.0", Units = "s"))
+	float CastCancelFadeTime = 0.0f;
+
 	/** A new voice tag sound (bVoice) fades out the monster's previous voice over this time. */
 	UPROPERTY(Config, EditAnywhere, Category = "Pattern Layers", meta = (ClampMin = "0.0", Units = "s"))
 	float VoiceReplaceFadeTime = 0.1f;
@@ -323,6 +344,10 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Swarm Bed")
 	TSoftObjectPtr<USoundBase> BedSound;
+
+	/** Loop for profiles assigned to the zombie crowd bed. */
+	UPROPERTY(Config, EditAnywhere, Category = "Swarm Bed")
+	TSoftObjectPtr<USoundBase> ZombieBedSound;
 
 	/** Counts only monsters playing their walk clip, so standing or attacking swarms stay silent. */
 	UPROPERTY(Config, EditAnywhere, Category = "Swarm Bed")

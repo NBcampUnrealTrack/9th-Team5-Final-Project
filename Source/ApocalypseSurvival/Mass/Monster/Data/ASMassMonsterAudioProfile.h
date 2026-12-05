@@ -49,9 +49,15 @@ enum class EASMassMonsterAudioEvent : uint8
 	PatternStrike,
 	PatternBody,
 	PatternSustain,
+	Downed,
+	GetUp,
+	Finish,
+	CastLoop,
+	ReviveSuccess,
+	Movement,
 };
 
-inline constexpr int32 ASMassMonsterAudioEventCount = 20;
+inline constexpr int32 ASMassMonsterAudioEventCount = static_cast<int32>(EASMassMonsterAudioEvent::Movement) + 1;
 
 /** Mix layer of a tag sound. Maps to one of the Pattern* events and its rule in Monster Audio settings. */
 UENUM(BlueprintType)
@@ -202,6 +208,15 @@ enum class EASMonsterAudioTier : uint8
 
 inline constexpr int32 ASMonsterAudioTierCount = 2;
 
+/** Selects the crowd ambience this Mass profile contributes to. */
+UENUM(BlueprintType)
+enum class EASMonsterSwarmBed : uint8
+{
+	Default,
+	Zombie,
+	None,
+};
+
 /** Sounds for one monster kind. Requests go through UASMonsterAudioDirector, which picks what is heard. */
 UCLASS(BlueprintType, Const)
 class APOCALYPSESURVIVAL_API UASMassMonsterAudioProfile : public UDataAsset
@@ -216,6 +231,10 @@ public:
 	void PlaySuicideExplosionAtLocation(UWorld* World, const FVector& WorldLocation, float SecondsUntilExplosion) const;
 
 	USoundBase* GetSound(EASMassMonsterAudioEvent EventType) const;
+	EASMassMonsterAudioEvent GetDeathEvent(bool bFinishedWhileDowned) const
+	{
+		return bFinishedWhileDowned && FinishSound ? EASMassMonsterAudioEvent::Finish : EASMassMonsterAudioEvent::Death;
+	}
 	/** Null when the tag has no sound or its sound is empty. */
 	const FASMonsterTagSound* FindTagSound(const FGameplayTag& Tag) const;
 
@@ -241,6 +260,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
 	EASMonsterAudioTier Tier = EASMonsterAudioTier::Swarm;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Mass")
+	EASMonsterSwarmBed SwarmBed = EASMonsterSwarmBed::Default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
 	TObjectPtr<USoundBase> HitSound;
@@ -370,6 +392,52 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Audio|Level", meta = (Units = "dB"))
 	float FieldLoopVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	TObjectPtr<USoundBase> DownedSound;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	TObjectPtr<USoundBase> GetUpSound;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	TObjectPtr<USoundBase> FinishSound;
+
+	/** A looping cue owned by the active cast. */
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	TObjectPtr<USoundBase> CastLoopSound;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	TObjectPtr<USoundBase> ReviveSuccessSound;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	TObjectPtr<USoundBase> MovementSound;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass", meta = (ClampMin = "0.0", Units = "s"))
+	FVector2D MovementInterval = FVector2D::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	bool bOneMovementSoundPerSpawnGroup = false;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass", meta = (Units = "dB"))
+	float DownedVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass", meta = (Units = "dB"))
+	float GetUpVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass", meta = (Units = "dB"))
+	float FinishVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass", meta = (Units = "dB"))
+	float CastLoopVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass", meta = (Units = "dB"))
+	float ReviveSuccessVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass", meta = (Units = "dB"))
+	float MovementVolumeDb = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Audio|Mass")
+	TObjectPtr<USoundAttenuation> GetUpAttenuation;
 
 	UPROPERTY(EditAnywhere, Category = "Audio")
 	TObjectPtr<USoundAttenuation> Attenuation;

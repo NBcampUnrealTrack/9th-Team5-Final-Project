@@ -2,6 +2,7 @@
 
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -84,6 +85,98 @@ namespace
 			return MakeShared<FASClickMoveSavedMove>();
 		}
 	};
+}
+
+void UASCharacterMovementComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (Cast<AASPlayerCharacter>(GetOwner()) && !IsNetMode(NM_DedicatedServer))
+	{
+		FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &ThisClass::ApplyProneTraversalVisualOffset);
+	}
+}
+
+void UASCharacterMovementComponent::EndPlay(EEndPlayReason::Type EndPlayReason)
+{
+	FWorldDelegates::OnWorldPostActorTick.RemoveAll(this);
+	ClearProneTraversalVisualOffset();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UASCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	// The animation graph and its floor IK evaluate against the authored mesh transform.
+	ClearProneTraversalVisualOffset();
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+}
+
+void UASCharacterMovementComponent::ClearProneTraversalVisualOffset()
+{
+	if (USkeletalMeshComponent* Mesh = ProneTraversalVisualMesh.Get())
+	{
+		const FVector Current = Mesh->GetRelativeLocation();
+		if (Current.Equals(MeshLocationWithProneOffset))
+		{
+			Mesh->SetRelativeLocation(Current - AppliedProneMeshOffset);
+		}
+	}
+	ProneTraversalVisualMesh.Reset();
+}
+
+void UASCharacterMovementComponent::ApplyProneTraversalVisualOffset(UWorld* World, ELevelTick, float)
+{
+	if (!World || World != GetWorld())
+	{
+		return;
+	}
+	ClearProneTraversalVisualOffset();
+	AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(CharacterOwner);
+	if (!IsValid(Player) || !HasValidData() || (!IsMovingOnGround() && !IsFalling())
+		|| !GetGravityDirection().Equals(FVector::DownVector)
+		|| Player->IsDead() || Player->IsDowned() || Player->IsPlayingRootMotion() || HasRootMotionSources())
+	{
+		return;
+	}
+
+	const UCapsuleComponent* Capsule = Player->GetCapsuleComponent();
+	USkeletalMeshComponent* Mesh = Player->GetMesh();
+	const USceneComponent* MeshParent = Mesh ? Mesh->GetAttachParent() : nullptr;
+	const auto* Monsters = World->GetSubsystem<UASMassMonsterTargetQuerySubsystem>();
+	if (!Capsule || UpdatedComponent != Capsule || !MeshParent || Mesh->IsSimulatingPhysics() || !Monsters)
+	{
+		return;
+	}
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const FVector SmoothingOffset = MeshParent->GetComponentTransform().TransformVector(
+		Mesh->GetRelativeLocation() - Player->GetBaseTranslationOffset());
+	FVector Feet = Capsule->GetComponentLocation() + SmoothingOffset - FVector::UpVector * HalfHeight;
+	Feet.Z = FMath::Min(Feet.Z, Mesh->GetComponentLocation().Z);
+	if (IsMovingOnGround() && CurrentFloor.IsWalkableFloor())
+	{
+		Feet.Z = FMath::Min(Feet.Z, CurrentFloor.HitResult.ImpactPoint.Z);
+	}
+	const float Lift = Monsters->GetProneTraversalLift({Feet, Capsule->GetScaledCapsuleRadius(), HalfHeight * 2.0f});
+	if (Lift <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* Visual = Player->FindComponentByTag<USkeletalMeshComponent>(TEXT("EquipmentAttach"));
+	if (!Visual)
+	{
+		Visual = Mesh;
+	}
+	if (Visual->IsSimulatingPhysics())
+	{
+		return;
+	}
+	const FVector BaseLocation = Visual->GetRelativeLocation();
+	// Apply the render offset after both the source pose and the retargeted floor IK have finished.
+	Visual->AddWorldOffset(FVector::UpVector * Lift);
+	ProneTraversalVisualMesh = Visual;
+	MeshLocationWithProneOffset = Visual->GetRelativeLocation();
+	AppliedProneMeshOffset = MeshLocationWithProneOffset - BaseLocation;
 }
 
 // ── 즉시 방향 전환 ─────────────────────────────────────────

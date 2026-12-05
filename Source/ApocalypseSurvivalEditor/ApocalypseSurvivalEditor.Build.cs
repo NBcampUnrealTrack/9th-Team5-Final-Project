@@ -5,6 +5,6 @@ public class ApocalypseSurvivalEditor : ModuleRules
  {
   PCHUsage=PCHUsageMode.UseExplicitOrSharedPCHs;
   PrivateDependencyModuleNames.AddRange(new[]{"Core","CoreUObject","Engine","UnrealEd","UMG","UMGEditor","Slate","SlateCore","Kismet","KismetCompiler","AssetRegistry","AssetTools","ApocalypseSurvival","ModelViewViewModel","ModelViewViewModelBlueprint","NavigationSystem","StateTreeModule","GameplayTags","GameplayAbilities","AnimGraph","AnimGraphRuntime","BlueprintGraph"});
-  PrivateDependencyModuleNames.AddRange(new[]{"MassSpawner","MassRepresentation","RenderCore","RHI"});
+  PrivateDependencyModuleNames.AddRange(new[]{"MassSpawner","MassRepresentation","RenderCore","RHI","AnimToTexture","ImageCore"});
  }
 }

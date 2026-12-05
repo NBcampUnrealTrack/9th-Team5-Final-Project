@@ -20,4 +20,6 @@ protected:
 	/** 종류별 Skeletal 리소스와 VAT 데이터. 원거리 메시와 머티리얼은 Static Mesh Instance Desc에 설정한다. */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	FASMassMonsterPresentationConfigFragment SkeletalPresentation;
+
+	mutable bool bWarnedAboutActorRepresentation = false;
 };

@@ -2,7 +2,10 @@
 
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
@@ -13,12 +16,23 @@
 #include "MassEntitySubsystem.h"
 #include "MassExecutionContext.h"
 #include "MassReplicationFragments.h"
+#include "Mass/Monster/Crowd/ASMassCrowdSettings.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterTargetQuerySubsystem)
+
+namespace
+{
+	bool BodiesOverlap(const ASMassMonsterBodyCollision::FBody& A, const ASMassMonsterBodyCollision::FBody& B)
+	{
+		return A.Base.Z < B.Base.Z + B.Height && B.Base.Z < A.Base.Z + A.Height
+			&& FVector::DistSquared2D(A.Base, B.Base) < FMath::Square(static_cast<double>(A.Radius + B.Radius));
+	}
+}
 
 bool UASMassMonsterTargetQuerySubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -31,12 +45,210 @@ void UASMassMonsterTargetQuerySubsystem::Initialize(FSubsystemCollectionBase& Co
 	Super::Initialize(Collection);
 	Collection.InitializeDependency<UMassEntitySubsystem>();
 	EntitySubsystem = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+	BodyCellSize = FMath::Max(1.0f, GetDefault<UASMassCrowdSettings>()->CellSize);
 }
 
-void UASMassMonsterTargetQuerySubsystem::SetBodySnapshot(TArray<FBodySnapshotEntry>&& Bodies)
+FIntPoint UASMassMonsterTargetQuerySubsystem::BodyCell(const FVector& Position) const
+{
+	return FIntPoint(FMath::FloorToInt(Position.X / BodyCellSize), FMath::FloorToInt(Position.Y / BodyCellSize));
+}
+
+double UASMassMonsterTargetQuerySubsystem::FProneBody::DistanceToFootprint(const FVector& Position) const
+{
+	const FVector2D Local(Rotation.UnrotateVector(Position - Base));
+	const FVector2D Closest(FMath::Clamp(Local.X, FootprintMin.X, FootprintMax.X),
+		FMath::Clamp(Local.Y, FootprintMin.Y, FootprintMax.Y));
+	return (Local - Closest).Size();
+}
+
+void UASMassMonsterTargetQuerySubsystem::SetBodySnapshot(TArray<FBodySnapshotEntry>&& Bodies, TArray<FProneBody>&& Prone)
 {
 	check(IsInGameThread());
 	BodySnapshot = MoveTemp(Bodies);
+	ProneBodies = MoveTemp(Prone);
+	UprightBodyCells.Reset();
+	ProneBodyCells.Reset();
+	MaxUprightRadius = 0.0f;
+	MaxProneReach = 0.0;
+	if (ProneBodies.IsEmpty())
+	{
+		return;
+	}
+
+	for (int32 Index = 0; Index < BodySnapshot.Num(); ++Index)
+	{
+		const auto& Body = BodySnapshot[Index].Body;
+		UprightBodyCells.Add(BodyCell(Body.Base), Index);
+		MaxUprightRadius = FMath::Max(MaxUprightRadius, Body.Radius);
+	}
+	for (int32 Index = 0; Index < ProneBodies.Num(); ++Index)
+	{
+		const FProneBody& Body = ProneBodies[Index];
+		ProneBodyCells.Add(BodyCell(Body.Base), Index);
+		const FVector2D Reach(FMath::Max(FMath::Abs(Body.FootprintMin.X), FMath::Abs(Body.FootprintMax.X)),
+			FMath::Max(FMath::Abs(Body.FootprintMin.Y), FMath::Abs(Body.FootprintMax.Y)));
+		MaxProneReach = FMath::Max(MaxProneReach, Reach.Size());
+	}
+}
+
+float UASMassMonsterTargetQuerySubsystem::GetProneTraversalLift(const ASMassMonsterBodyCollision::FBody& Mover) const
+{
+	if (ProneBodies.IsEmpty() || Mover.Radius <= UE_SMALL_NUMBER)
+	{
+		return 0.0f;
+	}
+
+	const double Reach = MaxProneReach + Mover.Radius + Mover.Radius;
+	const FVector Search(Reach, Reach, 0.0);
+	const FIntPoint Min = BodyCell(Mover.Base - Search);
+	const FIntPoint Max = BodyCell(Mover.Base + Search);
+	float Lift = 0.0f;
+	for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+	{
+		for (int32 X = Min.X; X <= Max.X; ++X)
+		{
+			const FIntPoint Cell(X, Y);
+			for (auto It = ProneBodyCells.CreateConstKeyIterator(Cell); It; ++It)
+			{
+				const FProneBody& Body = ProneBodies[It.Value()];
+				const FVector Delta = Mover.Base - Body.Base;
+				if (Delta.Z < -Mover.Radius || Delta.Z >= Body.Height)
+				{
+					continue;
+				}
+				const double Distance = Body.DistanceToFootprint(Mover.Base) - Mover.Radius;
+				const double Alpha = 1.0 - FMath::Clamp(Distance / Mover.Radius, 0.0, 1.0);
+				// Full clearance while the mover overlaps the prone bounds. Ease onto it before contact.
+				Lift = FMath::Max(Lift, static_cast<float>((Body.Height - Delta.Z) * FMath::SmoothStep(0.0, 1.0, Alpha)));
+			}
+		}
+	}
+	return Lift;
+}
+
+bool UASMassMonsterTargetQuerySubsystem::IsStandingBodyOccupied(const ASMassMonsterBodyCollision::FBody& Standing,
+	const FMassEntityHandle Entity) const
+{
+	const auto OverlapsOther = [&Standing, Entity](const FBodySnapshotEntry& Entry)
+	{
+		return Entry.Entity != Entity && BodiesOverlap(Standing, Entry.Body);
+	};
+	if (ProneBodies.IsEmpty())
+	{
+		return BodySnapshot.ContainsByPredicate(OverlapsOther);
+	}
+
+	const double Reach = Standing.Radius + MaxUprightRadius;
+	const FVector Search(Reach, Reach, 0.0);
+	const FIntPoint Min = BodyCell(Standing.Base - Search);
+	const FIntPoint Max = BodyCell(Standing.Base + Search);
+	for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+	{
+		for (int32 X = Min.X; X <= Max.X; ++X)
+		{
+			const FIntPoint Cell(X, Y);
+			for (auto It = UprightBodyCells.CreateConstKeyIterator(Cell); It; ++It)
+			{
+				if (OverlapsOther(BodySnapshot[It.Value()]))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool UASMassMonsterTargetQuerySubsystem::HasHigherProneBodyOverlap(const ASMassMonsterBodyCollision::FBody& Standing,
+	const FMassEntityHandle Entity, const double DownedStartTimeSeconds) const
+{
+	if (ProneBodies.IsEmpty())
+	{
+		return false;
+	}
+
+	// On the same floor, a later fall goes on top. The local handle breaks simultaneous falls.
+	const auto HasPriority = [&Standing, Entity, DownedStartTimeSeconds](const FProneBody& Body)
+	{
+		if (Body.Base.Z != Standing.Base.Z)
+		{
+			return Body.Base.Z > Standing.Base.Z;
+		}
+		if (Body.DownedStartTimeSeconds != DownedStartTimeSeconds)
+		{
+			return Body.DownedStartTimeSeconds > DownedStartTimeSeconds;
+		}
+		return Body.Entity.AsNumber() > Entity.AsNumber();
+	};
+	const double Reach = Standing.Radius + MaxProneReach;
+	const FVector Search(Reach, Reach, 0.0);
+	const FIntPoint Min = BodyCell(Standing.Base - Search);
+	const FIntPoint Max = BodyCell(Standing.Base + Search);
+	for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+	{
+		for (int32 X = Min.X; X <= Max.X; ++X)
+		{
+			const FIntPoint Cell(X, Y);
+			for (auto It = ProneBodyCells.CreateConstKeyIterator(Cell); It; ++It)
+			{
+				const FProneBody& Body = ProneBodies[It.Value()];
+				if (Body.Entity != Entity && Standing.Base.Z < Body.Base.Z + Body.Height
+					&& Body.Base.Z < Standing.Base.Z + Standing.Height
+					&& HasPriority(Body)
+					&& Body.DistanceToFootprint(Standing.Base) < Standing.Radius)
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool UASMassMonsterTargetQuerySubsystem::TryReserveStandingSpace(const FMassEntityHandle Entity,
+	const ASMassMonsterBodyCollision::FBody& Standing, const FTransform& Transform,
+	const FASMassMonsterProneTraversalConfigFragment* Profile, const double DownedStartTimeSeconds)
+{
+	check(IsInGameThread());
+	using ASMassMonsterBodyCollision::FBody;
+	TArray<FBody, TInlineAllocator<8>> Reservation;
+	ASMassMonsterProneTraversal::ForEachStandingReservation(Standing, Transform, Profile,
+		[&Reservation](const FBody& Body) { Reservation.Add(Body); });
+	for (const FBody& Body : Reservation)
+	{
+		if (IsStandingBodyOccupied(Body, Entity) || HasHigherProneBodyOverlap(Body, Entity, DownedStartTimeSeconds))
+		{
+			return false;
+		}
+	}
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* Controller = It->Get();
+		const ACharacter* Player = Controller ? Cast<ACharacter>(Controller->GetPawn()) : nullptr;
+		const UCapsuleComponent* Capsule = Player ? Player->GetCapsuleComponent() : nullptr;
+		if (!Capsule || !Player->GetActorEnableCollision() || !Capsule->IsQueryCollisionEnabled())
+		{
+			continue;
+		}
+		const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+		const FBody PlayerBody{Capsule->GetComponentLocation() - FVector(0.0, 0.0, HalfHeight),
+			Capsule->GetScaledCapsuleRadius(), HalfHeight + HalfHeight};
+		if (Reservation.ContainsByPredicate([&PlayerBody](const FBody& Body) { return BodiesOverlap(Body, PlayerBody); }))
+		{
+			return false;
+		}
+	}
+
+	for (const FBody& Body : Reservation)
+	{
+		const int32 Index = BodySnapshot.Add({Body, false, FVector3f::ZeroVector, 0.0f, Entity});
+		if (!ProneBodies.IsEmpty())
+		{
+			UprightBodyCells.Add(BodyCell(Body.Base), Index);
+			MaxUprightRadius = FMath::Max(MaxUprightRadius, Body.Radius);
+		}
+	}
+	return true;
 }
 
 void UASMassMonsterTargetQuerySubsystem::ForEachVisibleMonsterTypeInRange(const FVector& Origin,

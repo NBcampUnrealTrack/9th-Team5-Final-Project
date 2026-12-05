@@ -73,7 +73,7 @@
 #include "Core/Encyclopedia/ASEncyclopediaWidget.h"
 #include "Core/Encyclopedia/ASEncyclopediaMonsterCatalog.h"
 
-bool ASAuthorEncyclopediaPortraits();
+bool ASAuthorEncyclopediaPortraits(const FString& PreviewMassName);
 
 namespace
 {
@@ -1533,7 +1533,12 @@ void FixModuleArtRedirectors()
 UASUIAuthoringCommandlet::UASUIAuthoringCommandlet(){IsClient=false;IsServer=false;IsEditor=true;LogToConsole=true;}
 int32 UASUIAuthoringCommandlet::Main(const FString& Params)
 {
- if(FParse::Param(*Params,TEXT("EncyclopediaPortraits"))) return ASAuthorEncyclopediaPortraits() ? 0 : 1;
+ if(FParse::Param(*Params,TEXT("EncyclopediaPortraits")))
+ {
+  FString PreviewMassName;
+  FParse::Value(*Params, TEXT("PreviewMassPortrait="), PreviewMassName);
+  return ASAuthorEncyclopediaPortraits(PreviewMassName) ? 0 : 1;
+ }
  if(FParse::Param(*Params,TEXT("DroppedItemName"))){AuthorDroppedItemName();return bFailed?1:0;}
  if(FParse::Param(*Params,TEXT("Encyclopedia")))
  {

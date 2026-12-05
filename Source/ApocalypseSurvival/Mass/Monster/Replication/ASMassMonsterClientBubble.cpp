@@ -2,9 +2,11 @@
 
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
 #include "MassEntityQuery.h"
 #include "MassEntityView.h"
@@ -147,6 +149,10 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 	const FASMassMonsterReplicatedAgent& Agent, const bool bPlayTransientAudio) const
 {
 	const FASReplicatedMonsterVisualData& VisualData = Agent.GetVisualData();
+	if (FASMassMonsterMovementAudioFragment* Audio = EntityView.GetFragmentDataPtr<FASMassMonsterMovementAudioFragment>())
+	{
+		Audio->SpawnGroupId = VisualData.AudioSpawnGroupId;
+	}
 	if (FASMassMonsterFogVisibilityFragment* FogState =
 		EntityView.GetFragmentDataPtr<FASMassMonsterFogVisibilityFragment>())
 	{
@@ -154,13 +160,16 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 	}
 
 	bool bPlayDamageSound = false;
+	FASMassMonsterReviveAudioState PreviousReviveAudio;
 	if (FASMassMonsterHealthFragment* Health = EntityView.GetFragmentDataPtr<FASMassMonsterHealthFragment>())
 	{
+		PreviousReviveAudio = Health->ReviveAudio;
 		bPlayDamageSound = bPlayTransientAudio && !Health->bDeathTimerStarted
 			&& (VisualData.bAudioDead || Health->AudioHitSequence != VisualData.AudioHitSequence);
 		Health->CurrentHealth = DequantizeHealthRatio(VisualData.HealthRatio);
 		Health->AudioHitSequence = VisualData.AudioHitSequence;
 		Health->bDeathTimerStarted = VisualData.bAudioDead;
+		Health->ReviveAudio = VisualData.ReviveAudio;
 	}
 
 	bool bPlayAttackSound = false;
@@ -174,11 +183,19 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 		Combat->AttackStartTimeSeconds = VisualData.AttackStartServerTimeSeconds;
 	}
 
+	if (FASMassMonsterVisualStateFragment* Animation = EntityView.GetFragmentDataPtr<FASMassMonsterVisualStateFragment>())
+	{
+		Animation->State = VisualData.AnimationState;
+		Animation->StartTimeSeconds = VisualData.AnimationStartServerTimeSeconds;
+		Animation->PlayRate = VisualData.AnimationPlayRate;
+	}
+
 	if (FASMassMonsterHitReactionFragment* HitReaction =
 		EntityView.GetFragmentDataPtr<FASMassMonsterHitReactionFragment>())
 	{
 		HitReaction->Reaction = VisualData.ImpactReaction;
 		HitReaction->ReactionSequence = VisualData.ImpactReactionSequence;
+		HitReaction->DamageSequence = VisualData.DamageSequence;
 	}
 
 	bool bPlaySuicideWarning = false;
@@ -193,7 +210,14 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 		}
 	}
 
-	if (!bPlayDamageSound && !bPlayAttackSound && !bPlaySuicideWarning)
+	const FASMassMonsterReviveAudioState& ReviveAudio = VisualData.ReviveAudio;
+	const bool bPlayDowned = bPlayTransientAudio && PreviousReviveAudio.DownedSequence != ReviveAudio.DownedSequence;
+	const bool bPlayGetUp = bPlayTransientAudio && PreviousReviveAudio.GetUpSequence != ReviveAudio.GetUpSequence;
+	const bool bPlayReviveSuccess = bPlayTransientAudio
+		&& PreviousReviveAudio.ReviveSuccessSequence != ReviveAudio.ReviveSuccessSequence;
+	const bool bCastChanged = PreviousReviveAudio.CastEndServerTimeSeconds != ReviveAudio.CastEndServerTimeSeconds;
+	if (!bPlayDamageSound && !bPlayAttackSound && !bPlaySuicideWarning
+		&& !bPlayDowned && !bPlayGetUp && !bPlayReviveSuccess && !bCastChanged)
 	{
 		return;
 	}
@@ -212,13 +236,40 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 	if (bPlayDamageSound)
 	{
 		const EASMassMonsterAudioEvent Event = VisualData.bAudioDead
-			? EASMassMonsterAudioEvent::Death : EASMassMonsterAudioEvent::Hit;
+			? Profile->GetDeathEvent(ReviveAudio.bFinishedWhileDowned) : EASMassMonsterAudioEvent::Hit;
 		Profile->PlayEventAtLocation(World, Event, Location);
+	}
+	if (bPlayDowned)
+	{
+		Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::Downed, Location);
+	}
+	if (bPlayGetUp)
+	{
+		Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::GetUp, Location);
+	}
+	if (bPlayReviveSuccess)
+	{
+		Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::ReviveSuccess, Location);
+	}
+	const AGameStateBase* GameState = World->GetGameState();
+	const double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
+	if (bCastChanged)
+	{
+		if (UASMonsterAudioDirector* Director = World->GetSubsystem<UASMonsterAudioDirector>())
+		{
+			if (ReviveAudio.CastEndServerTimeSeconds > ServerTime)
+			{
+				Director->StartMassCastLoop(*Profile, EntityView.GetEntity(), Location,
+					ReviveAudio.CastEndServerTimeSeconds - ServerTime);
+			}
+			else
+			{
+				Director->StopMassCastLoop(EntityView.GetEntity(), VisualData.HealthRatio == 0);
+			}
+		}
 	}
 	if (bPlaySuicideWarning)
 	{
-		const AGameStateBase* GameState = World->GetGameState();
-		const double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
 		Profile->PlaySuicideWarningAtLocation(World, Location, static_cast<float>(WarningEnd - ServerTime));
 		Profile->PlaySuicideExplosionAtLocation(World, Location, static_cast<float>(WarningEnd - ServerTime));
 	}

@@ -5,6 +5,7 @@
 #include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterDeathExplosionFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientBubble.h"
 #include "Mass/Monster/Replication/ASMassMonsterReplicatedAgent.h"
 #include "MassExecutionContext.h"
@@ -34,6 +35,9 @@ void UASMassMonsterReplicator::AddRequirements(FMassEntityQuery& EntityQuery)
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterMovementAudioFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadOnly,
+		EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterDeathExplosionRuntimeFragment>(EMassFragmentAccess::ReadOnly,
 		EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
@@ -58,13 +62,15 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 	TConstArrayView<FASMassMonsterCombatFragment> Combats;
 	TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats;
 	TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions;
+	TConstArrayView<FASMassMonsterMovementAudioFragment> MovementAudio;
+	TConstArrayView<FASMassMonsterVisualStateFragment> VisualStates;
 	TConstArrayView<FASMassMonsterDeathExplosionRuntimeFragment> Explosions;
 	TArrayView<FMassReplicatedAgentFragment> ReplicatedAgents;
 	const FASMassMonsterConfigFragment* MonsterConfig = nullptr;
 
 	const double CurrentTime = ReplicationContext.World.GetTimeSeconds();
-	auto BuildVisualData = [&Healths, &Combats, &RuntimeStats, &HitReactions, &Explosions, &MonsterConfig, CurrentTime](
-		const int32 EntityIndex)
+	auto BuildVisualData = [&Healths, &Combats, &RuntimeStats, &HitReactions, &VisualStates, &Explosions, &MovementAudio,
+		&MonsterConfig, CurrentTime](const int32 EntityIndex)
 	{
 		FASReplicatedMonsterVisualData VisualData;
 		const FASMassMonsterHealthFragment& Health = Healths[EntityIndex];
@@ -79,13 +85,26 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 		VisualData.AttackState = Combat.AttackState;
 		VisualData.AttackSequence = Combat.AttackSequence;
 		VisualData.AttackStartServerTimeSeconds = static_cast<float>(Combat.AttackStartTimeSeconds);
+		if (!VisualStates.IsEmpty())
+		{
+			const FASMassMonsterVisualStateFragment& Animation = VisualStates[EntityIndex];
+			VisualData.AnimationState = Animation.State;
+			VisualData.AnimationStartServerTimeSeconds = Animation.StartTimeSeconds;
+			VisualData.AnimationPlayRate = Animation.PlayRate;
+		}
 		// Sequence와 마지막 반응 종류를 함께 보내 짧은 제어 반응이 복제 주기 사이에 끝나도 이벤트를 잃지 않는다.
 		VisualData.ImpactReaction = HitReactions[EntityIndex].Reaction;
 		VisualData.ImpactReactionSequence = HitReactions[EntityIndex].ReactionSequence;
+		VisualData.DamageSequence = HitReactions[EntityIndex].DamageSequence;
+		if (!MovementAudio.IsEmpty())
+		{
+			VisualData.AudioSpawnGroupId = MovementAudio[EntityIndex].SpawnGroupId;
+		}
 		if (const UASMassMonsterAudioProfile* Profile = MonsterConfig->AudioProfile.Get())
 		{
 			VisualData.AudioHitSequence = Health.AudioHitSequence;
 			VisualData.AudioAttackSequence = Combat.AudioAttackSequence;
+			VisualData.ReviveAudio = Health.ReviveAudio;
 			VisualData.bAudioDead = Health.bDeathTimerStarted;
 			if (Profile->SuicideWarningSound && !Explosions.IsEmpty())
 			{
@@ -100,8 +119,8 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 	};
 
 	auto CacheViewsCallback = [&PositionYawHandler, &ReplicationSharedFragment,
-		&ReplicationParameters, &Healths, &Combats, &RuntimeStats, &HitReactions, &Explosions, &ReplicatedAgents, &MonsterConfig](
-		FMassExecutionContext& ExecutionContext)
+		&ReplicationParameters, &Healths, &Combats, &RuntimeStats, &HitReactions, &VisualStates, &Explosions,
+		&MovementAudio, &ReplicatedAgents, &MonsterConfig](FMassExecutionContext& ExecutionContext)
 	{
 		PositionYawHandler.CacheFragmentViews(ExecutionContext);
 		ReplicationSharedFragment = &ExecutionContext.GetMutableSharedFragment<FMassReplicationSharedFragment>();
@@ -110,6 +129,8 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 		Combats = ExecutionContext.GetFragmentView<FASMassMonsterCombatFragment>();
 		RuntimeStats = ExecutionContext.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 		HitReactions = ExecutionContext.GetFragmentView<FASMassMonsterHitReactionFragment>();
+		MovementAudio = ExecutionContext.GetFragmentView<FASMassMonsterMovementAudioFragment>();
+		VisualStates = ExecutionContext.GetFragmentView<FASMassMonsterVisualStateFragment>();
 		Explosions = ExecutionContext.GetFragmentView<FASMassMonsterDeathExplosionRuntimeFragment>();
 		ReplicatedAgents = ExecutionContext.GetMutableFragmentView<FMassReplicatedAgentFragment>();
 		MonsterConfig = &ExecutionContext.GetConstSharedFragment<FASMassMonsterConfigFragment>();

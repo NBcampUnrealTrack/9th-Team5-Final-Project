@@ -433,6 +433,7 @@ void UASZoneSpawnSubsystem::BuildWaveUnits(const FASZoneNightWaveRow& Wave)
 		for (int32 Index = 0; Index < Unit.Count; ++Index)
 		{
 			FASMonsterSpawnGroupUnitEntry& WaveUnit = WaveUnits.Add_GetRef(Unit);
+			// Count는 추첨 횟수이고, 무리 크기는 하나의 항목을 배치할 때 정한다.
 			WaveUnit.Count = 1;
 			// 웨이브는 고정 오프셋 없이 지점 주변에 산개한다.
 			WaveUnit.LocalOffsets.Reset();
@@ -557,7 +558,7 @@ void UASZoneSpawnSubsystem::FlushWave(bool bNightEnding)
 	const int32 Dropped = ASSpawnRules::WholeUnitsDue(WaveQuotaRemaining + 0.5);
 	if (Dropped > 0)
 	{
-		UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Night wave deadline could not place %d unit(s)."), Dropped);
+		UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Night wave deadline could not place %d wave entries."), Dropped);
 	}
 	const TCHAR* Placement = TEXT("normal");
 	if (Spawned > NormalSpawned)
@@ -699,15 +700,15 @@ TArray<int32> UASZoneSpawnSubsystem::ComputeWaveQuotas(TConstArrayView<FCandidat
 int32 UASZoneSpawnSubsystem::SpawnWaveQuotas(TConstArrayView<FCandidate> Candidates, TConstArrayView<int32> DueCounts,
 	TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits)
 {
-	int32 Spawned = 0;
+	int32 SpawnedEntities = 0;
 	TArray<TPair<int32, TArray<FVector>>> SpareLocations;
-	int32 FailedUnits = 0;
+	int32 UnplacedEntries = 0;
 	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
 	{
 		TArray<FVector> UsedLocations;
-		const int32 Placed = SpawnWaveUnitsAtPoint(Candidates[Index], DueCounts[Index], UsedLocations, DeferredUnits);
-		Spawned += Placed;
-		FailedUnits += DueCounts[Index] - Placed;
+		const int32 Placed = SpawnWaveUnitsAtPoint(Candidates[Index], DueCounts[Index], UsedLocations,
+			SpawnedEntities, DeferredUnits);
+		UnplacedEntries += DueCounts[Index] - Placed;
 		if (DeferredUnits && Placed == DueCounts[Index])
 		{
 			SpareLocations.Emplace(Index, MoveTemp(UsedLocations));
@@ -716,25 +717,25 @@ int32 UASZoneSpawnSubsystem::SpawnWaveQuotas(TConstArrayView<FCandidate> Candida
 	// 마감 때 배치에 실패한 몫은 여유가 있는 지점에서 다시 시도한다.
 	for (auto& Pair : SpareLocations)
 	{
-		if (FailedUnits == 0)
+		if (UnplacedEntries == 0)
 		{
 			break;
 		}
-		const int32 Placed = SpawnWaveUnitsAtPoint(Candidates[Pair.Key], FailedUnits, Pair.Value, DeferredUnits);
-		Spawned += Placed;
-		FailedUnits -= Placed;
+		const int32 Placed = SpawnWaveUnitsAtPoint(Candidates[Pair.Key], UnplacedEntries, Pair.Value,
+			SpawnedEntities, DeferredUnits);
+		UnplacedEntries -= Placed;
 	}
-	return Spawned;
+	return SpawnedEntities;
 }
 
 int32 UASZoneSpawnSubsystem::SpawnWaveUnitsAtPoint(const FCandidate& Candidate, int32 Due, TArray<FVector>& UsedLocations,
-	TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits)
+	int32& OutSpawnedEntities, TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits)
 {
 	double& Accumulator = WavePointAccumulators.FindChecked(Candidate.Zone).FindChecked(Candidate.PointIndex);
 	const int32 AttemptCount = DeferredUnits ? ASSpawnRules::WholeUnitsDue(WaveQuotaRemaining + 0.5) : Due;
 	int32 DeferredIndex = 0;
-	int32 Spawned = 0;
-	for (int32 Attempt = 0; Attempt < AttemptCount && Spawned < Due; ++Attempt)
+	int32 Placed = 0;
+	for (int32 Attempt = 0; Attempt < AttemptCount && Placed < Due; ++Attempt)
 	{
 		const bool bRetry = DeferredUnits && DeferredIndex < DeferredUnits->Num();
 		if (!bRetry && WaveUnitIndex == WaveUnits.Num())
@@ -770,12 +771,13 @@ int32 UASZoneSpawnSubsystem::SpawnWaveUnitsAtPoint(const FCandidate& Candidate, 
 		{
 			++WaveUnitIndex;
 		}
-		Accumulator -= Pack.Members.Num();
-		WaveQuotaRemaining -= Pack.Members.Num();
-		Spawned += Pack.Members.Num();
+		Accumulator -= 1.0;
+		WaveQuotaRemaining -= 1.0;
+		++Placed;
+		OutSpawnedEntities += Pack.Members.Num();
 		WavePack.Members.Append(MoveTemp(Pack.Members));
 	}
-	return Spawned;
+	return Placed;
 }
 
 void UASZoneSpawnSubsystem::StopAll()
@@ -1027,8 +1029,18 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		const bool bMass = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass;
 		UMassEntityConfigAsset* Config = Resolved.Config;
 		const TSubclassOf<AASMonsterCharacter> MonsterClass = Resolved.MonsterClass;
+		int32 SpawnCount = Unit.Count;
+		int32 MinSpawnCount = 1;
+		if (Role == EPackRole::Wave && bMass)
+		{
+			MinSpawnCount = FMath::Max(1, Unit.NightPackMinCount);
+			const int32 MaxSpawnCount = FMath::Max(MinSpawnCount, Unit.NightPackMaxCount);
+			SpawnCount = MinSpawnCount < MaxSpawnCount ? Random.RandRange(MinSpawnCount, MaxSpawnCount) : MinSpawnCount;
+		}
+		const int32 PreviousLocationCount = UsedLocations.Num();
+		const int32 PreviousMemberCount = Pack.Members.Num();
 		TArray<FTransform> MassTransforms;
-		for (int32 Index = 0; Index < Unit.Count; ++Index)
+		for (int32 Index = 0; Index < SpawnCount; ++Index)
 		{
 			FVector Location;
 			const FVector* Unprojected = Resolved.UnprojectedLocations.Find(Index);
@@ -1060,9 +1072,14 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 				SpawnActorUnit(MonsterClass, Transform, Settings, Role, Pack);
 			}
 		}
-		if (!MassTransforms.IsEmpty())
+		if (MassTransforms.Num() >= MinSpawnCount)
 		{
 			SpawnMassUnits(*Config, MassTransforms, Settings, Role, Pack);
+		}
+		if (MinSpawnCount > 1 && Pack.Members.Num() == PreviousMemberCount)
+		{
+			// 배치 위치 또는 Entity 생성이 실패하면 이 무리가 예약한 위치를 반환한다.
+			UsedLocations.SetNum(PreviousLocationCount, EAllowShrinking::No);
 		}
 	}
 	return Pack;

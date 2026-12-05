@@ -124,7 +124,11 @@ public:
 	FASMassMonsterSpawnResult SpawnMonsters(UMassEntityConfigAsset& EntityConfig,
 		TConstArrayView<FTransform> SpawnTransforms,
 		EASMassMonsterWorldBehavior WorldBehavior,
-		TArray<FMassEntityHandle>& OutEntities);
+		TArray<FMassEntityHandle>& OutEntities,
+		TConstArrayView<uint32> AudioSpawnGroupIds = {});
+
+	/** Keeps an authored pack together if its transforms are spawned in several batches. */
+	uint32 ReserveAudioSpawnGroupId();
 
 	/**
 	 * Mass Processor가 실행 중일 때 사용할 지연 생성 요청.
@@ -245,6 +249,7 @@ private:
 	TArray<FMassEntityHandle> ManagedEntities;
 	TArray<FQueuedMonsterSpawnRequest> QueuedMonsterSpawnRequests;
 	FTimerHandle QueuedMonsterSpawnFlushTimerHandle;
+	uint32 LastAudioSpawnGroupId = 0;
 	bool bQueuedMonsterSpawnFlushScheduled = false;
 	bool bMutationInProgress = false;
 };

@@ -44,6 +44,31 @@ enum class EASMassMonsterAttackState : uint8
 	Recovering
 };
 
+/** Transient cues sent alongside the existing Mass hit and attack cues. */
+USTRUCT()
+struct FASMassMonsterReviveAudioState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	uint8 DownedSequence = 0;
+
+	UPROPERTY(Transient)
+	uint8 GetUpSequence = 0;
+
+	UPROPERTY(Transient)
+	uint8 ReviveSuccessSequence = 0;
+
+	UPROPERTY(Transient)
+	bool bFinishedWhileDowned = false;
+
+	/** Zero outside an active Doctor cast. */
+	UPROPERTY(Transient)
+	float CastEndServerTimeSeconds = 0.0f;
+
+	bool operator==(const FASMassMonsterReviveAudioState&) const = default;
+};
+
 inline bool ASMassMonsterUsesPrimaryMelee(const EASMassMonsterAttackPattern Pattern)
 {
 	return Pattern == EASMassMonsterAttackPattern::Melee || Pattern == EASMassMonsterAttackPattern::Suicide;
