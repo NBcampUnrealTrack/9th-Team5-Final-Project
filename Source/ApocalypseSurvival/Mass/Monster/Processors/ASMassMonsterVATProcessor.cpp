@@ -12,6 +12,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Processors/ASMassMonsterVisualizationProcessors.h"
+#include "Math/RandomStream.h"
 #include "MassCommonFragments.h"
 #include "MassEntityManager.h"
 #include "MassExecutionContext.h"
@@ -180,7 +181,12 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		const float AttackPlaybackWindow = bTimedRangedAttack ? RangedPlaybackWindow : MeleeConfig
 			? MeleeConfig->WindupDuration + MeleeConfig->RecoveryDuration : AttackDuration;
 		const float WalkReferenceSpeed = FMath::Max(1.0f, MonsterConfig.MoveSpeed);
-		const float MovementThresholdSq = FMath::Square(Config.WalkSpeedThreshold * DeltaTime);
+		const float WalkStartDistance = Config.WalkSpeedThreshold * DeltaTime;
+		const float WalkStartDistanceSquared = FMath::Square(WalkStartDistance);
+		const float WalkStopSpeedRatio = FMath::Clamp(Config.WalkStopSpeedRatio, 0.0f, 1.0f);
+		const float WalkStopDistanceSquared = FMath::Square(WalkStartDistance * WalkStopSpeedRatio);
+		const float WalkToIdleDelay = FMath::Max(0.0f, Config.WalkToIdleDelay);
+		const float IdlePlayRateVariance = FMath::Clamp(Config.IdlePlayRateVariance, 0.0f, 1.0f);
 		const auto Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const auto Behaviors = ChunkContext.GetFragmentView<FASMassMonsterBehaviorFragment>();
 		const auto Combats = ChunkContext.GetFragmentView<FASMassMonsterCombatFragment>();
@@ -196,13 +202,22 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 			FASMassMonsterVATPlaybackFragment& Playback = Playbacks[It];
 			Playback.EnrageAmount = 0.0f;
 			const bool bHadPreviousFrame = Playback.bHasPreviousLocation;
+			if (!bHadPreviousFrame)
+			{
+				const FMassEntityHandle Entity = ChunkContext.GetEntity(It);
+				FRandomStream IdleRandom(static_cast<int32>(GetTypeHash(Entity)));
+				Playback.IdleStartFraction = IdleRandom.GetFraction();
+				Playback.IdlePlayRate = 1.0f + IdleRandom.FRandRange(-IdlePlayRateVariance, IdlePlayRateVariance);
+			}
 			const FTransform& Transform = Transforms[It].GetTransform();
 			const FVector Location = Transform.GetLocation();
 			const double MovementDistanceSquared = FVector::DistSquared2D(Playback.PreviousLocation, Location);
-			const bool bMoving = Playback.bHasPreviousLocation
-				? DeltaTime > UE_SMALL_NUMBER && MovementDistanceSquared > MovementThresholdSq
+			const bool bWasWalking = Playback.Clip == EASMassMonsterVATClip::Walk;
+			const float MovementThresholdSquared = bWasWalking ? WalkStopDistanceSquared : WalkStartDistanceSquared;
+			const bool bMoving = bHadPreviousFrame
+				? DeltaTime > UE_SMALL_NUMBER && MovementDistanceSquared > MovementThresholdSquared
 				: Behaviors[It].State == EASMassMonsterState::Chase || Behaviors[It].State == EASMassMonsterState::ReturnHome;
-			const float WalkAdvance = Playback.bHasPreviousLocation
+			const float WalkAdvance = bHadPreviousFrame
 				? FMath::Min(static_cast<float>(FMath::Sqrt(MovementDistanceSquared)) / WalkReferenceSpeed, 2.0f * DeltaTime)
 				: DeltaTime;
 			Playback.PreviousLocation = Location;
@@ -210,18 +225,21 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 
 			const FASMassMonsterCombatFragment& Combat = Combats[It];
 			const FASMassMonsterHitReactionFragment& Reaction = Reactions[It];
-			if (Playback.AttackSequence != Combat.AttackSequence)
+			const bool bAttackStarted = Playback.AttackSequence != Combat.AttackSequence;
+			const bool bReactionChanged = Playback.ReactionSequence != Reaction.ReactionSequence;
+			const bool bDamageReceived = bHadPreviousFrame && Playback.DamageSequence != Reaction.DamageSequence;
+			if (bAttackStarted)
 			{
 				Playback.AttackSequence = Combat.AttackSequence;
 				Playback.bAttackInterrupted = false;
 			}
-			if (Playback.ReactionSequence != Reaction.ReactionSequence)
+			if (bReactionChanged)
 			{
 				Playback.ReactionSequence = Reaction.ReactionSequence;
 				Playback.bAttackInterrupted |= Reaction.Reaction != EASResolvedHitReaction::None
 					&& Reaction.Reaction != EASResolvedHitReaction::VisualOnly;
 			}
-			if (bHadPreviousFrame && Playback.DamageSequence != Reaction.DamageSequence)
+			if (bDamageReceived)
 			{
 				Playback.HitFlashTimeRemaining = FMath::Max(0.0f, Config.HitFlashDuration);
 			}
@@ -239,9 +257,9 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 				? Combat.AttackState == EASMassMonsterAttackState::Windup
 					|| (Combat.AttackState == EASMassMonsterAttackState::Recovering && AttackTime < AttackPlaybackWindow)
 				: AttackTime < AttackPlaybackWindow || (MeleeConfig && bAttackActive);
+			const bool bControlActive = Reaction.IsControlActive(ServerTime);
 			const bool bAttackPlaying = AttackDuration > UE_SMALL_NUMBER && (Combat.AttackStartTimeSeconds > 0.0 || bAttackActive)
-				&& bAttackInProgress && !Playback.bAttackInterrupted
-				&& !Reaction.IsControlActive(ServerTime);
+				&& bAttackInProgress && !Playback.bAttackInterrupted && !bControlActive;
 			EASMassMonsterVATClip Clip = bMoving ? EASMassMonsterVATClip::Walk : EASMassMonsterVATClip::Idle;
 			const bool bDead = Healths[It].CurrentHealth <= 0.0f;
 			if (bDead)
@@ -265,15 +283,27 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 					ExplicitVisual = ExplicitTime.IsSet() ? &Visual : nullptr;
 				}
 			}
+			const bool bWaitingForIdle = bWasWalking && Clip == EASMassMonsterVATClip::Idle
+				&& !bAttackStarted && !bAttackActive && !bReactionChanged && !bDamageReceived && !bControlActive;
+			Playback.WalkStopElapsedSeconds = bWaitingForIdle
+				? Playback.WalkStopElapsedSeconds + DeltaTime : 0.0f;
+			if (bWaitingForIdle && Playback.WalkStopElapsedSeconds < WalkToIdleDelay)
+			{
+				Clip = EASMassMonsterVATClip::Walk;
+			}
 			const FAnimToTextureAnimInfo& Frames = VAT.Animations[Config.GetVATAnimationIndex(Clip)];
 			const float Duration = GetClipDuration(Frames, VAT.SampleRate);
-			const bool bLoop = Clip == EASMassMonsterVATClip::Idle || Clip == EASMassMonsterVATClip::Walk
+			const bool bIdle = Clip == EASMassMonsterVATClip::Idle;
+			const bool bLoop = bIdle || Clip == EASMassMonsterVATClip::Walk
 				|| Clip == EASMassMonsterVATClip::Run || Clip == EASMassMonsterVATClip::DownedLoop;
-			const float AnimationAdvance = Clip == EASMassMonsterVATClip::Walk ? WalkAdvance : DeltaTime;
+			const float AnimationAdvance = Clip == EASMassMonsterVATClip::Walk ? WalkAdvance
+				: DeltaTime * (bIdle ? Playback.IdlePlayRate : 1.0f);
+			const float StartTime = bIdle ? Duration * Playback.IdleStartFraction : 0.0f;
+			const bool bContinueClip = Playback.Clip == Clip && (bHadPreviousFrame || !bIdle);
 			const float Elapsed = ExplicitTime.IsSet() ? ExplicitTime.GetValue()
 				: Clip == EASMassMonsterVATClip::Attack
 					? AttackTime * AttackDuration / FMath::Max(UE_SMALL_NUMBER, AttackPlaybackWindow)
-					: (Playback.Clip == Clip ? Playback.PlaybackTime + AnimationAdvance : 0.0f);
+					: (bContinueClip ? Playback.PlaybackTime + AnimationAdvance : StartTime);
 			UpdateBlend(Playback, Config, Clip, ExplicitVisual, bHadPreviousFrame, DeltaTime);
 			Playback.Clip = Clip;
 			Playback.PlaybackTime = bLoop && Duration > UE_SMALL_NUMBER

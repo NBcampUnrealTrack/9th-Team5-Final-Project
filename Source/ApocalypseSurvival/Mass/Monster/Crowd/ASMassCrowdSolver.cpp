@@ -119,6 +119,249 @@ namespace
 		return 0.5;
 	}
 
+	bool IsStandingBody(const FASCrowdSolverBody& Body)
+	{
+		return !Body.bPlayer && !Body.bObstacleExempt && !Body.bStandingReservation
+			&& Body.Height > 0.0f && GetPairRadius(Body) > 0.0f;
+	}
+
+	bool CanClipStandingMove(const FASCrowdSolverBody& Body, int32 Iteration)
+	{
+		return IsStandingBody(Body) && !Body.bPairFixed && Iteration < FMath::Max(1, Body.PairIterations);
+	}
+
+	bool IsFollowingSameFlow(const FASCrowdSolverBody& Body, const FASCrowdSolverBody& Other)
+	{
+		if ((!Body.bFlow && !Other.bFlow) || Body.Target != Other.Target)
+		{
+			return false;
+		}
+		// Neighbors turning around the same corner can have perpendicular field directions.
+		const FVector2D Direction = Body.bFlow ? Body.FlowDirection : (Body.Proposed - Body.Start).GetSafeNormal();
+		const FVector2D OtherDirection = Other.bFlow ? Other.FlowDirection : (Other.Proposed - Other.Start).GetSafeNormal();
+		return !Direction.IsNearlyZero() && !OtherDirection.IsNearlyZero()
+			&& FVector2D::DotProduct(Direction, OtherDirection) >= -UE_KINDA_SMALL_NUMBER;
+	}
+
+	float StandingContactFactor(float RadiusFactor, bool bFollowingSameFlow)
+	{
+		// Leave the existing soft separation room to spread out a moving column. The
+		// sweep stops it at the same inner boundary used to count excess overlap.
+		const double Compression = bFollowingSameFlow
+			? FMath::Min(ExcessOverlapAllowance, static_cast<double>(1.0f - RadiusFactor)) : 0.0;
+		return static_cast<float>(FMath::Max(0.0, RadiusFactor - Compression));
+	}
+
+	ASMassMonsterBodyCollision::FBody StandingStart(const FASCrowdSolverBody& Body, float RadiusFactor)
+	{
+		return {FVector(Body.Start, Body.Z), RadiusFactor * GetPairRadius(Body), Body.Height};
+	}
+
+	double MaxStandingTravel(TConstArrayView<FASCrowdSolverBody> Bodies)
+	{
+		double MaxTravel = 0.0;
+		for (const FASCrowdSolverBody& Body : Bodies)
+		{
+			if (IsStandingBody(Body))
+			{
+				MaxTravel = FMath::Max(MaxTravel, FVector2D::Distance(Body.Start, Body.Position));
+			}
+		}
+		return MaxTravel;
+	}
+
+	void ClipStandingPairMoves(TArrayView<FASCrowdSolverBody> Bodies, TConstArrayView<int32> OrderedIndices,
+		const FBodyGrid& Starts, float MaxRadius, float RadiusFactor, int32 Iterations, EParallelForFlags ParallelFlags,
+		bool bAllowSlide, const TBitArray<>* RecoveredStarts = nullptr, TArray<int32>* LastClipped = nullptr)
+	{
+		if (RadiusFactor <= 0.0f || Iterations <= 0)
+		{
+			return;
+		}
+
+		const double MaxTravel = MaxStandingTravel(Bodies);
+		if (MaxTravel <= UE_KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+
+		TArray<FVector2D> UpdatedPositions;
+		UpdatedPositions.SetNumUninitialized(Bodies.Num());
+		for (int32 Iteration = 0; Iteration < Iterations; ++Iteration)
+		{
+			// Read one set of paths per iteration, so a body's turn in the Mass query cannot decide who yields.
+			ParallelFor(Bodies.Num(), [&](int32 Index)
+			{
+				const FASCrowdSolverBody& Body = Bodies[Index];
+				FVector2D& Position = UpdatedPositions[Index];
+				Position = Body.Position;
+				if (!CanClipStandingMove(Body, bAllowSlide ? Iteration : 0) || (RecoveredStarts && (*RecoveredStarts)[Index]))
+				{
+					return;
+				}
+				const FVector2D Delta = Body.Position - Body.Start;
+				const double Travel = Delta.Size();
+				if (Travel <= UE_KINDA_SMALL_NUMBER)
+				{
+					return;
+				}
+
+				const ASMassMonsterBodyCollision::FBody From = StandingStart(Body, RadiusFactor);
+				const double SearchRadius = Travel * 0.5 + From.Radius + RadiusFactor * MaxRadius + MaxTravel;
+				double StopTime = 1.0;
+				Starts.ForEachNearby(Body.Start + Delta * 0.5, SearchRadius, [&](int32 OtherIndex)
+				{
+					if (OtherIndex == Index)
+					{
+						return;
+					}
+					const FASCrowdSolverBody& Other = Bodies[OtherIndex];
+					const bool bFollowingSameFlow = IsFollowingSameFlow(Body, Other);
+					if (bAllowSlide && bFollowingSameFlow)
+					{
+						return;
+					}
+					const FVector2D CurrentDelta = Position - Body.Start;
+					const FVector2D OtherDelta = Other.Position - Other.Start;
+					const FVector2D RelativeDelta = CurrentDelta - OtherDelta;
+					const float ContactFactor = StandingContactFactor(RadiusFactor, bFollowingSameFlow);
+					if (ContactFactor <= 0.0f)
+					{
+						return;
+					}
+					const ASMassMonsterBodyCollision::FBody Blocker = StandingStart(Other, ContactFactor);
+					double ContactTime = 1.0;
+					FVector HitNormal;
+					if (!ASMassMonsterBodyCollision::FindContact(StandingStart(Body, ContactFactor), FVector(RelativeDelta, 0.0), Blocker,
+						ContactTime, HitNormal))
+					{
+						return;
+					}
+
+					const FVector2D Normal(HitNormal);
+					const double InwardTravel = -FVector2D::DotProduct(CurrentDelta, Normal);
+					if (InwardTravel <= UE_KINDA_SMALL_NUMBER)
+					{
+						return;
+					}
+					if (!bAllowSlide)
+					{
+						StopTime = FMath::Min(StopTime, ContactTime);
+						return;
+					}
+
+					// Only withhold travel each body contributes toward the contact. A stopped or
+					// retreating neighbor should not be pushed farther by another body's move.
+					const double OtherInwardTravel = FVector2D::DotProduct(OtherDelta, Normal);
+					const double SharedInwardTravel = CanClipStandingMove(Other, Iteration)
+						? InwardTravel + FMath::Max(0.0, OtherInwardTravel) : InwardTravel;
+					const double RemainingClosingTravel = (InwardTravel + OtherInwardTravel) * (1.0 - ContactTime);
+					const double WithheldTravel = FMath::Clamp(
+						RemainingClosingTravel * InwardTravel / SharedInwardTravel, 0.0, InwardTravel);
+					Position += Normal * WithheldTravel;
+				});
+				if (!bAllowSlide)
+				{
+					Position = Body.Start + Delta * StopTime;
+				}
+			}, ParallelFlags);
+
+			if (LastClipped)
+			{
+				LastClipped->Reset();
+			}
+			bool bAnyClipped = false;
+			for (int32 Index : OrderedIndices)
+			{
+				FASCrowdSolverBody& Body = Bodies[Index];
+				if (!Body.Position.Equals(UpdatedPositions[Index], UE_KINDA_SMALL_NUMBER))
+				{
+					Body.Position = UpdatedPositions[Index];
+					Body.bBodyContact = true;
+					bAnyClipped = true;
+					if (LastClipped)
+					{
+						LastClipped->Add(Index);
+					}
+				}
+			}
+			if (!bAnyClipped)
+			{
+				break;
+			}
+		}
+	}
+
+	void StopUnresolvedStandingMoves(TArrayView<FASCrowdSolverBody> Bodies, TArray<int32>& Pending,
+		const FBodyGrid& Starts, float MaxRadius, float RadiusFactor, const TBitArray<>& RecoveredStarts)
+	{
+		if (Pending.IsEmpty())
+		{
+			return;
+		}
+
+		// A whole touching queue can be longer than the solver's iteration budget. A final
+		// stop can affect its neighbors. Start with paths changed on the last parallel pass.
+		const double MaxTravel = MaxStandingTravel(Bodies);
+		const auto Stop = [&](int32 Index)
+		{
+			FASCrowdSolverBody& Body = Bodies[Index];
+			if (!RecoveredStarts[Index] && CanClipStandingMove(Body, 0)
+				&& !Body.Position.Equals(Body.Start, UE_KINDA_SMALL_NUMBER))
+			{
+				Body.Position = Body.Start;
+				Body.bBodyContact = true;
+				Pending.Add(Index);
+			}
+		};
+		for (int32 PendingIndex = 0; PendingIndex < Pending.Num(); ++PendingIndex)
+		{
+			const int32 Index = Pending[PendingIndex];
+			const FASCrowdSolverBody& Body = Bodies[Index];
+			const ASMassMonsterBodyCollision::FBody From = StandingStart(Body, RadiusFactor);
+			const FVector2D Delta = Body.Position - Body.Start;
+			const double SearchRadius = Delta.Size() * 0.5 + From.Radius + RadiusFactor * MaxRadius + MaxTravel;
+			Starts.ForEachNearby(Body.Start + Delta * 0.5, SearchRadius, [&](int32 OtherIndex)
+			{
+				if (OtherIndex == Index)
+				{
+					return;
+				}
+				const FASCrowdSolverBody& Other = Bodies[OtherIndex];
+				const float ContactFactor = StandingContactFactor(RadiusFactor, IsFollowingSameFlow(Body, Other));
+				if (ContactFactor <= 0.0f)
+				{
+					return;
+				}
+				const ASMassMonsterBodyCollision::FBody Mover = StandingStart(Body, ContactFactor);
+				const ASMassMonsterBodyCollision::FBody Blocker = StandingStart(Other, ContactFactor);
+				const double Minimum = FMath::Max(0.0, static_cast<double>(Mover.Radius) + Blocker.Radius - UE_KINDA_SMALL_NUMBER);
+				if (FVector2D::DistSquared(Body.Start, Other.Start) < FMath::Square(Minimum))
+				{
+					return;
+				}
+
+				const FVector2D CurrentDelta = Body.Position - Body.Start;
+				const FVector2D OtherDelta = Other.Position - Other.Start;
+				double ContactTime = 1.0;
+				FVector HitNormal;
+				if (ASMassMonsterBodyCollision::FindContact(Mover, FVector(CurrentDelta - OtherDelta, 0.0),
+					Blocker, ContactTime, HitNormal))
+				{
+					const FVector2D Normal(HitNormal);
+					if (FVector2D::DotProduct(CurrentDelta, Normal) < -UE_KINDA_SMALL_NUMBER)
+					{
+						Stop(Index);
+					}
+					if (FVector2D::DotProduct(OtherDelta, Normal) > UE_KINDA_SMALL_NUMBER)
+					{
+						Stop(OtherIndex);
+					}
+				}
+			});
+		}
+	}
+
 	EASCrowdOverlapPair GetOverlapPair(const FASCrowdSolverBody& Body, const FASCrowdSolverBody& Other)
 	{
 		if (Other.bPlayer)
@@ -400,6 +643,7 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 	}
 	OrderedIndices.Sort([Bodies](int32 Left, int32 Right) { return Bodies[Left].StableId < Bodies[Right].StableId; });
 	FBodyGrid Grid(2.0 * MaxRadius);
+	FBodyGrid StandingStarts(Grid.CellSize);
 	FBodyGrid ReservationGrid(Grid.CellSize);
 	float MaxReservationRadius = 0.0f;
 	for (int32 Index = 0; Index < StandingReservations.Num(); ++Index)
@@ -409,12 +653,17 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 		MaxReservationRadius = FMath::Max(MaxReservationRadius, Reservation.Radius);
 	}
 	Grid.Cells.Reserve(Bodies.Num());
+	StandingStarts.Cells.Reserve(Bodies.Num());
 	for (int32 Index : OrderedIndices)
 	{
 		const FASCrowdSolverBody& Body = Bodies[Index];
 		if (!Body.bStandingReservation)
 		{
 			Grid.Add(Index, Body.Proposed);
+		}
+		if (IsStandingBody(Body))
+		{
+			StandingStarts.Add(Index, Body.Start);
 		}
 	}
 
@@ -439,8 +688,13 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 		for (FASCrowdSolverBody& Body : Bodies)
 		{
 			ClipStandingReservations(Body, StandingReservations, ReservationGrid, MaxReservationRadius);
-			MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
 		}
+	}
+	ClipStandingPairMoves(Bodies, OrderedIndices, StandingStarts, MaxRadius, RadiusFactor,
+		Settings.SolverIterations, ParallelFlags, true);
+	for (const FASCrowdSolverBody& Body : Bodies)
+	{
+		MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
 	}
 	for (int32 Iteration = 0; Iteration < Settings.SolverIterations; ++Iteration)
 	{
@@ -473,6 +727,15 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 				{
 					return;
 				}
+			const double InitialOverlapThreshold = FMath::Max(0.0, Minimum - UE_KINDA_SMALL_NUMBER);
+			if (IsStandingBody(Body) && IsStandingBody(Other) && (!Body.bPairFixed || !Other.bPairFixed)
+				&& !IsFollowingSameFlow(Body, Other)
+				&& FVector2D::DistSquared(Body.Start, Other.Start) >= FMath::Square(InitialOverlapThreshold))
+			{
+				// A previously clear pair with conflicting directions is resolved by clipping
+				// its paths, without a backward position kick.
+				return;
+			}
 				const double Distance = FMath::Sqrt(DistanceSquared);
 				const FVector2D Direction = Distance > UE_DOUBLE_SMALL_NUMBER ? Offset / Distance : GetCoincidentDirection(Body, Other);
 				const double Magnitude = (Minimum - Distance) * GetPairWeight(Body, Other, Settings, Iteration);
@@ -511,7 +774,7 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 		}
 	}
 
-	MaxDrift = 0.0;
+	TBitArray<> RecoveredStarts(false, Bodies.Num());
 	for (int32 Index : OrderedIndices)
 	{
 		FASCrowdSolverBody& Body = Bodies[Index];
@@ -555,7 +818,16 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 
 		// A correction from another body or a wall must not move an agent into the reserved space.
 		ClipStandingReservations(Body, StandingReservations, ReservationGrid, MaxReservationRadius);
-		MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
+		if (Settings.SolverIterations > 0 && CanClipStandingMove(Body, 0)
+			&& !Body.Position.Equals(Body.Start, UE_KINDA_SMALL_NUMBER))
+		{
+			const double Expansion = Body.Radius + ObstaclePadding;
+			RecoveredStarts[Index] = (Queries.IsStaticWalkable && !Queries.IsStaticWalkable(Body, Body.Start))
+				|| Obstacles.ContainsByPredicate([&](const FASCrowdObstacle& Obstacle)
+				{
+					return ASMassCrowdObstacles::Contains(Obstacle, Body.Start, Expansion);
+				});
+		}
 		if (Body.bPlayer || !Body.bReportStats)
 		{
 			continue;
@@ -582,6 +854,17 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 			}
 		}
 		Stats.UnresolvedObstacleOverlapAgentFrames += bUnresolvedOverlap ? 1 : 0;
+	}
+	// Static constraints may stop a neighbor earlier than predicted. Recheck using only
+	// prefixes of the validated paths so the final clip cannot generate a new slide into a wall.
+	TArray<int32> LastClipped;
+	ClipStandingPairMoves(Bodies, OrderedIndices, StandingStarts, MaxRadius, RadiusFactor,
+		Settings.SolverIterations, ParallelFlags, false, &RecoveredStarts, &LastClipped);
+	StopUnresolvedStandingMoves(Bodies, LastClipped, StandingStarts, MaxRadius, RadiusFactor, RecoveredStarts);
+	MaxDrift = 0.0;
+	for (const FASCrowdSolverBody& Body : Bodies)
+	{
+		MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
 	}
 	const double ExcessOverlapScale = FMath::Max(0.0, RadiusFactor - ExcessOverlapAllowance);
 	for (int32 Index : OrderedIndices)

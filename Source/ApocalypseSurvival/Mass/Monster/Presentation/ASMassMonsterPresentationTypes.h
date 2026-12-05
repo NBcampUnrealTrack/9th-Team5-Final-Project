@@ -165,9 +165,21 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterPresentationConfigFragment : public 
 	UPROPERTY(EditAnywhere, Category = "Transform", meta = (ClampMin = "0.0", Units = "cm"))
 	float ProneClearanceHeight = 0.0f;
 
-	/** 복제 클라이언트에서는 Behavior 대신 위치 변화량으로 Walk를 판별할 때 사용한다. */
+	/** 이동량으로 Walk 시작을 판별하는 최소 속도. */
 	UPROPERTY(EditAnywhere, Category = "Animation", meta = (ClampMin = "0.0", Units = "cm/s"))
 	float WalkSpeedThreshold = 10.0f;
+
+	/** VAT가 Walk에서 Idle로 돌아가는 속도를 WalkSpeedThreshold의 비율로 지정한다. */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WalkStopSpeedRatio = 0.5f;
+
+	/** Walk에서 Idle로 전환하기 전에 정지 속도 이하로 연속 유지해야 하는 시간. */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (ClampMin = "0.0", Units = "s"))
+	float WalkToIdleDelay = 0.15f;
+
+	/** 개체별 Idle 재생 속도를 1.0을 중심으로 분산하는 범위. */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float IdlePlayRateVariance = 0.1f;
 
 	UAnimSequence* GetAnimation(EASMassMonsterVATClip Clip) const;
 	int32 GetVATAnimationIndex(EASMassMonsterVATClip Clip) const;
@@ -204,6 +216,8 @@ struct FASMassMonsterVATPlaybackFragment : public FMassFragment
 	FVector PreviousLocation = FVector::ZeroVector;
 	float PlaybackTime = 0.0f;
 	float Frame = 0.0f;
+	float IdleStartFraction = 0.0f;
+	float IdlePlayRate = 1.0f;
 	EASMassMonsterVATClip Clip = EASMassMonsterVATClip::Idle;
 	EASMassMonsterVATClip PreviousClip = EASMassMonsterVATClip::Idle;
 	float PreviousPlaybackTime = 0.0f;
@@ -211,6 +225,7 @@ struct FASMassMonsterVATPlaybackFragment : public FMassFragment
 	float PreviousWeight = 0.0f;
 	float BlendTimeRemaining = 0.0f;
 	float ActiveBlendDuration = 0.0f;
+	float WalkStopElapsedSeconds = 0.0f;
 	float HitFlashTimeRemaining = 0.0f;
 	float HitFlashAmount = 0.0f;
 	float EnrageAmount = 0.0f;

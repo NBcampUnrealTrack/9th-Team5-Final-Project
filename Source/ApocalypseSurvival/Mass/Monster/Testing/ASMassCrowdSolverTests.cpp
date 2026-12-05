@@ -67,6 +67,13 @@ namespace
 		return Body;
 	}
 
+	FASCrowdSolverBody MakeStandingBody(uint64 StableId, FVector2D Start, FVector2D Proposed)
+	{
+		FASCrowdSolverBody Body = MakeBody(StableId, Start, Proposed);
+		Body.Height = 2.0f * Body.Radius;
+		return Body;
+	}
+
 	FASCrowdObstacle MakeBarricade(FQuat Rotation = FQuat::Identity)
 	{
 		FASCrowdObstacle Barricade;
@@ -160,6 +167,131 @@ bool FASMassCrowdPairSeparationTest::RunTest(const FString& Parameters)
 	const double OverlapAfterOne = SoftOverlap(Bodies, Settings);
 	TestTrue(FString::Printf(TEXT("Overlap after one iteration %.6f cm is at most 21%% of %.6f cm"),
 		OverlapAfterOne, InitialOverlap), OverlapAfterOne <= 0.21 * InitialOverlap);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdStandingPairStopsAtContactTest,
+	"AS.Mass.Crowd.Solver.StandingPairStopsAtContact", SolverTestFlags)
+
+bool FASMassCrowdStandingPairStopsAtContactTest::RunTest(const FString& Parameters)
+{
+	UASMassCrowdSettings& Settings = MakeSolverSettings();
+	Settings.Softness = 0.0f;
+	const FVector2D Contact(DefaultRadius, 0.0);
+	const FVector2D OverlappingProposal = Contact * 0.5;
+	TArray<FASCrowdSolverBody> Touching = {
+		MakeStandingBody(1, -Contact, -OverlappingProposal),
+		MakeStandingBody(2, Contact, OverlappingProposal)
+	};
+	Solve(Touching, Settings);
+	TestTrue(TEXT("The left monster keeps its start when moving inward from contact"),
+		Touching[0].Position.Equals(-Contact, PositionTolerance));
+	TestTrue(TEXT("The right monster keeps its start when moving inward from contact"),
+		Touching[1].Position.Equals(Contact, PositionTolerance));
+
+	const FVector2D SeparatedStart = Contact * 2.0;
+	TArray<FASCrowdSolverBody> Approaching = {
+		MakeStandingBody(1, -SeparatedStart, -OverlappingProposal),
+		MakeStandingBody(2, SeparatedStart, OverlappingProposal)
+	};
+	Solve(Approaching, Settings);
+	TestTrue(TEXT("The left monster advances to contact through the open gap"),
+		Approaching[0].Position.Equals(-Contact, PositionTolerance));
+	TestTrue(TEXT("The right monster advances to contact through the open gap"),
+		Approaching[1].Position.Equals(Contact, PositionTolerance));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdStandingPairPreservesTangentTest,
+	"AS.Mass.Crowd.Solver.StandingPairPreservesTangent", SolverTestFlags)
+
+bool FASMassCrowdStandingPairPreservesTangentTest::RunTest(const FString& Parameters)
+{
+	UASMassCrowdSettings& Settings = MakeSolverSettings();
+	Settings.Softness = 0.0f;
+	const FVector2D Contact(DefaultRadius, 0.0);
+	const FVector2D Tangent(0.0, DefaultRadius);
+	const FVector2D Inward = Contact * 0.5;
+	TArray<FASCrowdSolverBody> Bodies = {
+		MakeStandingBody(1, -Contact, -Contact + Inward + Tangent),
+		MakeStandingBody(2, Contact, Contact - Inward - Tangent)
+	};
+	Solve(Bodies, Settings);
+	TestTrue(TEXT("The first monster keeps its full tangential travel without moving inward"),
+		Bodies[0].Position.Equals(-Contact + Tangent, PositionTolerance));
+	TestTrue(TEXT("The second monster keeps its full tangential travel without moving inward"),
+		Bodies[1].Position.Equals(Contact - Tangent, PositionTolerance));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdStandingPairNoTunnelTest,
+	"AS.Mass.Crowd.Solver.StandingPairNoTunnel", SolverTestFlags)
+
+bool FASMassCrowdStandingPairNoTunnelTest::RunTest(const FString& Parameters)
+{
+	UASMassCrowdSettings& Settings = MakeSolverSettings();
+	Settings.Softness = 0.0f;
+	const FVector2D Contact(DefaultRadius, 0.0);
+	const FVector2D Start = Contact * 3.0;
+	TArray<FASCrowdSolverBody> Bodies = {MakeStandingBody(1, -Start, Start), MakeStandingBody(2, Start, -Start)};
+	Solve(Bodies, Settings);
+	TestTrue(TEXT("The left monster stops on its own side of the contact"),
+		Bodies[0].Position.Equals(-Contact, PositionTolerance));
+	TestTrue(TEXT("The right monster stops on its own side of the contact"),
+		Bodies[1].Position.Equals(Contact, PositionTolerance));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdStandingQueueStopsAtWallTest,
+	"AS.Mass.Crowd.Solver.StandingQueueStopsAtWall", SolverTestFlags)
+
+bool FASMassCrowdStandingQueueStopsAtWallTest::RunTest(const FString& Parameters)
+{
+	UASMassCrowdSettings& Settings = MakeSolverSettings();
+	Settings.Softness = 0.0f;
+	const int32 BodyCount = Settings.SolverIterations + 3;
+	const FVector2D Spacing(2.0 * DefaultRadius, 0.0);
+	const FVector2D Step(DefaultRadius * 0.5, 0.0);
+	TArray<FASCrowdSolverBody> Bodies;
+	Bodies.Reserve(BodyCount);
+	for (int32 Index = 0; Index < BodyCount; ++Index)
+	{
+		const FVector2D Start = Spacing * (Index - BodyCount + 1);
+		Bodies.Add(MakeStandingBody(Index + 1, Start, Start + Step));
+	}
+	const FASCrowdSolverQueries Queries = MakeStaticQueries([](const FVector2D& Position) { return Position.X <= 0.0; });
+	Solve(Bodies, Settings, {}, Queries);
+	for (const FASCrowdSolverBody& Body : Bodies)
+	{
+		TestTrue(FString::Printf(TEXT("Standing body %llu stops in the queue without entering its neighbor"), Body.StableId),
+			Body.Position.Equals(Body.Start, PositionTolerance));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdStandingPairPreservesStartRecoveryTest,
+	"AS.Mass.Crowd.Solver.StandingPairPreservesStartRecovery", SolverTestFlags)
+
+bool FASMassCrowdStandingPairPreservesStartRecoveryTest::RunTest(const FString& Parameters)
+{
+	UASMassCrowdSettings& Settings = MakeSolverSettings();
+	Settings.Softness = 0.0f;
+	const FVector2D InvalidStart(DefaultRadius * 0.5, CellSize * 0.5);
+	const FVector2D NeighborStart = InvalidStart - FVector2D(DefaultRadius * 2.25, 0.0);
+	const FASCrowdSolverQueries Queries = MakeStaticQueries(IsWalkableAroundWall);
+	TArray<FASCrowdSolverBody> RecoveryAlone = {MakeStandingBody(1, InvalidStart, InvalidStart)};
+	Solve(RecoveryAlone, Settings, {}, Queries);
+	TestTrue(TEXT("The walkable recovery endpoint is close enough to contact the neighbor"),
+		IsWalkableAroundWall(RecoveryAlone[0].Position)
+		&& FVector2D::Distance(RecoveryAlone[0].Position, NeighborStart) < 2.0 * DefaultRadius);
+
+	TArray<FASCrowdSolverBody> Bodies = {
+		MakeStandingBody(1, InvalidStart, InvalidStart),
+		MakeStandingBody(2, NeighborStart, NeighborStart)
+	};
+	Solve(Bodies, Settings, {}, Queries);
+	TestTrue(TEXT("Standing contact cannot rewind static recovery to the unwalkable start"),
+		IsWalkableAroundWall(Bodies[0].Position));
 	return true;
 }
 
