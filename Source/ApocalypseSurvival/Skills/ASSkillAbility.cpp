@@ -1400,11 +1400,26 @@ void UASSkillAbility::ApplySkillStats(const FASSkillStatsRow& Stats)
 	MaxCastRange = Stats.MaxCastRange;
 }
 
+namespace ASSkillAbilityCheat
+{
+	//치트 태그(DebugSkillNoCost / DebugSkillNoCooldown)가 시전자 ASC에 있는가
+	bool HasTag(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTag& Tag)
+	{
+		const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+		return ASC && ASC->HasMatchingGameplayTag(Tag);
+	}
+}
+
 void UASSkillAbility::ApplyCooldown(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo) const
 {
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCooldown))
+	{
+		return;
+	}
+
 	const UGameplayEffect* CooldownGE = GetCooldownGameplayEffect();
 	const FASSkillStatsRow* Stats = FindSkillStats();
 	const bool bOverrideDuration = Stats && Stats->Cooldown > 0.0f;
@@ -1466,11 +1481,29 @@ const FGameplayTagContainer* UASSkillAbility::GetCooldownTags() const
 	return &CooldownTagsCache;
 }
 
+bool UASSkillAbility::CheckCooldown(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCooldown))
+	{
+		return true;
+	}
+
+	return Super::CheckCooldown(Handle, ActorInfo, OptionalRelevantTags);
+}
+
 bool UASSkillAbility::CheckCost(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	FGameplayTagContainer* OptionalRelevantTags) const
 {
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCost))
+	{
+		return true;
+	}
+
 	const FASSkillStatsRow* Stats = FindSkillStats();
 	if (!Stats)
 	{
@@ -1521,6 +1554,11 @@ void UASSkillAbility::ApplyCost(
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo) const
 {
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCost))
+	{
+		return;
+	}
+
 	const UGameplayEffect* CostGE = GetCostGameplayEffect();
 	const FASSkillStatsRow* Stats = FindSkillStats();
 	if (!Stats)

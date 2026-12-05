@@ -254,6 +254,10 @@ public:
 	/** CheatManager의 유물 명령(Equip/Unequip/Slots/List/Status)을 서버에서 실행한다. */
 	UFUNCTION(Server, Reliable)
 	void ServerDebugRelic(FName Action, FName RelicId, int32 Value);
+
+	/** CheatManager의 스킬 명령(UpgradeUnlock/NoCost/NoCooldown)을 서버에서 실행한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerDebugSkill(FName Action, int32 Value);
 	
 	/** 테스트용: 콘솔에서 우클릭 공격 설정을 바꾼다. 예) DebugSetRightClickAttack 0 */
 	UFUNCTION(Exec)

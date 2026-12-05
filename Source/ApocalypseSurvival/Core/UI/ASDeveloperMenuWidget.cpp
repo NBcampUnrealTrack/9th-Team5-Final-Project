@@ -14,6 +14,7 @@
 #include "GameFramework/PlayerController.h"
 #include "MapSystem/Debug/ASDeveloperZoneEventViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "Skills/ASSkillTags.h"
 
 #define LOCTEXT_NAMESPACE "ASDeveloperMode"
 
@@ -70,6 +71,14 @@ void UASDeveloperMenuWidget::NativeOnInitialized()
 	KillBossButton->OnClicked.AddUniqueDynamic(this, &ThisClass::KillBoss);
 	ConfirmAmountButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ConfirmAmount);
 	BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::GoBack);
+	if (SkillUpgradeUnlockButton) SkillUpgradeUnlockButton->OnClicked.AddUniqueDynamic(this, &ThisClass::UnlockSkillUpgrade);
+	if (SkillUpgradeUnlockAllButton) SkillUpgradeUnlockAllButton->OnClicked.AddUniqueDynamic(this, &ThisClass::UnlockAllSkillUpgrades);
+	if (SkillUpgradeUnlockQButton) SkillUpgradeUnlockQButton->OnClicked.AddUniqueDynamic(this, &ThisClass::UnlockSkillUpgradeQ);
+	if (SkillUpgradeUnlockWButton) SkillUpgradeUnlockWButton->OnClicked.AddUniqueDynamic(this, &ThisClass::UnlockSkillUpgradeW);
+	if (SkillUpgradeUnlockEButton) SkillUpgradeUnlockEButton->OnClicked.AddUniqueDynamic(this, &ThisClass::UnlockSkillUpgradeE);
+	if (SkillUpgradeUnlockRButton) SkillUpgradeUnlockRButton->OnClicked.AddUniqueDynamic(this, &ThisClass::UnlockSkillUpgradeR);
+	if (SkillNoCostButton) SkillNoCostButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleSkillNoCost);
+	if (SkillNoCooldownButton) SkillNoCooldownButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleSkillNoCooldown);
 
 	bool bHasZoneEventControls = false;
 #if !UE_BUILD_SHIPPING
@@ -138,6 +147,7 @@ void UASDeveloperMenuWidget::NativeConstruct()
 	Super::NativeConstruct();
 	RefreshGodStatus();
 	RefreshMarkerToggleStatuses();
+	RefreshSkillCheatStatuses();
 	if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 }
 
@@ -148,6 +158,7 @@ void UASDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	{
 		RefreshGodStatus();
 		RefreshMarkerToggleStatuses();
+		RefreshSkillCheatStatuses();
 		if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 	}
 }
@@ -173,6 +184,67 @@ void UASDeveloperMenuWidget::ToggleGod()
 {
 	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugGod();
 	RefreshGodStatus();
+}
+
+void UASDeveloperMenuWidget::RefreshSkillCheatStatuses()
+{
+	if (!SkillNoCostStatusText && !SkillNoCooldownStatusText) return;
+
+	//치트 태그는 서버가 붙이고 클라이언트에 복제되므로 클라이언트에서도 바로 확인 가능
+	const AASPlayerCharacter* Character = GetOwningPlayerPawn<AASPlayerCharacter>();
+	const UAbilitySystemComponent* Abilities = Character ? Character->GetAbilitySystemComponent() : nullptr;
+	const auto Refresh = [Abilities](UTextBlock* StatusText, const FGameplayTag& Tag)
+	{
+		if (!StatusText) return;
+		const FText Status = Abilities
+			? (Abilities->GetTagCount(Tag) > 0 ? LOCTEXT("SkillCheatOn", "ON") : LOCTEXT("SkillCheatOff", "OFF"))
+			: LOCTEXT("SkillCheatUnavailable", "확인 불가");
+		if (!StatusText->GetText().EqualTo(Status)) StatusText->SetText(Status);
+	};
+	Refresh(SkillNoCostStatusText, ASGameplayTags::Cheat_Skill_NoCost);
+	Refresh(SkillNoCooldownStatusText, ASGameplayTags::Cheat_Skill_NoCooldown);
+}
+
+void UASDeveloperMenuWidget::UnlockSkillUpgrade()
+{
+	//아직 안 연 가장 앞 강화 단계
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillUpgradeUnlock();
+}
+
+void UASDeveloperMenuWidget::UnlockAllSkillUpgrades()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillUpgradeUnlockAll();
+}
+
+//슬롯별: 그 스킬의 아직 안 연 가장 앞 단계
+void UASDeveloperMenuWidget::UnlockSkillUpgradeQ()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillUpgradeUnlockSlot(TEXT("Q"));
+}
+
+void UASDeveloperMenuWidget::UnlockSkillUpgradeW()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillUpgradeUnlockSlot(TEXT("W"));
+}
+
+void UASDeveloperMenuWidget::UnlockSkillUpgradeE()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillUpgradeUnlockSlot(TEXT("E"));
+}
+
+void UASDeveloperMenuWidget::UnlockSkillUpgradeR()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillUpgradeUnlockSlot(TEXT("R"));
+}
+
+void UASDeveloperMenuWidget::ToggleSkillNoCost()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillNoCost();
+}
+
+void UASDeveloperMenuWidget::ToggleSkillNoCooldown()
+{
+	if (UASCheatManager* Cheats = GetCheats()) Cheats->DebugSkillNoCooldown();
 }
 
 void UASDeveloperMenuWidget::ToggleSpawnRing()
@@ -331,6 +403,7 @@ void UASDeveloperMenuWidget::ShowCommands()
 	DeveloperPages->SetActiveWidget(CommandsPage);
 	RefreshGodStatus();
 	RefreshMarkerToggleStatuses();
+	RefreshSkillCheatStatuses();
 	if (ZoneEventViewModel) ZoneEventViewModel->Refresh();
 }
 

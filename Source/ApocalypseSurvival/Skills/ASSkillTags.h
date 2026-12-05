@@ -33,6 +33,10 @@ namespace ASGameplayTags
 	//방향 일반 공격 조준 중. State.Targeting의 하위 태그라 좌클릭 확정 흐름은 공통으로 사용한다.
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Targeting_DirectionalAttack);
 	
+	//치트: 스킬 소모값 없음 / 쿨타임 없음 (DebugSkillNoCost / DebugSkillNoCooldown이 플레이어 ASC에 복제 루즈 태그로 붙임)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cheat_Skill_NoCost);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cheat_Skill_NoCooldown);
+
 	//스킬 쿨타임 태그
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Slash);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Throw);

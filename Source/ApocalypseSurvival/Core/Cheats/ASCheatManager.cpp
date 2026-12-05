@@ -1,5 +1,10 @@
 ﻿#include "Core/Cheats/ASCheatManager.h"
 
+#include "AbilitySystemComponent.h"
+#include "Core/Input/ASInputTags.h"
+#include "Skills/ASSkillTags.h"
+#include "Skills/Upgrade/ASSkillUpgradeComponent.h"
+
 #include "Core/Cheats/ASDeveloperAccess.h"
 
 #include "Characters/Enemy/ASMonsterCharacter.h"
@@ -600,4 +605,148 @@ void UASCheatManager::HandleRelicCommand(AASPlayerController* PlayerController, 
 	{
 		Report(PlayerController, TEXT("[Relic] ") + Relics->GetDebugStatusString());
 	}
+}
+
+void UASCheatManager::DebugSkillUpgradeUnlock(int32 TierIndex)
+{
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugSkill(TEXT("UpgradeUnlock"), TierIndex);
+	}
+}
+
+void UASCheatManager::DebugSkillUpgradeUnlockSlot(FName Slot)
+{
+	AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter());
+	if (!PlayerController)
+	{
+		return;
+	}
+
+	//슬롯 번호 0~3 = Q/W/E/R (서버에서 입력 태그로 바꿈)
+	static const TCHAR* SlotNames[] = { TEXT("Q"), TEXT("W"), TEXT("E"), TEXT("R") };
+	for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(SlotNames)); ++Index)
+	{
+		if (Slot.ToString().Equals(SlotNames[Index], ESearchCase::IgnoreCase))
+		{
+			PlayerController->ServerDebugSkill(TEXT("UpgradeUnlockSlot"), Index);
+			return;
+		}
+	}
+	PlayerController->ClientMessage(TEXT("[DebugSkillUpgradeUnlockSlot] 사용법: DebugSkillUpgradeUnlockSlot <Q|W|E|R>"));
+}
+
+void UASCheatManager::DebugSkillUpgradeUnlockAll()
+{
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugSkill(TEXT("UpgradeUnlockAll"), 0);
+	}
+}
+
+void UASCheatManager::DebugSkillNoCost()
+{
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugSkill(TEXT("NoCost"), 0);
+	}
+}
+
+void UASCheatManager::DebugSkillNoCooldown()
+{
+	if (AASPlayerController* PlayerController = Cast<AASPlayerController>(GetOuter()))
+	{
+		PlayerController->ServerDebugSkill(TEXT("NoCooldown"), 0);
+	}
+}
+
+void UASCheatManager::HandleSkillCommand(AASPlayerController* PlayerController, FName Action, int32 Value)
+{
+	using namespace ASCheatManagerPrivate;
+	if (!IsValid(PlayerController) || !PlayerController->HasAuthority()
+		|| !ASDeveloperAccess::CanUseGameplayCommands(PlayerController))
+	{
+		return;
+	}
+
+	AASPlayerState* PlayerState = PlayerController->GetPlayerState<AASPlayerState>();
+	if (!PlayerState)
+	{
+		Report(PlayerController, TEXT("[DebugSkill] PlayerState 가 없습니다."));
+		return;
+	}
+
+	if (Action == FName(TEXT("UpgradeUnlock")))
+	{
+		UASSkillUpgradeComponent* Upgrades = PlayerState->FindComponentByClass<UASSkillUpgradeComponent>();
+		if (!Upgrades)
+		{
+			Report(PlayerController, TEXT("[DebugSkillUpgradeUnlock] SkillUpgradeComponent 가 없습니다."));
+			return;
+		}
+
+		FString Message;
+		Upgrades->DebugUnlockTier(Value, Message);
+		Report(PlayerController, Message);
+		return;
+	}
+
+	if (Action == FName(TEXT("UpgradeUnlockSlot")) || Action == FName(TEXT("UpgradeUnlockAll")))
+	{
+		UASSkillUpgradeComponent* Upgrades = PlayerState->FindComponentByClass<UASSkillUpgradeComponent>();
+		if (!Upgrades)
+		{
+			Report(PlayerController, TEXT("[DebugSkillUpgradeUnlock] SkillUpgradeComponent 가 없습니다."));
+			return;
+		}
+
+		FString Message;
+		if (Action == FName(TEXT("UpgradeUnlockAll")))
+		{
+			Upgrades->DebugUnlockAllTiers(Message);
+		}
+		else
+		{
+			const FGameplayTag SlotTags[] = { ASGameplayTags::InputTag_Skill_Q, ASGameplayTags::InputTag_Skill_W,
+				ASGameplayTags::InputTag_Skill_E, ASGameplayTags::InputTag_Skill_R };
+			if (Value < 0 || Value >= static_cast<int32>(UE_ARRAY_COUNT(SlotTags)))
+			{
+				return;
+			}
+			Upgrades->DebugUnlockTier(INDEX_NONE, Message, SlotTags[Value]);
+		}
+		Report(PlayerController, Message);
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = PlayerState->GetAbilitySystemComponent();
+	if (!ASC)
+	{
+		Report(PlayerController, TEXT("[DebugSkill] AbilitySystemComponent 가 없습니다."));
+		return;
+	}
+
+	const bool bNoCost = Action == FName(TEXT("NoCost"));
+	if (!bNoCost && Action != FName(TEXT("NoCooldown")))
+	{
+		return;
+	}
+
+	//서버에서 붙이고 TagOnly로 클라이언트에도 복제 -> 클라이언트 예측(코스트·쿨타임 확인)도 같게 통과
+	const FGameplayTag& CheatTag = bNoCost ? ASGameplayTags::Cheat_Skill_NoCost : ASGameplayTags::Cheat_Skill_NoCooldown;
+	const bool bEnable = !ASC->HasMatchingGameplayTag(CheatTag);
+	ASC->SetLooseGameplayTagCount(CheatTag, bEnable ? 1 : 0, EGameplayTagReplicationState::TagOnly);
+
+	if (bEnable && !bNoCost)
+	{
+		//켜는 순간 이미 돌고 있는 스킬 쿨타임도 지움 (Cooldown.Skill.* 를 붙인 GE)
+		const FGameplayTag CooldownRoot = FGameplayTag::RequestGameplayTag(TEXT("Cooldown.Skill"), false);
+		if (CooldownRoot.IsValid())
+		{
+			ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(CooldownRoot));
+		}
+	}
+
+	Report(PlayerController, FString::Printf(TEXT("[%s] %s"),
+		bNoCost ? TEXT("DebugSkillNoCost") : TEXT("DebugSkillNoCooldown"), bEnable ? TEXT("ON") : TEXT("OFF")));
 }

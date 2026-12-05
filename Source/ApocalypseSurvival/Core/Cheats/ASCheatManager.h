@@ -94,4 +94,29 @@ public:
 
 	/** ServerDebugRelic RPC 가 호출하는 서버 전용 처리. */
 	static void HandleRelicCommand(AASPlayerController* PlayerController, FName Action, FName RelicId, int32 Value);
+
+	// ───────── 스킬 ─────────
+
+	/** 레벨업 없이 스킬 강화 단계를 연다. 번호를 생략하면 아직 안 연 가장 앞 단계. 예) DebugSkillUpgradeUnlock / DebugSkillUpgradeUnlock 2 */
+	UFUNCTION(Exec)
+	void DebugSkillUpgradeUnlock(int32 TierIndex = -1);
+
+	/** 지정한 스킬 슬롯(Q/W/E/R)의 다음 강화 단계를 연다. 예) DebugSkillUpgradeUnlockSlot R */
+	UFUNCTION(Exec)
+	void DebugSkillUpgradeUnlockSlot(FName Slot = NAME_None);
+
+	/** 아직 안 연 스킬 강화 단계를 전부 연다. */
+	UFUNCTION(Exec)
+	void DebugSkillUpgradeUnlockAll();
+
+	/** 스킬 마나·스태미나 소모 없음 ON/OFF. */
+	UFUNCTION(Exec)
+	void DebugSkillNoCost();
+
+	/** 스킬 쿨타임 없음 ON/OFF. 켤 때 남아 있는 스킬 쿨타임도 지운다. */
+	UFUNCTION(Exec)
+	void DebugSkillNoCooldown();
+
+	/** ServerDebugSkill RPC 가 호출하는 서버 전용 처리. */
+	static void HandleSkillCommand(AASPlayerController* PlayerController, FName Action, int32 Value);
 };
