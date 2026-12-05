@@ -134,7 +134,7 @@ void UASFogDisplayComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			TWeakObjectPtr<const UASVisionSourceComponent>(LocalSource));
 		const bool bLocalRefreshDue = bDisplayOnly
 			&& GetWorld()->GetTimeSeconds() - LastLocalRebuildTime >= 1.0 / LocalDisplayUpdateHz;
-		if (bLocalSourceChanged || NeedsImmediateLocalMaskRefresh(LocalSource) || bLocalRefreshDue)
+		if (bLocalSourceChanged || NeedsLocalMaskRefresh(LocalSource, bLocalRefreshDue))
 		{
 			// 대시나 시야 반경 급변도 주기와 무관하게 즉시 반영한다.
 			UpdateLocalMask(bDisplayOnly && !bLocalSourceChanged);
@@ -200,6 +200,7 @@ void UASFogDisplayComponent::UpdateLocalMask(bool bDisplayOnly)
 		UploadLogicalChanges();
 		// 래스터 결과가 동일한 경우에는 이 Snapshot도 같은 텍스처 상태로 취급할 수 있다.
 		LocalVisionCenter = Context.LocalCenter;
+		LastLocalTraceOrigin = Context.LocalOrigin;
 		LocalVisionRadius = Context.LocalRadius;
 		LocalVisionSoftness = FMath::Max(1.0f, VisionDefinition->Settings.LocalVisionSoftness);
 		UpdateLocalVisionParameters();
@@ -238,12 +239,13 @@ void UASFogDisplayComponent::UpdateLocalMask(bool bDisplayOnly)
 
 	// 위에서 업로드한 FogTexture와 완전히 같은 시점의 원점/반경만 Material에 전달한다.
 	LocalVisionCenter = Context.LocalCenter;
+	LastLocalTraceOrigin = Context.LocalOrigin;
 	LocalVisionRadius = Context.LocalRadius;
 	LocalVisionSoftness = FMath::Max(1.0f, VisionDefinition->Settings.LocalVisionSoftness);
 	UpdateLocalVisionParameters();
 }
 
-bool UASFogDisplayComponent::NeedsImmediateLocalMaskRefresh(const UASVisionSourceComponent* Source) const
+bool UASFogDisplayComponent::NeedsLocalMaskRefresh(const UASVisionSourceComponent* Source, bool bDisplayRefreshDue) const
 {
 	if (!VisionDefinition || ResolutionX <= 0 || ResolutionY <= 0)
 	{
@@ -256,13 +258,12 @@ bool UASFogDisplayComponent::NeedsImmediateLocalMaskRefresh(const UASVisionSourc
 		return LocalVisionRadius > 0.0f;
 	}
 
-	const FVector Center = Manager->GetTraceLocation(Source->GetOwner());
-	const FVector2D CurrentCenter(Center.X, Center.Y);
+	const FVector CurrentOrigin = Manager->GetTraceLocation(Source->GetOwner());
 	const float CurrentRadius = Source->GetVisionRadius(VisionDefinition->Settings, Manager->GetNightAlpha());
 	const float TexelWorldSize = ASMapCoords::GridCellWorldSize(GetFogWorldSize(), ResolutionX, ResolutionY);
-	const float RefreshThreshold = FMath::Max(1.0f, TexelWorldSize);
-
-	return FVector2D::Distance(CurrentCenter, LocalVisionCenter) >= RefreshThreshold
+	// 추가 표시 갱신은 움직인 시야만 따라간다. 정지 중 차폐물 변화는 기존 팀 시야 타이머가 반영한다.
+	const float RefreshThreshold = bDisplayRefreshDue ? 1.0f : FMath::Max(1.0f, TexelWorldSize);
+	return FVector::DistSquared(CurrentOrigin, LastLocalTraceOrigin) >= FMath::Square(RefreshThreshold)
 		|| FMath::Abs(CurrentRadius - LocalVisionRadius) >= RefreshThreshold;
 }
 

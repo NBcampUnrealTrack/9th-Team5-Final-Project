@@ -52,6 +52,7 @@ public:
 	void SetDebugMapRevealed(bool bEnabled);
 	bool IsLocationExplored(const FVector& Location) const;
 	bool IsLocationVisibleLocally(const FVector& Location) const;
+	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	/** 현재 로컬 팀 시야 주변의 Mass ISM 유지 Buffer에 위치하는지 반환한다. */
 	bool IsLocationInLocalVisionBuffer(const FVector& Location) const;
 	bool IsLocationSeenForSpawning(const FVector& Location) const;
@@ -86,7 +87,7 @@ private:
 	};
 	void AdvancePendingFade();
 	void ClearPreviousVisibleCells();
-	bool NeedsImmediateLocalMaskRefresh(const UASVisionSourceComponent* Source) const;
+	bool NeedsLocalMaskRefresh(const UASVisionSourceComponent* Source, bool bDisplayRefreshDue) const;
 	void TraceSource(const AASFogOfWarManager& Manager, const UASVisionSourceComponent* Source,
 		const FVector& Origin, float Radius, float DisplayRadius, const UASVisionSourceComponent* LocalSource);
 	FIntRect RasterizeTeamSources(const UASVisionWorldSubsystem& Subsystem,
@@ -107,7 +108,6 @@ private:
 	void RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii, bool bMarkTiles = true);
 	void RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C, bool bMarkTiles = true);
 	bool HasLocalPlayer() const;
-	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
 	void RefreshWorldFogBlendables();
 	const UASZoneEffectDefinition* GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const;
@@ -199,6 +199,7 @@ private:
 	FVector2D FogWorldMin = FVector2D::ZeroVector;
 	FVector2D FogWorldMax = FVector2D::ZeroVector;
 	FVector2D LocalVisionCenter = FVector2D::ZeroVector;
+	FVector LastLocalTraceOrigin = FVector::ZeroVector;
 	float LocalVisionRadius = 0.0f;
 	float LocalVisionSoftness = 90.0f;
 	FName DisplayedFogEventId;

@@ -4,6 +4,8 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "MapSystem/UI/ASMapEventLegendRowWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
@@ -70,6 +72,15 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 void UASMapSidePanelWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (const UASMapEventLegendRowWidget* RowDefaults = EventLegendRowClass.GetDefaultObject(); !IsDesignTime() && RowDefaults)
+	{
+		const FSoftObjectPath MaterialPath = RowDefaults->GetPatternMaterialPath();
+		if (!MaterialPath.IsNull())
+		{
+			LegendPatternLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MaterialPath,
+				FStreamableDelegate::CreateUObject(this, &UASMapSidePanelWidget::RenderEventLegend));
+		}
+	}
 	if (!ViewModel)
 	{
 		const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
@@ -90,6 +101,11 @@ void UASMapSidePanelWidget::NativeConstruct()
 
 void UASMapSidePanelWidget::NativeDestruct()
 {
+	if (LegendPatternLoad)
+	{
+		LegendPatternLoad->CancelHandle();
+		LegendPatternLoad.Reset();
+	}
 	SetViewModel(nullptr);
 	Super::NativeDestruct();
 }

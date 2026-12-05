@@ -11,6 +11,7 @@ class USizeBox;
 class UTextBlock;
 class UVerticalBox;
 class UWidget;
+struct FStreamableHandle;
 
 /** 확장 맵 왼쪽 상단에 단축키와 범례를, 하단에 밤 웨이브와 지도 현황 및 현재 구역 이벤트를 표시한다. */
 UCLASS()
@@ -117,6 +118,8 @@ private:
 	void RenderEventLegend();
 	void RenderPanelPosition(double CanvasHeight);
 	void RenderPanelWidth();
+
+	TSharedPtr<FStreamableHandle> LegendPatternLoad;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASMapViewModel> ViewModel;

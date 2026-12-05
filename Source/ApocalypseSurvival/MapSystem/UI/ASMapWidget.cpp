@@ -781,6 +781,10 @@ void UASMapWidget::NativeConstruct()
 	DrawnPingCount = 0;
 	bDraggingCamera = false;
 	SetClipping(EWidgetClipping::ClipToBounds);
+	if (!IsDesignTime() && Mode == EASMapWidgetMode::Expanded && !ZoneEventPatternMaterial.IsNull())
+	{
+		ZoneEventPatternLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(ZoneEventPatternMaterial.ToSoftObjectPath());
+	}
 }
 
 void UASMapWidget::NativeDestruct()
@@ -797,6 +801,8 @@ void UASMapWidget::NativeDestruct()
 	ZoneEventPatternBrushes.Reset();
 	ZoneEventPatternInstances.Reset();
 	CachedZoneEffects.Reset();
+	ZoneEventPatternLoad.Reset();
+	JamNoiseCache = FJamNoiseCache{};
 
 	Super::NativeDestruct();
 }
@@ -807,10 +813,10 @@ void UASMapWidget::RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effect
 	{
 		return;
 	}
-	CachedZoneEffects = Effects;
 	ZoneEventPatternBrushes.Reset();
 	ZoneEventPatternInstances.Reset();
-	UMaterialInterface* Material = Effects ? ZoneEventPatternMaterial.LoadSynchronous() : nullptr;
+	UMaterialInterface* Material = Effects ? ZoneEventPatternMaterial.Get() : nullptr;
+	CachedZoneEffects = Material ? Effects : nullptr;
 	if (!Material)
 	{
 		return;
@@ -1558,11 +1564,6 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMap
 	{
 		OverlayColor.A *= 0.5f;
 	}
-	struct FLocalZoneTriangle
-	{
-		FVector2D Points[3];
-		FBox2D Bounds{ForceInit};
-	};
 	TArray<FLocalZoneTriangle> LocalZoneTriangles;
 	FBox2D ZoneBounds(ForceInit);
 	if (bExpanded)
@@ -1761,24 +1762,47 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMap
 		const double NoiseCountForArea = NoiseSize.X * NoiseSize.Y * JamNoiseDensity / 10000.0;
 		const int32 NoiseCount = FMath::FloorToInt32(FMath::Clamp(NoiseCountForArea, 0.0, static_cast<double>(MaxNoiseCount)));
 		const int32 FrameIndex = FMath::FloorToInt32(RealTime / FMath::Max(0.01f, JamNoiseFrameSeconds));
-		FRandomStream Random(FrameIndex);
-		const FLinearColor NoiseColor = JamNoiseColor * Context.ColorAndOpacityTint;
-		for (int32 Index = 0; Index < NoiseCount; ++Index)
+		const FMapView& View = Context.View;
+		FJamNoiseCache& Cache = JamNoiseCache;
+		const bool bViewChanged = bExpanded && (Cache.View.Position != View.Position || Cache.View.Size != View.Size
+			|| Cache.View.UVMin != View.UVMin || Cache.View.UVMax != View.UVMax || Cache.View.Pivot != View.Pivot
+			|| Cache.View.RotationCos != View.RotationCos || Cache.View.RotationSin != View.RotationSin);
+		if (Cache.FrameIndex != FrameIndex || Cache.Count != NoiseCount || Cache.Origin != NoiseOrigin
+			|| Cache.Size != NoiseSize || bViewChanged || Cache.ZoneTriangles != LocalZoneTriangles)
 		{
-			const double X = Random.FRand() * NoiseSize.X;
-			const double Y = Random.FRand() * NoiseSize.Y;
-			const double Width = FMath::Min<double>(Random.FRandRange(2.0f, 16.0f), NoiseSize.X - X);
-			const double Height = FMath::Min<double>(Random.FRandRange(1.0f, 3.0f), NoiseSize.Y - Y);
-			const FVector2D StreakPosition = NoiseOrigin + FVector2D(X, Y);
-			const FVector2D StreakSize(Width, Height);
-			FLinearColor StreakColor = NoiseColor;
-			StreakColor.A *= Random.FRandRange(0.4f, 1.0f);
-			// 줄무늬 중심이 구역과 지도 표시 범위 안에 있는지 확인한다.
-			const FVector2D StreakCenter = StreakPosition + StreakSize * 0.5;
-			if (!bExpanded || (IsInsideZone(StreakCenter) && IsInsideExpandedMapContent(StreakCenter)))
+			Cache.FrameIndex = FrameIndex;
+			Cache.Count = NoiseCount;
+			Cache.Origin = NoiseOrigin;
+			Cache.Size = NoiseSize;
+			Cache.View = View;
+			Cache.ZoneTriangles = LocalZoneTriangles;
+			Cache.Streaks.Reset(NoiseCount);
+
+			FRandomStream Random(FrameIndex);
+			for (int32 Index = 0; Index < NoiseCount; ++Index)
 			{
-				DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, StreakPosition, StreakSize, StreakColor);
+				const double X = Random.FRand() * NoiseSize.X;
+				const double Y = Random.FRand() * NoiseSize.Y;
+				const double Width = FMath::Min<double>(Random.FRandRange(2.0f, 16.0f), NoiseSize.X - X);
+				const double Height = FMath::Min<double>(Random.FRandRange(1.0f, 3.0f), NoiseSize.Y - Y);
+				const FVector2D StreakPosition = NoiseOrigin + FVector2D(X, Y);
+				const FVector2D StreakSize(Width, Height);
+				const float Opacity = Random.FRandRange(0.4f, 1.0f);
+				// 줄무늬 중심이 구역과 지도 표시 범위 안에 들어올 때만 저장한다.
+				const FVector2D StreakCenter = StreakPosition + StreakSize * 0.5;
+				if (!bExpanded || (IsInsideZone(StreakCenter) && IsInsideExpandedMapContent(StreakCenter)))
+				{
+					Cache.Streaks.Add({StreakPosition, StreakSize, Opacity});
+				}
 			}
+		}
+
+		const FLinearColor NoiseColor = JamNoiseColor * Context.ColorAndOpacityTint;
+		for (const FJamNoiseStreak& Streak : Cache.Streaks)
+		{
+			FLinearColor StreakColor = NoiseColor;
+			StreakColor.A *= Streak.Opacity;
+			DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, Streak.Position, Streak.Size, StreakColor);
 		}
 	}
 
@@ -2259,6 +2283,7 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 	using namespace ASMapWidgetPrivate;
 
 	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
+	const AASFogOfWarManager* FogManager = VisionSubsystem.GetFogOfWarManager();
 	for (const UASVisibilityComponent* Target : VisionSubsystem.GetVisibilityTargets())
 	{
 		const AActor* Owner = Target->GetOwner();
@@ -2267,7 +2292,7 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 		if (!Owner || !Target->ShouldShowOnMap() || MarkerType == EASMapMarkerType::Boss
 			|| (bLocalJammed && (MarkerType == EASMapMarkerType::Enemy || MarkerType == EASMapMarkerType::Elite
 				|| MarkerType == EASMapMarkerType::Interactable))
-			|| !Target->IsVisibleToTeam(LocalTeam))
+			|| (FogManager ? !FogManager->IsTargetVisibleOnLocalMap(Target) : !Target->IsVisibleToTeam(LocalTeam)))
 		{
 			continue;
 		}
