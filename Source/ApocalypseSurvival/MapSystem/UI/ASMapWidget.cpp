@@ -825,6 +825,8 @@ void UASMapWidget::RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effect
 		}
 		Instance->SetVectorParameterValue(TEXT("Scroll"),
 			FLinearColor(static_cast<float>(Event.MapPatternScroll.X), static_cast<float>(Event.MapPatternScroll.Y), 0.0f, 0.0f));
+		Instance->SetScalarParameterValue(TEXT("PulseAmplitude"), Event.MapPatternPulseAmplitude);
+		Instance->SetScalarParameterValue(TEXT("FlickerAmount"), Event.MapPatternFlickerAmount);
 		ZoneEventPatternInstances.Add(Instance);
 		ZoneEventPatternBrushes.Add(Event.EventId).SetResourceObject(Instance);
 	}

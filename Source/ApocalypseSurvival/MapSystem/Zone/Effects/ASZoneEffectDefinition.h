@@ -305,6 +305,14 @@ struct APOCALYPSESURVIVAL_API FASZoneEventSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map")
 	FVector2D MapPatternScroll = FVector2D::ZeroVector;
 
+	/** 지도 무늬가 주기적으로 커지고 작아지는 정도. 0이면 크기가 고정된다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map", meta = (ClampMin = "0", ClampMax = "0.35"))
+	float MapPatternPulseAmplitude = 0.0f;
+
+	/** 지도 무늬의 일부가 서로 다른 시점에 어두워지는 정도. 0이면 깜빡임이 없다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map", meta = (ClampMin = "0", ClampMax = "1"))
+	float MapPatternFlickerAmount = 0.0f;
+
 	/** 무늬 한 장이 덮는 월드 길이. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zone Event|Map", meta = (ClampMin = "100", Units = "cm"))
 	float MapPatternTileSize = 3000.0f;
