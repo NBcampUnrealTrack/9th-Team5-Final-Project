@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MassEntityTypes.h"
+#include "UObject/ObjectKey.h"
 #include "ASMassMonsterPresentationTypes.generated.h"
 
 class UAnimSequence;
@@ -129,12 +130,34 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterPresentationConfigFragment : public 
 	int32 GetVATAnimationIndex(EASMassMonsterVATClip Clip) const;
 };
 
+struct FASMassMonsterVATPoseSample
+{
+	float Frame = 0.0f;
+	float BlendFrame = 0.0f;
+	float BlendWeight = 0.0f;
+};
+
+/** Local history of the pose actually queued for an ISM, independent of the animation clock. */
+struct FASMassMonsterVATRenderHistory
+{
+	FASMassMonsterVATPoseSample SubmittedPose;
+	FASMassMonsterVATPoseSample PreviousPose;
+	FObjectKey Component;
+	FObjectKey Source;
+	FObjectKey Atlas;
+	uint64 EngineFrame = MAX_uint64;
+	int32 InstanceId = INDEX_NONE;
+	int16 ComponentBatchRevision = 0;
+	bool bPreviousPoseValid = false;
+};
+
 /** 표현 종류가 바뀌어도 Entity에 유지되는 로컬 재생 상태. */
 USTRUCT()
 struct FASMassMonsterVATPlaybackFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
+	FASMassMonsterVATRenderHistory RenderHistory;
 	FVector PreviousLocation = FVector::ZeroVector;
 	float PlaybackTime = 0.0f;
 	float Frame = 0.0f;

@@ -2,6 +2,9 @@
 
 #include "Animation/AnimSequence.h"
 #include "AnimToTextureDataAsset.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "CoreGlobals.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
@@ -27,7 +30,9 @@ namespace
 		float PreviousFrame = 0.0f;
 		float PreviousWeight = 0.0f;
 		float HitFlashAmount = 0.0f;
+		FASMassMonsterVATPoseSample PreviousRenderPose;
 	};
+	static_assert(sizeof(FASMassMonsterVATCustomData) == 8 * sizeof(float));
 
 	float GetClipDuration(const FAnimToTextureAnimInfo& Frames, const float SampleRate)
 	{
@@ -307,20 +312,69 @@ void UASMassMonsterVATProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		}
 		WrittenComponents.Add(Key);
 		const FMassISMCSharedData* Data = Batch->ISMCSharedDataPtr->GetDataForKey(Key);
-		if (!Data)
+		if (!Data || !IsValid(Data->GetISMComponent()))
 		{
 			continue;
 		}
-		for (const FMassEntityHandle Entity : Data->GetUpdateInstanceIds())
+		constexpr int32 Stride = sizeof(FASMassMonsterVATCustomData) / sizeof(float);
+		const auto UpdateIds = Data->GetUpdateInstanceIds();
+		const int32 QueuedFloats = Data->GetStaticMeshInstanceCustomFloats().Num();
+		const int32 QueuedInstances = QueuedFloats / Stride;
+		if (!ensure(QueuedFloats % Stride == 0 && QueuedInstances <= UpdateIds.Num()))
 		{
-			const FASMassMonsterVATPlaybackFragment* Playback = EntityManager.IsEntityValid(Entity)
+			continue;
+		}
+		const FObjectKey ComponentKey(Key);
+		const uint64 EngineFrame = GFrameCounter;
+		const int16 ComponentBatchRevision = Data->GetComponentInstanceIdTouchCounter();
+		// The transform batch may already contain submissions from this engine frame.
+		for (const FMassEntityHandle Entity : UpdateIds.RightChop(QueuedInstances))
+		{
+			FASMassMonsterVATPlaybackFragment* Playback = EntityManager.IsEntityValid(Entity)
 				? EntityManager.GetFragmentDataPtr<FASMassMonsterVATPlaybackFragment>(Entity)
 				: nullptr;
-			const FASMassMonsterVATCustomData DataToWrite = Playback
-				? FASMassMonsterVATCustomData{Playback->Frame, Playback->EnrageAmount,
-					Playback->PreviousFrame, Playback->PreviousWeight, Playback->HitFlashAmount}
-				: FASMassMonsterVATCustomData{};
-			Batch->AddBatchedCustomData(DataToWrite, {});
+			if (!Playback)
+			{
+				Batch->AddBatchedCustomData(FASMassMonsterVATCustomData{}, {});
+				continue;
+			}
+
+			FASMassMonsterVATRenderHistory& History = Playback->RenderHistory;
+			if (History.EngineFrame == EngineFrame && History.Component == ComponentKey
+				&& History.ComponentBatchRevision == ComponentBatchRevision)
+			{
+				// Mass applies the first row for an entity in each pending component batch.
+				Batch->AddBatchedCustomData(FASMassMonsterVATCustomData{}, {});
+				continue;
+			}
+
+			const auto* Config = EntityManager.GetConstSharedFragmentDataPtr<FASMassMonsterPresentationConfigFragment>(Entity);
+			const UAnimToTextureDataAsset* Source = Config ? Config->VertexAnimation.Get() : nullptr;
+			const FObjectKey SourceKey(Source);
+			const FObjectKey AtlasKey(Source ? Source->VertexPositionTexture.Get() : nullptr);
+			const FPrimitiveInstanceId* Id = Data->GetEntityPrimitiveToIdMap().Find(Entity);
+			const int32 InstanceId = Id && Id->IsValid() && !Data->GetRemoveInstanceIds().Contains(Entity)
+				? Id->GetAsIndex() : INDEX_NONE;
+			const FASMassMonsterVATPoseSample CurrentPose{Playback->Frame, Playback->PreviousFrame, Playback->PreviousWeight};
+			const bool bSameInstance = InstanceId != INDEX_NONE && History.Component == ComponentKey
+				&& Source && History.Source == SourceKey && History.Atlas == AtlasKey
+				&& (History.InstanceId == INDEX_NONE || InstanceId == History.InstanceId);
+			const bool bRepeatSubmission = bSameInstance && History.EngineFrame == EngineFrame && History.bPreviousPoseValid;
+			const bool bConsecutiveSubmission = bSameInstance && EngineFrame > 0 && History.EngineFrame == EngineFrame - 1;
+			FASMassMonsterVATPoseSample PreviousPose = CurrentPose;
+			if (bRepeatSubmission)
+			{
+				PreviousPose = History.PreviousPose;
+			}
+			else if (bConsecutiveSubmission)
+			{
+				PreviousPose = History.SubmittedPose;
+			}
+
+			Batch->AddBatchedCustomData(FASMassMonsterVATCustomData{CurrentPose.Frame, Playback->EnrageAmount,
+				CurrentPose.BlendFrame, CurrentPose.BlendWeight, Playback->HitFlashAmount, PreviousPose}, {});
+			History = {CurrentPose, PreviousPose, ComponentKey, SourceKey, AtlasKey, EngineFrame, InstanceId,
+				ComponentBatchRevision, bRepeatSubmission || bConsecutiveSubmission};
 		}
 	}
 }
