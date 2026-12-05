@@ -153,6 +153,12 @@ public:
 	//쿨타임 태그: DA의 CooldownTag가 있으면 그것만 (재사용 막기·스킬바 표시가 이 태그를 봄)
 	virtual const FGameplayTagContainer* GetCooldownTags() const override;
 
+	//쿨타임 확인: 치트(Cheat.Skill.NoCooldown)가 켜져 있으면 항상 통과
+	virtual bool CheckCooldown(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 	//마나 확인: DT의 ManaCost가 있으면 현재 마나와 직접 비교
 	virtual bool CheckCost(
 		const FGameplayAbilitySpecHandle Handle,

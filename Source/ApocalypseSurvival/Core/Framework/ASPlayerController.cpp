@@ -1171,6 +1171,11 @@ void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName Re
 	UASCheatManager::HandleRelicCommand(this, Action, RelicId, Value);
 }
 
+void AASPlayerController::ServerDebugSkill_Implementation(FName Action, int32 Value)
+{
+	UASCheatManager::HandleSkillCommand(this, Action, Value);
+}
+
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
 	UpdateAmmoShortcut();

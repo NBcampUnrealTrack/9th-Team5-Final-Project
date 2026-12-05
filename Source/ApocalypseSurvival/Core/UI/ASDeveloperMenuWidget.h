@@ -66,6 +66,14 @@ private:
 	UFUNCTION() void OpenZoneDangerPopup();
 	UFUNCTION() void CloseZoneEventPopup();
 	UFUNCTION() void StopZoneEvents();
+	UFUNCTION() void UnlockSkillUpgrade();
+	UFUNCTION() void UnlockAllSkillUpgrades();
+	UFUNCTION() void UnlockSkillUpgradeQ();
+	UFUNCTION() void UnlockSkillUpgradeW();
+	UFUNCTION() void UnlockSkillUpgradeE();
+	UFUNCTION() void UnlockSkillUpgradeR();
+	UFUNCTION() void ToggleSkillNoCost();
+	UFUNCTION() void ToggleSkillNoCooldown();
 
 	void ShowCommands();
 	void ShowItemList(bool bWeapons);
@@ -73,6 +81,7 @@ private:
 	void ShowAmountInput(FName ItemName, const FText& ItemLabel);
 	void RefreshGodStatus();
 	void RefreshMarkerToggleStatuses();
+	void RefreshSkillCheatStatuses();
 	void RenderZoneEventEntries();
 	void RenderZoneEventPopup();
 	void RenderZoneEventStatus();
@@ -119,6 +128,19 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> ZoneEventPopupStatusText;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> ZoneEventPopupCloseButton;
 	UPROPERTY(Transient) TObjectPtr<UASDeveloperZoneEventViewModel> ZoneEventViewModel;
+
+	//스킬 치트 (WBP에 같은 이름의 위젯이 있을 때만 연결)
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillUpgradeUnlockButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillUpgradeUnlockAllButton;
+	//스킬 슬롯별 다음 단계 열기
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillUpgradeUnlockQButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillUpgradeUnlockWButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillUpgradeUnlockEButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillUpgradeUnlockRButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillNoCostButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> SkillNoCostStatusText;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> SkillNoCooldownButton;
+	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UTextBlock> SkillNoCooldownStatusText;
 
 	EPage Page = EPage::Commands;
 	FName PendingItemName;
