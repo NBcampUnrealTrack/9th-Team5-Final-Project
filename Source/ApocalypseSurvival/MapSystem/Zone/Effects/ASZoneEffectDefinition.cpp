@@ -574,6 +574,16 @@ bool UASZoneEffectDefinition::ValidateDefinition(TArray<FString>& OutErrors, boo
 			{
 				OutErrors.Add(EventPath + TEXT(".MapPatternTileSize must be finite and greater than 0."));
 			}
+			if (!FMath::IsFinite(Event.MapPatternPulseAmplitude)
+				|| Event.MapPatternPulseAmplitude < 0.0f || Event.MapPatternPulseAmplitude > 0.35f)
+			{
+				OutErrors.Add(EventPath + TEXT(".MapPatternPulseAmplitude must be finite and between 0 and 0.35."));
+			}
+			if (!FMath::IsFinite(Event.MapPatternFlickerAmount)
+				|| Event.MapPatternFlickerAmount < 0.0f || Event.MapPatternFlickerAmount > 1.0f)
+			{
+				OutErrors.Add(EventPath + TEXT(".MapPatternFlickerAmount must be finite and between 0 and 1."));
+			}
 			if (!FMath::IsFinite(Event.MapPatternColor.R) || !FMath::IsFinite(Event.MapPatternColor.G)
 				|| !FMath::IsFinite(Event.MapPatternColor.B) || !FMath::IsFinite(Event.MapPatternColor.A))
 			{
