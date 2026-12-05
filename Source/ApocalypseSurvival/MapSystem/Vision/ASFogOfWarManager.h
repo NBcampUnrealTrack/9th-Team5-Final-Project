@@ -90,6 +90,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	bool IsLocationVisibleLocally(const FVector& Location) const;
 
+	/** 적 마커에는 수신자에게 공유된 시야를 적용한다. 서버 팀 가시성은 전투에서 그대로 사용한다. */
+	UFUNCTION(BlueprintPure, Category = "AS|Vision")
+	bool IsTargetVisibleOnLocalMap(const UASVisibilityComponent* Target) const;
+
 	/** 수풀 안의 위치가 같은 수풀의 모든 로컬 팀 시야 소스 반경 밖이면 은폐된다. */
 	bool IsLocationConcealedByBushLocally(const FVector& Location) const;
 
@@ -160,6 +164,8 @@ private:
 
 	mutable TArray<FLocalTeamVisionSource> LocalTeamVisionSources;
 	mutable uint64 LocalTeamVisionSourcesFrame = MAX_uint64;
+	mutable uint64 MapSharedVisionFrame = MAX_uint64;
+	mutable bool bHasJammedSharedVisionSource = false;
 
 	struct FLocalTeamBushSource
 	{

@@ -9,6 +9,7 @@
 #include "CoreGlobals.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Vision/ASBushArea.h"
 #include "MapSystem/Vision/ASFogDisplayComponent.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
@@ -472,6 +473,41 @@ bool AASFogOfWarManager::IsLocationVisibleLocally(const FVector& Location) const
 		}
 	}
 	return false;
+}
+
+bool AASFogOfWarManager::IsTargetVisibleOnLocalMap(const UASVisibilityComponent* Target) const
+{
+	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
+	if (!Target || !Target->GetOwner() || !Target->IsVisibleToTeam(LocalTeam))
+	{
+		return false;
+	}
+	if (Target->IsAlwaysVisible() || IsDebugMapRevealed())
+	{
+		return true;
+	}
+
+	if (MapSharedVisionFrame != GFrameCounter)
+	{
+		MapSharedVisionFrame = GFrameCounter;
+		bHasJammedSharedVisionSource = false;
+		if (const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this))
+		{
+			const UASVisionSourceComponent* LocalSource = FogDisplayComponent->GetLocalVisionSource();
+			for (const UASVisionSourceComponent* Source : Subsystem->GetVisionSources())
+			{
+				if (Source != LocalSource && Source->GetTeamId() == LocalTeam && Source->IsProvidingVision()
+					&& ASMapAbilityUtils::HasJammedTag(Source->GetOwner()))
+				{
+					bHasJammedSharedVisionSource = true;
+					break;
+				}
+			}
+		}
+	}
+	// 표시 마스크는 전파 방해 중인 팀원 시야를 이미 제외하고 벽 차폐도 반영했다. 마커마다 트레이스하지 않는다.
+	return !bHasJammedSharedVisionSource
+		|| FogDisplayComponent->IsLocationVisibleLocally(Target->GetOwner()->GetActorLocation());
 }
 
 bool AASFogOfWarManager::IsLocationConcealedByBushLocally(const FVector& Location) const

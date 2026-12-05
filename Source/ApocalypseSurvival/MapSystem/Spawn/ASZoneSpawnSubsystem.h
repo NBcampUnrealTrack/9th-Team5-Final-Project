@@ -130,6 +130,9 @@ private:
 	/** 배치에 성공한 웨이브 항목 수를 반환하고 실제 생성 개체 수를 OutSpawnedEntities에 더한다. */
 	int32 SpawnWaveUnitsAtPoint(const FCandidate& Candidate, int32 Due, TArray<FVector>& UsedLocations,
 		int32& OutSpawnedEntities, TArray<FASMonsterSpawnGroupUnitEntry>* DeferredUnits);
+	/** 연속된 동일 Mass 유닛을 한 지점에서 생성한다. 생성 요청이 실패하면 개별 경로로 재시도할 수 있게 복원한다. */
+	bool TrySpawnWaveMassBatch(const FASMonsterSpawnGroupUnitEntry& Unit, int32 Count, const FCandidate& Candidate,
+		TArray<FVector>& UsedLocations, FSpawnPack& Pack);
 	void StopWave();
 	FSpawnPack SpawnUnits(TConstArrayView<FASMonsterSpawnGroupUnitEntry> Units,
 		const FTransform& Anchor, const FASZoneSpawnSettings& Settings,

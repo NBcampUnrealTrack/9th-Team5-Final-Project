@@ -532,6 +532,37 @@ private:
 	FZoneAreaCache& GetCachedZoneArea(const AASMapZone* Zone) const;
 	mutable TMap<TWeakObjectPtr<const AASMapZone>, FZoneAreaCache> ZoneAreaCache;
 
+	struct FLocalZoneTriangle
+	{
+		FVector2D Points[3];
+		FBox2D Bounds{ForceInit};
+
+		bool operator==(const FLocalZoneTriangle& Other) const
+		{
+			return Points[0] == Other.Points[0] && Points[1] == Other.Points[1] && Points[2] == Other.Points[2];
+		}
+	};
+
+	struct FJamNoiseStreak
+	{
+		FVector2D Position;
+		FVector2D Size;
+		float Opacity;
+	};
+
+	struct FJamNoiseCache
+	{
+		int32 FrameIndex = INDEX_NONE;
+		int32 Count = 0;
+		FVector2D Origin = FVector2D::ZeroVector;
+		FVector2D Size = FVector2D::ZeroVector;
+		FMapView View;
+		TArray<FLocalZoneTriangle> ZoneTriangles;
+		TArray<FJamNoiseStreak> Streaks;
+	};
+
+	mutable FJamNoiseCache JamNoiseCache;
+
 	bool ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, double CameraYaw, FMapView& OutView) const;
 	float GetZoneFillOpacity(int32 Danger) const;
 	FLinearColor GetMarkerColor(uint8 MarkerType, EASMapIconType& OutIconType) const;
@@ -576,6 +607,7 @@ private:
 
 	void RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effects);
 	TWeakObjectPtr<const UASZoneEffectDefinition> CachedZoneEffects;
+	TSharedPtr<FStreamableHandle> ZoneEventPatternLoad;
 	TMap<FName, FSlateBrush> ZoneEventPatternBrushes;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> ZoneEventPatternInstances;

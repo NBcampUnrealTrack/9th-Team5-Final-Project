@@ -28,14 +28,15 @@ void UASMapEventLegendRowWidget::SetEntry(const FASZoneEventLegendEntry& Entry)
 	Color.A = FMath::Min(1.0f, Color.A * SwatchOpacityScale);
 	SwatchImage->SetColorAndOpacity(Color);
 
-	// 확장 맵이 이미 같은 머티리얼을 불러오므로 동기 로드로 충분하다. 없으면 기본 흰 브러시에 색만 입힌다.
+	// 사이드 패널이 범례 머티리얼을 미리 요청한다. 준비 전에 열면 텍스처 견본부터 표시한다.
 	if (!PatternInstance)
 	{
-		UMaterialInterface* Material = PatternMaterial.LoadSynchronous();
+		UMaterialInterface* Material = PatternMaterial.Get();
 		PatternInstance = Material ? UMaterialInstanceDynamic::Create(Material, this) : nullptr;
 	}
 	if (!PatternInstance)
 	{
+		SwatchImage->SetBrushFromTexture(Entry.PatternTexture);
 		return;
 	}
 	// 행을 다른 이벤트에 다시 쓸 때 이전 텍스처가 남지 않게 지운다(텍스처가 없으면 머티리얼 기본 흰색).
