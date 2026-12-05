@@ -30,6 +30,7 @@
 #include "MassEntitySubsystem.h"
 #include "MassEntityTemplate.h"
 #include "NavigationSystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TimerManager.h"
 
 namespace
@@ -38,6 +39,8 @@ namespace
 	constexpr int32 ScatterAttemptCount = 24;
 	// 마감 때는 가까운 대체 지점 몇 곳에 나눠 배치한다.
 	constexpr int32 FallbackWaveBatchSize = 4;
+	// 지점별 간격 탐색 결과를 같은 프레임에 넘기되 한 요청의 크기는 제한한다.
+	constexpr int32 MaxWaveMassBatchSize = 128;
 	// 내비게이션 투영의 수평/수직 탐색 범위.
 	constexpr float NavProjectionExtentXY = 100.0f;
 	constexpr float NavProjectionExtentZ = 500.0f;
@@ -735,6 +738,20 @@ int32 UASZoneSpawnSubsystem::SpawnWaveUnitsAtPoint(const FCandidate& Candidate, 
 	const int32 AttemptCount = DeferredUnits ? ASSpawnRules::WholeUnitsDue(WaveQuotaRemaining + 0.5) : Due;
 	int32 DeferredIndex = 0;
 	int32 Placed = 0;
+	const auto CommitPack = [this, &Accumulator, &Placed, &OutSpawnedEntities](FSpawnPack& Pack, int32 Entries)
+	{
+		Accumulator -= Entries;
+		WaveQuotaRemaining -= Entries;
+		Placed += Entries;
+		OutSpawnedEntities += Pack.Members.Num();
+		WavePack.Members.Append(MoveTemp(Pack.Members));
+	};
+	// 무리 크기가 1인 Mass 항목만 묶는다. 무리 항목은 SpawnUnits가 무리 단위로 한 번에 생성한다.
+	const auto IsSingleMassEntry = [](const FASMonsterSpawnGroupUnitEntry& Entry)
+	{
+		return Entry.SpawnBackend == EASMonsterSpawnBackend::Mass && Entry.Count == 1
+			&& Entry.NightPackMinCount <= 1 && Entry.NightPackMaxCount <= 1;
+	};
 	for (int32 Attempt = 0; Attempt < AttemptCount && Placed < Due; ++Attempt)
 	{
 		const bool bRetry = DeferredUnits && DeferredIndex < DeferredUnits->Num();
@@ -744,6 +761,34 @@ int32 UASZoneSpawnSubsystem::SpawnWaveUnitsAtPoint(const FCandidate& Candidate, 
 			WaveUnitIndex = 0;
 		}
 		const FASMonsterSpawnGroupUnitEntry& Unit = bRetry ? (*DeferredUnits)[DeferredIndex] : WaveUnits[WaveUnitIndex];
+		// 마감 배치는 실패한 유닛을 다른 지점으로 넘기므로 기존 개별 경로로 처리한다.
+		if (!DeferredUnits && IsSingleMassEntry(Unit))
+		{
+			const int32 Limit = FMath::Min3(Due - Placed, WaveUnits.Num() - WaveUnitIndex, MaxWaveMassBatchSize);
+			int32 BatchCount = 1;
+			for (; BatchCount < Limit; ++BatchCount)
+			{
+				const FASMonsterSpawnGroupUnitEntry& Next = WaveUnits[WaveUnitIndex + BatchCount];
+				if (!IsSingleMassEntry(Next) || Next.MassEntityConfig != Unit.MassEntityConfig)
+				{
+					break;
+				}
+			}
+			FSpawnPack Batch;
+			if (BatchCount > 1 && TrySpawnWaveMassBatch(Unit, BatchCount, Candidate, UsedLocations, Batch))
+			{
+				const int32 BatchPlaced = Batch.Members.Num();
+				WaveUnitIndex += BatchPlaced;
+				CommitPack(Batch, BatchPlaced);
+				if (BatchPlaced < BatchCount)
+				{
+					// 이 지점에서 산개 위치를 더 못 찾았다. 남은 몫은 기존처럼 다음 회차로 넘긴다.
+					break;
+				}
+				Attempt += BatchPlaced - 1;
+				continue;
+			}
+		}
 		const int32 PreviousLocationCount = UsedLocations.Num();
 		FSpawnPack Pack = SpawnUnits(MakeArrayView(&Unit, 1),
 			Candidate.Transform, Candidate.Zone->GetSpawnSettings(), EPackRole::Wave, &UsedLocations);
@@ -771,13 +816,51 @@ int32 UASZoneSpawnSubsystem::SpawnWaveUnitsAtPoint(const FCandidate& Candidate, 
 		{
 			++WaveUnitIndex;
 		}
-		Accumulator -= 1.0;
-		WaveQuotaRemaining -= 1.0;
-		++Placed;
-		OutSpawnedEntities += Pack.Members.Num();
-		WavePack.Members.Append(MoveTemp(Pack.Members));
+		CommitPack(Pack, 1);
 	}
 	return Placed;
+}
+
+bool UASZoneSpawnSubsystem::TrySpawnWaveMassBatch(const FASMonsterSpawnGroupUnitEntry& Unit, int32 Count,
+	const FCandidate& Candidate, TArray<FVector>& UsedLocations, FSpawnPack& Pack)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASZoneSpawn_BatchWaveMass);
+	UWorld* World = GetWorld();
+	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	UMassEntityConfigAsset* Config = Unit.MassEntityConfig.Get();
+	if (!NavSys || !Config || !World->GetSubsystem<UASMassMonsterSubsystem>())
+	{
+		return false;
+	}
+
+	const FRandomStream PreviousRandom = Random;
+	const int32 PreviousLocationCount = UsedLocations.Num();
+	const FASZoneSpawnSettings& Settings = Candidate.Zone->GetSpawnSettings();
+	TArray<FTransform, TInlineAllocator<16>> Transforms;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FVector Location;
+		if (!FindScatterLocation(Candidate.Transform, Settings, EPackRole::Wave, UsedLocations, NavSys, Location))
+		{
+			break;
+		}
+		UsedLocations.Add(Location);
+		Transforms.Emplace(Candidate.Transform.GetRotation(), Location);
+	}
+	if (Transforms.IsEmpty())
+	{
+		return true;
+	}
+
+	SpawnMassUnits(*Config, Transforms, Settings, EPackRole::Wave, Pack);
+	if (Pack.Members.IsEmpty())
+	{
+		// 실패한 생성 요청에는 엔티티가 없다. 기존 단일 유닛 경로에 같은 산개 입력을 돌려준다.
+		Random = PreviousRandom;
+		UsedLocations.SetNum(PreviousLocationCount, EAllowShrinking::No);
+		return false;
+	}
+	return true;
 }
 
 void UASZoneSpawnSubsystem::StopAll()
@@ -995,7 +1078,7 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 		/** 투영에 실패한 슬롯의 원래 위치. 산개도 실패하면(내비게이션 준비 전 등) 여기에 둔다. */
 		TMap<int32, FVector> UnprojectedLocations;
 	};
-	TArray<FResolvedUnit> ResolvedUnits;
+	TArray<FResolvedUnit, TInlineAllocator<1>> ResolvedUnits;
 	// 모든 유닛의 고정 위치를 먼저 예약해 앞선 유닛의 산개도 이 위치들을 피하게 한다.
 	for (const FASMonsterSpawnGroupUnitEntry& Unit : Units)
 	{
