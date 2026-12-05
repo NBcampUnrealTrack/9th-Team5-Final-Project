@@ -1,10 +1,13 @@
 #include "Mass/Monster/Traits/ASMassMonsterVisualizationTrait.h"
 
+#include "Animation/AnimSequence.h"
 #include "AnimToTextureDataAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Mass/Monster/Crowd/ASMassCrowdSettings.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Presentation/ASMassMonsterISMComponent.h"
+#include "Mass/Monster/Processors/ASMassMonsterVisualizationProcessors.h"
 #include "MassActorSubsystem.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
@@ -19,6 +22,11 @@
 
 namespace
 {
+	bool IsMeasuredBoundsValid(const FVector& Min, const FVector& Max)
+	{
+		return !Min.ContainsNaN() && !Max.ContainsNaN() && Max.X > Min.X && Max.Y > Min.Y && Max.Z > Min.Z;
+	}
+
 	void UseStaticMeshRepresentation(FMassRepresentationParameters& Parameters)
 	{
 		Parameters.LODRepresentation[EMassLOD::High] = EMassRepresentationType::StaticMeshInstance;
@@ -61,6 +69,68 @@ void UASMassMonsterVisualizationTrait::BuildTemplate(
 	FMassEntityTemplateBuildContext& BuildContext,
 	const UWorld& World) const
 {
+	// Movement on a dedicated server still needs the same footprint and fall time as the VAT clients.
+	if (const UAnimSequence* Death = SkeletalPresentation.DeathAnimation)
+	{
+		FASMassMonsterProneTraversalConfigFragment Traversal;
+		Traversal.FallDuration = Death->GetPlayLength();
+		Traversal.ClearanceHeight = SkeletalPresentation.ProneClearanceHeight;
+		const UAnimToTextureDataAsset* VAT = SkeletalPresentation.VertexAnimation;
+		const UStaticMesh* Mesh = VAT ? VAT->GetStaticMesh() : nullptr;
+		FTransform Local = SkeletalPresentation.MeshRelativeTransform;
+		FBox FallbackBounds(ForceInit);
+		if (Mesh && StaticMeshInstanceDesc.Meshes.Num() == 1 && StaticMeshInstanceDesc.Meshes[0].Mesh == Mesh)
+		{
+			const int32 DeathIndex = SkeletalPresentation.GetVATAnimationIndex(EASMassMonsterVATClip::Death);
+			if (VAT->SampleRate > 0.0f && VAT->Animations.IsValidIndex(DeathIndex))
+			{
+				const auto& Frames = VAT->Animations[DeathIndex];
+				Traversal.FallDuration = (Frames.EndFrame - Frames.StartFrame) / VAT->SampleRate;
+			}
+			Local = StaticMeshInstanceDesc.Meshes[0].LocalTransform;
+			if (StaticMeshInstanceDesc.bUseTransformOffset)
+			{
+				Local = Local * StaticMeshInstanceDesc.TransformOffset;
+			}
+			Local.SetScale3D(SkeletalPresentation.MeshRelativeTransform.GetScale3D());
+			// The position atlas stores vertex deltas, so include the original mesh geometry as well.
+			const FBox MeshBounds = Mesh->GetBoundingBox();
+			const FVector DeltaMin(VAT->VertexMinBBox);
+			const FVector DeltaMax = DeltaMin + FVector(VAT->VertexSizeBBox);
+			FallbackBounds = FBox(MeshBounds.Min + Mesh->GetNegativeBoundsExtension() + DeltaMin,
+				MeshBounds.Max - Mesh->GetPositiveBoundsExtension() + DeltaMax).TransformBy(Local);
+		}
+		FBox Prone = FallbackBounds;
+		FBox GetUp = FallbackBounds;
+		if (VAT)
+		{
+			const FSoftObjectPath VATAsset(VAT);
+			const FASMassVATTraversalBounds* Measured = GetDefault<UASMassCrowdSettings>()->VATTraversalBounds.FindByPredicate(
+				[&VATAsset](const FASMassVATTraversalBounds& Entry) { return Entry.VATAsset == VATAsset; });
+			if (Measured)
+			{
+				if (IsMeasuredBoundsValid(Measured->ProneMin, Measured->ProneMax))
+				{
+					Prone = FBox(Measured->ProneMin, Measured->ProneMax).TransformBy(Local);
+					if (Traversal.ClearanceHeight <= 0.0f)
+					{
+						Traversal.ClearanceHeight = FMath::Max(0.0f, static_cast<float>(Prone.Max.Z));
+					}
+				}
+				if (IsMeasuredBoundsValid(Measured->GetUpMin, Measured->GetUpMax))
+				{
+					GetUp = FBox(Measured->GetUpMin, Measured->GetUpMax).TransformBy(Local);
+				}
+			}
+		}
+		Traversal.FootprintMin = FVector2D(Prone.Min);
+		Traversal.FootprintMax = FVector2D(Prone.Max);
+		Traversal.GetUpFootprintMin = FVector2D(GetUp.Min);
+		Traversal.GetUpFootprintMax = FVector2D(GetUp.Max);
+		FMassEntityManager& Manager = UE::Mass::Utils::GetEntityManagerChecked(World);
+		BuildContext.AddConstSharedFragment(Manager.GetOrCreateConstSharedFragment(Traversal));
+	}
+
 	if (!bAllowServerSideVisualization && World.IsNetMode(NM_DedicatedServer)
 		&& !BuildContext.IsInspectingData())
 	{
@@ -166,6 +236,7 @@ void UASMassMonsterVisualizationTrait::BuildTemplate(
 	// The engine representation query requires the fragment even with no Actor template.
 	BuildContext.AddFragment<FMassActorFragment>();
 	BuildContext.AddFragment<FMassViewerInfoFragment>();
+	BuildContext.AddFragment<FASMassMonsterProneTraversalPresentationFragment>();
 	BuildContext.AddTag<FMassCollectLODViewerInfoTag>();
 
 	FMassRepresentationParameters RuntimeParameters = Params;

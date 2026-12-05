@@ -16,6 +16,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterReviveSupportProcessor)
 
@@ -72,7 +73,8 @@ namespace
 		auto& Revive = Manager.GetFragmentDataChecked<FASMassMonsterReviveFragment>(Entity);
 		auto& Health = Manager.GetFragmentDataChecked<FASMassMonsterHealthFragment>(Entity);
 		const auto& Config = Manager.GetConstSharedFragmentDataChecked<FASMassMonsterReviveConfigFragment>(Entity);
-		const FVector Location = Manager.GetFragmentDataChecked<FTransformFragment>(Entity).GetTransform().GetLocation();
+		const FTransform& Transform = Manager.GetFragmentDataChecked<FTransformFragment>(Entity).GetTransform();
+		const FVector Location = Transform.GetLocation();
 		if (!CanRaise(Health, Revive, Config) || FVector::DistSquared(Request.Origin, Location) > FMath::Square(Request.Range))
 		{
 			return false;
@@ -93,11 +95,28 @@ namespace
 		{
 			Timing->ClearRequest();
 		}
+		const auto* Monster = Manager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(Entity);
+		const auto* Traversal = Manager.GetConstSharedFragmentDataPtr<FASMassMonsterProneTraversalConfigFragment>(Entity);
+		const float CorpseDuration = Config.bCanSelfRevive ? Config.CorpseDuration
+			: (Monster ? Monster->DeathDespawnDelay : Health.DeathTimeRemaining);
+		const float DeathAge = FMath::Max(0.0f, CorpseDuration - Health.DeathTimeRemaining);
+		const double DownedStartTimeSeconds = Now - DeathAge;
+		bool bCanStand = !Traversal || DeathAge >= Traversal->FallDuration;
+		UWorld* World = Manager.GetWorld();
+		auto* Bodies = World ? World->GetSubsystem<UASMassMonsterTargetQuerySubsystem>() : nullptr;
+		const auto* Radius = Manager.GetFragmentDataPtr<FAgentRadiusFragment>(Entity);
+		const auto* Height = Manager.GetFragmentDataPtr<FAgentHeightFragment>(Entity);
+		if (bCanStand && Bodies && Radius && Height)
+		{
+			bCanStand = Bodies->TryReserveStandingSpace(Entity,
+				{Location, FMath::Max(1.0f, Radius->Radius), Height->Height}, Transform, Traversal, DownedStartTimeSeconds);
+		}
+
 		const float PlayRate = FMath::Max(UE_SMALL_NUMBER, Config.GetUpPlayRate);
-		Revive.State = EASMassMonsterReviveState::GettingUp;
+		Revive.State = bCanStand ? EASMassMonsterReviveState::GettingUp : EASMassMonsterReviveState::Downed;
 		Revive.bRaisedByOther = true;
 		Revive.bRevivedOnce = true;
-		Revive.StateEndTimeSeconds = Now + Config.GetUpDuration / PlayRate;
+		Revive.StateEndTimeSeconds = bCanStand ? Now + Config.GetUpDuration / PlayRate : Now;
 		Health.CurrentHealth = 1.0f;
 		Health.bIncapacitated = true;
 		Health.bDeathTimerStarted = false;
@@ -106,12 +125,11 @@ namespace
 		Health.LastDamageInstigator = {};
 		Manager.GetFragmentDataChecked<FASMassMonsterBehaviorFragment>(Entity).State = EASMassMonsterState::Idle;
 		auto& Visual = Manager.GetFragmentDataChecked<FASMassMonsterVisualStateFragment>(Entity);
-		Visual.State = EASMassMonsterVisualState::GettingUp;
-		Visual.StartTimeSeconds = Now;
-		Visual.PlayRate = PlayRate;
-		const auto* Monster = Manager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(Entity);
+		Visual.State = bCanStand ? EASMassMonsterVisualState::GettingUp : EASMassMonsterVisualState::Downed;
+		Visual.StartTimeSeconds = bCanStand ? Now : DownedStartTimeSeconds;
+		Visual.PlayRate = bCanStand ? PlayRate : 1.0f;
 		if (const UASMassMonsterAudioProfile* Profile = Monster ? Monster->AudioProfile.Get() : nullptr;
-			!Config.bCanSelfRevive && Profile && Profile->GetUpSound)
+			bCanStand && !Config.bCanSelfRevive && Profile && Profile->GetUpSound)
 		{
 			++Health.ReviveAudio.GetUpSequence;
 			Profile->PlayEventAtLocation(Manager.GetWorld(), EASMassMonsterAudioEvent::GetUp, Location);

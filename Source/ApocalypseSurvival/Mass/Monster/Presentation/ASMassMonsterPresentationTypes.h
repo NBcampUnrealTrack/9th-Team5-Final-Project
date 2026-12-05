@@ -44,6 +44,45 @@ struct FASMassMonsterVisualStateFragment : public FMassFragment
 	float PlayRate = 1.0f;
 };
 
+/** Ground-plane bounds and fall timing shared by server movement and client presentation. */
+USTRUCT()
+struct FASMassMonsterProneTraversalConfigFragment : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector2D FootprintMin = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	FVector2D FootprintMax = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	FVector2D GetUpFootprintMin = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	FVector2D GetUpFootprintMax = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	float FallDuration = 0.0f;
+
+	UPROPERTY()
+	float ClearanceHeight = 0.0f;
+};
+
+namespace ASMassMonsterBodyCollision
+{
+	struct FBody;
+}
+
+namespace ASMassMonsterProneTraversal
+{
+	bool IsProne(const FASMassMonsterVisualStateFragment* Visual,
+		const FASMassMonsterProneTraversalConfigFragment* Profile, double Now);
+	void ForEachStandingReservation(const ASMassMonsterBodyCollision::FBody& Standing, const FTransform& Transform,
+		const FASMassMonsterProneTraversalConfigFragment* Profile,
+		TFunctionRef<void(const ASMassMonsterBodyCollision::FBody&)> Visitor);
+}
+
 /** Entity Config에 보관하는 몬스터 종류별 표현 리소스다. */
 USTRUCT()
 struct APOCALYPSESURVIVAL_API FASMassMonsterPresentationConfigFragment : public FMassConstSharedFragment
@@ -121,6 +160,10 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterPresentationConfigFragment : public 
 	/** Mass Entity의 지면 기준 Skeletal Mesh 상대 Transform. 연결된 VAT ISM도 이 Scale을 사용한다. */
 	UPROPERTY(EditAnywhere, Category = "Transform")
 	FTransform MeshRelativeTransform = FTransform::Identity;
+
+	/** Clearance above the ground for the prone pose. Zero uses the measured height when available. */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (ClampMin = "0.0", Units = "cm"))
+	float ProneClearanceHeight = 0.0f;
 
 	/** 복제 클라이언트에서는 Behavior 대신 위치 변화량으로 Walk를 판별할 때 사용한다. */
 	UPROPERTY(EditAnywhere, Category = "Animation", meta = (ClampMin = "0.0", Units = "cm/s"))

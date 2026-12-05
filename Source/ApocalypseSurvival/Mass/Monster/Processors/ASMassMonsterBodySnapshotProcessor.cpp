@@ -1,8 +1,10 @@
 #include "Mass/Monster/Processors/ASMassMonsterBodySnapshotProcessor.h"
 
 #include "Engine/World.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Processors/ASMassMonsterClientInterpolationProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterVisualizationProcessors.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
@@ -34,8 +36,10 @@ void UASMassMonsterBodySnapshotProcessor::ConfigureQueries(const TSharedRef<FMas
 	EntityQuery.AddRequirement<FAgentHeightFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterFogVisibilityFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterClientInterpolationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterProneTraversalConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
 }
 
@@ -49,8 +53,10 @@ void UASMassMonsterBodySnapshotProcessor::Execute(FMassEntityManager& EntityMana
 	}
 
 	const bool bClient = World->GetNetMode() == NM_Client;
+	const double Now = UASVisionFunctionLibrary::GetServerTimeSeconds(World);
 	TArray<UASMassMonsterTargetQuerySubsystem::FBodySnapshotEntry> Bodies;
-	EntityQuery.ForEachEntityChunk(Context, [&Bodies, bClient](FMassExecutionContext& Chunk)
+	TArray<UASMassMonsterTargetQuerySubsystem::FProneBody> ProneBodies;
+	EntityQuery.ForEachEntityChunk(Context, [&Bodies, &ProneBodies, bClient, Now](FMassExecutionContext& Chunk)
 	{
 		const auto Interpolations = Chunk.GetFragmentView<FASMassMonsterClientInterpolationFragment>();
 		if (bClient && (!Chunk.DoesArchetypeHaveTag<FASMassMonsterClientReplicaTag>() || Interpolations.IsEmpty()))
@@ -63,7 +69,9 @@ void UASMassMonsterBodySnapshotProcessor::Execute(FMassEntityManager& EntityMana
 		const auto Heights = Chunk.GetFragmentView<FAgentHeightFragment>();
 		const auto Velocities = Chunk.GetFragmentView<FMassVelocityFragment>();
 		const auto Healths = Chunk.GetFragmentView<FASMassMonsterHealthFragment>();
+		const auto VisualStates = Chunk.GetFragmentView<FASMassMonsterVisualStateFragment>();
 		const auto FogStates = Chunk.GetFragmentView<FASMassMonsterFogVisibilityFragment>();
+		const auto* Profile = Chunk.GetConstSharedFragmentPtr<FASMassMonsterProneTraversalConfigFragment>();
 		Bodies.Reserve(Bodies.Num() + Chunk.GetNumEntities());
 		for (FMassExecutionContext::FEntityIterator It = Chunk.CreateEntityIterator(); It; ++It)
 		{
@@ -72,9 +80,34 @@ void UASMassMonsterBodySnapshotProcessor::Execute(FMassEntityManager& EntityMana
 				continue;
 			}
 
+			const FTransform& Transform = Transforms[It].GetTransform();
+			const ASMassMonsterBodyCollision::FBody Body{Transform.GetLocation(), FMath::Max(1.0f, Radii[It].Radius), Heights[It].Height};
+			const auto* Visual = VisualStates.IsEmpty() ? nullptr : &VisualStates[It];
+			if (ASMassMonsterProneTraversal::IsProne(Visual, Profile, Now))
+			{
+				const bool bHasFootprint = Profile && Profile->FootprintMax.X > Profile->FootprintMin.X
+					&& Profile->FootprintMax.Y > Profile->FootprintMin.Y;
+				const FVector2D Radius(Body.Radius, Body.Radius);
+				ProneBodies.Add({Body.Base, Transform.GetRotation(), bHasFootprint ? Profile->FootprintMin : -Radius,
+					bHasFootprint ? Profile->FootprintMax : Radius,
+					Profile && Profile->ClearanceHeight > 0.0f ? Profile->ClearanceHeight : Body.Radius, Chunk.GetEntity(It),
+					Visual->StartTimeSeconds});
+				continue;
+			}
+
 			const bool bVisible = !FogStates.IsEmpty() && FogStates[It].bInitialized && FogStates[It].bVisibleToLocalTeam;
-			auto& Entry = Bodies.Add_GetRef({{Transforms[It].GetTransform().GetLocation(), FMath::Max(1.0f, Radii[It].Radius),
-				Heights[It].Height}, bVisible});
+			const FMassEntityHandle Entity = Chunk.GetEntity(It);
+			if (Visual && Visual->State == EASMassMonsterVisualState::GettingUp)
+			{
+				ASMassMonsterProneTraversal::ForEachStandingReservation(Body, Transform, Profile,
+					[&Bodies, bVisible, Entity](const ASMassMonsterBodyCollision::FBody& Reserved)
+					{
+						Bodies.Add({Reserved, bVisible, FVector3f::ZeroVector, 0.0f, Entity});
+					});
+				continue;
+			}
+
+			auto& Entry = Bodies.Add_GetRef({Body, bVisible, FVector3f::ZeroVector, 0.0f, Entity});
 			if (bClient)
 			{
 				const auto& Interpolation = Interpolations[It];
@@ -91,5 +124,5 @@ void UASMassMonsterBodySnapshotProcessor::Execute(FMassEntityManager& EntityMana
 			}
 		}
 	});
-	Targets->SetBodySnapshot(MoveTemp(Bodies));
+	Targets->SetBodySnapshot(MoveTemp(Bodies), MoveTemp(ProneBodies));
 }

@@ -80,11 +80,12 @@ namespace
 
 	FASCrowdFrameStats Solve(TArrayView<FASCrowdSolverBody> Bodies, const UASMassCrowdSettings& Settings,
 		TConstArrayView<FASCrowdObstacle> Obstacles = {}, const FASCrowdSolverQueries& Queries = {},
-		bool bLimitPairCorrection = true, TConstArrayView<FVector2D> PlayerLocations = {})
+		bool bLimitPairCorrection = true, TConstArrayView<FVector2D> PlayerLocations = {},
+		TConstArrayView<ASMassMonsterBodyCollision::FBody> StandingReservations = {})
 	{
 		FASCrowdFrameStats Stats;
 		ASMassCrowd::SolveBodies(Bodies, Obstacles, Queries, Settings, DeltaTime, Padding, Stats,
-			bLimitPairCorrection, PlayerLocations);
+			bLimitPairCorrection, PlayerLocations, StandingReservations);
 		return Stats;
 	}
 
@@ -305,6 +306,46 @@ bool FASMassCrowdLockedPairAgainstPlayerTest::RunTest(const FString& Parameters)
 		Bodies[0].Position.Equals(Monster, PositionTolerance));
 	TestTrue(TEXT("The free monster still separates from the exempt monster"),
 		Bodies[1].Position.Equals(FVector2D(42.0, 0.0), PositionTolerance));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASMassCrowdStandingReservationTest,
+	"AS.Mass.Crowd.Solver.StandingReservation", SolverTestFlags)
+
+bool FASMassCrowdStandingReservationTest::RunTest(const FString& Parameters)
+{
+	const UASMassCrowdSettings& Settings = MakeSolverSettings();
+	const FVector2D Origin = FVector2D::ZeroVector;
+	const FVector2D Contact(-2.0 * DefaultRadius, 0.0);
+	const FVector2D Outside = Contact * 2.0;
+	FASCrowdSolverBody Reservation = MakeBody(2, Origin, -Contact);
+	Reservation.Height = 2.0f * DefaultRadius;
+	Reservation.bStandingReservation = true;
+	const ASMassMonsterBodyCollision::FBody ReservedSpace[] = {{FVector::ZeroVector, Reservation.Radius, Reservation.Height}};
+	FASCrowdSolverBody Mover = MakeBody(1, Outside, -Outside);
+	Mover.Height = Reservation.Height;
+
+	TArray<FASCrowdSolverBody> Bodies = {Mover, Reservation};
+	const FASCrowdFrameStats Incoming = Solve(Bodies, Settings, {}, {}, true, {}, ReservedSpace);
+	TestTrue(TEXT("A new approach stops at the full standing radius"),
+		Bodies[0].bBodyContact && Bodies[0].Position.Equals(Contact, PositionTolerance));
+	TestTrue(TEXT("The reservation stays fixed"), Bodies[1].Position.Equals(Origin, PositionTolerance));
+	TestEqual(TEXT("The reservation applies no crowd separation push"), Incoming.SolverPairs, 0);
+
+	Mover.Start = Contact * 0.5;
+	Mover.Proposed = Outside;
+	Bodies = {Mover, Reservation};
+	Solve(Bodies, Settings, {}, {}, true, {}, ReservedSpace);
+	TestTrue(TEXT("A body already overlapping can move out"),
+		Bodies[0].Position.Equals(Outside, PositionTolerance));
+
+	Mover.Start = Outside;
+	Mover.Proposed = -Outside;
+	Mover.Z = Reservation.Z + Reservation.Height;
+	Bodies = {Mover, Reservation};
+	Solve(Bodies, Settings, {}, {}, true, {}, ReservedSpace);
+	TestTrue(TEXT("An approach above the reserved height stays clear"),
+		Bodies[0].Position.Equals(-Outside, PositionTolerance));
 	return true;
 }
 

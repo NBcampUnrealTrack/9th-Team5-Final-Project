@@ -2,7 +2,30 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "UObject/SoftObjectPath.h"
 #include "ASMassCrowdSettings.generated.h"
+
+/** Mesh-space bounds measured from the VAT position atlas. */
+USTRUCT()
+struct FASMassVATTraversalBounds
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Prone Traversal", meta = (AllowedClasses = "/Script/AnimToTexture.AnimToTextureDataAsset"))
+	FSoftObjectPath VATAsset;
+
+	UPROPERTY(EditAnywhere, Category = "Prone Traversal")
+	FVector ProneMin = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Prone Traversal")
+	FVector ProneMax = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Prone Traversal")
+	FVector GetUpMin = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Prone Traversal")
+	FVector GetUpMax = FVector::ZeroVector;
+};
 
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Mass Monster Crowd"))
 class APOCALYPSESURVIVAL_API UASMassCrowdSettings : public UDeveloperSettings
@@ -118,4 +141,7 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Solver", meta = (ClampMin = "0.0", Units = "cm"))
 	float SolverLowLodDistanceCm = 5000.0f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Prone Traversal")
+	TArray<FASMassVATTraversalBounds> VATTraversalBounds;
 };

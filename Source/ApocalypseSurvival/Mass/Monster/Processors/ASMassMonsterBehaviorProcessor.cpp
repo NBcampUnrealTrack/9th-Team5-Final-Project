@@ -7,6 +7,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Engine/World.h"
 #include "MassCommonFragments.h"
@@ -304,6 +305,8 @@ UASMassMonsterBehaviorProcessor::UASMassMonsterBehaviorProcessor()
 void UASMassMonsterBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FAgentHeightFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterReviveFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
@@ -318,6 +321,7 @@ void UASMassMonsterBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterMeleeConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterReviveConfigFragment>(EMassFragmentPresence::Optional);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterProneTraversalConfigFragment>(EMassFragmentPresence::Optional);
 }
 
 void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -334,9 +338,12 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	const double CurrentTime = World->GetTimeSeconds();
-	EntityQuery.ForEachEntityChunk(Context, [World, TargetSubsystem, DeltaTime, CurrentTime](FMassExecutionContext& Context)
+	UASMassMonsterTargetQuerySubsystem* Bodies = World->GetSubsystem<UASMassMonsterTargetQuerySubsystem>();
+	EntityQuery.ForEachEntityChunk(Context, [World, TargetSubsystem, Bodies, DeltaTime, CurrentTime](FMassExecutionContext& Context)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = Context.GetFragmentView<FTransformFragment>();
+		const auto Radii = Context.GetFragmentView<FAgentRadiusFragment>();
+		const auto Heights = Context.GetFragmentView<FAgentHeightFragment>();
 		const TArrayView<FASMassMonsterHealthFragment> Healths = Context.GetMutableFragmentView<FASMassMonsterHealthFragment>();
 		const auto Combats = Context.GetMutableFragmentView<FASMassMonsterCombatFragment>();
 		const auto Revives = Context.GetMutableFragmentView<FASMassMonsterReviveFragment>();
@@ -353,6 +360,7 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 			Context.GetConstSharedFragmentPtr<FASMassMonsterMeleeConfigFragment>();
 		const FASMassMonsterReviveConfigFragment* ReviveConfig =
 			Context.GetConstSharedFragmentPtr<FASMassMonsterReviveConfigFragment>();
+		const auto* Traversal = Context.GetConstSharedFragmentPtr<FASMassMonsterProneTraversalConfigFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
@@ -377,11 +385,28 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 				if (ReviveConfig && !Revives.IsEmpty() && !RuntimeStats.IsEmpty() && !VisualStates.IsEmpty())
 				{
 					FASMassMonsterReviveFragment& Revive = Revives[EntityIt];
-					const bool bWasGettingUp = Revive.State == EASMassMonsterReviveState::GettingUp;
-					ASMassMonsterRevive::Update(Revive, *ReviveConfig, VisualStates[EntityIt],
-						RuntimeStats[EntityIt], Healths[EntityIt], Combats[EntityIt], CurrentTime);
+					FASMassMonsterVisualStateFragment& Visual = VisualStates[EntityIt];
+					const EASMassMonsterReviveState PreviousState = Revive.State;
+					bool bCanStartGettingUp = true;
+					if (PreviousState == EASMassMonsterReviveState::Downed && CurrentTime >= Revive.StateEndTimeSeconds)
+					{
+						bCanStartGettingUp = ASMassMonsterProneTraversal::IsProne(&Visual, Traversal, CurrentTime);
+						if (bCanStartGettingUp && Bodies && !Radii.IsEmpty() && !Heights.IsEmpty())
+						{
+							const ASMassMonsterBodyCollision::FBody Standing{EntityLocation,
+								FMath::Max(1.0f, Radii[EntityIt].Radius), Heights[EntityIt].Height};
+							bCanStartGettingUp = Bodies->TryReserveStandingSpace(Entity, Standing,
+								Transforms[EntityIt].GetTransform(), Traversal, Visual.StartTimeSeconds);
+						}
+					}
+					ASMassMonsterRevive::Update(Revive, *ReviveConfig, Visual,
+						RuntimeStats[EntityIt], Healths[EntityIt], Combats[EntityIt], CurrentTime, bCanStartGettingUp);
+					const bool bFinishedSelfRevival = PreviousState == EASMassMonsterReviveState::GettingUp
+						&& Revive.State == EASMassMonsterReviveState::Enraged;
+					const bool bStartedDelayedExternalRevival = PreviousState == EASMassMonsterReviveState::Downed
+						&& Revive.State == EASMassMonsterReviveState::GettingUp && Revive.bRaisedByOther && !ReviveConfig->bCanSelfRevive;
 					if (const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get();
-						bWasGettingUp && Revive.State == EASMassMonsterReviveState::Enraged && Profile && Profile->GetUpSound)
+						(bFinishedSelfRevival || bStartedDelayedExternalRevival) && Profile && Profile->GetUpSound)
 					{
 						++Healths[EntityIt].ReviveAudio.GetUpSequence;
 						Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::GetUp, EntityLocation);

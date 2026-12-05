@@ -1,5 +1,7 @@
 #include "Mass/Monster/Processors/ASMassMonsterVisualizationProcessors.h"
 
+#include "CoreGlobals.h"
+#include "Mass/Monster/Processors/ASMassMonsterBodySnapshotProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterClientInterpolationProcessor.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -12,11 +14,14 @@
 #include "MassNavigationProcessors.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
+#include "MassUpdateISMProcessor.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientInterpolationFragment.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterFogMaterialSubsystem.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterPresentationSettingsSubsystem.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
 #include "MassExecutionContext.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -277,6 +282,103 @@ void UASMassMonsterVisualizationProcessor::Execute(
 				LODs[EntityIt].LOD = FogState.SavedLOD;
 				FogState.bHasTemporaryRepresentationLOD = false;
 			}
+		}
+	});
+}
+
+UASMassMonsterProneTraversalPresentationProcessor::UASMassMonsterProneTraversalPresentationProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	bRequiresGameThreadExecution = true;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Client);
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Representation);
+	ExecutionOrder.ExecuteAfter.Add(UASMassMonsterBodySnapshotProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteBefore.Add(UMassUpdateISMProcessor::StaticClass()->GetFName());
+}
+
+void UASMassMonsterProneTraversalPresentationProcessor::ConfigureQueries(
+	const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FAgentHeightFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadOnly,
+		EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassRepresentationLODFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterProneTraversalPresentationFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddChunkRequirement<FMassVisualizationChunkFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.SetChunkFilter(&FMassVisualizationChunkFragment::AreAnyEntitiesVisibleInChunk);
+	EntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddTagRequirement<FMassStaticRepresentationTag>(EMassFragmentPresence::None);
+}
+
+void UASMassMonsterProneTraversalPresentationProcessor::Execute(FMassEntityManager& EntityManager,
+	FMassExecutionContext& Context)
+{
+	const UWorld* World = Context.GetWorld();
+	const auto* Targets = World ? World->GetSubsystem<UASMassMonsterTargetQuerySubsystem>() : nullptr;
+	if (!Targets)
+	{
+		return;
+	}
+
+	const uint64 EngineFrame = GFrameCounter;
+	EntityQuery.ForEachEntityChunk(Context, [Targets, EngineFrame](FMassExecutionContext& Chunk)
+	{
+		UMassRepresentationSubsystem* RepresentationSubsystem =
+			Chunk.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
+		if (!RepresentationSubsystem)
+		{
+			return;
+		}
+		const auto MeshInfos = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
+		const auto Transforms = Chunk.GetFragmentView<FTransformFragment>();
+		const auto Radii = Chunk.GetFragmentView<FAgentRadiusFragment>();
+		const auto Heights = Chunk.GetFragmentView<FAgentHeightFragment>();
+		const auto Healths = Chunk.GetFragmentView<FASMassMonsterHealthFragment>();
+		const auto VisualStates = Chunk.GetFragmentView<FASMassMonsterVisualStateFragment>();
+		const auto Representations = Chunk.GetFragmentView<FMassRepresentationFragment>();
+		const auto LODs = Chunk.GetFragmentView<FMassRepresentationLODFragment>();
+		const auto Traversals = Chunk.GetMutableFragmentView<FASMassMonsterProneTraversalPresentationFragment>();
+		for (FMassExecutionContext::FEntityIterator It = Chunk.CreateEntityIterator(); It; ++It)
+		{
+			const FMassRepresentationFragment& Representation = Representations[It];
+			const int32 MeshIndex = Representation.StaticMeshDescHandle.ToIndex();
+			if (Representation.CurrentRepresentation != EMassRepresentationType::StaticMeshInstance
+				|| !MeshInfos.IsValidIndex(MeshIndex))
+			{
+				continue;
+			}
+
+			const FTransform& EntityTransform = Transforms[It].GetTransform();
+			const auto VisualState = VisualStates.IsEmpty() ? EASMassMonsterVisualState::Automatic : VisualStates[It].State;
+			// The upper zombie can rise over prone bodies that are still waiting underneath.
+			const bool bCanTraverse = Healths[It].CurrentHealth > 0.0f && VisualState != EASMassMonsterVisualState::Downed
+				&& (!Healths[It].bIncapacitated || VisualState == EASMassMonsterVisualState::GettingUp);
+			const float Lift = bCanTraverse ? Targets->GetProneTraversalLift({EntityTransform.GetLocation(),
+				Radii[It].Radius, Heights[It].Height}) : 0.0f;
+			FASMassMonsterProneTraversalPresentationFragment& Traversal = Traversals[It];
+			const bool bConsecutive = EngineFrame > 0 && Traversal.EngineFrame == EngineFrame - 1
+				&& Representation.PrevRepresentation == EMassRepresentationType::StaticMeshInstance;
+			const float PreviousLift = bConsecutive ? Traversal.Lift : Lift;
+			Traversal.Lift = Lift;
+			Traversal.EngineFrame = EngineFrame;
+			if (Lift <= 0.0f && PreviousLift <= 0.0f)
+			{
+				continue;
+			}
+
+			FTransform RenderTransform = EntityTransform;
+			FTransform PreviousRenderTransform = bConsecutive ? Representation.PrevTransform : EntityTransform;
+			RenderTransform.AddToTranslation(FVector(0.0, 0.0, Lift));
+			PreviousRenderTransform.AddToTranslation(FVector(0.0, 0.0, PreviousLift));
+			// Mass applies the first pending row per instance. Submit the lifted row before the default update.
+			UMassUpdateISMProcessor::UpdateISMTransform(Chunk.GetEntity(It), MeshInfos[MeshIndex], RenderTransform,
+				PreviousRenderTransform, LODs[It].LODSignificance, Representation.PrevLODSignificance);
 		}
 	});
 }

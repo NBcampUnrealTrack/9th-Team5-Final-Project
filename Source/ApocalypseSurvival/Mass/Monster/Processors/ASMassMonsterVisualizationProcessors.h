@@ -53,3 +53,29 @@ private:
 	/** 기본 Representation 갱신에 사용할 로컬 시야 상태와 임시 LOD를 계산한다. */
 	FMassEntityQuery FogVisibilityQuery;
 };
+
+/** Last step-over offset submitted for this entity's rendered instance. */
+USTRUCT()
+struct FASMassMonsterProneTraversalPresentationFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	float Lift = 0.0f;
+	uint64 EngineFrame = MAX_uint64;
+};
+
+UCLASS()
+class UASMassMonsterProneTraversalPresentationProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UASMassMonsterProneTraversalPresentationProcessor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+private:
+	FMassEntityQuery EntityQuery;
+};

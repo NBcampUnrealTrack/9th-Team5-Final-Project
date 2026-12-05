@@ -205,7 +205,13 @@ bool FASZombieWalkerSelfReviveTest::RunTest(const FString& Parameters)
 
 	ASMassMonsterRevive::Update(Revive, Config, Visual, Stats, Health, Combat, Revive.StateEndTimeSeconds * 0.5);
 	TestTrue(TEXT("The Walker cannot get up before the downed interval"), Revive.State == EASMassMonsterReviveState::Downed);
-	ASMassMonsterRevive::Update(Revive, Config, Visual, Stats, Health, Combat, Revive.StateEndTimeSeconds);
+	const double Due = Revive.StateEndTimeSeconds;
+	const double DownedStart = Visual.StartTimeSeconds;
+	ASMassMonsterRevive::Update(Revive, Config, Visual, Stats, Health, Combat, Due, false);
+	TestTrue(TEXT("An occupied get-up footprint keeps the original downed pose and health"),
+		Revive.State == EASMassMonsterReviveState::Downed && Visual.State == EASMassMonsterVisualState::Downed
+		&& Visual.StartTimeSeconds == DownedStart && Health.bIncapacitated && Health.CurrentHealth == 1.0f);
+	ASMassMonsterRevive::Update(Revive, Config, Visual, Stats, Health, Combat, Due + Config.DownedDuration, true);
 	TestTrue(TEXT("The Walker starts the getting-up state"), Revive.State == EASMassMonsterReviveState::GettingUp
 		&& Visual.State == EASMassMonsterVisualState::GettingUp && Health.bIncapacitated);
 	TestEqual(TEXT("Get-up playback rate"), Visual.PlayRate, Config.GetUpPlayRate);

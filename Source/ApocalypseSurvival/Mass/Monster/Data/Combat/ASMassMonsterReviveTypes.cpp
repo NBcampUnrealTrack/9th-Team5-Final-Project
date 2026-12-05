@@ -58,7 +58,8 @@ void ASMassMonsterRevive::ApplyDamage(FMassEntityManager& EntityManager, const F
 		return;
 	}
 
-	Health.ReviveAudio.bFinishedWhileDowned = Damage > 0.0f && Revive->State == EASMassMonsterReviveState::Downed;
+	Health.ReviveAudio.bFinishedWhileDowned = Damage > 0.0f && !Revive->bRaisedByOther
+		&& Revive->State == EASMassMonsterReviveState::Downed;
 	Revive->State = EASMassMonsterReviveState::Dead;
 	Revive->StateEndTimeSeconds = 0.0;
 	Health.bIncapacitated = false;
@@ -70,7 +71,8 @@ void ASMassMonsterRevive::ApplyDamage(FMassEntityManager& EntityManager, const F
 
 void ASMassMonsterRevive::Update(FASMassMonsterReviveFragment& Revive, const FASMassMonsterReviveConfigFragment& Config,
 	FASMassMonsterVisualStateFragment& Visual, FASMassMonsterRuntimeStatsFragment& Stats,
-	FASMassMonsterHealthFragment& Health, FASMassMonsterCombatFragment& Combat, const double Now)
+	FASMassMonsterHealthFragment& Health, FASMassMonsterCombatFragment& Combat, const double Now,
+	const bool bCanStartGettingUp)
 {
 	if (!Revive.IsIncapacitated() || Now < Revive.StateEndTimeSeconds || Health.CurrentHealth <= 0.0f)
 	{
@@ -79,6 +81,10 @@ void ASMassMonsterRevive::Update(FASMassMonsterReviveFragment& Revive, const FAS
 
 	if (Revive.State == EASMassMonsterReviveState::Downed)
 	{
+		if (!bCanStartGettingUp)
+		{
+			return;
+		}
 		const float PlayRate = FMath::Max(UE_SMALL_NUMBER, Config.GetUpPlayRate);
 		Revive.State = EASMassMonsterReviveState::GettingUp;
 		Revive.StateEndTimeSeconds = Now + Config.GetUpDuration / PlayRate;

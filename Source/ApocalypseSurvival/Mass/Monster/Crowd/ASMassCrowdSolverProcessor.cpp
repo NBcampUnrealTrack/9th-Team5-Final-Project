@@ -17,6 +17,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Processors/ASMassMonsterActorSeparationProcessor.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterEngagementSubsystem.h"
 #include "Mass/Monster/Testing/ASMassMonsterNavigationBenchmark.h"
@@ -194,7 +195,9 @@ void UASMassCrowdSolverProcessor::ConfigureQueries(const TSharedRef<FMassEntityM
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FAgentHeightFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
@@ -210,6 +213,7 @@ void UASMassCrowdSolverProcessor::ConfigureQueries(const TSharedRef<FMassEntityM
 	EntityQuery.AddRequirement<FMassNavMeshShortPathFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassElementStatusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddConstSharedRequirement<FASMassMonsterProneTraversalConfigFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FASMassMonsterTag>(EMassFragmentPresence::All);
 }
@@ -226,6 +230,7 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 	TRACE_CPUPROFILER_EVENT_SCOPE(ASMassCrowdSolverProcessor);
 	TArray<FASCrowdSolverBody> Bodies;
 	TArray<FSolverAgent> Agents;
+	TArray<ASMassMonsterBodyCollision::FBody> StandingReservations;
 	FASCrowdFrameStats Stats;
 	const auto& Settings = *GetDefault<UASMassCrowdSettings>();
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
@@ -270,7 +275,9 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 		{
 			const auto Transforms = Chunk.GetFragmentView<FTransformFragment>();
 			const auto Radii = Chunk.GetFragmentView<FAgentRadiusFragment>();
+			const auto Heights = Chunk.GetFragmentView<FAgentHeightFragment>();
 			const auto Health = Chunk.GetFragmentView<FASMassMonsterHealthFragment>();
+			const auto VisualStates = Chunk.GetFragmentView<FASMassMonsterVisualStateFragment>();
 			const auto Behaviors = Chunk.GetFragmentView<FASMassMonsterBehaviorFragment>();
 			const auto Combats = Chunk.GetFragmentView<FASMassMonsterCombatFragment>();
 			const auto Hits = Chunk.GetFragmentView<FASMassMonsterHitReactionFragment>();
@@ -283,16 +290,22 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 			const auto Summons = Chunk.GetFragmentView<FASMassMonsterSummonRuntimeFragment>();
 			const auto Desired = Chunk.GetFragmentView<FMassDesiredMovementFragment>();
 			const auto* MoveParams = Chunk.GetConstSharedFragmentPtr<FMassMovementParameters>();
+			const auto* ProneProfile = Chunk.GetConstSharedFragmentPtr<FASMassMonsterProneTraversalConfigFragment>();
 			const auto Pattern = Chunk.GetConstSharedFragment<FASMassMonsterConfigFragment>().AttackPattern;
 			for (FMassExecutionContext::FEntityIterator It = Chunk.CreateEntityIterator(); It; ++It)
 			{
-				if (Health[It].CurrentHealth <= 0.0f || Behaviors[It].State == EASMassMonsterState::Dead)
+				const auto* Visual = VisualStates.IsEmpty() ? nullptr : &VisualStates[It];
+				if (Health[It].CurrentHealth <= 0.0f || Behaviors[It].State == EASMassMonsterState::Dead
+					|| ASMassMonsterProneTraversal::IsProne(Visual, ProneProfile, Now))
 				{
 					continue;
 				}
 				const FMassEntityHandle Entity = Chunk.GetEntity(It);
-				const FVector Proposal = Transforms[It].GetTransform().GetLocation();
-				const bool bHasStart = Navigation[It].MovementStartFrame == GFrameCounter;
+				const FTransform& Transform = Transforms[It].GetTransform();
+				const FVector Proposal = Transform.GetLocation();
+				const bool bGettingUp = Visual && Visual->State == EASMassMonsterVisualState::GettingUp;
+				const bool bStandingReservation = bGettingUp || (Visual && Visual->State == EASMassMonsterVisualState::Downed);
+				const bool bHasStart = !bStandingReservation && Navigation[It].MovementStartFrame == GFrameCounter;
 				const FVector Start = bHasStart ? Navigation[It].MovementStart : Proposal;
 				Agents.Add({Entity, Start, bHasStart});
 
@@ -301,6 +314,24 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 				Body.Proposed = FVector2D(Proposal);
 				Body.Z = static_cast<float>(Proposal.Z);
 				Body.Radius = FMath::Max(1.0f, Radii[It].Radius);
+				Body.Height = Heights.IsEmpty() ? FAgentHeightFragment{}.Height : Heights[It].Height;
+				Body.bStandingReservation = bStandingReservation;
+				if (bStandingReservation)
+				{
+					const ASMassMonsterBodyCollision::FBody Standing{Proposal, Body.Radius, Body.Height};
+					if (bGettingUp)
+					{
+						ASMassMonsterProneTraversal::ForEachStandingReservation(Standing, Transform, ProneProfile,
+							[&StandingReservations](const ASMassMonsterBodyCollision::FBody& Reservation)
+						{
+							StandingReservations.Add(Reservation);
+						});
+					}
+					else
+					{
+						StandingReservations.Add(Standing);
+					}
+				}
 				const auto* Crowd = Crowds.IsEmpty() ? nullptr : &Crowds[It];
 				const bool bIncapacitated = Health[It].bIncapacitated;
 				Body.bFlow = Crowd && Crowd->bFlowActive;
@@ -343,7 +374,7 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 		const auto Queries = MakeSolverQueries(*Fields, ASMassCrowdNavMeshBaker::FindNavMesh(*World), Settings);
 		const float Padding = GetDefault<UASMassMonsterActorSeparationProcessor>()->GetSeparationPadding();
 		ASMassCrowd::SolveBodies(Bodies, Fields->GetSolverObstacles(), Queries, Settings, DeltaTime, Padding, Stats,
-			true, PlayerLocations);
+			true, PlayerLocations, StandingReservations);
 		for (int32 Index = 0; Index < Agents.Num(); ++Index)
 		{
 			const FSolverAgent& Agent = Agents[Index];

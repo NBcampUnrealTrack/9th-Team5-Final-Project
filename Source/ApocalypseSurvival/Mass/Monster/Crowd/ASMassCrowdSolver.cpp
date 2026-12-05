@@ -50,6 +50,34 @@ namespace
 		TMap<FIntPoint, TArray<int32, TInlineAllocator<8>>> Cells;
 	};
 
+	void ClipStandingReservations(FASCrowdSolverBody& Body,
+		TConstArrayView<ASMassMonsterBodyCollision::FBody> Reservations, const FBodyGrid& Grid, float MaxRadius)
+	{
+		if (Reservations.IsEmpty() || Body.bPlayer || Body.bStandingReservation)
+		{
+			return;
+		}
+		const FVector2D Delta = Body.Position - Body.Start;
+		if (Delta.SizeSquared() <= UE_SMALL_NUMBER)
+		{
+			return;
+		}
+
+		const ASMassMonsterBodyCollision::FBody Mover{FVector(Body.Start, Body.Z), Body.Radius, Body.Height};
+		double ContactTime = 1.0;
+		FVector ContactNormal;
+		Grid.ForEachNearby(Body.Start + Delta * 0.5, Delta.Size() * 0.5 + Body.Radius + MaxRadius,
+			[&](int32 Index)
+		{
+			if (ASMassMonsterBodyCollision::FindContact(Mover, FVector(Delta, 0.0), Reservations[Index],
+				ContactTime, ContactNormal))
+			{
+				Body.bBodyContact = true;
+			}
+		});
+		Body.Position = Body.Start + Delta * ContactTime;
+	}
+
 	float GetPairRadius(const FASCrowdSolverBody& Body)
 	{
 		return Body.PairRadius > 0.0f ? Body.PairRadius : Body.Radius;
@@ -57,7 +85,7 @@ namespace
 
 	bool CanMoveInIteration(const FASCrowdSolverBody& Body, int32 Iteration)
 	{
-		return !Body.bPlayer && !Body.bObstacleExempt && Iteration < Body.PairIterations;
+		return !Body.bPlayer && !Body.bObstacleExempt && !Body.bStandingReservation && Iteration < Body.PairIterations;
 	}
 
 	bool CanMoveForPair(const FASCrowdSolverBody& Body, const FASCrowdSolverBody& Other, int32 Iteration)
@@ -341,7 +369,8 @@ TOptional<FVector2D> ASMassCrowd::ClampWalkableSegment(const FVector2D& Start, c
 
 void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArrayView<FASCrowdObstacle> Obstacles,
 	const FASCrowdSolverQueries& Queries, const UASMassCrowdSettings& Settings, float DeltaTime, float ObstaclePadding,
-	FASCrowdFrameStats& Stats, bool bLimitPairCorrection, TConstArrayView<FVector2D> PlayerLocations)
+	FASCrowdFrameStats& Stats, bool bLimitPairCorrection, TConstArrayView<FVector2D> PlayerLocations,
+	TConstArrayView<ASMassMonsterBodyCollision::FBody> StandingReservations)
 {
 	if (Bodies.IsEmpty())
 	{
@@ -355,7 +384,7 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 	for (int32 Index = 0; Index < Bodies.Num(); ++Index)
 	{
 		FASCrowdSolverBody& Body = Bodies[Index];
-		Body.Position = Body.Proposed;
+		Body.Position = Body.bStandingReservation ? Body.Start : Body.Proposed;
 		Body.bBodyContact = false;
 		Body.bStaticContact = false;
 		MaxRadius = FMath::Max3(MaxRadius, Body.Radius, GetPairRadius(Body));
@@ -371,10 +400,22 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 	}
 	OrderedIndices.Sort([Bodies](int32 Left, int32 Right) { return Bodies[Left].StableId < Bodies[Right].StableId; });
 	FBodyGrid Grid(2.0 * MaxRadius);
+	FBodyGrid ReservationGrid(Grid.CellSize);
+	float MaxReservationRadius = 0.0f;
+	for (int32 Index = 0; Index < StandingReservations.Num(); ++Index)
+	{
+		const ASMassMonsterBodyCollision::FBody& Reservation = StandingReservations[Index];
+		ReservationGrid.Add(Index, FVector2D(Reservation.Base));
+		MaxReservationRadius = FMath::Max(MaxReservationRadius, Reservation.Radius);
+	}
 	Grid.Cells.Reserve(Bodies.Num());
 	for (int32 Index : OrderedIndices)
 	{
-		Grid.Add(Index, Bodies[Index].Proposed);
+		const FASCrowdSolverBody& Body = Bodies[Index];
+		if (!Body.bStandingReservation)
+		{
+			Grid.Add(Index, Body.Proposed);
+		}
 	}
 
 	struct FCorrection
@@ -392,6 +433,15 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 	const float RadiusFactor = 1.0f - FMath::Clamp(Settings.Softness, 0.0f, 1.0f);
 	const EParallelForFlags ParallelFlags = IsSolverParallel() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 	double MaxDrift = 0.0;
+	// Clip intended passages before pair separation so they do not shift neighbors around the reservation.
+	if (!StandingReservations.IsEmpty())
+	{
+		for (FASCrowdSolverBody& Body : Bodies)
+		{
+			ClipStandingReservations(Body, StandingReservations, ReservationGrid, MaxReservationRadius);
+			MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
+		}
+	}
 	for (int32 Iteration = 0; Iteration < Settings.SolverIterations; ++Iteration)
 	{
 		// Preserve Jacobi semantics: each task reads the same positions and writes one correction slot.
@@ -453,7 +503,7 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 			PairOffsets[Index] += PairDelta;
 			Body.bBodyContact |= Correction.bContact;
 			Stats.SolverPairs += Correction.Pairs;
-			if (!Body.bPlayer && !Body.bObstacleExempt && !Obstacles.IsEmpty())
+			if (!Body.bPlayer && !Body.bObstacleExempt && !Body.bStandingReservation && !Obstacles.IsEmpty())
 			{
 				ApplyObstacleConstraints(Body, Obstacles, Queries, ObstaclePadding, Settings.PriorityTieCm);
 			}
@@ -465,6 +515,10 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 	for (int32 Index : OrderedIndices)
 	{
 		FASCrowdSolverBody& Body = Bodies[Index];
+		if (Body.bStandingReservation)
+		{
+			continue;
+		}
 		FBlockedObstacleFaces BlockedFaces;
 		FVector2D BeforeStaticClamp = Body.Position;
 		if (!Body.bPlayer && !Body.bObstacleExempt)
@@ -499,6 +553,8 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 			}
 		}
 
+		// A correction from another body or a wall must not move an agent into the reserved space.
+		ClipStandingReservations(Body, StandingReservations, ReservationGrid, MaxReservationRadius);
 		MaxDrift = FMath::Max(MaxDrift, FVector2D::Distance(Body.Position, Body.Proposed));
 		if (Body.bPlayer || !Body.bReportStats)
 		{
@@ -531,7 +587,7 @@ void ASMassCrowd::SolveBodies(TArrayView<FASCrowdSolverBody> Bodies, TConstArray
 	for (int32 Index : OrderedIndices)
 	{
 		const FASCrowdSolverBody& Body = Bodies[Index];
-		if (Body.bPlayer || !Body.bReportStats)
+		if (Body.bPlayer || Body.bStandingReservation || !Body.bReportStats)
 		{
 			continue;
 		}

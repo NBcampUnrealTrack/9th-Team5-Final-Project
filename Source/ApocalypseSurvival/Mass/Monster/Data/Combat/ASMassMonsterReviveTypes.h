@@ -87,5 +87,6 @@ namespace ASMassMonsterRevive
 		FASMassMonsterHealthFragment& Health, float Damage, double Now);
 	void Update(FASMassMonsterReviveFragment& Revive, const FASMassMonsterReviveConfigFragment& Config,
 		FASMassMonsterVisualStateFragment& Visual, FASMassMonsterRuntimeStatsFragment& Stats,
-		FASMassMonsterHealthFragment& Health, FASMassMonsterCombatFragment& Combat, double Now);
+		FASMassMonsterHealthFragment& Health, FASMassMonsterCombatFragment& Combat, double Now,
+		bool bCanStartGettingUp = true);
 }

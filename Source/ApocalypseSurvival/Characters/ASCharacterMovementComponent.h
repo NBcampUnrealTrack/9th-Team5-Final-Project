@@ -3,6 +3,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "ASCharacterMovementComponent.generated.h"
 
+class USkeletalMeshComponent;
+
 /**
  * 플레이어·몬스터 캐릭터 공용 이동 컴포넌트.
  *
@@ -29,6 +31,9 @@ public:
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds) override;
 	virtual void MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel) override;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
@@ -45,6 +50,13 @@ private:
 
 	/** 플레이어가 내비메시에서 as.Move.NavLeash 보다 멀어지는 이동이면, 그 안에 남도록 바꾼 이동을 돌려준다. */
 	FVector ConstrainDeltaToNavigation(const FVector& Delta) const;
+
+	void ClearProneTraversalVisualOffset();
+	void ApplyProneTraversalVisualOffset(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+
+	TWeakObjectPtr<USkeletalMeshComponent> ProneTraversalVisualMesh;
+	FVector AppliedProneMeshOffset = FVector::ZeroVector;
+	FVector MeshLocationWithProneOffset = FVector::ZeroVector;
 
 	/** 다음 이동에 쓸 값(로컬 입력). ControlledCharacterMove 가 꺼내 쓰고 비운다. */
 	bool bPendingInstantTurn = false;
