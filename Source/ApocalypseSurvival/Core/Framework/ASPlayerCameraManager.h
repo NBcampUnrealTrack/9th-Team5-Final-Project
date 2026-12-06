@@ -129,9 +129,12 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0.0", Units = "cm/s"))
 	float PanSpeed = 3000.0f;
 
-	/** 구역이 없는 레벨(로비 등)에서 자유 카메라 포커스가 폰에서 떨어질 수 있는 최대 수평 거리. 0이면 제한하지 않는다. */
+	/**
+	 * 구역이 없는 레벨(로비 등)에서 자유 카메라 포커스가 폰에서 떨어질 수 있는 최대 수평 거리. 0이면 제한하지 않는다.
+	 * 30m -> 10m (2026-12-05): 로비 숲은 이 거리에서 보이는 곳까지만 남겨 두었으므로, 값을 늘리면 숲 가장자리가 보인다.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0.0", Units = "cm"))
-	float MaxPanDistanceWithoutPlayArea = 3000.0f;
+	float MaxPanDistanceWithoutPlayArea = 1000.0f;
 
 	/** 자유 이동 중에 화면이 포커스를 따라잡는 빠르기. 0 이면 그대로 붙어 다닌다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0.0"))
