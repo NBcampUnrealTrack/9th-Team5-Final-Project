@@ -1,12 +1,15 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Performance/ASActorMonsterTickSubsystem.h"
 
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASArmoredSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
+#include "Characters/Enemy/Data/ASVenomSpiderPatternSet.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Framework/ASGameState.h"
@@ -25,6 +28,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StateTreeAIComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
@@ -172,12 +176,24 @@ void AASMonsterCharacter::BeginPlay()
     bHealthBarEnabled = MonsterDefinition && MonsterDefinition->bUseWorldHealthBar;
     bHealthBarVisibleRequested = MonsterDefinition && MonsterDefinition->bHealthBarInitiallyVisible;
     ApplyHealthBarState();
+    if (HasAuthority())
+    {
+       if (UASActorMonsterTickSubsystem* DistanceTicks = GetWorld()->GetSubsystem<UASActorMonsterTickSubsystem>())
+       {
+          DistanceTicks->RegisterMonster(*this);
+       }
+    }
 }
 
 void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (UWorld* World = GetWorld())
     {
+       if (UASActorMonsterTickSubsystem* DistanceTicks = World->GetSubsystem<UASActorMonsterTickSubsystem>())
+       {
+          DistanceTicks->UnregisterMonster(*this);
+       }
+
        if (UASCombatTargetSubsystem* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>())
        {
           CombatTargets->UnregisterPhysicsAssetTarget(*this);
@@ -190,6 +206,7 @@ void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
     }
 
     ReleaseHealthBar();
+    UnbindEliteAttackAnimationTagDelegate();
     UnbindTargetedAttackTagDelegate();
     SetTargetedAttackMaterialTint(false);
     UnbindHealthDelegate();
@@ -406,6 +423,64 @@ void AASMonsterCharacter::OnAbilitySystemInitialized()
        .AddUObject(this, &AASMonsterCharacter::HandleTargetedAttackTagChanged);
     SetTargetedAttackMaterialTint(OwnedAbilitySystemComponent
        ->HasMatchingGameplayTag(ASGameplayTags::State_Monster_TargetedAttacking));
+
+    UnbindEliteAttackAnimationTagDelegate();
+    if (HasAuthority() && IsEliteSpider())
+    {
+       EliteAttackAnimationTagChangedHandle = OwnedAbilitySystemComponent
+          ->RegisterGameplayTagEvent(ASGameplayTags::State_Monster_Attacking, EGameplayTagEventType::NewOrRemoved)
+          .AddUObject(this, &AASMonsterCharacter::HandleEliteAttackTagChanged);
+       SetEliteAttackAnimationPolicy(OwnedAbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Monster_Attacking));
+    }
+}
+
+void AASMonsterCharacter::UnbindEliteAttackAnimationTagDelegate()
+{
+    if (EliteAttackAnimationTagChangedHandle.IsValid())
+    {
+       if (IsValid(OwnedAbilitySystemComponent))
+       {
+          OwnedAbilitySystemComponent
+             ->RegisterGameplayTagEvent(ASGameplayTags::State_Monster_Attacking, EGameplayTagEventType::NewOrRemoved)
+             .Remove(EliteAttackAnimationTagChangedHandle);
+       }
+       EliteAttackAnimationTagChangedHandle.Reset();
+    }
+    SetEliteAttackAnimationPolicy(false);
+}
+
+void AASMonsterCharacter::HandleEliteAttackTagChanged(const FGameplayTag, const int32 NewCount)
+{
+    SetEliteAttackAnimationPolicy(NewCount > 0);
+}
+
+void AASMonsterCharacter::SetEliteAttackAnimationPolicy(const bool bAttacking)
+{
+    if (bAttacking == EliteIdleAnimationTickOption.IsSet())
+    {
+       return;
+    }
+
+    USkeletalMeshComponent* MeshComponent = GetMesh();
+    if (bAttacking)
+    {
+       if (IsValid(MeshComponent))
+       {
+          EliteIdleAnimationTickOption = MeshComponent->VisibilityBasedAnimTickOption;
+          bEliteIdleUpdateRateOptimizations = MeshComponent->bEnableUpdateRateOptimizations;
+          // 서버 공격 노티파이와 소켓 판정에는 시야와 관계없이 현재 포즈가 필요하다.
+          MeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+          MeshComponent->bEnableUpdateRateOptimizations = false;
+       }
+       return;
+    }
+
+    if (IsValid(MeshComponent))
+    {
+       MeshComponent->VisibilityBasedAnimTickOption = EliteIdleAnimationTickOption.GetValue();
+       MeshComponent->bEnableUpdateRateOptimizations = bEliteIdleUpdateRateOptimizations;
+    }
+    EliteIdleAnimationTickOption.Reset();
 }
 
 void AASMonsterCharacter::UnbindTargetedAttackTagDelegate()
@@ -505,6 +580,12 @@ void AASMonsterCharacter::SetTargetedAttackMaterialTint(const bool bActive)
 bool AASMonsterCharacter::IsDead() const
 {
     return IsValid(OwnedAbilitySystemComponent) && OwnedAbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Monster_Dead);
+}
+
+bool AASMonsterCharacter::IsEliteSpider() const
+{
+    const UASMonsterPatternSet* PatternSet = MonsterDefinition ? MonsterDefinition->PatternSet.Get() : nullptr;
+    return PatternSet && (PatternSet->IsA<UASArmoredSpiderPatternSet>() || PatternSet->IsA<UASVenomSpiderPatternSet>());
 }
 
 bool AASMonsterCharacter::IsHitReacting() const
@@ -947,15 +1028,28 @@ void AASMonsterCharacter::HandleDeath()
 
 void AASMonsterCharacter::StopMovementAndAI()
 {
+    const bool bDisableDeadSpiderTicks = HasAuthority() && IsDead() && IsEliteSpider();
     if (AASMonsterAIController* AIController = Cast<AASMonsterAIController>(GetController()))
     {
        AIController->StopAI(TEXT("Dead"));
+       if (bDisableDeadSpiderTicks)
+       {
+          if (UStateTreeAIComponent* StateTree = AIController->GetStateTreeAIComponent())
+          {
+             StateTree->SetComponentTickEnabled(false);
+          }
+          AIController->SetActorTickEnabled(false);
+       }
     }
 
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
     MovementComponent->StopMovementImmediately();
     MovementComponent->SetAvoidanceEnabled(false);
     MovementComponent->DisableMovement();
+    if (bDisableDeadSpiderTicks)
+    {
+       MovementComponent->SetComponentTickEnabled(false);
+    }
 }
 
 void AASMonsterCharacter::ReportDeathToGameMode_Implementation()

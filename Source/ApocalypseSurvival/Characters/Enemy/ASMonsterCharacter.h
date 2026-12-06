@@ -25,6 +25,7 @@ struct FGameplayTag;
 class UAbilitySystemComponent;
 struct FASCombatImpactContext;
 enum class EASResolvedHitReaction : uint8;
+enum class EVisibilityBasedAnimTickOption : uint8;
 
 /** MonsterDefinition에서 적용된 이름이 준비됐거나 변경됐을 때 UI에 알린다. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASMonsterDisplayNameChanged, FText, NewDisplayName);
@@ -73,6 +74,8 @@ public:
     /** State.Monster.Dead 태그로 판정한다. 태그가 복제되므로 모든 머신에서 맞다. */
     UFUNCTION(BlueprintPure, Category = "Enemy")
     bool IsDead() const;
+
+    bool IsEliteSpider() const;
 
     /** State.Monster.HitReact 태그로 판정한다. 경직 중에는 AI 이동과 공격을 멈춘다. */
     UFUNCTION(BlueprintPure, Category = "Enemy")
@@ -183,6 +186,7 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Enemy|UI")
     bool IsHealthBarVisible() const;
+    UWidgetComponent* GetHealthBarComponent() const { return HealthBarComponent; }
 
 protected:
     virtual void BeginPlay() override;
@@ -275,6 +279,13 @@ private:
     void UnbindTargetedAttackTagDelegate();
     void HandleTargetedAttackTagChanged(const FGameplayTag Tag, int32 NewCount);
     void SetTargetedAttackMaterialTint(bool bActive);
+    void UnbindEliteAttackAnimationTagDelegate();
+    void HandleEliteAttackTagChanged(const FGameplayTag Tag, int32 NewCount);
+    void SetEliteAttackAnimationPolicy(bool bAttacking);
+
+    FDelegateHandle EliteAttackAnimationTagChangedHandle;
+    TOptional<EVisibilityBasedAnimTickOption> EliteIdleAnimationTickOption;
+    bool bEliteIdleUpdateRateOptimizations = false;
     
     /** 인접 몬스터의 피격 알림. 전파가 다시 전파되지 않도록 자기 자신만 어그로 처리한다. */
     void NotifyAllyDamagedBy(AActor* InstigatorActor, float AggroAmount);
