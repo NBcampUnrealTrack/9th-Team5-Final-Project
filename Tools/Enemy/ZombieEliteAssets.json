@@ -1,0 +1,380 @@
+{
+  "root": "/Game/ApocalypseSurvival/Characters/Enemy/ZombieElite",
+  "baseline": "/Game/ApocalypseSurvival/Data/Enemy/Definitions/DA_ArmoredSpider",
+  "baselineActor": "/Game/ApocalypseSurvival/Characters/Enemy/Spider/BP_ArmoredSpider.BP_ArmoredSpider_C",
+  "damageEffect": "/Script/ApocalypseSurvival.ASMonsterDamageGameplayEffect",
+  "indicator": "/Game/ApocalypseSurvival/Characters/Enemy/Indicators/BP_MonsterAttackIndicator.BP_MonsterAttackIndicator_C",
+  "defaultCombat": "/Game/ApocalypseSurvival/Characters/Enemy/StateTree/ST_Combat_Default",
+  "blockEffect": "/Game/FAB/Realistic_Starter_VFX_Pack_Niagara_Vol2/Niagara/Sparks/NS_Sparks_1",
+  "defaultSlot": "DefaultSlot",
+  "locomotionBlendSpeed": 20,
+  "mainRig": "/Game/ApocalypseSurvival/Characters/Enemy/Zombie/Shared/Retarget/IK_Zombie",
+  "mannyRetargeter": "/Game/ApocalypseSurvival/Characters/Enemy/Zombie/Shared/Retarget/RTG_Player_Manny_To_Zombie",
+  "mannyMesh": "/Game/ContentPack/Characters/Mannequins/Meshes/SKM_Manny_Simple",
+  "mechatitanMesh": "/Game/FAB/Mechatitan/Character/SK_Mechatitan",
+  "copies": {
+    "Riot/SK_ZombieRiot": "/Game/FAB/Zombies/Base_Mesh/SK_Zombies_police",
+    "Riot/PHYS_ZombieRiot": "/Game/FAB/Zombies/Base_Mesh/SK_Zombies_police_PhysicsAsset",
+    "Riot/SM_ZombieRiot_Shield": "/Game/FAB/JustBStudios/PostApo/Meshes/SM_MetalPlate_05",
+    "Brute/SK_ZombieBrute": "/Game/FAB/Zombies/Base_Mesh/SK_Zombies_Road",
+    "Brute/PHYS_ZombieBrute": "/Game/FAB/Zombies/Base_Mesh/SK_Zombies_Road_PhysicsAsset",
+    "Shared/Anims/IP_Idle_01": "/Game/ApocalypseSurvival/Characters/Enemy/Zombie/Shared/Anims/IP_Idle_01",
+    "Shared/Anims/IP_Walk_Front": "/Game/ApocalypseSurvival/Characters/Enemy/Zombie/Shared/Anims/IP_Walk_Front",
+    "Shared/Anims/IP_RightAttack_01": "/Game/ApocalypseSurvival/Characters/Enemy/Zombie/Shared/Anims/IP_RightAttack_01",
+    "Shared/Anims/IP_Hit_Spine": "/Game/FAB/Zombie_Pack/Animations/InPlace/Hits/IP_Hit_Spine",
+    "Shared/Anims/Zombie_Death_Back_Mid_1_IPC": "/Game/FAB/Zombie_01/Animation/In_Place/Zombie_Death_Back_Mid_1_IPC",
+    "Brute/Anims/IP_Sprint_Front": "/Game/FAB/Zombie_Pack/Animations/InPlace/Locomotion/IP_Sprint_Front",
+    "Brute/Anims/IP_Run_Front": "/Game/ApocalypseSurvival/Characters/Enemy/Zombie/Shared/Anims/IP_Run_Front",
+    "Brute/Anims/IP_Attack_Neck": "/Game/FAB/Zombie_Pack/Animations/InPlace/Attacks/IP_Attack_Neck",
+    "Brute/Anims/Zombie_Reach_1_Loop_IPC": "/Game/FAB/Zombie_01/Animation/In_Place/Zombie_Reach_1_Loop_IPC",
+    "Brute/Anims/Anim_Player_Axe_Throw": "/Game/ApocalypseSurvival/Characters/Enemy/Zombie/Doctor/Anims/Anim_Player_Axe_Throw",
+    "Brute/Anims/AM_Player_HitReact_Additive": "/Game/ApocalypseSurvival/Characters/Player/Animations/AM_Player_HitReact_Additive",
+    "Brute/Anims/BlowAway__F_Inp": "/Game/ApocalypseSurvival/Characters/Player/Animations/Knockdown/BlowAway__F_Inp"
+  },
+  "retargets": [
+    {
+      "folder": "Riot/Anims",
+      "source": "manny",
+      "paths": [
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Asset170/Animations/Giant170_Guard_Walk_F_Seq",
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Asset170/Animations/Giant170_Guard_Jog_F_Seq",
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Asset170/Animations/Giant170_Guard_Idle_Seq",
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Guard_Break_Stun_Seq",
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Stun_Loop_Seq"
+      ]
+    },
+    {
+      "folder": "Brute/Anims",
+      "source": "manny",
+      "paths": [
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Charge1H_Frames0_40",
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_Charge1H_Recovery40_End",
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Animations/Specials/AM_1H_Attack_08_Seq"
+      ]
+    },
+    {
+      "folder": "Brute/Anims",
+      "source": "mechatitan",
+      "paths": [
+        "/Game/ApocalypseSurvival/Characters/Enemy/HumanoidBoss/Specials/AM_Giant_WallStun"
+      ]
+    }
+  ],
+  "bruteGrab": {
+    "patternSet": "Brute/DA_PatternSet_ZombieBrute",
+    "feetOffset": [102, 20, 40],
+    "contactBlendInSeconds": 0,
+    "visualPitchDegrees": 15,
+    "flightMontage": "Brute/AM_ZombieBrute_PlayerThrown",
+    "flightBlendInSeconds": 0
+  },
+  "selectedPack": {
+    "montages": [
+      "Riot/RPG/AM_ZombieRiot_GuardStart",
+      "Riot/RPG/AM_ZombieRiot_GuardImpact",
+      "Riot/RPG/AM_ZombieRiot_ShieldPush",
+      "Riot/RPG/AM_ZombieRiot_GuardBreak",
+      "Riot/RPG/AM_ZombieRiot_GuardRecover",
+      "Brute/RPG/AM_ZombieBrute_Reach",
+      "Brute/RPG/AM_ZombieBrute_Lift",
+      "Brute/RPG/AM_ZombieBrute_Hold",
+      "Brute/RPG/AM_ZombieBrute_Throw",
+      "Brute/RPG/AM_ZombieBrute_GrabSlam",
+      "Player/RPG/AM_BruteVictim_GetUp",
+      "Player/RPG/AM_BruteVictim_Slammed"
+    ],
+    "guard": {
+      "blueprint": "Riot/BP_ZombieRiot",
+      "animBlueprint": "Riot/ABP_ZombieRiot",
+      "idle": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Block_Idle_1",
+      "branchBone": "spine_01",
+      "fields": {
+        "GuardStartMontage": "Riot/RPG/AM_ZombieRiot_GuardStart",
+        "GuardImpactMontage": "Riot/RPG/AM_ZombieRiot_GuardImpact",
+        "GuardBreakMontage": "Riot/RPG/AM_ZombieRiot_GuardBreak",
+        "GuardRecoveryMontage": "Riot/RPG/AM_ZombieRiot_GuardRecover",
+        "ShieldDropTimeFraction": 0.46,
+        "ShieldPickupTimeFraction": 0.27,
+        "ShieldPickupGripOffset": [71.5, -5.7]
+      }
+    },
+    "patterns": {
+      "Riot/DA_PatternSet_ZombieRiot": {
+        "ShieldBash": {"PushMontage": "Riot/RPG/AM_ZombieRiot_ShieldPush"}
+      },
+      "Brute/DA_PatternSet_ZombieBrute": {
+        "GrabCharge": {
+          "FinishMode": "Slam",
+          "GrabMontage": "Brute/RPG/AM_ZombieBrute_Reach",
+          "LiftMontage": "Brute/RPG/AM_ZombieBrute_Lift",
+          "HoldMontage": "Brute/RPG/AM_ZombieBrute_Hold",
+          "ThrowMontage": "Brute/RPG/AM_ZombieBrute_Throw",
+          "GrabSlamMontage": "Brute/RPG/AM_ZombieBrute_GrabSlam",
+          "PlayerThrownMontage": "Brute/AM_ZombieBrute_PlayerThrown",
+          "PlayerSlammedMontage": "Player/RPG/AM_BruteVictim_Slammed",
+          "PlayerGetUpMontage": "Player/RPG/AM_BruteVictim_GetUp",
+          "GrabFeetOffset": [102, 20, 40],
+          "GrabTransitionTime": 0.28,
+          "GrabLiftHeight": 100,
+          "GrabLiftDuration": 0.3,
+          "SlamHoldDuration": 2.0,
+          "SlamWindupTime": 0.3,
+          "SlamLandingDamage": 25,
+          "SlamKnockdownDuration": 0.8,
+          "SlamRecoveryTime": 1.0
+        }
+      }
+    },
+    "feedback": {
+      "minInterval": 0.5,
+      "profiles": {
+        "Brute/Feedback/DA_ZombieBrute_Feedback": {
+          "Monster.Zombie.Brute.GrabSlam": {
+            "source": "/Game/ApocalypseSurvival/GAS/GameplayCues/BossSpider/CS_Monster_Impact_Heavy",
+            "output": "Brute/Feedback/CS_ZombieBrute_GrabSlam",
+            "pattern": {"Duration": 0.30, "BlendOutTime": 0.20, "LocationAmplitudeMultiplier": 0.30},
+            "scale": 0.50, "innerRadius": 250, "outerRadius": 1200
+          },
+          "Monster.Zombie.Brute.Slam": {
+            "source": "/Game/ApocalypseSurvival/GAS/GameplayCues/BossSpider/CS_Monster_Impact_Medium.CS_Monster_Impact_Medium_C",
+            "scale": 0.30, "innerRadius": 200, "outerRadius": 1000
+          },
+          "Monster.Zombie.Brute.WallCrash": {
+            "source": "/Game/ApocalypseSurvival/GAS/GameplayCues/BossSpider/CS_Monster_Impact_Medium.CS_Monster_Impact_Medium_C",
+            "scale": 0.25, "innerRadius": 200, "outerRadius": 800
+          }
+        },
+        "Riot/Feedback/DA_ZombieRiot_Feedback": {
+          "Monster.Zombie.Riot.GuardBreak": {
+            "source": "/Game/ApocalypseSurvival/GAS/GameplayCues/BossSpider/CS_Monster_Impact_Light",
+            "output": "Riot/Feedback/CS_ZombieRiot_GuardBreak",
+            "pattern": {"Duration": 0.15, "BlendOutTime": 0.10},
+            "scale": 0.20, "innerRadius": 200, "outerRadius": 800
+          }
+        }
+      },
+      "grabImpact": {
+        "blueprint": "Brute/BP_ZombieBrute",
+        "dust": "/Game/ApocalypseSurvival/Characters/Enemy/Spider/VFX/CeilingSlam/NS_BossSpider_CeilingSlam_LandDust",
+        "fields": {"GrabSlamDustScale": 0.45}
+      }
+    }
+  },
+  "variants": [
+    {
+      "name": "Riot",
+      "title": "진압 좀비",
+      "health": 1,
+      "speed": 0.85,
+      "scale": 1.6,
+      "meshYaw": -90,
+      "idle": "Riot/Anims/Giant170_Guard_Idle_Seq",
+      "walk": "Riot/Anims/Giant170_Guard_Jog_F_Seq",
+      "gaitGroundSpeed": 568.592,
+      "shieldSocket": "hand_l",
+      "shieldTranslation": [
+        -20.01,
+        -2.78,
+        -4.83
+      ],
+      "shieldRotation": [
+        -53.12,
+        -166.35,
+        171.28
+      ],
+      "patternMontages": {
+        "BasicMelee": {"Montage": "Shared/AM_ZombieElite_BasicMelee"},
+        "ShieldBash": {"PushMontage": "Riot/RPG/AM_ZombieRiot_ShieldPush"}
+      }
+    },
+    {
+      "name": "Brute",
+      "title": "거구 좀비",
+      "health": 1.4,
+      "speed": 0.8,
+      "scale": 1.8,
+      "meshYaw": -90,
+      "idle": "Shared/Anims/IP_Idle_01",
+      "walk": "Brute/Anims/IP_Run_Front",
+      "gaitGroundSpeed": 327.69,
+      "patternMontages": {
+        "BasicMelee": {"Montage": "Shared/AM_ZombieElite_BasicMelee"},
+        "Slam": {"Montage": "Brute/AM_ZombieBrute_Slam"},
+        "GrabCharge": {
+          "ChargeStartMontage": "Brute/AM_ZombieBrute_ChargeStart",
+          "ChargeLoopMontage": "Brute/AM_ZombieBrute_ChargeLoop",
+          "GrabMontage": "Brute/AM_ZombieBrute_Grab",
+          "HoldMontage": "Brute/AM_ZombieBrute_Hold",
+          "ThrowMontage": "Brute/AM_ZombieBrute_Throw",
+          "MissRecoveryMontage": "Brute/AM_ZombieBrute_MissRecovery",
+          "WallStunMontage": "Brute/AM_ZombieBrute_WallStun",
+          "RescueStunMontage": "Brute/AM_ZombieBrute_RescueStun",
+          "PlayerStruggleMontage": "Brute/Anims/AM_Player_HitReact_Additive",
+          "PlayerThrownMontage": "Brute/AM_ZombieBrute_PlayerThrown"
+        }
+      }
+    }
+  ],
+  "montages": {
+    "Riot/RPG/AM_ZombieRiot_GuardStart": [
+      {"clip": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Block_Start_1_InPlace", "blendIn": 0, "blendOut": 0.12}
+    ],
+    "Riot/RPG/AM_ZombieRiot_GuardImpact": [
+      {"clip": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Block_Hit_1_InPlace", "blendIn": 0.06, "blendOut": 0.12}
+    ],
+    "Riot/RPG/AM_ZombieRiot_ShieldPush": [
+      {"clip": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Block_End_1_InPlace", "end": 0.17, "duration": 0.15, "blendIn": 0.08, "blendOut": 0.10},
+      {"clip": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Attack_3_InPlace", "start": 0.30, "end": 0.62, "duration": 0.45},
+      {"clip": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Attack_3_InPlace", "start": 0.62, "duration": 0.40}
+    ],
+    "Riot/RPG/AM_ZombieRiot_GuardBreak": [
+      {"clip": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Block_Parry_1", "end": 0.58, "blendIn": 0.06, "blendOut": 0.08},
+      {"clip": "Riot/Anims/RPG/AS_Carry_A_Drop", "end": 0.8},
+      {"clip": "Riot/Anims/AM_Stun_Loop_Seq", "duration": 0.42}
+    ],
+    "Riot/RPG/AM_ZombieRiot_GuardRecover": [
+      {"clip": "Riot/Anims/RPG/PickUp3", "end": 1.10, "blendIn": 0.08, "blendOut": 0.08},
+      {"clip": "Riot/Anims/RPG/AS_1Hand_Base_Shield_Change_2", "duration": 0.68}
+    ],
+    "Brute/RPG/AM_ZombieBrute_Reach": [
+      {"clip": "Brute/Anims/RPG/AS_Enemy_Attack_4_3_InPlace", "start": 0.56, "end": 0.69, "duration": 0.28, "blendIn": 0, "autoBlendOut": false,
+       "supportPoseClip": "Brute/Anims/RPG/AS_Carry_A_Idle", "supportPoseTime": 0.17}
+    ],
+    "Brute/RPG/AM_ZombieBrute_Lift": [
+      {"clip": "Brute/Anims/RPG/AS_Carry_A_PickUp", "start": 1, "duration": 0.3, "blendIn": 0.05, "autoBlendOut": false,
+       "supportPoseClip": "Brute/Anims/RPG/AS_Carry_A_Idle", "supportPoseTime": 0.17}
+    ],
+    "Brute/RPG/AM_ZombieBrute_Hold": [
+      {"clip": "Brute/Anims/RPG/AS_Carry_A_Idle", "blendIn": 0.05, "loop": true}
+    ],
+    "Brute/RPG/AM_ZombieBrute_Throw": [
+      {"clip": "Brute/Anims/RPG/AS_Obj_Push_1", "start": 0.24, "end": 1.74, "duration": 0.6, "blendIn": 0.06, "blendOut": 0.1}
+    ],
+    "Brute/RPG/AM_ZombieBrute_GrabSlam": [
+      {"clip": "Brute/Anims/RPG/AS_Carry_C_Drop_1", "start": 0.34, "end": 0.56, "duration": 0.30, "blendIn": 0.07, "blendOut": 0.10},
+      {"clip": "Brute/Anims/RPG/AS_Carry_C_Drop_1", "start": 0.56, "end": 0.98, "duration": 0.12},
+      {"clip": "Brute/Anims/RPG/AS_Carry_C_Drop_1", "start": 0.98, "duration": 0.88}
+    ],
+    "Player/RPG/AM_BruteVictim_GetUp": [
+      {"clip": "Player/Anims/RPG/AS_Floor_Stand_Up_1", "blendIn": 0.06, "blendOut": 0.12}
+    ],
+    "Player/RPG/AM_BruteVictim_Slammed": [
+      {"clip": "Player/Anims/RPG/AS_Hit_F_Down_InPlace", "blendIn": 0, "autoBlendOut": false}
+    ],
+    "Shared/AM_ZombieElite_BasicMelee": [
+      {
+        "clip": "Shared/Anims/IP_RightAttack_01",
+        "duration": 1
+      }
+    ],
+    "Shared/AM_ZombieElite_Hit": [
+      {
+        "clip": "Shared/Anims/IP_Hit_Spine",
+        "duration": 0.7
+      }
+    ],
+    "Shared/AM_ZombieElite_Death": [
+      {
+        "clip": "Shared/Anims/Zombie_Death_Back_Mid_1_IPC"
+      }
+    ],
+    "Riot/AM_ZombieRiot_GuardBreak": [
+      {
+        "clip": "Riot/Anims/AM_Guard_Break_Stun_Seq",
+        "duration": 1.5
+      },
+      {
+        "clip": "Riot/Anims/AM_Stun_Loop_Seq",
+        "duration": 1.5
+      }
+    ],
+    "Brute/AM_ZombieBrute_ChargeStart": [
+      {
+        "clip": "Brute/Anims/AM_Charge1H_Frames0_40",
+        "duration": 0.8
+      }
+    ],
+    "Brute/AM_ZombieBrute_ChargeLoop": [
+      {
+        "clip": "Brute/Anims/IP_Sprint_Front",
+        "loop": true
+      }
+    ],
+    "Brute/AM_ZombieBrute_Grab": [
+      {
+        "clip": "Brute/Anims/IP_Attack_Neck",
+        "end": 1.25,
+        "duration": 0.35,
+        "autoBlendOut": false,
+        "rightArmContact": {
+          "clip": "Brute/Anims/IP_Attack_Neck_GrabContact",
+          "palmDirection": [0, 0.05, 1],
+          "acrossPalm": [1, 0, 0],
+          "keys": [
+            {"time": 0, "wristOffset": [4.4603, -14.2398, -27.1212]},
+            {"time": 0.21, "wristOffset": [6.4218, -12.5648, -40.5797]},
+            {"time": 0.48, "wristOffset": [8.4732, -10.81, -45.1583]},
+            {"time": 1.25, "wristOffset": [6.7037, -11.0962, -45.0387]}
+          ]
+        }
+      }
+    ],
+    "Brute/AM_ZombieBrute_Hold": [
+      {
+        "clip": "Brute/Anims/Zombie_Reach_1_Loop_IPC",
+        "start": 2.05,
+        "end": 2.24,
+        "duration": 2.15,
+        "autoBlendOut": false,
+        "rightArmContact": {
+          "clip": "Brute/Anims/Zombie_Reach_1_Loop_IPC_GrabContact",
+          "palmDirection": [0, 0.05, 1],
+          "acrossPalm": [1, 0, 0],
+          "keys": [
+            {"time": 2.05, "wristOffset": [4.4122, -9.5254, -36.1308]},
+            {"time": 2.14, "wristOffset": [5.5628, -16.361, -40.6703]},
+            {"time": 2.24, "wristOffset": [7.2367, -20.2472, -41.0498]}
+          ]
+        }
+      }
+    ],
+    "Brute/AM_ZombieBrute_Throw": [
+      {
+        "clip": "Brute/Anims/Anim_Player_Axe_Throw",
+        "start": 0.3,
+        "duration": 0.6
+      }
+    ],
+    "Brute/AM_ZombieBrute_MissRecovery": [
+      {
+        "clip": "Brute/Anims/AM_Charge1H_Recovery40_End",
+        "duration": 1
+      }
+    ],
+    "Brute/AM_ZombieBrute_WallStun": [
+      {
+        "clip": "Brute/Anims/AM_Giant_WallStun"
+      },
+      {
+        "clip": "Brute/Anims/AM_Charge1H_Recovery40_End"
+      }
+    ],
+    "Brute/AM_ZombieBrute_RescueStun": [
+      {
+        "clip": "Brute/Anims/AM_Giant_WallStun",
+        "duration": 1.5
+      }
+    ],
+    "Brute/AM_ZombieBrute_Slam": [
+      {
+        "clip": "Brute/Anims/AM_1H_Attack_08_Seq",
+        "duration": 1.4
+      }
+    ],
+    "Brute/AM_ZombieBrute_PlayerThrown": [
+      {
+        "clip": "Brute/Anims/BlowAway__F_Inp"
+      }
+    ]
+  }
+}
