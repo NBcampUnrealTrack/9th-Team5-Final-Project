@@ -89,7 +89,9 @@ UClass* AASPrivateLobbyGameMode::GetDefaultPawnClassForController_Implementation
 	UASCharacterSelectSubsystem* Selection = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>();
 	AASPlayerState* State = InController ? InController->GetPlayerState<AASPlayerState>() : nullptr;
 	const UASCharacterDefinition* Definition = State ? State->GetCharacterDefinition() : nullptr;
+	if (Definition && !Definition->IsSelectable()) Definition = nullptr;
 	if (!Definition && InController && InController->IsLocalController()) Definition = Selection->GetSelectedCharacter();
+	if (Definition && !Definition->IsSelectable()) Definition = nullptr;
 	if (!Definition && InController && InController->IsLocalController())
 	{
 		const APlayerController* LocalController = Cast<APlayerController>(InController);
@@ -97,19 +99,13 @@ UClass* AASPrivateLobbyGameMode::GetDefaultPawnClassForController_Implementation
 		const UASLocalSettingsSubsystem* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
 		const int32 PreferredIndex = AASLobbyGameMode::FindCharacterIndexByPath(CharacterRoster,
 			Settings ? Settings->GetLastSelectedCharacter() : FSoftObjectPath());
-		const UASCharacterDefinition* Preferred = CharacterRoster ? CharacterRoster->GetCharacterAt(PreferredIndex) : nullptr;
-		if (Preferred && Preferred->CharacterClass) Definition = Preferred;
+		if (CharacterRoster) Definition = CharacterRoster->GetSelectableCharacterAt(PreferredIndex);
 	}
-	if (!Definition || !Definition->CharacterClass)
+	if (!Definition && CharacterRoster)
 	{
-		if (CharacterRoster)
-			for (int32 Index = 0; Index < CharacterRoster->Characters.Num(); ++Index)
-			{
-				const UASCharacterDefinition* Candidate = CharacterRoster->GetCharacterAt(Index);
-				if (Candidate && Candidate->CharacterClass) { Definition = Candidate; break; }
-			}
+		Definition = CharacterRoster->GetSelectableCharacterAt(ResolveCharacterIndex(CharacterRoster, INDEX_NONE));
 	}
-	if (Definition && Definition->CharacterClass)
+	if (Definition)
 	{
 		if (InController && InController->IsLocalController()) Selection->SetSelectedCharacter(Definition);
 		if (State) State->SetCharacterDefinition(Definition);
@@ -123,10 +119,10 @@ bool AASPrivateLobbyGameMode::ChangeCharacter(APlayerController* Player, const i
 {
 	if (!HasAuthority() || !Player) return false;
 	if (const auto* State = GetGameState<AASLobbyGameState>(); State && State->bGameStarting) return false;
-	const UASCharacterDefinition* Definition = CharacterRoster ? CharacterRoster->GetCharacterAt(CharacterIndex) : nullptr;
+	const UASCharacterDefinition* Definition = CharacterRoster ? CharacterRoster->GetSelectableCharacterAt(CharacterIndex) : nullptr;
 	AASPlayerState* State = Player->GetPlayerState<AASPlayerState>();
 	APawn* OldPawn = Player->GetPawn();
-	if (!Definition || !Definition->CharacterClass || !State || !OldPawn) return false;
+	if (!Definition || !State || !OldPawn) return false;
 	if (State->GetCharacterDefinition() == Definition) return true;
 	// Spawn first, so a failed class spawn leaves the current character intact.
 	FActorSpawnParameters Params;

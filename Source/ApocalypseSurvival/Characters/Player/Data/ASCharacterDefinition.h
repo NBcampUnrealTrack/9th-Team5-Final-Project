@@ -124,6 +124,11 @@ public:
 	// 이 캐릭터로 스폰할 BP
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TSubclassOf<AASPlayerCharacter> CharacterClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
+	bool bAvailableForSelection = true;
+
+	bool IsSelectable() const;
 	
 	/*
 	 * 이 캐릭터 전용 어빌리티. (스킬)

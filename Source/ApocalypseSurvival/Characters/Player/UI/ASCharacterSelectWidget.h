@@ -136,6 +136,12 @@ protected:
 	TObjectPtr<UTextBlock> CharacterPlayerListText;
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UButton> LeaveRoomButton;
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UButton> CharButton_0;
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UButton> CharButton_1;
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UButton> CharButton_2;
 	
 private:
 	// 선택 서브시스템에 저장. 성공하면 true
@@ -143,10 +149,10 @@ private:
 	
 	const UASCharacterDefinition* GetDefinitionAt(int32 Index) const;
 	
-	// 이전에 확정한 캐릭터의 목록 번호 (없으면 0)
+	// 이전 선택이 유효하지 않으면 선택 가능한 첫 캐릭터를 사용한다.
 	int32 FindPreviousSelectionIndex() const;
 	
-	int32 SelectedIndex = 0;
+	int32 SelectedIndex = INDEX_NONE;
 	void UpdateNetworkSelectionDisplay();
 	void CreatePlayerListDisplay();
 	void CreateLeaveRoomButton();
