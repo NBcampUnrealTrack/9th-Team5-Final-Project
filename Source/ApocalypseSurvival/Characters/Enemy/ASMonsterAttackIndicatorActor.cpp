@@ -17,6 +17,9 @@
 #include "AbilitySystemComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/DamageType.h"
+#include "UObject/ObjectKey.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogASMonsterAttackIndicator, Log, All);
 
 AASMonsterAttackIndicatorActor::AASMonsterAttackIndicatorActor()
 {
@@ -339,7 +342,7 @@ UMaterialInterface* AASMonsterAttackIndicatorActor::GetShapeMaterial(EASMonsterA
 UMaterialInterface* AASMonsterAttackIndicatorActor::GetDefaultShapeMaterial(EASMonsterAttackIndicatorShape InShape)
 {
     const UASMonsterAttackIndicatorSettings* Settings = GetDefault<UASMonsterAttackIndicatorSettings>();
-    const UClass* DefaultClass = Settings->DefaultIndicatorClass.LoadSynchronous();
+    const UClass* DefaultClass = Settings->DefaultIndicatorClass.Get();
     return DefaultClass ? DefaultClass->GetDefaultObject<AASMonsterAttackIndicatorActor>()->GetShapeMaterial(InShape) : nullptr;
 }
 
@@ -351,11 +354,25 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     }
 
     HideIndicatorVisual();
-    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(GetShapeMaterial(Shape));
+    UMaterialInterface* ShapeMaterial = GetShapeMaterial(Shape);
+    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(ShapeMaterial);
     if (!IndicatorMID)
     {
         // A projected decal would also paint props. Use the configured ground overlay for this shape.
         IndicatorMID = TelegraphMesh->SetTelegraphMaterial(GetDefaultShapeMaterial(Shape));
+    }
+    if (!IndicatorMID)
+    {
+        static TSet<TPair<FObjectKey, EASMonsterAttackIndicatorShape>> ReportedMissingOverlays;
+        const TPair<FObjectKey, EASMonsterAttackIndicatorShape> WarningKey(FObjectKey(GetClass()), Shape);
+        bool bAlreadyReported = false;
+        ReportedMissingOverlays.Add(WarningKey, &bAlreadyReported);
+        if (!bAlreadyReported)
+        {
+            UE_LOG(LogASMonsterAttackIndicator, Warning,
+                TEXT("No resident ground telegraph overlay for %s (shape %d, material %s)"),
+                *GetNameSafe(GetClass()), static_cast<int32>(Shape), *GetNameSafe(ShapeMaterial));
+        }
     }
 
     FVector DecalSize = FVector::OneVector;

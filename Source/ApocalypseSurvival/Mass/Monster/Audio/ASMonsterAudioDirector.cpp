@@ -1001,25 +1001,16 @@ void UASMonsterAudioDirector::UpdateSwarmBed(UWorld& World, const float DeltaSec
 	}
 	if (Action == ASMonsterAudio::ESwarmBedAction::Start)
 	{
-		if (!Bed.bSoundLoaded)
-		{
-			Bed.LoadedSound = Sound.LoadSynchronous();
-			Bed.bSoundLoaded = true;
-		}
-		if (!Bed.LoadedSound)
+		USoundBase* LoadedSound = Sound.Get();
+		if (!LoadedSound)
 		{
 			return;
 		}
-		if (!bBedAttenuationLoaded)
-		{
-			LoadedBedAttenuation = Settings.BedAttenuation.LoadSynchronous();
-			bBedAttenuationLoaded = true;
-		}
 		FAudioDevice::FCreateComponentParams Params(&World);
 		Params.SetLocation(Bed.Centroid);
-		Params.AttenuationSettings = CombatAttenuation ? CombatAttenuation.Get() : LoadedBedAttenuation.Get();
+		Params.AttenuationSettings = CombatAttenuation ? CombatAttenuation.Get() : Settings.BedAttenuation.Get();
 		Params.bPlay = false;
-		Bed.Component = FAudioDevice::CreateComponent(Bed.LoadedSound, Params);
+		Bed.Component = FAudioDevice::CreateComponent(LoadedSound, Params);
 		if (Bed.Component)
 		{
 			Bed.Component->bAutoDestroy = true;

@@ -30,6 +30,7 @@ class APOCALYPSESURVIVAL_API AASBossSpiderEgg : public AASMonsterCharacter
 public:
     AASBossSpiderEgg();
 
+    static void GatherHatchlingPreloadPaths(TSet<FSoftObjectPath>& OutPaths);
     void InitializeEgg(AASMonsterCharacter* InBossMonster, const FASBossSpiderEggSummonConfig& InConfig);
 
     UFUNCTION(BlueprintPure, Category = "Boss Spider|Egg")

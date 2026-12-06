@@ -31,7 +31,7 @@ USoundBase* UASMassMonsterAudioProfile::GetSound(const EASMassMonsterAudioEvent 
 	case EASMassMonsterAudioEvent::SuicideWarning: return SuicideWarningSound.Get();
 	case EASMassMonsterAudioEvent::Explosion:
 		return ExplosionSound ? ExplosionSound.Get()
-			: GetDefault<UASMonsterAudioSettings>()->DefaultExplosionSound.LoadSynchronous();
+			: GetDefault<UASMonsterAudioSettings>()->DefaultExplosionSound.Get();
 	case EASMassMonsterAudioEvent::Footstep: return FootstepSound.Get();
 	case EASMassMonsterAudioEvent::ChargeWindup: return ChargeWindupSound.Get();
 	case EASMassMonsterAudioEvent::ChargeLaunch: return ChargeLaunchSound.Get();

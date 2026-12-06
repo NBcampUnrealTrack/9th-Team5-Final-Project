@@ -224,7 +224,7 @@ void AASMonsterSlowFieldActor::SetupGroundFieldPresentation()
 			continue;
 		}
 
-		UMaterialInterface* Material = bUseOverride ? ProjectedPresentation.Material.Get() : Presentation->GroundMaterial.LoadSynchronous();
+		UMaterialInterface* Material = bUseOverride ? ProjectedPresentation.Material.Get() : Presentation->GroundMaterial.Get();
 		const float SpreadDuration = bUseOverride ? ProjectedPresentation.SpreadDuration : Presentation->SpreadDuration;
 		const float ShrinkDuration = bUseOverride ? 0.0f : Presentation->ShrinkDuration;
 		if (!ApplyProjectedMaterial(Material, SpreadDuration, ShrinkDuration))

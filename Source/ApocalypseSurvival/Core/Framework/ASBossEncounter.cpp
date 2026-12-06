@@ -24,7 +24,6 @@
 #include "MapSystem/Vision/ASFogDisplayComponent.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
-#include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -196,14 +195,9 @@ void AASBossEncounter::ResolveHealthBarClass()
 	bResolvedHealthBarClass = true;
 	const auto& WidgetAsset = GetDefault<UASFrontendSettings>()->BossHealthBarWidgetClass;
 	HealthBarWidgetClass = WidgetAsset.Get();
-	if (!HealthBarWidgetClass && !WidgetAsset.IsNull()
-		&& FPackageName::DoesPackageExist(WidgetAsset.ToSoftObjectPath().GetLongPackageName()))
+	if (!HealthBarWidgetClass && !WidgetAsset.IsNull())
 	{
-		HealthBarWidgetClass = WidgetAsset.LoadSynchronous();
-		if (!HealthBarWidgetClass)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("[Boss] Could not load boss HUD class %s"), *WidgetAsset.ToString());
-		}
+		UE_LOG(LogTemp, Warning, TEXT("[Boss] HUD class was not preloaded: %s"), *WidgetAsset.ToString());
 	}
 }
 
@@ -224,11 +218,6 @@ void AASBossEncounter::InitializeStatusEffectViewModel()
 
 	const TSoftObjectPtr<UDataTable>& TableAsset = GetDefault<UASFrontendSettings>()->StatusEffectIconTable;
 	const UDataTable* Table = TableAsset.Get();
-	if (!Table && !TableAsset.IsNull()
-		&& FPackageName::DoesPackageExist(TableAsset.ToSoftObjectPath().GetLongPackageName()))
-	{
-		Table = TableAsset.LoadSynchronous();
-	}
 
 	StatusEffectViewModel = NewObject<UASStatusEffectListViewModel>(this);
 	if (HasAuthority())

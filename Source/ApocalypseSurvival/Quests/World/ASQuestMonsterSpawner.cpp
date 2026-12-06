@@ -4,6 +4,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/ArrowComponent.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
@@ -88,6 +89,11 @@ void AASQuestMonsterSpawner::ClearSpawnedMonsters()
 void AASQuestMonsterSpawner::RefreshSpawnState()
 {
 	if (!HasAuthority() || !GetWorld() || IsActorBeingDestroyed()) return;
+	if (const UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>();
+		Preload && Preload->IsPreparingInitialAssets())
+	{
+		return;
+	}
 	ON_SCOPE_EXIT
 	{
 		const int32 Alive = GetAliveMonsterCount();
@@ -105,7 +111,7 @@ void AASQuestMonsterSpawner::RefreshSpawnState()
 		CurrentHost = Host;
 	}
 	FASQuestProgress Progress;
-	const UASQuestDefinition* Definition = QuestDefinition.LoadSynchronous();
+	const UASQuestDefinition* Definition = QuestDefinition.Get();
 	const int32 Remaining = !(State && State->IsGameEnded()) && Host && Host->IsPersistenceReady() && Definition
 		&& Host->GetQuestProgress(Definition->QuestId, Progress) && Progress.Definition == Definition
 		? GetRemainingObjectiveCount(Progress, ObjectiveId) : 0;
@@ -115,7 +121,7 @@ void AASQuestMonsterSpawner::RefreshSpawnState()
 		return;
 	}
 
-	UClass* Class = MonsterClass.LoadSynchronous();
+	UClass* Class = MonsterClass.Get();
 	if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)) return;
 	const FASQuestObjectiveDefinition* Objective = Definition->Objectives.FindByPredicate(
 		[this](const FASQuestObjectiveDefinition& Value) { return Value.ObjectiveId == ObjectiveId; });

@@ -77,7 +77,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
 	TSoftClassPtr<AASMonsterCharacter> GetBossClassForDay(int32 Day) const;
 	const UASMapDefinition* GetConfiguredMapDefinition() const;
-	void GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn, bool bHasLegacySpawnPoints) const;
+	void GatherBossPreloadPaths(TSet<FSoftObjectPath>& OutPaths) const;
+	void GatherLegacyMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bHasLegacySpawnPoints) const;
 
 	// 밤이 끝날 때 웨이브 결과 (보상 시스템 등이 참조)
 	UPROPERTY(BlueprintAssignable, Category = "GameFlow")

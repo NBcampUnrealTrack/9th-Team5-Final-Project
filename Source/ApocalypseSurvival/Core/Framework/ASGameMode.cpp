@@ -113,15 +113,17 @@ const UASMapDefinition* AASGameMode::GetConfiguredMapDefinition() const
 	return MapFlow ? MapFlow->GetMapDefinition() : nullptr;
 }
 
-void AASGameMode::GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn,
-	bool bHasLegacySpawnPoints) const
+void AASGameMode::GatherBossPreloadPaths(TSet<FSoftObjectPath>& OutPaths) const
 {
 	for (const int32 Day : BossDays)
 	{
-		OutPaths.Add(GetBossClassForDay(Day).ToSoftObjectPath());
+		const FSoftObjectPath Path = GetBossClassForDay(Day).ToSoftObjectPath();
+		if (!Path.IsNull()) OutPaths.Add(Path);
 	}
-	if (!bIncludeLegacySpawn) return;
+}
 
+void AASGameMode::GatherLegacyMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bHasLegacySpawnPoints) const
+{
 	const auto AddUnits = [&OutPaths](const auto& Units)
 	{
 		for (const auto& Unit : Units)
@@ -202,6 +204,11 @@ AASGameState* AASGameMode::GetASGameState() const
 
 bool AASGameMode::ReadyToStartMatch_Implementation()
 {
+	if (const UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>();
+		Preload && Preload->IsPreparingInitialAssets())
+	{
+		return false;
+	}
 	// 로딩 맵에서 넘어오는 중인 플레이어가 남아 있으면 Ready 단계를 시작하지 않는다.
 	// 먼저 도착한 쪽은 로딩 화면 뒤에서 기다리고, 매치가 시작되는 순간 모두의 화면이 같이 걷힌다(UASLoadingFlowSubsystem).
 	if (GetMatchState() == MatchState::WaitingToStart && NumTravellingPlayers > 0 && !bTravelWaitTimedOut)
@@ -268,10 +275,6 @@ void AASGameMode::StartDay(int32 Day)
 {
 	AASGameState* GS = GetASGameState();
 	if (!GS) return;
-	if (UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>())
-	{
-		Preload->FinishInitialPreload();
-	}
 	
 	if (Day == 1) if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->StartRun();
 	const float Duration = GetDayDuration(Day);
@@ -372,16 +375,17 @@ void AASGameMode::TrySpawnNightBoss()
 	}
 
 	const int32 Day = GS->GetCurrentDay();
-	const TSubclassOf<AASMonsterCharacter> pBossClass = GetBossClassForDay(Day).LoadSynchronous();
-	if (!pBossClass)
+	const TSoftClassPtr<AASMonsterCharacter> BossAsset = GetBossClassForDay(Day);
+	UClass* LoadedBossClass = BossAsset.Get();
+	if (!LoadedBossClass)
 	{
 		GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
-		UE_LOG(LogTemp, Error, TEXT("[Boss] Day %d boss class could not be loaded."), Day);
+		UE_LOG(LogTemp, Error, TEXT("[Boss] Day %d boss class is missing from map preload: %s"), Day, *BossAsset.ToString());
 		return;
 	}
 
 	UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
-	ActiveBoss = SpawnSubsystem ? SpawnSubsystem->SpawnNightBoss(pBossClass) : nullptr;
+	ActiveBoss = SpawnSubsystem ? SpawnSubsystem->SpawnNightBoss(LoadedBossClass) : nullptr;
 	if (!ActiveBoss)
 	{
 		return;

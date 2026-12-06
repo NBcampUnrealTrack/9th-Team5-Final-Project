@@ -9,6 +9,7 @@
 #include "Components/StateTreeAIComponent.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilitySystemComponent.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
@@ -110,6 +111,16 @@ void AASMonsterAIController::TryStartAI()
        return;
     }
 
+    if (UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>();
+        Preload && Preload->IsPreparingInitialAssets())
+    {
+       if (!MonsterPreloadFinishedHandle.IsValid())
+       {
+          MonsterPreloadFinishedHandle = Preload->OnInitialPreloadFinished.AddUObject(this, &ThisClass::TryStartAI);
+       }
+       return;
+    }
+
     StopWaitingForMonster();
     if (Monster->HasSpawnHome())
     {
@@ -166,6 +177,14 @@ void AASMonsterAIController::StopStateTree(const FString& Reason)
 
 void AASMonsterAIController::StopWaitingForMonster()
 {
+    if (MonsterPreloadFinishedHandle.IsValid())
+    {
+       if (UASMonsterAssetPreloadSubsystem* Preload = UWorld::GetSubsystem<UASMonsterAssetPreloadSubsystem>(GetWorld()))
+       {
+          Preload->OnInitialPreloadFinished.Remove(MonsterPreloadFinishedHandle);
+       }
+       MonsterPreloadFinishedHandle.Reset();
+    }
     if (MonsterInitializedHandle.IsValid())
     {
        if (AASMonsterCharacter* Monster = ControlledMonster.Get())

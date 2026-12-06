@@ -1,12 +1,9 @@
 #include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
-#include "Core/Loading/ASMonsterAssetPreloadRoots.h"
 #include "Core/Loading/ASMonsterPreloadRequest.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
-#include "MapSystem/Spawn/ASSpawnDefinition.h"
-#include "MapSystem/Zone/ASMapDefinition.h"
 
 bool UASMonsterAssetPreloadSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -17,60 +14,48 @@ bool UASMonsterAssetPreloadSubsystem::ShouldCreateSubsystem(UObject* Outer) cons
 void UASMonsterAssetPreloadSubsystem::OnWorldBeginPlay(UWorld& World)
 {
 	Super::OnWorldBeginPlay(World);
-	TryStartFromWorld();
-	if (World.GetNetMode() == NM_Client && Request)
-	{
-		FinishInitialPreload();
-	}
-}
-
-bool UASMonsterAssetPreloadSubsystem::StartForDefinition(const UASMapDefinition& Definition)
-{
-	if (Request) return true;
-	const UASSpawnDefinition* Spawn = Definition.SpawnDefinition.Get();
-	if (!Spawn) return false;
-
-	UWorld& World = *GetWorld();
-	const UGameInstance* Instance = World.GetGameInstance();
-	if (const UASLoadingFlowSubsystem* Loading = Instance ? Instance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
-		Loading)
-	{
-		TSharedPtr<FASMonsterPreloadRequest> Prepared = Loading->GetPreparedMonsterPreload(World);
-		if (Prepared && Prepared->HasZoneAssetPreload())
-		{
-			Request = MoveTemp(Prepared);
-			return true;
-		}
-	}
-
-	TSet<FSoftObjectPath> SpawnRoots;
-	if (!ASMonsterAssetPreloadRoots::GatherWorldSpawnRoots(World, *Spawn, SpawnRoots) || SpawnRoots.IsEmpty()) return false;
-
-	Request = MakeShared<FASMonsterPreloadRequest>();
-	Request->StartZoneAssets(World, MoveTemp(SpawnRoots));
-	return true;
-}
-
-void UASMonsterAssetPreloadSubsystem::TryStartFromWorld()
-{
+	Request = FindPreparedRequest();
 	if (Request) return;
-	if (const UASMapDefinition* Definition = ASMonsterAssetPreloadRoots::FindMapDefinition(*GetWorld()))
-	{
-		StartForDefinition(*Definition);
-	}
+
+	// Direct travel and PIE prepare the destination once before the match starts.
+	const TSharedRef<FASMonsterPreloadRequest> InitialRequest = MakeShared<FASMonsterPreloadRequest>();
+	Request = InitialRequest;
+	UWorld* Worlds[] = { &World };
+	InitialRequest->Start(World, Worlds,
+		FASMonsterPreloadRequest::FOnFinished::CreateUObject(this, &ThisClass::NotifyInitialPreloadFinished));
 }
 
-void UASMonsterAssetPreloadSubsystem::FinishInitialPreload()
+TSharedPtr<FASMonsterPreloadRequest> UASMonsterAssetPreloadSubsystem::FindPreparedRequest() const
 {
-	if (bFinishedInitialPreload) return;
-	TryStartFromWorld();
-	if (!Request) return;
-	bFinishedInitialPreload = true;
-	Request->FinishAssetLoadsBeforeGameplay();
+	const UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const UASLoadingFlowSubsystem* Loading = Instance ? Instance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
+	return Loading ? Loading->GetPreparedMonsterPreload(*GetWorld()) : nullptr;
+}
+
+bool UASMonsterAssetPreloadSubsystem::IsPreparingInitialAssets() const
+{
+	return Request && !Request->IsFinished();
+}
+
+void UASMonsterAssetPreloadSubsystem::NotifyInitialPreloadFinished(const FString&)
+{
+	OnInitialPreloadFinished.Broadcast();
+}
+
+void UASMonsterAssetPreloadSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (Request) Request->TickPresentation(*GetWorld());
+}
+
+TStatId UASMonsterAssetPreloadSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UASMonsterAssetPreloadSubsystem, STATGROUP_Tickables);
 }
 
 void UASMonsterAssetPreloadSubsystem::Deinitialize()
 {
+	OnInitialPreloadFinished.Clear();
 	Request.Reset();
 	Super::Deinitialize();
 }

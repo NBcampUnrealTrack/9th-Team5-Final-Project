@@ -4,12 +4,10 @@
 #include "Core/Loading/ASMonsterPreloadRequest.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
 #include "MapSystem/Spawn/ASSpawnTypes.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
-#include "MapSystem/Zone/ASMapZone.h"
 
 namespace
 {
@@ -64,31 +62,4 @@ void ASMonsterAssetPreloadRoots::AppendNightWaveTableRoots(const UDataTable* Tab
 			AppendUnitRoots(Row.Units, OutRoots);
 		});
 	}
-}
-
-void ASMonsterAssetPreloadRoots::GatherSpawnRoots(const UASSpawnDefinition& Definition,
-	TConstArrayView<const UDataTable*> CampTables, TSet<FSoftObjectPath>& OutRoots)
-{
-	for (const UDataTable* Table : CampTables)
-	{
-		AppendCampTableRoots(Table, OutRoots);
-	}
-	AppendNightWaveTableRoots(Definition.NightWaveTable, OutRoots);
-}
-
-bool ASMonsterAssetPreloadRoots::GatherWorldSpawnRoots(const UWorld& World, const UASSpawnDefinition& Definition,
-	TSet<FSoftObjectPath>& OutRoots)
-{
-	TActorIterator<AASMapZone> It(&World);
-	if (!It)
-	{
-		return false;
-	}
-	TArray<const UDataTable*> CampTables;
-	for (; It; ++It)
-	{
-		CampTables.AddUnique(It->GetCampTable());
-	}
-	GatherSpawnRoots(Definition, CampTables, OutRoots);
-	return true;
 }

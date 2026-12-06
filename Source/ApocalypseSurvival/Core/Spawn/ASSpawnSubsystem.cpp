@@ -345,7 +345,7 @@ int32 UASSpawnSubsystem::SpawnDayGroup(const FASDayMonsterGroupSelectionEntry& G
 		ResolvedSpawn.SpawnBackend = Unit.SpawnBackend;
 		if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 		{
-			ResolvedSpawn.MassEntityConfig = Unit.MassEntityConfig.LoadSynchronous();
+			ResolvedSpawn.MassEntityConfig = Unit.MassEntityConfig.Get();
 			if (!ResolvedSpawn.MassEntityConfig)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] 그룹 %d의 Mass Entity Config가 비어 있어 제외함"),
@@ -355,7 +355,7 @@ int32 UASSpawnSubsystem::SpawnDayGroup(const FASDayMonsterGroupSelectionEntry& G
 		}
 		else
 		{
-			ResolvedSpawn.MonsterClass = Unit.MonsterClass.LoadSynchronous();
+			ResolvedSpawn.MonsterClass = Unit.MonsterClass.Get();
 			if (!ResolvedSpawn.MonsterClass)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] 그룹 %d의 몬스터 클래스 하나가 비어 있어 제외함"),
@@ -503,7 +503,7 @@ void UASSpawnSubsystem::StartWave(int32 Day, UDataTable* WaveDataTable,
 			PendingSpawn.SpawnBackend = Unit.SpawnBackend;
 			if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 			{
-				PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.LoadSynchronous();
+				PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.Get();
 				if (!PendingSpawn.MassEntityConfig)
 				{
 					UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 Mass Entity Config가 비어 있어 제외함"), *RowName.ToString());
@@ -516,7 +516,7 @@ void UASSpawnSubsystem::StartWave(int32 Day, UDataTable* WaveDataTable,
 			}
 			else
 			{
-				PendingSpawn.MonsterClass = Unit.MonsterClass.LoadSynchronous();
+				PendingSpawn.MonsterClass = Unit.MonsterClass.Get();
 				if (!PendingSpawn.MonsterClass)
 				{
 					UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 몬스터 클래스가 비어 있어 제외함"), *RowName.ToString());
@@ -570,7 +570,7 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 		PendingSpawn.SpawnBackend = Unit.SpawnBackend;
 		if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 		{
-			PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.LoadSynchronous();
+			PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.Get();
 			if (!PendingSpawn.MassEntityConfig)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 그룹 %d에 Mass Entity Config가 비어 있어 제외함"),
@@ -580,7 +580,7 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 		}
 		else
 		{
-			PendingSpawn.MonsterClass = Unit.MonsterClass.LoadSynchronous();
+			PendingSpawn.MonsterClass = Unit.MonsterClass.Get();
 			if (!PendingSpawn.MonsterClass)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 그룹 %d에 몬스터 클래스가 비어 있어 제외함"),
