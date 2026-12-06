@@ -2,9 +2,12 @@
 
 #include "Characters/Enemy/ASMonsterSlowFieldActor.h"
 #include "Components/SceneComponent.h"
+#include "Engine/ReplicatedState.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
+#include "Net/UnrealNetwork.h"
 
 AASMonsterSlowFieldProjectile::AASMonsterSlowFieldProjectile()
 {
@@ -20,33 +23,75 @@ AASMonsterSlowFieldProjectile::AASMonsterSlowFieldProjectile()
 void AASMonsterSlowFieldProjectile::BeginPlay()
 {
 	Super::BeginPlay();
-	SetActorTickEnabled(HasAuthority() && bInitialized);
-	UASMonsterAudioDirector::PlayActorEvent(this, EASMassMonsterAudioEvent::FieldThrow, GetActorLocation());
+	if (PendingImpactLocation.IsSet())
+	{
+		MulticastProjectileImpact_Implementation(PendingImpactLocation.GetValue());
+		PendingImpactLocation.Reset();
+		return;
+	}
+	if (Flight.Duration <= 0.0f || bImpactFeedbackPlayed || IsHidden())
+	{
+		return;
+	}
+
+	LocalStartTime = Flight.StartServerTime;
+	if (!HasAuthority())
+	{
+		const FVector LaunchLocation = FRepMovement::RebaseOntoLocalOrigin(Flight.LaunchLocation, this);
+		const FVector Travel = Flight.LandingLocation - Flight.LaunchLocation;
+		const FVector SnapshotTravel = GetActorLocation() - LaunchLocation;
+		const double TravelDistanceSquared = Travel.SizeSquared2D();
+		const double SnapshotAge = TravelDistanceSquared > UE_SMALL_NUMBER
+			? (SnapshotTravel.X * Travel.X + SnapshotTravel.Y * Travel.Y) / TravelDistanceSquared * Flight.Duration
+			: 0.0;
+		const double ServerAge = UASVisionFunctionLibrary::GetServerTimeSeconds(this) - Flight.StartServerTime;
+		// The spawn snapshot bounds catch-up when the synchronized clock lags behind the flight.
+		const double InitialAge = FMath::Clamp(FMath::Max(ServerAge, SnapshotAge), 0.0, static_cast<double>(Flight.Duration));
+		if (InitialAge >= Flight.Duration)
+		{
+			// Late relevance should not replay the landing of a flight the client never saw.
+			SetActorHiddenInGame(true);
+			return;
+		}
+		LocalStartTime = GetWorld()->GetTimeSeconds() - InitialAge;
+	}
+
+	SetActorTickEnabled(true);
+	UpdateFlight();
+	if (IsActorTickEnabled())
+	{
+		UASMonsterAudioDirector::PlayActorEvent(this, EASMassMonsterAudioEvent::FieldThrow, GetActorLocation());
+	}
 }
 
 void AASMonsterSlowFieldProjectile::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!HasAuthority() || !bInitialized || bArrived)
+	if (Flight.Duration > 0.0f && !bImpactFeedbackPlayed && !IsHidden())
 	{
-		return;
+		UpdateFlight();
 	}
+}
 
-	ElapsedTravelTime += DeltaSeconds;
-	const float Alpha = FMath::Clamp(ElapsedTravelTime / FMath::Max(0.01f, TravelDuration), 0.0f, 1.0f);
-	FVector Location = FMath::Lerp(StartLocation, ImpactLocation, Alpha);
-	Location.Z += 4.0f * ArcHeight * Alpha * (1.0f - Alpha);
-	SetActorLocation(Location);
+void AASMonsterSlowFieldProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AASMonsterSlowFieldProjectile, Flight, COND_InitialOnly);
+}
 
-	const FVector Tangent = ((ImpactLocation - StartLocation)
-		+ FVector::UpVector * (4.0f * ArcHeight * (1.0f - 2.0f * Alpha))).GetSafeNormal();
-	if (!Tangent.IsNearlyZero())
+void AASMonsterSlowFieldProjectile::UpdateFlight()
+{
+	const double Alpha = FMath::Clamp((GetWorld()->GetTimeSeconds() - LocalStartTime) / Flight.Duration, 0.0, 1.0);
+	const FVector Travel = Flight.LandingLocation - Flight.LaunchLocation;
+	const FVector LaunchLocation = FRepMovement::RebaseOntoLocalOrigin(Flight.LaunchLocation, this);
+	FVector Location = LaunchLocation + Travel * Alpha;
+	Location.Z += 4.0 * Flight.ArcHeight * Alpha * (1.0 - Alpha);
+	const FVector Tangent = Travel + FVector::UpVector * (4.0 * Flight.ArcHeight * (1.0 - 2.0 * Alpha));
+	SetActorLocationAndRotation(Location, Tangent.IsNearlyZero() ? GetActorRotation() : Tangent.Rotation());
+
+	if (Alpha >= 1.0)
 	{
-		SetActorRotation(Tangent.Rotation());
-	}
-
-	if (Alpha >= 1.0f)
-	{
+		SetActorTickEnabled(false);
 		ArriveAtImpact();
 	}
 }
@@ -61,29 +106,37 @@ void AASMonsterSlowFieldProjectile::InitializeProjectile(const FVector& InImpact
 		return;
 	}
 
-	StartLocation = GetActorLocation();
-	ImpactLocation = InImpactLocation;
-	TravelDuration = FMath::Max(0.05f, InTravelDuration);
-	ArcHeight = FMath::Max(0.0f, InArcHeight);
+	// Blueprint subclasses can retain the old movement replication setting.
+	SetReplicateMovement(false);
+	Flight.LaunchLocation = FRepMovement::RebaseOntoZeroOrigin(GetActorLocation(), this);
+	Flight.LandingLocation = FRepMovement::RebaseOntoZeroOrigin(InImpactLocation, this);
+	Flight.StartServerTime = GetWorld()->GetTimeSeconds();
+	Flight.Duration = FMath::Max(0.05f, InTravelDuration);
+	Flight.ArcHeight = FMath::Max(0.0f, InArcHeight);
 	SlowEffectSpec = InSlowEffectSpec;
 	InstigatorAvatar = InInstigatorAvatar;
 	SlowFieldClass = InSlowFieldClass;
 	FieldRadius = FMath::Max(1.0f, InFieldRadius);
 	FieldDuration = FMath::Max(0.05f, InFieldDuration);
-	bInitialized = true;
-	SetLifeSpan(TravelDuration + 1.0f);
+	SetLifeSpan(Flight.Duration + 1.0f);
 }
 
 void AASMonsterSlowFieldProjectile::ArriveAtImpact()
 {
-	if (!HasAuthority() || bArrived)
+	const FVector ImpactLocation = FRepMovement::RebaseOntoLocalOrigin(Flight.LandingLocation, this);
+	if (!HasAuthority())
+	{
+		// The launch state already determines the landing point and presentation time.
+		PlayImpactFeedback(ImpactLocation);
+		return;
+	}
+	if (bArrived)
 	{
 		return;
 	}
 
 	bArrived = true;
-	SetActorLocation(ImpactLocation);
-	MulticastProjectileImpact(ImpactLocation);
+	MulticastProjectileImpact(Flight.LandingLocation);
 
 	UWorld* World = GetWorld();
 	if (World)
@@ -105,9 +158,23 @@ void AASMonsterSlowFieldProjectile::ArriveAtImpact()
 	SetLifeSpan(0.2f);
 }
 
-void AASMonsterSlowFieldProjectile::MulticastProjectileImpact_Implementation(const FVector_NetQuantize Location)
+void AASMonsterSlowFieldProjectile::MulticastProjectileImpact_Implementation(const FVector_NetQuantize ReplicatedLocation)
 {
-	if (bImpactFeedbackPlayed) return;
+	if (!HasActorBegunPlay())
+	{
+		PendingImpactLocation = ReplicatedLocation;
+		return;
+	}
+
+	PlayImpactFeedback(FRepMovement::RebaseOntoLocalOrigin(ReplicatedLocation, this));
+}
+
+void AASMonsterSlowFieldProjectile::PlayImpactFeedback(const FVector& Location)
+{
+	if (bImpactFeedbackPlayed)
+	{
+		return;
+	}
 	bImpactFeedbackPlayed = true;
 	SetActorLocation(Location);
 	SetActorTickEnabled(false);

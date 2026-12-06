@@ -4,9 +4,11 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/SphereComponent.h"
+#include "Engine/ReplicatedState.h"
 #include "Engine/World.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameplayEffect.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterChargePresentationSubsystem.h"
@@ -64,16 +66,86 @@ void AASMassMonsterProjectile::InitializeProjectile(
 	ProjectileMovement->InitialSpeed = Speed;
 	ProjectileMovement->MaxSpeed = Speed;
 	ProjectileMovement->Velocity = Direction.GetSafeNormal() * Speed;
+	bProjectileInitialized = true;
 }
 
 void AASMassMonsterProjectile::BeginPlay()
 {
+	const bool bPredictFlight = !HasAuthority() && Flight.Duration > 0.0f;
+	if (bPredictFlight)
+	{
+		// Super::BeginPlay registers the tick function for this proxy.
+		PrimaryActorTick.bCanEverTick = true;
+	}
 	Super::BeginPlay();
 	if (HasAuthority())
 	{
-		OnRep_FlightVisual();
+		const FVector LaunchVelocity = ProjectileMovement->Velocity;
+		// Component settings are final after Blueprint construction and BeginPlay.
+		if (bProjectileInitialized && ProjectileMovement->UpdatedComponent.Get() == CollisionComponent.Get()
+			&& ProjectileMovement->IsActive() && ProjectileMovement->bSimulationEnabled && !CollisionComponent->IsSimulatingPhysics()
+			&& !ProjectileMovement->ShouldApplyGravity() && !ProjectileMovement->bIsHomingProjectile
+			&& !ProjectileMovement->bShouldBounce && !ProjectileMovement->bConstrainToPlane
+			&& !LaunchVelocity.IsNearlyZero() && LaunchVelocity.Equals(ProjectileMovement->ComputeVelocity(LaunchVelocity, 0.0f)))
+		{
+			Flight.Origin = FRepMovement::RebaseOntoZeroOrigin(GetActorLocation(), this);
+			Flight.Velocity = LaunchVelocity;
+			Flight.ServerStartTime = GetWorld()->GetTimeSeconds();
+			Flight.Duration = FlightTime;
+			SetReplicateMovement(false);
+		}
 		GetWorldTimerManager().SetTimer(RangeTimerHandle, this,
 			&AASMassMonsterProjectile::EndProjectile, FlightTime, false);
+	}
+	else if (bPredictFlight)
+	{
+		ProjectileMovement->bSimulationEnabled = false;
+		ProjectileMovement->SetComponentTickEnabled(false);
+		ProjectileMovement->Velocity = Flight.Velocity;
+		ProjectileMovement->UpdateComponentVelocity();
+		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+		const FVector Origin = FRepMovement::RebaseOntoLocalOrigin(Flight.Origin, this);
+		const double SpawnAge = FVector::DotProduct(GetActorLocation() - Origin, Flight.Velocity)
+			/ Flight.Velocity.SizeSquared();
+		const double ServerAge = UASVisionFunctionLibrary::GetServerTimeSeconds(this) - Flight.ServerStartTime;
+		// Use the server's spawn snapshot as a minimum, then advance on the local clock.
+		const double InitialAge = FMath::Max(0.0, FMath::Max(SpawnAge, ServerAge));
+		ClientFlightStartTime = GetWorld()->GetTimeSeconds() - InitialAge;
+		if (ProjectileMovement->bRotationFollowsVelocity)
+		{
+			FRotator Rotation = Flight.Velocity.Rotation();
+			if (ProjectileMovement->bRotationRemainsVertical)
+			{
+				Rotation.Pitch = 0.0;
+			}
+			SetActorRotation(Rotation);
+		}
+		SetActorTickEnabled(true);
+		UpdateClientFlight();
+	}
+	OnRep_FlightVisual();
+}
+
+void AASMassMonsterProjectile::Tick(const float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!HasAuthority() && Flight.Duration > 0.0f)
+	{
+		UpdateClientFlight();
+	}
+}
+
+void AASMassMonsterProjectile::UpdateClientFlight()
+{
+	const double Duration = Flight.Duration;
+	const double Age = FMath::Clamp(GetWorld()->GetTimeSeconds() - ClientFlightStartTime, 0.0, Duration);
+	const FVector Origin = FRepMovement::RebaseOntoLocalOrigin(Flight.Origin, this);
+	SetActorLocation(Origin + Flight.Velocity * Age);
+	if (Age >= Duration)
+	{
+		ProjectileMovement->StopMovementImmediately();
+		SetActorTickEnabled(false);
 	}
 }
 
@@ -109,12 +181,14 @@ void AASMassMonsterProjectile::InitializeRangedPattern(
 void AASMassMonsterProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AASMassMonsterProjectile, Flight, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AASMassMonsterProjectile, FlightVisual, COND_InitialOnly);
 }
 
 void AASMassMonsterProjectile::OnRep_FlightVisual()
 {
-	if (!FlightVisual.System || GetNetMode() == NM_DedicatedServer || bEnded || bFlightVisualStarted)
+	if (!HasActorBegunPlay() || !FlightVisual.System || GetNetMode() == NM_DedicatedServer
+		|| bEnded || bFlightVisualStarted)
 	{
 		return;
 	}
