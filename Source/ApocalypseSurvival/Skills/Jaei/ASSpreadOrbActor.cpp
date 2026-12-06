@@ -40,14 +40,22 @@ void AASSpreadOrbActor::Tick(float DeltaSeconds)
 
 void AASSpreadOrbActor::OnTargetsHit(const FASCombatApplyResult& Result, const FVector& HitLocation)
 {
-	//처음 구체만, 한 번만 튕김
-	if (!HasAuthority() || bIsSpreadChild || bHasSpread || SpreadCount <= 0)
+	//처음 구체만 튕김 (작은 구체는 다시 튕기지 않음)
+	if (!HasAuthority() || bIsSpreadChild || SpreadCount <= 0)
 	{
 		return;
 	}
 
-	bHasSpread = true;
-	Spread(HitLocation);
+	//관통할 때마다 한 번 더 퍼짐: 최대 PierceCount + 1번 (무제한 관통은 처음 한 번만)
+	const int32 PierceLimit = GetPierceCount();
+	const int32 MaxSpreadTimes = PierceLimit >= 0 ? PierceLimit + 1 : 1;
+	//한 번에 여러 명을 뚫었으면 맞은 수만큼 퍼짐
+	const int32 SpreadsThisHit = FMath::Min(Result.GetTotalHitCount(), MaxSpreadTimes - SpreadTimes);
+	for (int32 Index = 0; Index < SpreadsThisHit; ++Index)
+	{
+		++SpreadTimes;
+		Spread(HitLocation);
+	}
 }
 
 void AASSpreadOrbActor::Spread(const FVector& Origin)
@@ -65,6 +73,10 @@ void AASSpreadOrbActor::Spread(const FVector& Origin)
 
 	//1. 주변 적에게 유도 구체
 	const TArray<FASCombatTargetRef> Targets = FindSpreadTargets(Origin);
+
+	//다음 확산(관통 후)은 이번에 고른 적과 이 지점 옆의 적을 빼고 고름
+	SpreadOrigins.Add(Origin);
+	SpreadTargetHistory.Append(Targets);
 	for (const FASCombatTargetRef& Target : Targets)
 	{
 		FVector Direction = (Target.GetLocation() - Origin).GetSafeNormal2D();
@@ -145,7 +157,7 @@ TArray<FASCombatTargetRef> AASSpreadOrbActor::FindSpreadTargets(const FVector& O
 			continue;
 		}
 
-		//처음 맞은 적 (Actor는 맞은 기록, Mass는 맞은 지점 바로 옆)
+		//처음 구체에 맞은 적 (Actor는 맞은 기록, Mass는 맞은 지점 바로 옆: 이번 지점과 앞에서 퍼진 지점 모두)
 		if (const AActor* CandidateActor = Candidate.GetActor())
 		{
 			if (HitTargets.ContainsActor(CandidateActor))
@@ -153,7 +165,27 @@ TArray<FASCombatTargetRef> AASSpreadOrbActor::FindSpreadTargets(const FVector& O
 				continue;
 			}
 		}
-		else if (FVector::DistSquared2D(Candidate.GetLocation(), Origin) <= FMath::Square(OrbRadius + Candidate.GetHitRadius()))
+		else
+		{
+			const float ExcludeRadiusSq = FMath::Square(OrbRadius + Candidate.GetHitRadius());
+			const FVector CandidateLocation = Candidate.GetLocation();
+			const bool bNearHitPoint = FVector::DistSquared2D(CandidateLocation, Origin) <= ExcludeRadiusSq
+				|| SpreadOrigins.ContainsByPredicate([&CandidateLocation, ExcludeRadiusSq](const FVector& PrevOrigin)
+				{
+					return FVector::DistSquared2D(CandidateLocation, PrevOrigin) <= ExcludeRadiusSq;
+				});
+			if (bNearHitPoint)
+			{
+				continue;
+			}
+		}
+
+		//앞선 확산에서 이미 작은 구체를 보낸 적
+		const bool bAlreadySpreadTo = SpreadTargetHistory.ContainsByPredicate([&Candidate](const FASCombatTargetRef& Previous)
+		{
+			return ASSpreadOrbPrivate::IsSameTarget(Previous, Candidate);
+		});
+		if (bAlreadySpreadTo)
 		{
 			continue;
 		}
