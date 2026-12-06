@@ -389,6 +389,7 @@ void UASMassMonsterSubsystem::ConfigureInitialTargets(const TConstArrayView<FMas
 		if (FASMassMonsterTargetFragment* Target = EntityManager.GetFragmentDataPtr<FASMassMonsterTargetFragment>(Entity))
 		{
 			Target->PrimaryTarget = PrimaryTarget;
+			Target->bHasAcquiredTarget = true;
 			Target->CachedPrimaryTargetLocation = TargetLocation;
 			if (const FASMassMonsterConfigFragment* Config =
 				EntityManager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(Entity))

@@ -26,6 +26,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Vision")
 	float GetVisionRadius(const FASVisionSettings& Settings, float NightAlpha) const;
 
+	/** 구역 배율과 낮·밤을 모두 고려한 이 시야 소스의 최대 반경. */
+	float GetMaxVisionRadius(const FASVisionSettings& Settings) const;
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** 서버 전용. 클라이언트가 서버 판정과 같은 시야를 그리도록 복제한다. */

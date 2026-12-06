@@ -102,6 +102,9 @@ private:
 	UFUNCTION()
 	void OnRep_Snapshot(const FASMapStateSnapshot& OldSnapshot);
 
+	UFUNCTION()
+	void OnRep_MapDefinition();
+
 	/** 목록 복제 사이에 밀려난 핑도 모든 참가자에게 알려 준다. */
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastPingAdded(const FASPingState& Ping);
@@ -124,7 +127,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Snapshot)
 	FASMapStateSnapshot Snapshot;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_MapDefinition)
 	TObjectPtr<UASMapDefinition> MapDefinition;
 
 	UPROPERTY(Replicated)

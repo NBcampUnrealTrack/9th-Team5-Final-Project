@@ -369,8 +369,7 @@ namespace ASMassMonsterNavigation
 			return false;
 		}
 
-		Target.BlockingTarget = BestCandidate->Handle;
-		Target.CachedBlockingTargetLocation = BestCandidate->Location;
+		Target.SetBlockingTarget(BestCandidate->Handle, BestCandidate->Location);
 		return true;
 	}
 }

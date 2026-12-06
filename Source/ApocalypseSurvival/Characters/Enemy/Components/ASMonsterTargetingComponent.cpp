@@ -210,6 +210,7 @@ void UASMonsterTargetingComponent::SetTargetActor(AActor* NewTarget)
 
     AActor* PreviousTarget = TargetActor;
     TargetActor = NewTarget;
+    OnTargetChangedNative.Broadcast(PreviousTarget, TargetActor);
     OnTargetChanged.Broadcast(PreviousTarget, TargetActor);
 }
 

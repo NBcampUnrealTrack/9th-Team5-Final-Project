@@ -1,6 +1,7 @@
 ﻿#include "MapSystem/Zone/ASMapStateComponent.h"
 
 #include "AbilitySystemComponent.h"
+#include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameStateBase.h"
@@ -224,6 +225,19 @@ void UASMapStateComponent::ServerSetMapDefinition(UASMapDefinition* InMapDefinit
 	if (GetOwner() && GetOwner()->HasAuthority())
 	{
 		MapDefinition = InMapDefinition;
+	}
+}
+
+void UASMapStateComponent::OnRep_MapDefinition()
+{
+	if (MapDefinition && GetWorld())
+	{
+		if (UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>();
+			Preload && Preload->StartForDefinition(*MapDefinition))
+		{
+			// Direct and late-joining clients can receive the definition without the loading-level read-ahead.
+			Preload->FinishInitialPreload();
+		}
 	}
 }
 

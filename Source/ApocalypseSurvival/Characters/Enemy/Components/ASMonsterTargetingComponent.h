@@ -8,6 +8,7 @@
 #include "ASMonsterTargetingComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FASMonsterTargetChanged, AActor*, PreviousTarget, AActor*, NewTarget);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FASMonsterTargetChangedNative, AActor*, AActor*);
 
 /**
  * 몬스터의 현재 전투 타깃을 보관하고, 가장 가까운 살아 있는 플레이어를 찾아 준다.
@@ -81,6 +82,9 @@ public:
 
     UPROPERTY(BlueprintAssignable, Category = "Enemy|Targeting")
     FASMonsterTargetChanged OnTargetChanged;
+
+    /** Authority-only target changes, before Blueprint notification. */
+    FASMonsterTargetChangedNative OnTargetChangedNative;
 
 protected:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

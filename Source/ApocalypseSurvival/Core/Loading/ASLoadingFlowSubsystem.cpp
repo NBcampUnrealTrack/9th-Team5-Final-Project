@@ -429,9 +429,14 @@ void UASLoadingFlowSubsystem::ReleaseMonsterPreload()
 
 const TArray<const UMassEntityConfigAsset*>* UASLoadingFlowSubsystem::GetPreparedMassConfigs(const UWorld& World) const
 {
+	return GetPreparedMonsterPreload(World) ? &MonsterPreload->GetMassConfigs() : nullptr;
+}
+
+TSharedPtr<FASMonsterPreloadRequest> UASLoadingFlowSubsystem::GetPreparedMonsterPreload(const UWorld& World) const
+{
 	return MonsterPreload && MonsterPreload->IsReady()
 		&& NormalizeMapName(World.GetOutermost()->GetName()) == MonsterPreloadDestination
-		? &MonsterPreload->GetMassConfigs() : nullptr;
+		? MonsterPreload : nullptr;
 }
 
 bool UASLoadingFlowSubsystem::IsAwaitingDestination(const UWorld& World) const

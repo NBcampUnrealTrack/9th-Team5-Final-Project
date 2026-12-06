@@ -3,12 +3,15 @@
 #include "Abilities/GameplayAbility.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimSequenceBase.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Components/ActorComponent.h"
 #include "Core/Framework/ASGameMode.h"
+#include "Core/Loading/ASMonsterAssetPreloadDependencies.h"
+#include "Core/Loading/ASMonsterAssetPreloadRoots.h"
 #include "Core/Spawn/ASMonsterSpawnPoint.h"
 #include "Engine/AssetManager.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -43,27 +46,10 @@
 #include "ShaderCore.h"
 #include "UObject/UnrealType.h"
 
-#include <type_traits>
+DEFINE_LOG_CATEGORY_STATIC(LogASMonsterAssetPreload, Log, All);
 
 namespace
 {
-	template <typename TRow>
-	void GatherSpawnTable(const UDataTable* Table, TSet<FSoftObjectPath>& OutPaths)
-	{
-		if (!Table || Table->GetRowStruct() != TRow::StaticStruct()) return;
-		Table->ForeachRow<TRow>(TEXT("MonsterPreload"), [&OutPaths](const FName&, const TRow& Row)
-		{
-			if constexpr (std::is_same_v<TRow, FASZoneCampRow>)
-			{
-				if (Row.Weight <= 0.f) return;
-			}
-			for (const FASMonsterSpawnGroupUnitEntry& Unit : Row.Units)
-			{
-				if (Unit.Count > 0) OutPaths.Add(Unit.GetSpawnAssetPath());
-			}
-		});
-	}
-
 	bool IsCombatClass(const UClass& Class)
 	{
 		return Class.IsChildOf<AActor>() || Class.IsChildOf<UGameplayAbility>()
@@ -102,6 +88,7 @@ void FASMonsterPreloadRequest::Start(const UWorld& Destination, TConstArrayView<
 	}
 
 	TSet<FSoftObjectPath> SpawnPaths;
+	TSet<FSoftObjectPath> ZonePaths;
 	TArray<AASMapZone*> Zones;
 	bool bHasLegacySpawnPoints = false;
 	for (UWorld* World : Worlds)
@@ -112,7 +99,7 @@ void FASMonsterPreloadRequest::Start(const UWorld& Destination, TConstArrayView<
 			if (AASMapZone* Zone = Cast<AASMapZone>(Actor))
 			{
 				Zones.Add(Zone);
-				GatherSpawnTable<FASZoneCampRow>(Zone->GetCampTable(), SpawnPaths);
+				ASMonsterAssetPreloadRoots::AppendCampTableRoots(Zone->GetCampTable(), ZonePaths);
 			}
 			else if (const AASQuestMonsterSpawner* Spawner = Cast<AASQuestMonsterSpawner>(Actor))
 			{
@@ -136,14 +123,31 @@ void FASMonsterPreloadRequest::Start(const UWorld& Destination, TConstArrayView<
 	TArray<FString> Warnings;
 	const bool bUseZoneSpawn = Spawn && !Zones.IsEmpty() && Map->ValidateDefinition(Errors)
 		&& ASMapLevelValidation::ValidateZones(Zones, Errors, Warnings) && Spawn->ValidateDefinition(Errors);
-	if (Spawn) GatherSpawnTable<FASZoneNightWaveRow>(Spawn->NightWaveTable, SpawnPaths);
+	if (Spawn) ASMonsterAssetPreloadRoots::AppendNightWaveTableRoots(Spawn->NightWaveTable, ZonePaths);
+	ZonePaths.Remove(FSoftObjectPath());
+	SpawnPaths.Append(ZonePaths);
 	Mode->GatherMonsterPreloadPaths(SpawnPaths, !bUseZoneSpawn, bHasLegacySpawnPoints);
+	if (bUseZoneSpawn)
+	{
+		ZoneSpawnRoots = MoveTemp(ZonePaths);
+		ZoneWorld = Destination.GetOutermost()->GetName();
+	}
 
 	for (const FSoftObjectPath& Path : SpawnPaths) QueuePath(Path);
 	if (!PendingPaths.IsEmpty())
 	{
 		VisitObject(GetDefault<UASMonsterAttackIndicatorSettings>());
 	}
+	LoadPendingPaths();
+}
+
+void FASMonsterPreloadRequest::StartZoneAssets(const UWorld& World, TSet<FSoftObjectPath> SpawnRoots)
+{
+	bPreparePresentation = false; // Read-ahead owns presentation preparation when there is a loading screen.
+	ZoneSpawnRoots = MoveTemp(SpawnRoots);
+	ZoneWorld = World.GetOutermost()->GetName();
+	for (const FSoftObjectPath& Root : ZoneSpawnRoots) QueuePath(Root);
+	VisitObject(GetDefault<UASMonsterAttackIndicatorSettings>());
 	LoadPendingPaths();
 }
 
@@ -312,22 +316,43 @@ void FASMonsterPreloadRequest::QueueGameplayCues()
 	if (!CueSet) return;
 	for (const FGameplayCueNotifyData& Cue : CueSet->GameplayCueData)
 	{
+		const auto QueueCue = [this, &Cue]
+		{
+			if (!Cue.GameplayCueNotifyObj.IsNull()) CuePaths.Add(Cue.GameplayCueNotifyObj);
+			QueuePath(Cue.GameplayCueNotifyObj);
+		};
 		for (const FGameplayTag& Tag : CueTags)
 		{
-			if (Tag.MatchesTag(Cue.GameplayCueTag)) QueuePath(Cue.GameplayCueNotifyObj);
+			if (Tag.MatchesTag(Cue.GameplayCueTag)) QueueCue();
 		}
 		for (const FGameplayTag& Root : CueRoots)
 		{
-			if (Cue.GameplayCueTag.MatchesTag(Root)) QueuePath(Cue.GameplayCueNotifyObj);
+			if (Cue.GameplayCueTag.MatchesTag(Root)) QueueCue();
 		}
 	}
 }
 
+void FASMonsterPreloadRequest::QueueZoneDependencies()
+{
+	bZoneDependenciesQueued = true;
+	TArray<FSoftObjectPath> Roots = ZoneSpawnRoots.Array();
+	for (const FSoftObjectPath& Cue : CuePaths) Roots.AddUnique(Cue);
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	Registry.WaitForCompletion();
+	TArray<FSoftObjectPath> ZoneAssetPaths;
+	ASMonsterAssetPreload::GatherDependencies(Registry, Roots, ZoneAssetPaths);
+	for (const FSoftObjectPath& Path : ZoneAssetPaths) QueuePath(Path);
+}
+
 void FASMonsterPreloadRequest::LoadPendingPaths()
 {
+	if (PendingPaths.IsEmpty() && HasZoneAssetPreload() && !bZoneDependenciesQueued)
+	{
+		QueueZoneDependencies();
+	}
 	if (PendingPaths.IsEmpty())
 	{
-		if (!FApp::CanEverRender() || IsRunningDedicatedServer())
+		if (!bPreparePresentation || !FApp::CanEverRender() || IsRunningDedicatedServer())
 		{
 			Finish();
 			return;
@@ -335,35 +360,58 @@ void FASMonsterPreloadRequest::LoadPendingPaths()
 		PresentationState = EPresentationState::WaitingForShaders;
 		return;
 	}
-	TArray<FSoftObjectPath> Paths = MoveTemp(PendingPaths);
-	PendingPaths.Reset();
+	InFlightPaths = MoveTemp(PendingPaths);
+	const int32 BatchId = ++LastBatchId;
 	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
-		Paths, FStreamableDelegate::CreateSP(AsShared(), &FASMonsterPreloadRequest::HandleLoaded, Paths),
+		InFlightPaths, FStreamableDelegate::CreateSP(AsShared(), &FASMonsterPreloadRequest::HandleLoaded, BatchId),
 		FStreamableManager::DefaultAsyncLoadPriority, false, true, TEXT("MatchMonsterPreload"));
 	if (!Handle)
 	{
-		Finish(Paths[0].ToString());
+		const FString FailedAsset = InFlightPaths[0].ToString();
+		InFlightPaths.Reset();
+		Finish(FailedAsset);
 		return;
 	}
 	LoadHandles.Add(Handle);
 	Handle->StartStalledHandle();
 }
 
-void FASMonsterPreloadRequest::HandleLoaded(TArray<FSoftObjectPath> Paths)
+void FASMonsterPreloadRequest::HandleLoaded(int32 BatchId)
 {
+	if (BatchId != LastBatchId || InFlightPaths.IsEmpty()) return;
+	const TArray<FSoftObjectPath> Paths = MoveTemp(InFlightPaths);
 	const FStreamableManager& Streamable = UAssetManager::GetStreamableManager();
 	for (const FSoftObjectPath& Path : Paths)
 	{
 		UObject* Object = Streamable.ResolveRedirects(Path).ResolveObject();
 		if (!Object)
 		{
+			if (bZoneDependenciesQueued)
+			{
+				UE_LOG(LogASMonsterAssetPreload, Warning, TEXT("Registry dependency unavailable: %s"), *Path.ToString());
+				continue;
+			}
 			Finish(Path.ToString());
 			return;
 		}
-		VisitObject(Object);
+		if (bZoneDependenciesQueued) VisitPresentationReference(Object);
+		else VisitObject(Object);
 	}
-	QueueGameplayCues();
+	if (!bZoneDependenciesQueued) QueueGameplayCues();
 	LoadPendingPaths();
+}
+
+void FASMonsterPreloadRequest::FinishAssetLoadsBeforeGameplay()
+{
+	if (InFlightPaths.IsEmpty()) return;
+	while (!InFlightPaths.IsEmpty())
+	{
+		const TSharedPtr<FStreamableHandle> Handle = LoadHandles.Last();
+		const int32 BatchId = LastBatchId;
+		Handle->WaitUntilComplete();
+		// The async completion delegate may be deferred by the StreamableManager.
+		HandleLoaded(BatchId);
+	}
 }
 
 void FASMonsterPreloadRequest::TickPresentation(const UWorld& World)
@@ -448,6 +496,10 @@ void FASMonsterPreloadRequest::PrecachePresentationPSOs()
 
 void FASMonsterPreloadRequest::Finish(const FString& FailedAsset)
 {
+	if (HasZoneAssetPreload() && !FailedAsset.IsEmpty())
+	{
+		UE_LOG(LogASMonsterAssetPreload, Warning, TEXT("Could not preload %s for %s"), *FailedAsset, *ZoneWorld);
+	}
 	bReady = FailedAsset.IsEmpty();
 	PresentationState = EPresentationState::Finished;
 	FOnFinished Callback = MoveTemp(Completion);

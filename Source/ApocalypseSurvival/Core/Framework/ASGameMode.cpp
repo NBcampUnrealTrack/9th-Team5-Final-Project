@@ -41,6 +41,7 @@
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 
 AASGameMode::AASGameMode()
 {
@@ -267,6 +268,10 @@ void AASGameMode::StartDay(int32 Day)
 {
 	AASGameState* GS = GetASGameState();
 	if (!GS) return;
+	if (UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>())
+	{
+		Preload->FinishInitialPreload();
+	}
 	
 	if (Day == 1) if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->StartRun();
 	const float Duration = GetDayDuration(Day);

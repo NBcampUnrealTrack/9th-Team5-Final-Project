@@ -87,6 +87,7 @@ public:
 	const TArray<FASLoadingMember>& GetExpectedParty() const { return ExpectedParty; }
 	const TArray<TObjectPtr<const UASCharacterDefinition>>& GetPendingBoardingParty() const { return PendingBoardingParty; }
 	const TArray<const UMassEntityConfigAsset*>* GetPreparedMassConfigs(const UWorld& World) const;
+	TSharedPtr<FASMonsterPreloadRequest> GetPreparedMonsterPreload(const UWorld& World) const;
 private:
 	friend class FASLoadingRetryTest;
 	bool StartLoadingLevelTravel(const FString& DestinationMap, bool bIsMatchTravel);

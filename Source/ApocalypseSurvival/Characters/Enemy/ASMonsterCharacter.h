@@ -25,6 +25,7 @@ struct FGameplayTag;
 class UAbilitySystemComponent;
 struct FASCombatImpactContext;
 enum class EASResolvedHitReaction : uint8;
+enum class EVisibilityBasedAnimTickOption : uint8;
 
 /** MonsterDefinition에서 적용된 이름이 준비됐거나 변경됐을 때 UI에 알린다. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASMonsterDisplayNameChanged, FText, NewDisplayName);
@@ -74,6 +75,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "Enemy")
     bool IsDead() const;
 
+    bool IsEliteSpider() const;
+
     /** State.Monster.HitReact 태그로 판정한다. 경직 중에는 AI 이동과 공격을 멈춘다. */
     UFUNCTION(BlueprintPure, Category = "Enemy")
     bool IsHitReacting() const;
@@ -104,6 +107,10 @@ public:
 
     bool HasSpawnHome() const { return bHasSpawnHome; }
     bool IsOutsideSpawnLeash() const;
+
+    /** 지연 스폰 중 호출해 첫 타깃 획득과 체력 손실부터 캠프 상호작용을 기록한다. */
+    void TrackCampInteraction();
+    bool HasCampInteraction() const { return bHasCampInteraction; }
     const FVector& GetSpawnHomeLocation() const { return SpawnHomeLocation; }
     float GetReturnAcceptanceRadius() const { return ReturnAcceptanceRadius; }
     float GetReturnHealthPercentPerSecond() const { return ReturnHealthPercentPerSecond; }
@@ -183,6 +190,7 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Enemy|UI")
     bool IsHealthBarVisible() const;
+    UWidgetComponent* GetHealthBarComponent() const { return HealthBarComponent; }
 
 protected:
     virtual void BeginPlay() override;
@@ -275,6 +283,13 @@ private:
     void UnbindTargetedAttackTagDelegate();
     void HandleTargetedAttackTagChanged(const FGameplayTag Tag, int32 NewCount);
     void SetTargetedAttackMaterialTint(bool bActive);
+    void UnbindEliteAttackAnimationTagDelegate();
+    void HandleEliteAttackTagChanged(const FGameplayTag Tag, int32 NewCount);
+    void SetEliteAttackAnimationPolicy(bool bAttacking);
+
+    FDelegateHandle EliteAttackAnimationTagChangedHandle;
+    TOptional<EVisibilityBasedAnimTickOption> EliteIdleAnimationTickOption;
+    bool bEliteIdleUpdateRateOptimizations = false;
     
     /** 인접 몬스터의 피격 알림. 전파가 다시 전파되지 않도록 자기 자신만 어그로 처리한다. */
     void NotifyAllyDamagedBy(AActor* InstigatorActor, float AggroAmount);
@@ -296,6 +311,8 @@ private:
     EASMonsterDayBehavior DayBehavior = EASMonsterDayBehavior::ProximityAggro;
       bool bCountsTowardNightWave = true;
     bool bDeferNightAggression = false;
+    bool bTrackCampInteraction = false;
+    bool bHasCampInteraction = false;
     bool bHasSpawnHome = false;
     FVector SpawnHomeLocation = FVector::ZeroVector;
     float SpawnLeashRadius = 0.0f;

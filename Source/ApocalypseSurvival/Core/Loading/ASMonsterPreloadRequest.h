@@ -23,12 +23,15 @@ public:
 
 	~FASMonsterPreloadRequest();
 	void Start(const UWorld& Destination, TConstArrayView<UWorld*> Worlds, FOnFinished OnFinished);
+	void StartZoneAssets(const UWorld& World, TSet<FSoftObjectPath> SpawnRoots);
+	void FinishAssetLoadsBeforeGameplay();
 	void TickPresentation(const UWorld& World);
 	const TArray<const UMassEntityConfigAsset*>& GetMassConfigs() const { return MassConfigs; }
 	int32 GetAssetCount() const { return RequestedPaths.Num(); }
 	int32 GetMaterialCount() const { return Materials.Num(); }
 	int32 GetNiagaraSystemCount() const { return NiagaraSystems.Num(); }
 	bool IsReady() const { return bReady; }
+	bool HasZoneAssetPreload() const { return !ZoneSpawnRoots.IsEmpty(); }
 	static const AASGameMode* FindGameModeDefaults(const UWorld& World);
 
 private:
@@ -45,8 +48,9 @@ private:
 	void VisitProperties(const UStruct& Struct, const void* Data, const UObject& Owner);
 	void VisitPresentationReference(const UObject* Object);
 	void QueueGameplayCues();
+	void QueueZoneDependencies();
 	void LoadPendingPaths();
-	void HandleLoaded(TArray<FSoftObjectPath> Paths);
+	void HandleLoaded(int32 BatchId);
 	bool UpdatePresentationShaders(const UWorld& World) const;
 	void PrecachePresentationPSOs();
 	void Finish(const FString& FailedAsset = {});
@@ -56,12 +60,19 @@ private:
 	TArray<FSoftObjectPath> PendingPaths;
 	TSet<FGameplayTag> CueTags;
 	TSet<FGameplayTag> CueRoots;
+	TSet<FSoftObjectPath> CuePaths;
+	TSet<FSoftObjectPath> ZoneSpawnRoots;
+	TArray<FSoftObjectPath> InFlightPaths;
 	TArray<TWeakObjectPtr<UMaterialInterface>> Materials;
 	TArray<TWeakObjectPtr<UNiagaraSystem>> NiagaraSystems;
 	FGraphEventArray PresentationPSOEvents;
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
 	TArray<const UMassEntityConfigAsset*> MassConfigs;
 	FOnFinished Completion;
+	FString ZoneWorld;
+	int32 LastBatchId = 0;
 	EPresentationState PresentationState = EPresentationState::NotStarted;
+	bool bZoneDependenciesQueued = false;
+	bool bPreparePresentation = true;
 	bool bReady = false;
 };
