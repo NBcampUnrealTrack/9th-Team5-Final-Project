@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Items/Data/ASItemTypes.h"
 #include "MapSystem/Ping/ASPingTypes.h"
 #include "Styling/SlateBrush.h"
 #include "ASMapWidget.generated.h"
@@ -11,6 +12,7 @@ class AASMapZone;
 class APlayerController;
 class UASMapDefinition;
 class UASMapStateComponent;
+class UASMapViewModel;
 class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
 class UASVisionWorldSubsystem;
@@ -45,7 +47,8 @@ enum class EASMapIconType : uint8
 	Ally,
 	DeadPlayer,
 	Boss,
-	AlertCamp
+	AlertCamp,
+	LootChestOpened
 };
 
 USTRUCT(BlueprintType)
@@ -290,6 +293,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor InteractableColor = FLinearColor(0.6f, 1.0f, 0.6f, 1.0f);
 
+	UPROPERTY(EditAnywhere, Category = "Map|Markers")
+	TMap<EASLootRarity, FLinearColor> LootChestRarityColors;
+
+	UPROPERTY(EditAnywhere, Category = "Map|Markers", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OpenedLootChestOpacity = 0.5f;
+
 	/** 발견한 캠프(몬스터가 있음). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor CampColor = FLinearColor(1.0f, 0.55f, 0.1f, 1.0f);
@@ -499,6 +508,10 @@ private:
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
 	mutable int32 DrawnPassageDotCount = 0;
+	TWeakObjectPtr<UASMapViewModel> MarkerViewModel;
+	void BindMarkerViewModel(UASMapViewModel* ViewModel);
+	void InvalidateMarkerPaint();
+
 	mutable bool bPaintedZoneEvents = false;
 	mutable bool bPaintedLocalJammed = false;
 	mutable bool bPaintedJamWarning = false;

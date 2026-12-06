@@ -104,6 +104,11 @@ void UASMapViewModel::SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int
 	UE_MVVM_SET_PROPERTY_VALUE(KnownChestCount, KnownChests);
 }
 
+void UASMapViewModel::SetLootChestMarkers(TArray<FASLootChestMapMarker> InMarkers)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(LootChestMarkers, MoveTemp(InMarkers));
+}
+
 TArray<FASZoneEventMapEntry> UASMapViewModel::BuildZoneEventMapEntries(const UASMapStateComponent& MapState, double ServerTime)
 {
 	TArray<FASZoneEventMapEntry> Entries;

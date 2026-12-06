@@ -13,7 +13,6 @@ class AASMapZone;
 class AASMonsterCharacter;
 class UASMapDefinition;
 class UASSpawnDefinition;
-class UASVisionSourceComponent;
 class UMassEntityConfigAsset;
 class UNavigationSystemV1;
 
@@ -102,18 +101,12 @@ private:
 		float RespawnSeconds = 0.0f;
 		double SpawnAt = 0.0;
 		double UnobservedSince = -1.0;
+		bool bNoSelectableRow = false;
 		bool bDataWarningLogged = false;
 		/** 밤에 깨어난 캠프는 다시 생성될 때까지 위험도 하강 집계에서 뺀다. */
 		bool bChasedAtNight = false;
-		/** 직전 위험도 추첨 이후 낮에 정리한 캠프. 재등장이나 배치 실패와 관계없이 분모에 넣는다. */
+		/** 직전 위험도 추첨 이후 낮에 정리한 캠프. 재등장 횟수와 관계없이 한 번만 센다. */
 		bool bWipedSinceDraw = false;
-	};
-
-	struct FCampObserver
-	{
-		FVector Location;
-		double MaterializeRadius;
-		double VirtualizeRadius;
 	};
 
 	struct FCampSpawnCandidate
@@ -141,10 +134,9 @@ private:
 	bool VirtualizeCamp(FCamp& Camp);
 	void DestroyCampMembers(TConstArrayView<FPackMember> Members);
 	bool CanVirtualizeCamp(const FCamp& Camp) const;
-	TArray<FCampObserver> GetCampObservers() const;
-	double GetCampMaterializeRadius(const UASVisionSourceComponent* Source = nullptr) const;
-	double GetCampVirtualizeRadius(double MaterializeRadius) const;
-	static double GetCampCandidateDistanceSquared(const FCamp& Camp, TConstArrayView<FCampObserver> Observers);
+	double GetCampMaterializeRadius() const;
+	static double GetCampCandidateDistanceSquared(const FCamp& Camp, TConstArrayView<FVector> Players);
+	bool IsCampWakeWindowOpen(double Now) const;
 	void CheckCampWake();
 	void WakeCamp(FCamp& Camp);
 	void ReportCampWaveSpawned(AASGameMode& GameMode, int32 Count);
@@ -230,7 +222,5 @@ private:
 	TArray<FCamp> Camps;
 	TArray<FCampSpawnCandidate> PendingCampMaterializations;
 	double NextCampObserverCheckAt = -1.0;
-	uint64 CampDayStartFrame = MAX_uint64;
 	uint64 LastCampMaterializationFrame = MAX_uint64;
-	TMap<FName, int32> ZoneCampWipes;
 };

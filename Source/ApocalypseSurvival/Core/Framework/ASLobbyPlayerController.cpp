@@ -208,7 +208,7 @@ void AASLobbyPlayerController::OnRep_Pawn()
 		if (Settings)
 			Index = AASLobbyGameMode::FindCharacterIndexByPath(Roster, Settings->GetLastSelectedCharacter());
 	}
-	if (Index != INDEX_NONE) RequestPrivateCharacterChange(Index);
+	if (Roster && Roster->GetSelectableCharacterAt(Index)) RequestPrivateCharacterChange(Index);
 }
 
 void AASLobbyPlayerController::HandleGameStateSet(AGameStateBase* State)
@@ -289,11 +289,11 @@ void AASLobbyPlayerController::SelectLobbyCharacter(const int32 Index)
 {
 	if (!IsLocalController()) return;
 	const UASCharacterDefinition* Definition = BoundLobbyState && BoundLobbyState->CharacterRoster
-		? BoundLobbyState->CharacterRoster->GetCharacterAt(Index) : nullptr;
-	if (Definition && Definition->CharacterClass)
-		if (ULocalPlayer* Local = GetLocalPlayer())
-			if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
-				Settings->SetLastSelectedCharacter(Definition);
+		? BoundLobbyState->CharacterRoster->GetSelectableCharacterAt(Index) : nullptr;
+	if (!Definition) return;
+	if (ULocalPlayer* Local = GetLocalPlayer())
+		if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
+			Settings->SetLastSelectedCharacter(Definition);
 	ServerSelectLobbyCharacter(Index);
 }
 

@@ -1,12 +1,15 @@
 ﻿#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 
 #include "AbilitySystemComponent.h"
+#include "Algo/AnyOf.h"
 #include "ApocalypseSurvival.h"
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
+#include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "CoreGlobals.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -76,7 +79,6 @@ void UASZoneSpawnSubsystem::Deinitialize()
 {
 	StopAll();
 	Camps.Reset();
-	ZoneCampWipes.Reset();
 	WavePack.Members.Reset();
 	SpawnDefinition = nullptr;
 	MapDefinition = nullptr;
@@ -137,7 +139,6 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 	StopWave();
 	GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
 	CampWakeDeadlineWorldTime = -1.0;
-	CampDayStartFrame = GFrameCounter;
 	NextCampObserverCheckAt = -1.0;
 	PendingCampMaterializations.Reset();
 	bRunning = true;
@@ -286,13 +287,18 @@ void UASZoneSpawnSubsystem::CarryOverExistingMonsters()
 	}
 }
 
+bool UASZoneSpawnSubsystem::IsCampWakeWindowOpen(double Now) const
+{
+	return CampWakeDeadlineWorldTime < 0.0 || Now < CampWakeDeadlineWorldTime;
+}
+
 void UASZoneSpawnSubsystem::CheckCampWake()
 {
 	if (!IsActive() || !IsNight())
 	{
 		return;
 	}
-	if (CampWakeDeadlineWorldTime >= 0.0 && GetWorld()->GetTimeSeconds() >= CampWakeDeadlineWorldTime)
+	if (!IsCampWakeWindowOpen(GetWorld()->GetTimeSeconds()))
 	{
 		GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
 		UE_LOG(LogApocalypseSurvival, Log, TEXT("[ZoneSpawn] Camp wake window closed."));
@@ -305,11 +311,18 @@ void UASZoneSpawnSubsystem::CheckCampWake()
 		return;
 	}
 
+	const float RadiusSquared = FMath::Square(SpawnDefinition->NightCircleRadius);
 	for (FCamp& Camp : Camps)
 	{
-		if (Camp.State == ECampState::Ready && Camp.Presence == ECampPresence::Materialized && HasLivingMembers(Camp.Pack)
-			&& !ASSpawnRules::CollectNightCandidatePoints(MakeArrayView(&Camp.Anchor, 1), Players,
-				SpawnDefinition->NightCircleRadius, [](const FVector&) { return false; }).IsEmpty())
+		if (Camp.State != ECampState::Ready || Camp.Presence != ECampPresence::Materialized || !HasLivingMembers(Camp.Pack))
+		{
+			continue;
+		}
+		const FVector Location = Camp.Anchor.GetLocation();
+		if (Algo::AnyOf(Players, [&Location, RadiusSquared](const FVector& Player)
+		{
+			return FVector::DistSquared2D(Location, Player) <= RadiusSquared;
+		}))
 		{
 			WakeCamp(Camp);
 		}
@@ -895,7 +908,9 @@ void UASZoneSpawnSubsystem::PublishCampMarkers()
 	for (const FCamp& Camp : Camps)
 	{
 		const AASMapZone* Zone = Camp.Zone.Get();
-		if (!Zone)
+		const bool bRespawnScheduled = Camp.SpawnAt >= 0.0
+			&& (Camp.State == ECampState::RespawnPending || Camp.State == ECampState::Defeated);
+		if (!Zone || (bRespawnScheduled && Camp.bNoSelectableRow))
 		{
 			continue;
 		}
@@ -904,7 +919,7 @@ void UASZoneSpawnSubsystem::PublishCampMarkers()
 		Marker.CampId = Camp.CampId;
 		Marker.Location = Camp.Anchor.GetLocation();
 		Marker.bAwakened = Camp.State == ECampState::Awakened;
-		if (Camp.SpawnAt >= 0.0 && (Camp.State == ECampState::RespawnPending || Camp.State == ECampState::Defeated))
+		if (bRespawnScheduled)
 		{
 			// 낮/밤이 아닌 단계(준비, 종료)에서는 예정 시각을 그대로 보여 준다.
 			const double At = bDay || IsNight()
@@ -1462,6 +1477,11 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 		const int32 Selected = ASSpawnRules::PickWeightedIndex(Weights, Random);
 		if (Selected == INDEX_NONE)
 		{
+			if (!Camp.bNoSelectableRow)
+			{
+				Camp.bNoSelectableRow = true;
+				bCampMarkersDirty = true;
+			}
 			if (!Camp.bDataWarningLogged)
 			{
 				UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] Zone '%s': CampId %d has no positive-weight row for danger %d."),
@@ -1470,6 +1490,7 @@ void UASZoneSpawnSubsystem::SpawnDueCamps()
 			}
 			continue;
 		}
+		Camp.bNoSelectableRow = false;
 		Camp.SelectedRowIndex = Candidates[Selected];
 		Camp.RespawnSeconds = Camp.Rows[Camp.SelectedRowIndex].RespawnSeconds;
 		Camp.State = ECampState::Ready;
@@ -1489,29 +1510,30 @@ TMap<FName, float> UASZoneSpawnSubsystem::ConsumeCampClearRatios()
 	// 단계 시작 처리와 같게 정산하지 않은 사망은 낮에 일어난 것으로 본다.
 	SettleCampDeathsInternal(false);
 
-	TMap<FName, int32> CampCounts;
+	struct FCampClearCount
+	{
+		int32 Total = 0;
+		int32 Wiped = 0;
+	};
+	TMap<FName, FCampClearCount> CampCounts;
 	for (FCamp& Camp : Camps)
 	{
 		// 행이 준비된 가상 캠프도 구역을 지키고 있는 캠프와 같이 센다.
 		const bool bCounted = Camp.bWipedSinceDraw || (!Camp.bChasedAtNight && Camp.State == ECampState::Ready);
+		if (const AASMapZone* Zone = Camp.Zone.Get(); bCounted && Zone)
+		{
+			FCampClearCount& Count = CampCounts.FindOrAdd(Zone->GetZoneId());
+			++Count.Total;
+			Count.Wiped += Camp.bWipedSinceDraw ? 1 : 0;
+		}
 		Camp.bWipedSinceDraw = false;
-		if (!bCounted)
-		{
-			continue;
-		}
-		if (const AASMapZone* Zone = Camp.Zone.Get())
-		{
-			++CampCounts.FindOrAdd(Zone->GetZoneId());
-		}
 	}
 
 	TMap<FName, float> ClearRatios;
-	for (const TPair<FName, int32>& Pair : CampCounts)
+	for (const TPair<FName, FCampClearCount>& Pair : CampCounts)
 	{
-		const float Ratio = static_cast<float>(ZoneCampWipes.FindRef(Pair.Key)) / Pair.Value;
-		ClearRatios.Add(Pair.Key, FMath::Min(1.0f, Ratio));
+		ClearRatios.Add(Pair.Key, static_cast<float>(Pair.Value.Wiped) / Pair.Value.Total);
 	}
-	ZoneCampWipes.Reset();
 	return ClearRatios;
 }
 
@@ -1553,10 +1575,8 @@ void UASZoneSpawnSubsystem::SettleCampDeathsInternal(bool bNight)
 					{
 						Camp.SpawnAt = Now + GameState->GetPhaseRemainingTime() + SpawnDefinition->AwakenedCampRespawnSeconds;
 					}
-					const AASMapZone* Zone = Camp.Zone.Get();
-					if (Zone && !bNight && !Camp.bChasedAtNight)
+					if (!bNight && !Camp.bChasedAtNight && Camp.Zone.IsValid())
 					{
-						++ZoneCampWipes.FindOrAdd(Zone->GetZoneId());
 						Camp.bWipedSinceDraw = true;
 					}
 				}
