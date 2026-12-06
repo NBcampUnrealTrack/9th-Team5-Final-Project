@@ -37,6 +37,9 @@
 #include "Items/ASItemInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "CollisionQueryParams.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
@@ -52,6 +55,53 @@
 #include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
+
+// 죽은 몸 경사 맞춤 (StartDeathSlopeAlign). 0 이면 예전처럼 수평으로 눕는다.
+static TAutoConsoleVariable<int32> CVarDeathSlopeAlign(
+	TEXT("as.Player.DeathSlopeAlign"),
+	1,
+	TEXT("1: 죽은 몸을 발밑 경사에 맞춰 기울여 눕힌다(비탈에서 몸이 땅에 묻히지 않게). 0: 수평으로 눕는다."),
+	ECVF_Default);
+
+namespace ASDeathSlopeAlign
+{
+	// 몸이 눕는 범위(발에서 약 1.7 m)를 덮도록 발 둘레 두 바퀴에서 바닥 높이를 잰다.
+	constexpr float InnerRadius = 60.f;
+	constexpr float OuterRadius = 120.f;
+	constexpr int32 RingPoints = 8;
+	// 발 높이에서 이만큼 넘게 다른 점은 벽 위나 낭떠러지 아래로 보고 뺀다 (40도 비탈의 120 cm 앞이 100 cm 높다).
+	constexpr float MaxHeightFromFoot = 100.f;
+	// 평면에서 이만큼 넘게 벗어난 점(턱, 돌)은 빼고 한 번 더 맞춘다.
+	constexpr float MaxResidual = 25.f;
+	constexpr int32 MinPoints = 6;
+	constexpr float MinTiltDeg = 3.f;
+	constexpr float MaxTiltDeg = 40.f;
+	// 서서 죽을 때: 무릎이 꺾이고(0.3~0.9초) 뒤로 눕는(0.9~1.3초) 동안 기울인다. 쓰러진 채 죽으면 바로 기울인다.
+	constexpr float StandingDelay = 0.4f;
+	constexpr float StandingDuration = 0.9f;
+	constexpr float LyingDuration = 0.4f;
+	constexpr float MaxFootHover = 5.f;
+
+	// z = A*dx + B*dy + C 최소제곱. 점이 모자라거나 한 줄에 몰리면 false.
+	static bool FitPlane(const TArray<FVector>& Points, double& A, double& B, double& C)
+	{
+		double Sxx = 0, Sxy = 0, Sx = 0, Syy = 0, Sy = 0, N = 0, Sxz = 0, Syz = 0, Sz = 0;
+		for (const FVector& P : Points)
+		{
+			Sxx += P.X * P.X; Sxy += P.X * P.Y; Sx += P.X; Syy += P.Y * P.Y; Sy += P.Y; N += 1.0;
+			Sxz += P.X * P.Z; Syz += P.Y * P.Z; Sz += P.Z;
+		}
+		const double Det = Sxx * (Syy * N - Sy * Sy) - Sxy * (Sxy * N - Sy * Sx) + Sx * (Sxy * Sy - Syy * Sx);
+		if (N < MinPoints || FMath::Abs(Det) < 1e-6)
+		{
+			return false;
+		}
+		A = (Sxz * (Syy * N - Sy * Sy) - Sxy * (Syz * N - Sy * Sz) + Sx * (Syz * Sy - Syy * Sz)) / Det;
+		B = (Sxx * (Syz * N - Sz * Sy) - Sxz * (Sxy * N - Sy * Sx) + Sx * (Sxy * Sz - Syz * Sx)) / Det;
+		C = (Sxx * (Syy * Sz - Sy * Syz) - Sxy * (Sxy * Sz - Sy * Sxz) + Sx * (Sxy * Syz - Syy * Sxz)) / Det;
+		return true;
+	}
+}
 
 namespace ASPlayerCharacterTargeting
 {
@@ -2148,14 +2198,163 @@ void AASPlayerCharacter::ApplyLocalDeath()
 	// 시체가 길을 막거나 몬스터 공격 판정에 걸리지 않게 한다.
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	// 비탈에서 죽은 몸이 땅에 묻히지 않게 몸을 경사에 맞춘다.
+	StartDeathSlopeAlign();
+
 	OnDeathStarted();
 }
 
 void AASPlayerCharacter::RestoreFromDeath()
 {
+	StopDeathSlopeAlign();
+
 	// ApplyLocalDeath 가 끈 것을 같은 순서로 되돌린다. 충돌을 먼저 켜야 걷기 모드가 바닥을 찾는다.
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetDefaultMovementMode();
+}
+
+void AASPlayerCharacter::StartDeathSlopeAlign()
+{
+	using namespace ASDeathSlopeAlign;
+	StopDeathSlopeAlign();
+
+	UWorld* World = GetWorld();
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	if (CVarDeathSlopeAlign.GetValueOnGameThread() == 0 || GetNetMode() == NM_DedicatedServer || !World || !MeshComp || !Capsule)
+	{
+		return;
+	}
+
+	// 캐릭터가 설 수 있는 바닥만 맞힌다. 캡슐의 충돌 응답을 그대로 쓰고 다른 캐릭터는 뺀다.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ASDeathSlopeTrace), false, this);
+	FCollisionResponseParams Response;
+	Capsule->InitSweepCollisionParams(Params, Response);
+	Response.CollisionResponse.SetResponse(ECC_Pawn, ECR_Ignore);
+	const ECollisionChannel Channel = Capsule->GetCollisionObjectType();
+
+	const FVector ActorLoc = GetActorLocation();
+	const float FootZ = ActorLoc.Z - Capsule->GetScaledCapsuleHalfHeight();
+	auto TraceGround = [&](const float X, const float Y, float& OutZ)
+	{
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, FVector(X, Y, FootZ + 150.f), FVector(X, Y, FootZ - 250.f), Channel, Params, Response)
+			&& Hit.bBlockingHit)
+		{
+			OutZ = Hit.ImpactPoint.Z;
+			return true;
+		}
+		return false;
+	};
+
+	float CenterZ = 0.f;
+	if (!TraceGround(ActorLoc.X, ActorLoc.Y, CenterZ))
+	{
+		return;
+	}
+
+	// 발 둘레 바닥 점 (발 기준 상대 좌표)
+	TArray<FVector> Points;
+	Points.Add(FVector(0.f, 0.f, CenterZ));
+	for (const float Radius : { InnerRadius, OuterRadius })
+	{
+		for (int32 Index = 0; Index < RingPoints; ++Index)
+		{
+			const float Angle = 2.f * UE_PI * Index / RingPoints;
+			const float DX = Radius * FMath::Cos(Angle);
+			const float DY = Radius * FMath::Sin(Angle);
+			float Z = 0.f;
+			if (TraceGround(ActorLoc.X + DX, ActorLoc.Y + DY, Z) && FMath::Abs(Z - CenterZ) <= MaxHeightFromFoot)
+			{
+				Points.Add(FVector(DX, DY, Z));
+			}
+		}
+	}
+
+	double A = 0.0, B = 0.0, C = 0.0;
+	if (!FitPlane(Points, A, B, C))
+	{
+		return;
+	}
+	// 턱이나 돌에 걸린 점을 빼고 한 번 더 맞춘다.
+	TArray<FVector> Kept;
+	for (const FVector& P : Points)
+	{
+		if (FMath::Abs(P.Z - (A * P.X + B * P.Y + C)) <= MaxResidual)
+		{
+			Kept.Add(P);
+		}
+	}
+	if (Kept.Num() < Points.Num() && !FitPlane(Kept, A, B, C))
+	{
+		return;
+	}
+
+	FVector Normal = FVector(-A, -B, 1.0).GetSafeNormal();
+	const float TiltDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Normal.Z, -1.0, 1.0))));
+	if (TiltDeg < MinTiltDeg)
+	{
+		return;
+	}
+	FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, Normal);
+	if (TiltDeg > MaxTiltDeg)
+	{
+		const FVector Axis = FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal();
+		Tilt = FQuat(Axis, FMath::DegreesToRadians(MaxTiltDeg));
+		Normal = Tilt.RotateVector(FVector::UpVector);
+	}
+
+	// 발밑 평면 위 한 점을 축으로 기울인다. 발은 평면에서 지금 떠 있는 만큼(최대 5 cm)만 뜬다.
+	const FTransform MeshWorld = MeshComp->GetComponentTransform();
+	const FVector Pivot(ActorLoc.X, ActorLoc.Y, C);
+	const float Hover = FMath::Clamp(static_cast<float>(MeshWorld.GetLocation().Z - C), 0.f, MaxFootHover);
+	const FTransform TiltedWorld(Tilt * MeshWorld.GetRotation(), Pivot + Normal * Hover, MeshWorld.GetScale3D());
+
+	DeathSlopeMeshFrom = MeshComp->GetRelativeTransform();
+	DeathSlopeMeshTo = TiltedWorld.GetRelativeTransform(Capsule->GetComponentTransform());
+	DeathSlopeAlignStartTime = World->GetTimeSeconds();
+	DeathSlopeAlignDelay = bLyingDown ? 0.f : StandingDelay;
+	DeathSlopeAlignDuration = bLyingDown ? LyingDuration : StandingDuration;
+	bDeathSlopeMeshMoved = true;
+	GetWorldTimerManager().SetTimer(DeathSlopeAlignTimerHandle, this, &AASPlayerCharacter::TickDeathSlopeAlign, 1.f / 60.f, true);
+
+	UE_LOG(LogTemp, Log, TEXT("[Player] %s 죽은 몸 경사 맞춤: %.1f도, 바닥 점 %d개"), *GetName(), TiltDeg, Kept.Num() < Points.Num() ? Kept.Num() : Points.Num());
+}
+
+void AASPlayerCharacter::TickDeathSlopeAlign()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	UWorld* World = GetWorld();
+	if (!MeshComp || !World || !bDeathSlopeMeshMoved)
+	{
+		GetWorldTimerManager().ClearTimer(DeathSlopeAlignTimerHandle);
+		return;
+	}
+
+	const float Elapsed = static_cast<float>(World->GetTimeSeconds() - DeathSlopeAlignStartTime) - DeathSlopeAlignDelay;
+	const float Alpha = DeathSlopeAlignDuration > 0.f ? FMath::Clamp(Elapsed / DeathSlopeAlignDuration, 0.f, 1.f) : 1.f;
+	FTransform Blended;
+	Blended.Blend(DeathSlopeMeshFrom, DeathSlopeMeshTo, FMath::SmoothStep(0.f, 1.f, Alpha));
+	MeshComp->SetRelativeTransform(Blended);
+
+	if (Alpha >= 1.f)
+	{
+		GetWorldTimerManager().ClearTimer(DeathSlopeAlignTimerHandle);
+	}
+}
+
+void AASPlayerCharacter::StopDeathSlopeAlign()
+{
+	GetWorldTimerManager().ClearTimer(DeathSlopeAlignTimerHandle);
+	if (!bDeathSlopeMeshMoved)
+	{
+		return;
+	}
+	bDeathSlopeMeshMoved = false;
+	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		MeshComp->SetRelativeTransform(DeathSlopeMeshFrom);
+	}
 }
 
 void AASPlayerCharacter::DebugAddExp(int32 Amount)

@@ -452,6 +452,22 @@ private:
 
 	/** ApplyLocalDeath 를 되돌린다. 사망 태그가 새 몸에 잘못 걸렸다가 떨어질 때 쓴다. */
 	void RestoreFromDeath();
+
+	/** 죽은 몸을 발밑 경사에 맞춰 기울인다. 죽는 동작은 수평 바닥에 눕게 만들어져 있어 비탈에서는 오르막 쪽 몸이 땅에 묻힌다.
+	 *  죽는 순간 발 둘레 바닥 높이를 한 번 재서 평면을 맞추고, 쓰러지는 동안 메시를 그 평면 쪽으로 기울인다.
+	 *  보이는 것만 바꾸므로 각 머신이 따로 계산하고 데디케이티드 서버는 하지 않는다. 끄기: as.Player.DeathSlopeAlign 0 */
+	void StartDeathSlopeAlign();
+	void TickDeathSlopeAlign();
+	/** 기울이던 것을 멈추고 메시를 죽기 전 자리로 되돌린다. */
+	void StopDeathSlopeAlign();
+
+	FTimerHandle DeathSlopeAlignTimerHandle;
+	FTransform DeathSlopeMeshFrom = FTransform::Identity;
+	FTransform DeathSlopeMeshTo = FTransform::Identity;
+	double DeathSlopeAlignStartTime = 0.0;
+	float DeathSlopeAlignDelay = 0.f;
+	float DeathSlopeAlignDuration = 0.f;
+	bool bDeathSlopeMeshMoved = false;
 	
 	/** 서버 전용. 사망 이벤트로 사망 어빌리티를 켠다. 어빌리티가 없으면 연출 없이 바로 사망 처리한다. */
 	void RequestDeath(const FGameplayEventData& Payload);
