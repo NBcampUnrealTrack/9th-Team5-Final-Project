@@ -1,6 +1,7 @@
 ﻿#include "MapSystem/Spawn/ASZoneLootSpawnSubsystem.h"
 
 #include "ApocalypseSurvival.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Items/Loot/ASLootChest.h"
@@ -24,6 +25,14 @@ void UASZoneLootSpawnSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	if (UASMapFunctionLibrary::LevelHasMapZones(&InWorld))
 	{
+		// Subscribe before play and before spawned actors initialize, even between marker publishes.
+		ChestSpawnHandle = InWorld.AddOnActorPreSpawnInitialization(
+			FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::TrackLootChest));
+		LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleLevelAdded);
+		for (TActorIterator<AASLootChest> It(&InWorld); It; ++It)
+		{
+			TrackLootChest(*It);
+		}
 		InWorld.GetTimerManager().SetTimer(LootChestMarkerTimer, this, &UASZoneLootSpawnSubsystem::PublishLootChestMarkers, 0.5f, true);
 	}
 }
@@ -33,11 +42,57 @@ void UASZoneLootSpawnSubsystem::Deinitialize()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(LootChestMarkerTimer);
+		World->RemoveOnActorPreSpawnInitialization(ChestSpawnHandle);
 	}
-	LootChestMarkerIds.Reset();
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+	for (const auto& Entry : TrackedLootChests)
+	{
+		if (AASLootChest* Chest = Entry.Key.Get())
+		{
+			Chest->OnLootInteractionRequested.RemoveDynamic(this, &ThisClass::HandleLootInteraction);
+		}
+	}
+	TrackedLootChests.Reset();
 	Zones.Reset();
 	SpawnedChests.Reset();
 	Super::Deinitialize();
+}
+
+void UASZoneLootSpawnSubsystem::TrackLootChest(AActor* Actor)
+{
+	AASLootChest* Chest = Cast<AASLootChest>(Actor);
+	if (!IsValid(Chest) || !Chest->HasAuthority())
+	{
+		return;
+	}
+
+	const TWeakObjectPtr<AASLootChest> Key(Chest);
+	if (!TrackedLootChests.Contains(Key))
+	{
+		TrackedLootChests.Add(Key, { NextLootChestMarkerId++, false });
+		Chest->OnLootInteractionRequested.AddDynamic(this, &ThisClass::HandleLootInteraction);
+	}
+}
+
+void UASZoneLootSpawnSubsystem::HandleLevelAdded(ULevel* Level, UWorld* World)
+{
+	if (!Level || World != GetWorld())
+	{
+		return;
+	}
+
+	for (AActor* Actor : Level->Actors)
+	{
+		TrackLootChest(Actor);
+	}
+}
+
+void UASZoneLootSpawnSubsystem::HandleLootInteraction(AASLootChest* Chest, AActor* Interactor)
+{
+	if (FTrackedLootChest* TrackedChest = TrackedLootChests.Find(TWeakObjectPtr<AASLootChest>(Chest)))
+	{
+		TrackedChest->bOpened = true;
+	}
 }
 
 void UASZoneLootSpawnSubsystem::PublishLootChestMarkers()
@@ -48,7 +103,7 @@ void UASZoneLootSpawnSubsystem::PublishLootChestMarkers()
 		return;
 	}
 
-	for (auto It = LootChestMarkerIds.CreateIterator(); It; ++It)
+	for (auto It = TrackedLootChests.CreateIterator(); It; ++It)
 	{
 		if (!It.Key().IsValid())
 		{
@@ -61,21 +116,17 @@ void UASZoneLootSpawnSubsystem::PublishLootChestMarkers()
 	{
 		AASLootChest* Chest = *It;
 		// 빈 상자는 게임이 잠시 뒤 제거하므로 상자가 있는 동안만 목록에 둔다.
-		if (!IsValid(Chest) || Chest->IsActorBeingDestroyed())
+		if (!IsValid(Chest) || !Chest->HasAuthority() || Chest->IsActorBeingDestroyed())
 		{
 			continue;
 		}
 
-		const TWeakObjectPtr<AASLootChest> ChestKey(Chest);
-		int32& ChestId = LootChestMarkerIds.FindOrAdd(ChestKey);
-		if (ChestId == 0)
-		{
-			ChestId = NextLootChestMarkerId++;
-		}
-
+		TrackLootChest(Chest);
+		const FTrackedLootChest& TrackedChest = TrackedLootChests.FindChecked(TWeakObjectPtr<AASLootChest>(Chest));
 		FASLootChestMarkerState& Marker = Markers.AddDefaulted_GetRef();
-		Marker.ChestId = ChestId;
+		Marker.ChestId = TrackedChest.Id;
 		Marker.Location = Chest->GetActorLocation();
+		Marker.bOpened = TrackedChest.bOpened;
 	}
 
 	Markers.Sort([](const FASLootChestMarkerState& A, const FASLootChestMarkerState& B)

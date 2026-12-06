@@ -11,6 +11,7 @@ class AASMapZone;
 class APlayerController;
 class UASMapDefinition;
 class UASMapStateComponent;
+class UASMapViewModel;
 class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
 class UASVisionWorldSubsystem;
@@ -45,7 +46,8 @@ enum class EASMapIconType : uint8
 	Ally,
 	DeadPlayer,
 	Boss,
-	AlertCamp
+	AlertCamp,
+	LootChestOpened
 };
 
 USTRUCT(BlueprintType)
@@ -499,6 +501,10 @@ private:
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
 	mutable int32 DrawnPassageDotCount = 0;
+	TWeakObjectPtr<UASMapViewModel> MarkerViewModel;
+	void BindMarkerViewModel(UASMapViewModel* ViewModel);
+	void InvalidateMarkerPaint();
+
 	mutable bool bPaintedZoneEvents = false;
 	mutable bool bPaintedLocalJammed = false;
 	mutable bool bPaintedJamWarning = false;

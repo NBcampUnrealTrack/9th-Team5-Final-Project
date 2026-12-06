@@ -74,6 +74,23 @@ struct APOCALYPSESURVIVAL_API FASZoneEventMapEntry
 	float RemainingRatio = 0.0f;
 };
 
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASLootChestMapMarker
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	bool bOpened = false;
+
+	bool operator==(const FASLootChestMapMarker& Other) const
+	{
+		return Location == Other.Location && bOpened == Other.bOpened;
+	}
+};
+
 /**
  * 전역 뷰모델 컬렉션에 "Map"으로 등록되는 로컬 맵 UI 상태.
  * 확장 맵의 Visibility를 GetExpandedMapVisibility에 바인딩한다.
@@ -128,6 +145,8 @@ public:
 	int32 GetDiscoveredCampCount() const { return DiscoveredCampCount; }
 	int32 GetRespawningCampCount() const { return RespawningCampCount; }
 	int32 GetKnownChestCount() const { return KnownChestCount; }
+	const TArray<FASLootChestMapMarker>& GetLootChestMarkers() const { return LootChestMarkers; }
+	void SetLootChestMarkers(TArray<FASLootChestMapMarker> InMarkers);
 	void SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int32 RespawningCamps, int32 KnownChests);
 
 	static TArray<FASZoneEventLegendEntry> BuildZoneEventLegend(const UASZoneEffectDefinition* Effects);
@@ -146,6 +165,9 @@ public:
 	ESlateVisibility GetZoneEventSectionVisibility() const;
 
 private:
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	TArray<FASLootChestMapMarker> LootChestMarkers;
+
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	TArray<FASZoneEventMapEntry> ZoneEventMapEntries;
 

@@ -8,6 +8,7 @@
 
 class AASLootChest;
 class AASMapZone;
+class ULevel;
 
 /**
  * 서버 전용. 매일 낮 시작에 직접 생성한 상자를 제거하고 구역의 현재 위험도와
@@ -42,13 +43,27 @@ private:
 
 	void Activate();
 	void DestroySpawnedChests();
+	struct FTrackedLootChest
+	{
+		int32 Id = 0;
+		bool bOpened = false;
+	};
+
+	void TrackLootChest(AActor* Actor);
+	void HandleLevelAdded(ULevel* Level, UWorld* World);
+
+	UFUNCTION()
+	void HandleLootInteraction(AASLootChest* Chest, AActor* Interactor);
+
 	void PublishLootChestMarkers();
 	bool GetZoneDanger(FName ZoneId, int32& OutDanger) const;
 
 	TArray<FZone> Zones;
 	TArray<TWeakObjectPtr<AASLootChest>> SpawnedChests;
 	FTimerHandle LootChestMarkerTimer;
-	TMap<TWeakObjectPtr<AASLootChest>, int32> LootChestMarkerIds;
+	FDelegateHandle ChestSpawnHandle;
+	FDelegateHandle LevelAddedHandle;
+	TMap<TWeakObjectPtr<AASLootChest>, FTrackedLootChest> TrackedLootChests;
 	int32 NextLootChestMarkerId = 1;
 	FRandomStream Random;
 	bool bActivationAttempted = false;

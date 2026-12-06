@@ -589,7 +589,18 @@ TArray<FVector> UASMapWidget::GetMassEnemyMarkerLocations() const
 TArray<FVector> UASMapWidget::GetLootChestMarkerLocations() const
 {
 	UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
-	return Subsystem ? Subsystem->GetMarkerData().LootChestMarkerLocations : TArray<FVector>();
+	const UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr;
+	TArray<FVector> Locations;
+	if (ViewModel)
+	{
+		const TArray<FASLootChestMapMarker>& Markers = ViewModel->GetLootChestMarkers();
+		Locations.Reserve(Markers.Num());
+		for (const FASLootChestMapMarker& Marker : Markers)
+		{
+			Locations.Add(Marker.Location);
+		}
+	}
+	return Locations;
 }
 
 TArray<FVector> UASMapWidget::GetQuestMarkerLocations() const
@@ -789,6 +800,7 @@ void UASMapWidget::NativeConstruct()
 
 void UASMapWidget::NativeDestruct()
 {
+	BindMarkerViewModel(nullptr);
 	for (const auto& Entry : PlayerPortraitLoadHandles)
 	{
 		if (Entry.Value)
@@ -838,12 +850,41 @@ void UASMapWidget::RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effect
 	}
 }
 
+void UASMapWidget::BindMarkerViewModel(UASMapViewModel* ViewModel)
+{
+	if (MarkerViewModel.Get() == ViewModel)
+	{
+		return;
+	}
+	if (UASMapViewModel* Previous = MarkerViewModel.Get())
+	{
+		Previous->RemoveAllFieldValueChangedDelegates(this);
+	}
+	MarkerViewModel = ViewModel;
+	if (ViewModel)
+	{
+		ViewModel->AddFieldValueChangedDelegate(UASMapViewModel::FFieldNotificationClassDescriptor::LootChestMarkers,
+			INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { InvalidateMarkerPaint(); }));
+	}
+	InvalidateMarkerPaint();
+}
+
+void UASMapWidget::InvalidateMarkerPaint()
+{
+	if (const TSharedPtr<SWidget> SlateWidget = GetCachedWidget())
+	{
+		SlateWidget->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
 void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
 	const UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
 	UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
+	BindMarkerViewModel(ViewModel);
 	if (Mode == EASMapWidgetMode::Expanded && ViewModel)
 	{
 		ViewModel->SetExpandedMapContentSize(PaintedDefinition.IsValid() ? PaintedView.Size : FVector2D::ZeroVector);
@@ -1488,7 +1529,14 @@ int32 UASMapWidget::NativePaint(
 	{
 		DrawCampMarkers(Context, Layer);
 		Layer += 3;
-		DrawLocationMarkers(Context, MarkerData.LootChestMarkerLocations, EASMapIconType::LootChest, InteractableColor, Layer);
+		if (ViewModel)
+		{
+			for (const FASLootChestMapMarker& Chest : ViewModel->GetLootChestMarkers())
+			{
+				const EASMapIconType Type = Chest.bOpened ? EASMapIconType::LootChestOpened : EASMapIconType::LootChest;
+				DrawMarker(Context, Type, Context.WorldToLocal(Chest.Location), MarkerSize, InteractableColor, Layer);
+			}
+		}
 		Layer += 2;
 		DrawLocationMarkers(Context, MarkerData.MassEnemyMarkerLocations, EASMapIconType::MassEnemy, EnemyColor, Layer);
 		Layer += 2;

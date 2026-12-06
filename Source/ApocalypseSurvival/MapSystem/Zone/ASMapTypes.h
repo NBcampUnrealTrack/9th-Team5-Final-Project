@@ -156,9 +156,12 @@ struct APOCALYPSESURVIVAL_API FASLootChestMarkerState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	FVector_NetQuantize Location = FVector::ZeroVector;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bOpened = false;
+
 	bool operator==(const FASLootChestMarkerState& Other) const
 	{
-		return ChestId == Other.ChestId && Location == Other.Location;
+		return ChestId == Other.ChestId && Location == Other.Location && bOpened == Other.bOpened;
 	}
 };
 
