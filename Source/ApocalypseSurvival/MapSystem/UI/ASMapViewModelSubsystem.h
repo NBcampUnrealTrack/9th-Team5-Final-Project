@@ -40,8 +40,6 @@ public:
 	struct FMarkerData
 	{
 		TArray<FVector> MassEnemyMarkerLocations;
-		/** 로컬 팀 시야에 한 번이라도 들어온, 아직 남아 있는 상자. */
-		TArray<FVector> LootChestMarkerLocations;
 		/** Personal active objective regions, visible through fog for navigation. */
 		TArray<FVector> QuestMarkerLocations;
 		/** 발견했거나 디버그 공개로 표시되는 캠프. */

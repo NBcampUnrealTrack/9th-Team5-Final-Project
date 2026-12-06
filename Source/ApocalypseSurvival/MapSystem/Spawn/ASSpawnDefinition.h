@@ -28,6 +28,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Night", meta = (ClampMin = "0", Units = "s"))
 	float AwakenedCampRespawnSeconds = 50.0f;
 
+	/** 플레이어가 실체화 반경을 벗어난 뒤 캠프를 가상화하기까지 기다리는 시간. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camp", meta = (ClampMin = "0", Units = "s"))
+	float VirtualizeDelay = 10.0f;
+
 	/**
 	 * 밤 웨이브 인원 배율. i번째 값은 접속 인원 i+1명일 때 테이블 수량에 곱한다. 지점마다 위험도 배율과 겹침 가중치도 곱한다.
 	 * 인원이 표보다 많으면 마지막 값을 인원 비율로 늘리고, 비어 있으면 인원 수를 그대로 쓴다.
