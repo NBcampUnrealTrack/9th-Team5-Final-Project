@@ -59,6 +59,7 @@ void AASLootChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AASLootChest, LootAppearanceMaterialIndex);
 	DOREPLIFETIME(AASLootChest, LootRarityColor);
 	DOREPLIFETIME(AASLootChest, LootRarityColorParameter);
+	DOREPLIFETIME(AASLootChest, bIsOpened);
 	DOREPLIFETIME(AASLootChest, LootDisplayName);
 	DOREPLIFETIME(AASLootChest, LootContents);
 	DOREPLIFETIME(AASLootChest, RelicReward);
@@ -169,10 +170,16 @@ void AASLootChest::OnRep_LootRarityAppearance()
 void AASLootChest::ApplyLootRarityAppearance()
 {
 	if (!IsValid(ChestMesh)) return;
-	if (IsValid(LootMeshOverride) && LootMeshOverride != ChestMesh->GetStaticMesh())
+	UStaticMesh* const CurrentMesh = ChestMesh->GetStaticMesh();
+	UStaticMesh* DesiredMesh = LootMeshOverride ? LootMeshOverride.Get() : CurrentMesh;
+	if (bIsOpened)
+	{
+		if (UStaticMesh* OpenMesh = OpenMeshVariants.FindRef(DesiredMesh)) DesiredMesh = OpenMesh;
+	}
+	if (DesiredMesh != CurrentMesh)
 	{
 		if (LootContents != EASLootChestContents::Mixed) ChestMesh->EmptyOverrideMaterials();
-		ChestMesh->SetStaticMesh(LootMeshOverride);
+		ChestMesh->SetStaticMesh(DesiredMesh);
 	}
 	if (LootAppearanceMaterialIndex >= ChestMesh->GetNumMaterials())
 	{
@@ -306,7 +313,7 @@ void AASLootChest::BeginPlay()
 		}
 	}
 
-	if (HasAuthority() && IsValid(LootInventory))
+	if (HasAuthority() && bDespawnWhenEmpty && IsValid(LootInventory))
 	{
 		LootInventory->OnInventoryChanged.AddUniqueDynamic(this, &AASLootChest::HandleLootInventoryChanged);
 		UpdateEmptyDespawnTimer();
@@ -339,7 +346,7 @@ void AASLootChest::HandleLootInventoryChanged()
 
 void AASLootChest::UpdateEmptyDespawnTimer()
 {
-	if (!HasAuthority() || !IsValid(LootInventory) || IsActorBeingDestroyed() || !GetWorld())
+	if (!HasAuthority() || !bDespawnWhenEmpty || !IsValid(LootInventory) || IsActorBeingDestroyed() || !GetWorld())
 	{
 		return;
 	}
@@ -376,7 +383,7 @@ void AASLootChest::DespawnIfStillEmpty()
 
 bool AASLootChest::CanInteract_Implementation(AActor* Interactor) const
 {
-	return IsValid(Interactor) && HasRemainingLoot();
+	return IsValid(Interactor) && IsValid(LootInventory) && !IsActorBeingDestroyed();
 }
 
 void AASLootChest::Interact_Implementation(AActor* Interactor)
@@ -384,6 +391,14 @@ void AASLootChest::Interact_Implementation(AActor* Interactor)
 	if (!HasAuthority() || !IASInteractable::Execute_CanInteract(this, Interactor) || !IsWithinInteractionRange(Interactor))
 	{
 		return;
+	}
+
+	if (!bIsOpened)
+	{
+		FlushNetDormancy();
+		bIsOpened = true;
+		ApplyLootRarityAppearance();
+		ForceNetUpdate();
 	}
 
 	OnLootInteractionRequested.Broadcast(this, Interactor);

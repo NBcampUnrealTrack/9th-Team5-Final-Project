@@ -88,7 +88,7 @@ void UASDroppedItemOutlineSubsystem::Tick(float DeltaTime)
 		const bool bInRange = ViewTarget && Mesh->IsVisible() && Mesh->GetStaticMesh()
 			&& FVector::DistSquared2D(Mesh->GetComponentLocation(), Focus) <= FMath::Square(FMath::Max(0.f, Outline->Range));
 		const AASLootChest* Chest = bInRange ? Cast<AASLootChest>(Mesh->GetOwner()) : nullptr;
-		const bool bOutline = bInRange && (!Chest || Chest->HasRemainingLoot());
+		const bool bOutline = bInRange && (!Chest || !Chest->IsOpened() || Chest->HasRemainingLoot());
 		if (Mesh->bRenderCustomDepth != bOutline)
 		{
 			Mesh->SetRenderCustomDepth(bOutline);

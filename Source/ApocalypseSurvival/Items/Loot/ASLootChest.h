@@ -45,6 +45,9 @@ public:
 
 	bool HasRemainingLoot() const;
 
+	UFUNCTION(BlueprintPure, Category = "Loot|Appearance")
+	bool IsOpened() const { return bIsOpened; }
+
 	/** Server-only. Sets (or clears with nullptr) the relic offered by this chest. Used by preset spawning. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot|Relic")
 	void SetRelicReward(UASRelicDefinition* InRelic);
@@ -174,6 +177,13 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_LootRarityAppearance, VisibleInstanceOnly, BlueprintReadOnly,
 		Category = "Loot|Appearance", meta = (AllowPrivateAccess = "true"))
 	FName LootRarityColorParameter = NAME_None;
+
+	/** Open variants keyed by the closed mesh, including any meshes selected by loot presets. */
+	UPROPERTY(EditDefaultsOnly, Category = "Loot|Appearance")
+	TMap<TObjectPtr<UStaticMesh>, TObjectPtr<UStaticMesh>> OpenMeshVariants;
+
+	UPROPERTY(ReplicatedUsing = OnRep_LootRarityAppearance)
+	bool bIsOpened = false;
 	
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Loot", meta = (AllowPrivateAccess = "true"))
 	FText LootDisplayName;
@@ -183,7 +193,11 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction", meta = (AllowPrivateAccess = "true", ClampMin = "0.0", Units = "cm"))
 	float InteractionRange = 250.0f;
 
-	/** Seconds an empty chest remains in the world. Set to 0 to remove it immediately. */
+	/** Enable cleanup for temporary containers such as corpse loot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Loot")
+	bool bDespawnWhenEmpty = false;
+
+	/** Seconds a temporary empty container remains in the world. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot", meta = (AllowPrivateAccess = "true", ClampMin = "0.0", Units = "s"))
 	float EmptyDespawnDelay = 30.0f;
 
