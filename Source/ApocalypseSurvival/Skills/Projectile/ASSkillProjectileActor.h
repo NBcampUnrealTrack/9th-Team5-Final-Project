@@ -78,6 +78,9 @@ protected:
 
 	bool CanHitPlayers() const { return bCanHitPlayers; }
 
+	//0 = 첫 적에서 사라짐, -1 = 무한 관통 (퍼지는 구체가 관통마다 다시 퍼질 때 씀)
+	int32 GetPierceCount() const { return PierceCount; }
+
 	//false = 지나가는 길의 적 판정을 안 함 (유도 구체처럼 자식 클래스가 직접 피해를 줄 때)
 	bool bResolveSegmentHits = true;
 
