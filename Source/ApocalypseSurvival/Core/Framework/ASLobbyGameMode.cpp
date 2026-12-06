@@ -178,8 +178,7 @@ void AASLobbyGameMode::SelectCharacter(AASLobbyPlayerController* Player, const i
 		FinishCharacterSelection();
 		return;
 	}
-	const UASCharacterDefinition* Definition = CharacterRoster ? CharacterRoster->GetCharacterAt(Index) : nullptr;
-	if (!Definition || !Definition->CharacterClass) return;
+	if (!CharacterRoster || !CharacterRoster->GetSelectableCharacterAt(Index)) return;
 	Player->SetCharacterSelectionOnServer(Index, false);
 	RefreshLobby();
 }
@@ -193,8 +192,7 @@ void AASLobbyGameMode::SetCharacterReady(AASLobbyPlayerController* Player, const
 		FinishCharacterSelection();
 		return;
 	}
-	const UASCharacterDefinition* Definition = CharacterRoster ? CharacterRoster->GetCharacterAt(Player->GetCharacterIndex()) : nullptr;
-	if (!Definition || !Definition->CharacterClass) return;
+	if (!CharacterRoster || !CharacterRoster->GetSelectableCharacterAt(Player->GetCharacterIndex())) return;
 	Player->SetCharacterSelectionOnServer(Player->GetCharacterIndex(), bReady);
 	RefreshLobby();
 	TryFinishCharacterSelection();
@@ -277,12 +275,10 @@ void AASLobbyGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 int32 AASLobbyGameMode::ResolveCharacterIndex(const UASCharacterRoster* Roster, const int32 RequestedIndex)
 {
 	if (!Roster) return INDEX_NONE;
-	const UASCharacterDefinition* Requested = Roster->GetCharacterAt(RequestedIndex);
-	if (Requested && Requested->CharacterClass) return RequestedIndex;
+	if (Roster->GetSelectableCharacterAt(RequestedIndex)) return RequestedIndex;
 	for (int32 Index = 0; Index < Roster->Characters.Num(); ++Index)
 	{
-		const UASCharacterDefinition* Definition = Roster->GetCharacterAt(Index);
-		if (Definition && Definition->CharacterClass) return Index;
+		if (Roster->GetSelectableCharacterAt(Index)) return Index;
 	}
 	return INDEX_NONE;
 }

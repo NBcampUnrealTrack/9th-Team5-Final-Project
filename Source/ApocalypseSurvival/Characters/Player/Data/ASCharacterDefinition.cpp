@@ -2,6 +2,11 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Misc/DataValidation.h"
 
+bool UASCharacterDefinition::IsSelectable() const
+{
+	return bAvailableForSelection && CharacterClass != nullptr;
+}
+
 float UASCharacterDefinition::GetBaseAttributeValue(const FGameplayAttribute& Attribute, float DefaultValue) const
 {
 	for (const FASAttributeInitEntry& Entry : BaseAttributes)

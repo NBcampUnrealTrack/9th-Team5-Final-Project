@@ -4,6 +4,7 @@
 #include "Core/Framework/ASCharacterSelectSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Core/Framework/ASLobbyGameState.h"
+#include "Core/Framework/ASLobbyGameMode.h"
 #include "Core/Framework/ASLobbyPlayerController.h"
 #include "Components/TextBlock.h"
 #include "Components/Button.h"
@@ -43,7 +44,12 @@ void UASCharacterSelectWidget::NativeConstruct()
 		return;
 	}
 	
-	// 열릴 때 이전 선택을 미리 골라 둔다 (없으면 0번)
+	UButton* CharacterButtons[] = { CharButton_0, CharButton_1, CharButton_2 };
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(CharacterButtons); ++Index)
+	{
+		if (UButton* Button = CharacterButtons[Index]; Button && !Roster->GetSelectableCharacterAt(Index))
+			Button->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	SelectCharacter(FindPreviousSelectionIndex());
 	if (GetOwningPlayer<AASLobbyPlayerController>())
 	{
@@ -105,6 +111,7 @@ void UASCharacterSelectWidget::SelectCharacter(int32 Index)
 {
 	AASLobbyPlayerController* LobbyController = GetOwningPlayer<AASLobbyPlayerController>();
 	if (LobbyController && (bReadyRequestPending || IsCharacterConfirmed() || GetSelectionTimeRemaining() <= 0.0f)) return;
+	if (!Roster || !Roster->GetSelectableCharacterAt(Index)) return;
 	FASCharacterDisplayInfo Info;
 	if (!GetCharacterInfo(Index, Info))
 	{
@@ -124,9 +131,11 @@ void UASCharacterSelectWidget::RequestConfirm()
 {
 	if (AASLobbyPlayerController* LobbyController = GetOwningPlayer<AASLobbyPlayerController>())
 	{
-		if (GetSelectionTimeRemaining() > 0.0f && !bReadyRequestPending)
+		const bool bConfirmed = IsCharacterConfirmed();
+		if (GetSelectionTimeRemaining() > 0.0f && !bReadyRequestPending
+			&& (bConfirmed || (Roster && Roster->GetSelectableCharacterAt(SelectedIndex))))
 		{
-			bRequestedReady = !IsCharacterConfirmed();
+			bRequestedReady = !bConfirmed;
 			bReadyRequestPending = true;
 			if (bRequestedReady) LobbyController->SelectLobbyCharacter(SelectedIndex);
 			LobbyController->SetCharacterReady(bRequestedReady);
@@ -152,7 +161,7 @@ void UASCharacterSelectWidget::RequestBack()
 
 bool UASCharacterSelectWidget::ConfirmSelection()
 {
-	const UASCharacterDefinition* Definition = GetDefinitionAt(SelectedIndex);
+	const UASCharacterDefinition* Definition = Roster ? Roster->GetSelectableCharacterAt(SelectedIndex) : nullptr;
 	UGameInstance* GameInstance = GetGameInstance();
 	UASCharacterSelectSubsystem* SelectSubsystem = GameInstance ? GameInstance->GetSubsystem<UASCharacterSelectSubsystem>() : nullptr;
 	if (!Definition || !SelectSubsystem)
@@ -179,20 +188,15 @@ int32 UASCharacterSelectWidget::FindPreviousSelectionIndex() const
 			const int32 LocalId = Controller->PlayerState->GetPlayerId();
 			const FASLobbyPlayerInfo* Info = State->LobbyPlayers.FindByPredicate([LocalId](const FASLobbyPlayerInfo& Player)
 				{ return Player.PlayerId == LocalId; });
-			if (Info && GetDefinitionAt(Info->CharacterIndex)) return Info->CharacterIndex;
+			if (Info) return AASLobbyGameMode::ResolveCharacterIndex(Roster, Info->CharacterIndex);
 		}
-		return 0;
+		return AASLobbyGameMode::ResolveCharacterIndex(Roster, INDEX_NONE);
 	}
 	const UGameInstance* GameInstance = GetGameInstance();
 	const UASCharacterSelectSubsystem* SelectSubsystem = GameInstance ? GameInstance->GetSubsystem<UASCharacterSelectSubsystem>() : nullptr;
 	const UASCharacterDefinition* Previous = SelectSubsystem ? SelectSubsystem->GetSelectedCharacter() : nullptr;
-	if (!Previous || !Roster)
-	{
-		return 0;
-	}
-	
-	const int32 Found = Roster->Characters.IndexOfByKey(Previous);
-	return Found != INDEX_NONE ? Found : 0;
+	const int32 Found = Previous && Roster ? Roster->Characters.IndexOfByKey(Previous) : INDEX_NONE;
+	return AASLobbyGameMode::ResolveCharacterIndex(Roster, Found);
 }
 
 float UASCharacterSelectWidget::GetSelectionTimeRemaining() const
