@@ -2,7 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
+#include "Engine/NetSerialization.h"
 #include "Mass/Monster/Data/ASMassMonsterTypes.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "MassClientBubbleHandler.h"
 #include "MassReplicationTransformHandlers.h"
@@ -36,6 +38,13 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	/** 서버 기준 공격 시작 시각. 늦게 수신한 애니메이션의 재생 위치를 보정한다. */
 	UPROPERTY(Transient)
 	float AttackStartServerTimeSeconds = 0.0f;
+
+	UPROPERTY(Transient)
+	FASMassMonsterChargeTrajectory Charge;
+
+	/** Includes temporary size changes such as the haste support cue. */
+	UPROPERTY(Transient)
+	FVector_NetQuantize100 VisualScale = FVector::OneVector;
 
 	/** 서버가 지정한 표현 상태와 재생 정보다. */
 	UPROPERTY(Transient)

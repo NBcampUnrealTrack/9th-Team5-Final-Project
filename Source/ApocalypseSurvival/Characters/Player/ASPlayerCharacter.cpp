@@ -78,7 +78,7 @@ namespace ASPlayerCharacterTargeting
 
 void AASPlayerCharacter::TurnToYaw(const float TargetYaw)
 {
-	if (GetKnockdownPhase() != EASKnockdownPhase::None)
+	if (GetKnockdownPhase() != EASKnockdownPhase::None || IsZombieGrabControlLocked())
 	{
 		return;
 	}
@@ -287,8 +287,8 @@ bool AASPlayerCharacter::IsDead() const
 
 bool AASPlayerCharacter::IsMonsterTargetable_Implementation() const
 {
-	// 쓰러진 플레이어는 부활을 기다리는 중이므로 몬스터의 추적·공격 후보가 아니다.
-	return !IsDead() && !IsDowned();
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	return !IsDead() && !IsDowned() && (!ASC || !ASC->HasMatchingGameplayTag(ASGameplayTags::State_Grabbed));
 }
 
 FVector AASPlayerCharacter::GetMonsterTargetLocation_Implementation() const
@@ -313,6 +313,7 @@ float AASPlayerCharacter::GetMonsterTargetBaseScore_Implementation() const
 
 void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearZombieGrabState();
 	if (OverheadActivityComponent && HasAuthority()) OverheadActivityComponent->ClearActivity();
 	if (OverheadHealthBarComponent) OverheadHealthBarComponent->Unbind();
 	GetWorldTimerManager().ClearTimer(ImpactReactionTimerHandle);
@@ -517,6 +518,8 @@ void AASPlayerCharacter::OnAbilitySystemInitialized()
 	WebBoundTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &AASPlayerCharacter::HandleWebBoundTagChanged);
+
+	BindZombieGrabEvents(*ASC);
 	
 	FrozenTagChangedHandle = ASC
 		->RegisterGameplayTagEvent(ASGameplayTags::Debuff_Element_Frozen, EGameplayTagEventType::NewOrRemoved)
@@ -683,6 +686,7 @@ void AASPlayerCharacter::UnbindDeathDelegates()
 				->RegisterGameplayTagEvent(ASGameplayTags::State_WebBound, EGameplayTagEventType::NewOrRemoved)
 				.Remove(WebBoundTagChangedHandle);
 		}
+		UnbindZombieGrabEvents(*ASC);
 		
 		if (FrozenTagChangedHandle.IsValid())
 		{
@@ -768,7 +772,14 @@ void AASPlayerCharacter::HandleHealthChangedForHitReact(const FOnAttributeChange
 		}
 	}
 
-	OnHitReact(Damage);
+	if (IsZombieGrabControlLocked())
+	{
+		return;
+	}
+	if (!bApplyingZombieSlamDamage)
+	{
+		OnHitReact(Damage);
+	}
 
 	// 피격음·붉은 테두리·흔들림은 맞은 본인만 본다.
 	// 도트 여부·피해 크기·보스 여부는 서버만 알 수 있어서 서버가 정해 보낸다.
@@ -1270,6 +1281,11 @@ void AASPlayerCharacter::UpdateKnockdownPresentation()
 	{
 		return;
 	}
+	const bool bLeavingGetUp = LocalKnockdownPhase == EASKnockdownPhase::GettingUp;
+	if (LocalKnockdownPhase == EASKnockdownPhase::Lying && Phase != EASKnockdownPhase::Lying)
+	{
+		ZombieSlamTorsoDepth = 0.0f;
+	}
 	LocalKnockdownPhase = Phase;
 	if (Phase == EASKnockdownPhase::Falling || Phase == EASKnockdownPhase::Lying || Phase == EASKnockdownPhase::Groggy)
 	{
@@ -1277,6 +1293,14 @@ void AASPlayerCharacter::UpdateKnockdownPresentation()
 	}
 
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (bLeavingGetUp && LocalZombieThrowGetUpMontage)
+	{
+		if (AnimInstance)
+		{
+			AnimInstance->Montage_Stop(0.2f, LocalZombieThrowGetUpMontage);
+		}
+		LocalZombieThrowGetUpMontage = nullptr;
+	}
 	if (AnimInstance && GroggyMontage && Phase != EASKnockdownPhase::Groggy)
 	{
 		AnimInstance->Montage_Stop(0.15f, GroggyMontage);
@@ -1330,6 +1354,10 @@ void AASPlayerCharacter::UpdateKnockdownPresentation()
 			AnimInstance->Montage_SetPlayRate(KnockdownMontage, 0.0f);
 			break;
 		case EASKnockdownPhase::GettingUp:
+			if (LocalZombieThrowGetUpMontage && AnimInstance->Montage_IsPlaying(LocalZombieThrowGetUpMontage))
+			{
+				break;
+			}
 			if (!AnimInstance->Montage_IsPlaying(KnockdownMontage))
 			{
 				AnimInstance->Montage_Play(KnockdownMontage, KnockdownGetUpPlayRate);
@@ -1360,6 +1388,7 @@ void AASPlayerCharacter::OnRep_KnockdownFacingYaw()
 void AASPlayerCharacter::ClearKnockdownPhase(const bool bRemoveReactionTags, const bool bStopMontage)
 {
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
+	PendingZombieThrowGetUpMontage = nullptr;
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 	if (HasAuthority() && IsValid(ASC))
 	{
@@ -1382,11 +1411,14 @@ void AASPlayerCharacter::ClearKnockdownPhase(const bool bRemoveReactionTags, con
 		{
 			if (KnockdownMontage) AnimInstance->Montage_Stop(0.2f, KnockdownMontage);
 			if (GroggyMontage) AnimInstance->Montage_Stop(0.2f, GroggyMontage);
+			if (LocalZombieThrowGetUpMontage) AnimInstance->Montage_Stop(0.2f, LocalZombieThrowGetUpMontage);
 		}
 	}
+	LocalZombieThrowGetUpMontage = nullptr;
 	if (bRemoveReactionTags)
 	{
 		UpdateKnockdownPresentation();
+		FinishZombieGrabRecovery();
 	}
 }
 
@@ -1422,6 +1454,7 @@ void AASPlayerCharacter::HandleKnockdownPhaseTransition()
 			ASC->RemoveLooseGameplayTag(ASGameplayTags::State_Staggered, 1, EGameplayTagReplicationState::TagAndCountToAll);
 		}
 		ASC->AddLooseGameplayTag(ASGameplayTags::State_KnockdownPhase_GettingUp, 1, EGameplayTagReplicationState::TagAndCountToAll);
+		PlayZombieThrowGetUp();
 		GetWorldTimerManager().SetTimer(KnockdownPhaseTimerHandle, this, &AASPlayerCharacter::HandleKnockdownPhaseTransition,
 			FMath::Max(KINDA_SMALL_NUMBER, ActiveKnockdownTiming.GetUpDuration), false);
 		break;
@@ -1449,6 +1482,12 @@ void AASPlayerCharacter::ReleaseGroggy()
 
 void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& ImpactContext)
 {
+	ApplyImpactReactionInternal(ImpactContext, false);
+}
+
+void AASPlayerCharacter::ApplyImpactReactionInternal(const FASCombatImpactContext& ImpactContext,
+	const bool bForcedGrabKnockdown, const float ForcedLyingDuration)
+{
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 	if (!HasAuthority() || !IsValid(ASC) || IsDead() || IsDowned())
 	{
@@ -1457,7 +1496,8 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 	
 	// 강경직 이상은 입력을 전부 짧게 막고, 맞은 본인 화면에서 히트스탑을 재생한다.
 	// 슈퍼아머 등으로 경직 반응이 무시돼도 이 둘은 적용한다.
-	if (ImpactContext.Preset == EASImpactPreset::Heavy || ImpactContext.Preset == EASImpactPreset::Knockdown)
+	if (!bForcedGrabKnockdown
+		&& (ImpactContext.Preset == EASImpactPreset::Heavy || ImpactContext.Preset == EASImpactPreset::Knockdown))
 	{
 		ApplyBossHitLock();
 		ClientPlayImpactHitStop(ImpactHitStopDuration);
@@ -1471,8 +1511,8 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 
 	const EASResolvedHitReaction Reaction = ImpactSettings->ResolvePlayerReaction(
 		ImpactContext.Preset,
-		ASC->HasMatchingGameplayTag(ASGameplayTags::State_SuperArmor),
-		ASC->HasMatchingGameplayTag(ASGameplayTags::State_StaggerProtected));
+		!bForcedGrabKnockdown && ASC->HasMatchingGameplayTag(ASGameplayTags::State_SuperArmor),
+		!bForcedGrabKnockdown && ASC->HasMatchingGameplayTag(ASGameplayTags::State_StaggerProtected));
 	if (Reaction != EASResolvedHitReaction::StrongStagger
 		&& Reaction != EASResolvedHitReaction::Knockdown)
 	{
@@ -1492,6 +1532,7 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 	GetWorldTimerManager().ClearTimer(ImpactReactionTimerHandle);
 	GetWorldTimerManager().ClearTimer(KnockdownPhaseTimerHandle);
 
+	const bool bStartsLying = bForcedGrabKnockdown && ForcedLyingDuration > 0.0f;
 	if (Reaction == EASResolvedHitReaction::Knockdown)
 	{
 		const bool bWasGroggy = GetKnockdownPhase() == EASKnockdownPhase::Groggy;
@@ -1525,8 +1566,8 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 			? ImpactContext.PlayerReactionDurationOverride
 			: ImpactSettings->GetPlayerReactionDuration(Reaction);
 		ActiveKnockdownTiming = ComputeKnockdownTiming(
-			DownTime,
-			GetKnockdownSectionDuration(KnockdownFallSection, KnockdownFallPlayRate),
+			bStartsLying ? ForcedLyingDuration : DownTime,
+			bStartsLying ? 0.0f : GetKnockdownSectionDuration(KnockdownFallSection, KnockdownFallPlayRate),
 			GetKnockdownSectionDuration(KnockdownGetUpSection, KnockdownGetUpPlayRate),
 			bLockControlDuringGetUp);
 		UE_LOG(LogTemp, Display, TEXT("[Knockdown] Applied Player=%s Override=%.2f DownTime=%.2f Fall=%.2f Lying=%.2f GetUp=%.2f ControlLock=%.2f WasGroggy=%d Montage=%s"),
@@ -1543,10 +1584,12 @@ void AASPlayerCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impac
 	
 	if (Reaction == EASResolvedHitReaction::Knockdown)
 	{
-		ASC->AddLooseGameplayTag(ASGameplayTags::State_KnockdownPhase_Falling, 1,
-			EGameplayTagReplicationState::TagAndCountToAll);
+		const FGameplayTag InitialPhase = bStartsLying ? ASGameplayTags::State_KnockdownPhase_Lying
+			: ASGameplayTags::State_KnockdownPhase_Falling;
+		const float InitialDuration = bStartsLying ? ActiveKnockdownTiming.LyingDuration : ActiveKnockdownTiming.FallDuration;
+		ASC->AddLooseGameplayTag(InitialPhase, 1, EGameplayTagReplicationState::TagAndCountToAll);
 		GetWorldTimerManager().SetTimer(KnockdownPhaseTimerHandle, this, &AASPlayerCharacter::HandleKnockdownPhaseTransition,
-			FMath::Max(KINDA_SMALL_NUMBER, ActiveKnockdownTiming.FallDuration), false);
+			FMath::Max(KINDA_SMALL_NUMBER, InitialDuration), false);
 	}
 	else
 	{
@@ -1585,7 +1628,8 @@ bool AASPlayerCharacter::ApplyLandingKnockback(const FVector& Direction, const f
 }
 
 bool AASPlayerCharacter::StartKnockback(const FVector& Direction, const float Distance, const float Height,
-	const float Duration, const float InitialSeparationDistance, const bool bReplaceActiveKnockback)
+	const float Duration, const float InitialSeparationDistance, const bool bReplaceActiveKnockback,
+	const FName ReplacementSourceName)
 {
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	const FVector LaunchDirection = Direction.GetSafeNormal2D();
@@ -1594,10 +1638,15 @@ bool AASPlayerCharacter::StartKnockback(const FVector& Direction, const float Di
 		return false;
 	}
 
-	static const FName KnockbackName(TEXT("ChargeKnockback"));
+	static const FName ChargeKnockbackName(TEXT("ChargeKnockback"));
+	const FName KnockbackName = ReplacementSourceName.IsNone() ? ChargeKnockbackName : ReplacementSourceName;
 	if (bReplaceActiveKnockback)
 	{
-		Movement->RemoveRootMotionSource(KnockbackName);
+		Movement->RemoveRootMotionSource(ChargeKnockbackName);
+		if (!ReplacementSourceName.IsNone())
+		{
+			Movement->RemoveRootMotionSource(ReplacementSourceName);
+		}
 	}
 	else if (Movement->GetRootMotionSource(KnockbackName).IsValid())
 	{
@@ -1635,7 +1684,7 @@ bool AASPlayerCharacter::StartKnockback(const FVector& Direction, const float Di
 	Movement->SetMovementMode(MOVE_Falling);
 	// 착지했을 때 물체 위에 올라갔는지 비교할 시작 발 위치
 	KnockbackStartFeet = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-	bCheckKnockbackLanding = true;
+	bCheckKnockbackLanding = ReplacementSourceName.IsNone();
 	ForceNetUpdate();
 	return true;
 }
@@ -1643,6 +1692,11 @@ bool AASPlayerCharacter::StartKnockback(const FVector& Direction, const float Di
 void AASPlayerCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
+	if (HasAuthority() && ZombieThrowLandingEffect.IsValid())
+	{
+		ResolveZombieThrowLanding();
+		return;
+	}
 	if (!bCheckKnockbackLanding)
 	{
 		return;
@@ -1740,6 +1794,8 @@ void AASPlayerCharacter::HandleDownedTagChanged(const FGameplayTag Tag, int32 Ne
 	RefreshMonsterTargetingRegistration();
 	if (NewCount > 0)
 	{
+		ClearZombieThrow();
+		ClearZombieGrabRecovery();
 		UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 		if (ASC && (ASC->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
 			|| GetKnockdownPhase() != EASKnockdownPhase::None))
@@ -1767,7 +1823,7 @@ void AASPlayerCharacter::HandleDownedTagChanged(const FGameplayTag Tag, int32 Ne
 	else
 	{
 		// 부활이면 다시 걷는다. 시간 초과로 사망하는 중이면 사망 처리가 이동을 맡는다.
-		if (!IsDead() && !IsStaggered() && !IsWebBound())
+		if (!IsDead() && !IsStaggered() && !IsWebBound() && !IsZombieGrabControlLocked())
 		{
 			MoveComp->SetMovementMode(MOVE_Walking);
 		}
@@ -1792,7 +1848,7 @@ void AASPlayerCharacter::HandleStaggeredTagChanged(const FGameplayTag Tag, int32
 	}
 	else
 	{
-		if (!IsDead() && !IsDowned() && !IsWebBound()
+		if (!IsDead() && !IsDowned() && !IsWebBound() && !IsZombieGrabControlLocked()
 			&& MoveComp->MovementMode == MOVE_None)
 		{
 			MoveComp->SetMovementMode(MOVE_Walking);
@@ -1902,7 +1958,7 @@ void AASPlayerCharacter::HandleWebBoundTagChanged(const FGameplayTag Tag, int32 
 		{
 			ActiveWebTrap.Reset();
 		}
-		if (!IsDead() && !IsDowned() && !IsStaggered())
+		if (!IsDead() && !IsDowned() && !IsStaggered() && !IsZombieGrabControlLocked())
 		{
 			MoveComp->SetMovementMode(MOVE_Walking);
 		}
@@ -1999,7 +2055,7 @@ void AASPlayerCharacter::RefreshMonsterTargetingRegistration()
 	}
 
 	// 등록을 해제하면 이미 이 Handle을 보유한 Mass 몬스터도 다음 ResolveTarget부터 즉시 실패한다.
-	MonsterTargetableComponent->SetTargetingEnabled(!IsDead() && !IsDowned());
+	MonsterTargetableComponent->SetTargetingEnabled(IsMonsterTargetable_Implementation());
 }
 
 void AASPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -2424,6 +2480,8 @@ void AASPlayerCharacter::HandleDeadTagChanged(const FGameplayTag Tag, int32 NewC
 
 	if (NewCount > 0)
 	{
+		ClearZombieThrow();
+		ClearZombieGrabRecovery();
 		UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 		if (HasAuthority() && ASC && (ASC->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
 			|| GetKnockdownPhase() != EASKnockdownPhase::None))

@@ -127,6 +127,14 @@ struct APOCALYPSESURVIVAL_API FASMonsterTagSound
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
 	bool bSkipWhileVoicePlaying = false;
 
+	/** Negative values keep the director's default for tagged loops. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "-1", Units = "s"))
+	float LoopFadeTime = -1.0f;
+
+	/** Negative values keep the director's random pitch range for the layer. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "-1", ClampMax = "0.5"))
+	float PitchRandomRange = -1.0f;
+
 	/** Sound plus Variants. */
 	int32 GetTakeCount() const { return 1 + Variants.Num(); }
 
@@ -160,6 +168,10 @@ struct APOCALYPSESURVIVAL_API FASMonsterCameraShakeEntry
 
 	UPROPERTY(EditAnywhere, Category = "CameraShake", meta = (ClampMin = "0", Units = "s"))
 	float MinInterval = 0.0f;
+
+	/** Apply the interval to this tag across all sources in the local world. */
+	UPROPERTY(EditAnywhere, Category = "CameraShake")
+	bool bShareIntervalAcrossSources = false;
 
 	UPROPERTY(EditAnywhere, Category = "CameraShake")
 	int32 IndexBase = 0;
@@ -460,4 +472,8 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Audio|Concurrency")
 	TObjectPtr<USoundConcurrency> SuicideWarningConcurrency;
+
+	/** Shared by walking and charge footsteps. */
+	UPROPERTY(EditAnywhere, Category = "Audio|Concurrency")
+	TObjectPtr<USoundConcurrency> FootstepConcurrency;
 };

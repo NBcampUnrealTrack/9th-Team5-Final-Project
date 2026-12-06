@@ -1,4 +1,5 @@
 #include "Core/Combat/ASCombatTargetSubsystem.h"
+#include "NativeGameplayTags.h"
 
 #include <GAS/ASAbilityTags.h>
 #include "Core/Combat/ASCombatDiagnostics.h"
@@ -9,6 +10,8 @@
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "GAS/Attributes/ASHealthAttributeSet.h"
+#include "GAS/Effects/ASMonsterDamageGameplayEffect.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
@@ -25,6 +28,7 @@
 #include "GenericTeamAgentInterface.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterTargetQuerySubsystem.h"
+#include "Mass/Monster/Combat/ASMassMonsterDamageEffect.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetable.h"
 #include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Skills/ASSkillTags.h"
@@ -32,9 +36,57 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASCombatTargetSubsystem)
 
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_HeavyImpactDamage, "Damage.Impact.Heavy");
+
 namespace
 {
 	const FName PhysicsAssetHitZonesTag(TEXT("Combat.PhysicsAssetHitZones"));
+
+	const AASMonsterCharacter* FindDamageSourceMonster(const AActor* Source)
+	{
+		for (const AActor* Actor = Source; IsValid(Actor); Actor = Actor->GetOwner())
+		{
+			if (const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Actor)) return Monster;
+			if (const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Actor->GetInstigator())) return Monster;
+		}
+		return nullptr;
+	}
+
+	const AASMonsterCharacter* FindDamageSourceMonster(const FGameplayEffectContextHandle& Context)
+	{
+		if (const UAbilitySystemComponent* SourceASC = Context.GetOriginalInstigatorAbilitySystemComponent())
+		{
+			if (const AASMonsterCharacter* Monster = FindDamageSourceMonster(SourceASC->GetAvatarActor())) return Monster;
+		}
+		if (const AASMonsterCharacter* Monster = FindDamageSourceMonster(Context.GetOriginalInstigator())) return Monster;
+		return FindDamageSourceMonster(Context.GetEffectCauser());
+	}
+
+	bool IsDamageApplication(const FGameplayEffectSpec& Spec)
+	{
+		if (!Spec.Def) return false;
+		if (Spec.GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f) < 0.0f) return true;
+		FGameplayTagContainer AssetTags;
+		Spec.GetAllAssetTags(AssetTags);
+		if (AssetTags.HasTag(ASGameplayTags::Effect_Damage)) return true;
+
+		return Spec.Def->Modifiers.ContainsByPredicate([&Spec](const FGameplayModifierInfo& Modifier)
+		{
+			if (Modifier.Attribute != UASHealthAttributeSet::GetHealthAttribute()) return false;
+			float Magnitude = 0.0f;
+			return Modifier.ModifierMagnitude.AttemptCalculateMagnitude(Spec, Magnitude, false) && Magnitude < 0.0f;
+		});
+	}
+
+	bool GrabProtectionBlocksSource(const AASPlayerCharacter& Player, const FGameplayEffectSpec& Spec,
+		const bool bGrabbed)
+	{
+		const FGameplayEffectContextHandle Context = Spec.GetEffectContext();
+		const AASMonsterCharacter* Monster = FindDamageSourceMonster(Context);
+		const bool bFromMonster = Monster || (Spec.Def && (Spec.Def->IsA<UASMonsterDamageGameplayEffect>()
+			|| Spec.Def->IsA<UASMassMonsterDamageEffect>())) || Cast<UASMassMonsterDamageEffect>(Context.GetSourceObject());
+		return (bGrabbed || bFromMonster) && Player.ShouldBlockZombieGrabDamage(Monster);
+	}
 
 	bool IsActorTargetAllowed(const AActor* Target, const FASCombatTargetQuery& Query)
 	{
@@ -198,6 +250,26 @@ bool UASCombatTargetSubsystem::IsValidActorTarget(
 	return UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(const_cast<AActor*>(Target)) != nullptr;
 }
 
+bool UASCombatTargetSubsystem::BlocksZombieGrabEffectApplication(const AASPlayerCharacter& Player,
+	const FGameplayEffectSpec& Spec)
+{
+	const UAbilitySystemComponent* ASC = Player.GetAbilitySystemComponent();
+	if (!ASC) return false;
+	const bool bGrabbed = ASC->HasMatchingGameplayTag(ASGameplayTags::State_Grabbed);
+	return (bGrabbed || ASC->HasMatchingGameplayTag(ASGameplayTags::State_GrabRecovery))
+		&& IsDamageApplication(Spec) && GrabProtectionBlocksSource(Player, Spec, bGrabbed);
+}
+
+bool UASCombatTargetSubsystem::BlocksZombieGrabDamage(const AASPlayerCharacter& Player, const FGameplayEffectSpec& Spec)
+{
+	const UAbilitySystemComponent* ASC = Player.GetAbilitySystemComponent();
+	if (!ASC) return false;
+	const bool bRecovery = ASC->HasMatchingGameplayTag(ASGameplayTags::State_GrabRecovery);
+	const bool bGrabbed = ASC->HasMatchingGameplayTag(ASGameplayTags::State_Grabbed);
+	// A period that is already executing was applied before attachment. Preserve it during the hold.
+	return (bRecovery || (bGrabbed && Spec.GetPeriod() <= 0.f)) && GrabProtectionBlocksSource(Player, Spec, bGrabbed);
+}
+
 int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 	const TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
 	AActor* Target)
@@ -219,20 +291,22 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 	// A confirmed contact is observable even when invulnerability rejects its damage.
 	UWorld* TargetWorld = Target->GetWorld();
 	UASCombatTargetSubsystem* Subsystem = TargetWorld ? TargetWorld->GetSubsystem<UASCombatTargetSubsystem>() : nullptr;
-	if (Subsystem && Subsystem->OnPlayerDamageContact.IsBound() && Cast<AASPlayerCharacter>(Target))
+	const AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target);
+	if (Subsystem && Subsystem->OnPlayerDamageContact.IsBound() && Player)
 	{
 		const bool bInvulnerable = TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable);
 		for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
 		{
 			if (EffectSpec.IsValid() && EffectSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0) < 0)
-				Subsystem->OnPlayerDamageContact.Broadcast(EffectSpec.Data->GetContext().GetInstigator(), Target, bInvulnerable);
+				Subsystem->OnPlayerDamageContact.Broadcast(EffectSpec.Data->GetContext().GetInstigator(), Target,
+					bInvulnerable || BlocksZombieGrabEffectApplication(*Player, *EffectSpec.Data));
 		}
 	}
 	if (TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Invulnerable)) return 0;
 	int32 AppliedSpecCount = 0;
 	for (const FGameplayEffectSpecHandle& EffectSpec : EffectSpecs)
 	{
-		if (!EffectSpec.IsValid()) continue;
+		if (!EffectSpec.IsValid() || (Player && BlocksZombieGrabEffectApplication(*Player, *EffectSpec.Data))) continue;
 		TargetASC->ApplyGameplayEffectSpecToSelf(*EffectSpec.Data.Get());
 		++AppliedSpecCount;
 	}
@@ -259,9 +333,11 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 	const float ElementMultiplier = (TargetDefinition && ElementSettings)
 		? ElementSettings->GetElementDamageMultiplier(ImpactContext.Element, TargetDefinition->Element)
 		: 1.0f;
+	const bool bTagHeavyImpact = TargetMonster && TargetMonster->UsesIncomingImpactTags()
+		&& (ImpactContext.Preset == EASImpactPreset::Heavy || ImpactContext.Preset == EASImpactPreset::Knockdown);
 
 	int32 AppliedSpecCount = 0;
-	if (FMath::IsNearlyEqual(ElementMultiplier, 1.0f))
+	if (FMath::IsNearlyEqual(ElementMultiplier, 1.0f) && !bTagHeavyImpact)
 	{
 		AppliedSpecCount = ApplyEffectSpecsToActor(EffectSpecs, Target);
 	}
@@ -275,6 +351,10 @@ int32 UASCombatTargetSubsystem::ApplyEffectSpecsToActor(
 				continue;
 			}
 			FGameplayEffectSpecHandle ScaledSpec(new FGameplayEffectSpec(*EffectSpec.Data.Get()));
+			if (bTagHeavyImpact)
+			{
+				ScaledSpec.Data->AddDynamicAssetTag(TAG_HeavyImpactDamage);
+			}
 			const float BaseDamage = ScaledSpec.Data->GetSetByCallerMagnitude(ASGameplayTags::Data_Damage, false, 0.0f);
 			if (!FMath::IsNearlyZero(BaseDamage))
 			{

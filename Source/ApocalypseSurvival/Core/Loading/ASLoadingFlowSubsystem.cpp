@@ -1,4 +1,5 @@
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 #include "Core/Loading/ASMonsterPreloadRequest.h"
 #include "Core/UI/ASLoadingScreenSubsystem.h"
 #include "Core/Framework/ASSessionSubsystem.h"
@@ -563,6 +564,14 @@ void UASLoadingFlowSubsystem::TickAwaitMatchStart(const double Now)
 	{
 		Status.Phase = EASLoadingPhase::WaitingForPlayers;
 		Status.Message = NSLOCTEXT("ASLoading", "WaitForMatch", "Waiting for the match to start.");
+		Publish();
+		return;
+	}
+	if (const UASMonsterAssetPreloadSubsystem* Preload = World->GetSubsystem<UASMonsterAssetPreloadSubsystem>();
+		Preload && Preload->IsPreparingInitialAssets())
+	{
+		Status.Phase = EASLoadingPhase::Preparing;
+		Status.Message = NSLOCTEXT("ASLoading", "PreloadMonsters", "Preparing monsters...");
 		Publish();
 		return;
 	}

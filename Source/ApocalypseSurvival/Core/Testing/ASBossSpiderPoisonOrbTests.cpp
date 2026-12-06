@@ -164,6 +164,15 @@ bool FASBossSpiderPoisonOrbTracePierceTest::RunTest(const FString& Parameters)
 	Wall->RegisterComponent();
 
 	FASPoisonBeamTraceResult Result;
+	const FASBossSpiderPoisonOrbConfig Config;
+	const float FullLength = TraceParams.MaxLength;
+	const double EarlyFireTime = Config.BeamExtendTime * (WallCenter.X - WallHalfExtent.X) / (2.0 * FullLength);
+	TraceParams.MaxLength = FASBossSpiderPoisonBeamTrace::FiringRange(FullLength, EarlyFireTime, Config.BeamExtendTime);
+	FASBossSpiderPoisonBeamTrace::TraceBeam(TraceParams, Result);
+	TestFalse(TEXT("An extending beam cannot hit a wall beyond its tip"), Result.bBlocked);
+	TestFalse(TEXT("An extending beam has no impact surface before reaching the wall"), Result.ImpactSurface.IsValid());
+
+	TraceParams.MaxLength = FASBossSpiderPoisonBeamTrace::FiringRange(FullLength, Config.BeamExtendTime, Config.BeamExtendTime);
 	FASBossSpiderPoisonBeamTrace::TraceBeam(TraceParams, Result);
 	if (!TestTrue(TEXT("The intact wall blocks the beam"), Result.bBlocked))
 	{

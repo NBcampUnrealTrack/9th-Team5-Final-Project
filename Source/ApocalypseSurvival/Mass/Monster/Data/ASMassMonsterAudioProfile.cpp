@@ -31,7 +31,7 @@ USoundBase* UASMassMonsterAudioProfile::GetSound(const EASMassMonsterAudioEvent 
 	case EASMassMonsterAudioEvent::SuicideWarning: return SuicideWarningSound.Get();
 	case EASMassMonsterAudioEvent::Explosion:
 		return ExplosionSound ? ExplosionSound.Get()
-			: GetDefault<UASMonsterAudioSettings>()->DefaultExplosionSound.LoadSynchronous();
+			: GetDefault<UASMonsterAudioSettings>()->DefaultExplosionSound.Get();
 	case EASMassMonsterAudioEvent::Footstep: return FootstepSound.Get();
 	case EASMassMonsterAudioEvent::ChargeWindup: return ChargeWindupSound.Get();
 	case EASMassMonsterAudioEvent::ChargeLaunch: return ChargeLaunchSound.Get();
@@ -144,6 +144,8 @@ USoundConcurrency* UASMassMonsterAudioProfile::GetConcurrency(const EASMassMonst
 	case EASMassMonsterAudioEvent::Death: return DeathConcurrency.Get();
 	case EASMassMonsterAudioEvent::Attack: return AttackConcurrency.Get();
 	case EASMassMonsterAudioEvent::SuicideWarning: return SuicideWarningConcurrency.Get();
+	case EASMassMonsterAudioEvent::Footstep:
+	case EASMassMonsterAudioEvent::ChargeStep: return FootstepConcurrency.Get();
 	default: return nullptr;
 	}
 }

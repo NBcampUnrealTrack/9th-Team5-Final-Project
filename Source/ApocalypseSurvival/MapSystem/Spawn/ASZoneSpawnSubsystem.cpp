@@ -7,10 +7,10 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
-#include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
+#include "CoreGlobals.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
@@ -78,7 +78,6 @@ bool UASZoneSpawnSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UASZoneSpawnSubsystem::Deinitialize()
 {
 	StopAll();
-	WavePreloadHandle.Reset();
 	Camps.Reset();
 	WavePack.Members.Reset();
 	SpawnDefinition = nullptr;
@@ -124,9 +123,6 @@ void UASZoneSpawnSubsystem::Activate()
 
 	// 맵을 스트리밍하지 않아 첫 낮 활성화 전에 모든 구역 액터가 로드된다고 가정한다. 이후 로드된 구역은 수집하지 않는다.
 	GatherCamps();
-	const UGameInstance* Instance = GetWorld()->GetGameInstance();
-	const UASLoadingFlowSubsystem* Loading = Instance ? Instance->GetSubsystem<UASLoadingFlowSubsystem>() : nullptr;
-	if (!Loading || !Loading->GetPreparedMassConfigs(*GetWorld())) PreloadNightWaves();
 }
 
 void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
@@ -159,34 +155,6 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 	SpawnDueCamps();
 	// 낮 길이가 정해졌으므로 남은 재등장 예상 시각을 다시 계산한다.
 	bCampMarkersDirty = true;
-}
-
-void UASZoneSpawnSubsystem::PreloadNightWaves()
-{
-	const UDataTable* Table = SpawnDefinition->NightWaveTable;
-	if (!Table)
-	{
-		return;
-	}
-	TArray<FASZoneNightWaveRow*> Rows;
-	Table->GetAllRows(TEXT("PreloadNightWaves"), Rows);
-	TArray<FSoftObjectPath> Paths;
-	for (const FASZoneNightWaveRow* Row : Rows)
-	{
-		for (const FASMonsterSpawnGroupUnitEntry& Unit : Row->Units)
-		{
-			const FSoftObjectPath Path = Unit.GetSpawnAssetPath();
-			if (Unit.Count > 0 && !Path.IsNull())
-			{
-				Paths.AddUnique(Path);
-			}
-		}
-	}
-	// 로드가 덜 끝난 채 밤이 오면 BuildWaveUnits의 LoadSynchronous가 남은 부분만 기다린다.
-	if (!Paths.IsEmpty())
-	{
-		WavePreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
-	}
 }
 
 void UASZoneSpawnSubsystem::HandleNightStarted(int32 Day)
@@ -443,8 +411,9 @@ void UASZoneSpawnSubsystem::BuildWaveUnits(const FASZoneNightWaveRow& Wave)
 		// 에셋이 없는 몹이 대기열에서 매번 실패해 웨이브 전체를 멈추지 않도록 밤 시작에 미리 뺀다.
 		if (Unit.Count > 0 && !IsUnitSpawnable(Unit))
 		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("[ZoneSpawn] NightWaveTable Day %d has a unit without a loadable monster class or a valid Mass config (AS Mass Monster Trait); it is skipped."),
-				Wave.Day);
+			UE_LOG(LogApocalypseSurvival, Warning,
+				TEXT("[ZoneSpawn] NightWaveTable Day %d skipped %s because the monster asset is not resident or its spawn configuration is invalid."),
+				Wave.Day, *Unit.GetSpawnAssetPath().ToString());
 			continue;
 		}
 		for (int32 Index = 0; Index < Unit.Count; ++Index)
@@ -991,7 +960,7 @@ bool UASZoneSpawnSubsystem::IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry&
 {
 	if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 	{
-		UMassEntityConfigAsset* Config = Unit.MassEntityConfig.LoadSynchronous();
+		UMassEntityConfigAsset* Config = Unit.MassEntityConfig.Get();
 		if (!Config || !GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
 		{
 			return false;
@@ -1002,7 +971,7 @@ bool UASZoneSpawnSubsystem::IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry&
 		return Template.IsValid() && Elements.Contains<FTransformFragment>()
 			&& Elements.Contains<FASMassMonsterHomeFragment>() && Elements.Contains<FASMassMonsterBehaviorFragment>();
 	}
-	const UClass* MonsterClass = Unit.MonsterClass.LoadSynchronous();
+	const UClass* MonsterClass = Unit.MonsterClass.Get();
 	return MonsterClass && !MonsterClass->HasAnyClassFlags(CLASS_Abstract);
 }
 
@@ -1108,11 +1077,12 @@ UASZoneSpawnSubsystem::FSpawnPack UASZoneSpawnSubsystem::SpawnUnits(TConstArrayV
 			continue;
 		}
 		const bool bMass = Unit.SpawnBackend == EASMonsterSpawnBackend::Mass;
-		UMassEntityConfigAsset* Config = bMass ? Unit.MassEntityConfig.LoadSynchronous() : nullptr;
-		const TSubclassOf<AASMonsterCharacter> MonsterClass = bMass ? nullptr : Unit.MonsterClass.LoadSynchronous();
+		UMassEntityConfigAsset* Config = bMass ? Unit.MassEntityConfig.Get() : nullptr;
+		const TSubclassOf<AASMonsterCharacter> MonsterClass = bMass ? nullptr : Unit.MonsterClass.Get();
 		if ((bMass && (!Config || !Mass)) || (!bMass && !MonsterClass))
 		{
-			LogSpawnFailure(Role == EPackRole::Camp, TEXT("[ZoneSpawn] Unavailable monster class or Mass config/subsystem."));
+			LogSpawnFailure(Role == EPackRole::Camp, FString::Printf(
+				TEXT("[ZoneSpawn] Unavailable monster asset or Mass subsystem for %s."), *Unit.GetSpawnAssetPath().ToString()));
 			continue;
 		}
 

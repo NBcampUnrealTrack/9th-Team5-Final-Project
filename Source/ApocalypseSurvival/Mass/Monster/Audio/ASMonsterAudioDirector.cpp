@@ -752,7 +752,9 @@ void UASMonsterAudioDirector::UpdateActorLoops(UWorld& World, const float DeltaS
 		{
 			if (Component && Component->GetPlayState() != EAudioComponentPlayState::FadingOut)
 			{
-				Component->FadeOut(Group.Tag.IsValid() ? Settings.PatternSustainFadeTime : Settings.ActorLoopFadeTime, 0.0f);
+				const FASMonsterTagSound* Entry = Profile ? Profile->FindTagSound(Group.Tag) : nullptr;
+				const float DefaultFadeTime = Group.Tag.IsValid() ? Settings.PatternSustainFadeTime : Settings.ActorLoopFadeTime;
+				Component->FadeOut(Entry && Entry->LoopFadeTime >= 0.0f ? Entry->LoopFadeTime : DefaultFadeTime, 0.0f);
 			}
 			ActorLoops.RemoveAtSwap(Index, EAllowShrinking::No);
 			continue;
@@ -828,6 +830,8 @@ bool UASMonsterAudioDirector::IsBlockedAhead(const ACharacter& Character) const
 		FCollisionObjectQueryParams(ECC_WorldStatic), Query);
 }
 
+UE_DEFINE_GAMEPLAY_TAG_STATIC(ZombieMovementCueTag, "MonsterAudio.Zombie.Move");
+
 void UASMonsterAudioDirector::UpdateTrackedActors()
 {
 	// Steps farther apart than this in one frame are teleports or pool reuse, not walking.
@@ -846,6 +850,7 @@ void UASMonsterAudioDirector::UpdateTrackedActors()
 		if (Character->IsHidden() || (Monster && Monster->IsDead()))
 		{
 			Tracked.bHasLocation = false;
+			Tracked.NextMovementCueTime = 0.0;
 			Tracked.DistanceSinceStep = 0.0f;
 			Tracked.DistanceSinceChargeStep = 0.0f;
 			Tracked.LastMontageInstanceId = INDEX_NONE;
@@ -870,6 +875,20 @@ void UASMonsterAudioDirector::UpdateTrackedActors()
 		// Off the ground (hanging from the ceiling, falling) there is nothing to step on.
 		const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 		const bool bOnGround = !Movement || Movement->IsMovingOnGround();
+		if (Profile->MovementInterval.X > 0.0 && bOnGround && !MontageInstance
+			&& Character->GetVelocity().Size2D() >= Profile->FootstepMinSpeed)
+		{
+			const double Now = Character->GetWorld()->GetTimeSeconds();
+			if (Now >= Tracked.NextMovementCueTime)
+			{
+				if (Tracked.NextMovementCueTime > 0.0)
+				{
+					PlayActorCue(Character, ZombieMovementCueTag, Location);
+				}
+				Tracked.NextMovementCueTime = Now + FMath::FRandRange(Profile->MovementInterval.X,
+					FMath::Max(Profile->MovementInterval.X, Profile->MovementInterval.Y));
+			}
+		}
 		if (Profile->FootstepSound && !MontageEvent && bOnGround && Travel < MaxFrameTravel
 			&& Character->GetVelocity().Size2D() >= Profile->FootstepMinSpeed)
 		{
@@ -1001,25 +1020,16 @@ void UASMonsterAudioDirector::UpdateSwarmBed(UWorld& World, const float DeltaSec
 	}
 	if (Action == ASMonsterAudio::ESwarmBedAction::Start)
 	{
-		if (!Bed.bSoundLoaded)
-		{
-			Bed.LoadedSound = Sound.LoadSynchronous();
-			Bed.bSoundLoaded = true;
-		}
-		if (!Bed.LoadedSound)
+		USoundBase* LoadedSound = Sound.Get();
+		if (!LoadedSound)
 		{
 			return;
 		}
-		if (!bBedAttenuationLoaded)
-		{
-			LoadedBedAttenuation = Settings.BedAttenuation.LoadSynchronous();
-			bBedAttenuationLoaded = true;
-		}
 		FAudioDevice::FCreateComponentParams Params(&World);
 		Params.SetLocation(Bed.Centroid);
-		Params.AttenuationSettings = CombatAttenuation ? CombatAttenuation.Get() : LoadedBedAttenuation.Get();
+		Params.AttenuationSettings = CombatAttenuation ? CombatAttenuation.Get() : Settings.BedAttenuation.Get();
 		Params.bPlay = false;
-		Bed.Component = FAudioDevice::CreateComponent(Bed.LoadedSound, Params);
+		Bed.Component = FAudioDevice::CreateComponent(LoadedSound, Params);
 		if (Bed.Component)
 		{
 			Bed.Component->bAutoDestroy = true;
@@ -1492,8 +1502,10 @@ void UASMonsterAudioDirector::Flush(UWorld* World, ELevelTick, const float Delta
 			const float VolumeDb = GetPlanVolumeDb(Plan) + FMath::FRandRange(-Settings.VolumeRandomDb, Settings.VolumeRandomDb);
 			const float Volume = FMath::Pow(10.0f, VolumeDb / 20.0f);
 			const FASMonsterTagSound* Entry = Plan.Profile->FindTagSound(Plan.Tag);
+			const float PitchRange = Entry && Entry->PitchRandomRange >= 0.0f
+				? Entry->PitchRandomRange : Settings.PitchRandomRange;
 			const float Pitch = (Rule.bAllowPitchVariation
-				? 1.0f + FMath::FRandRange(-Settings.PitchRandomRange, Settings.PitchRandomRange) : 1.0f)
+				? 1.0f + FMath::FRandRange(-PitchRange, PitchRange) : 1.0f)
 				* (Entry ? ASMonsterAudio::GetIndexPitch(Entry->PitchStepPerIndex, Plan.Index) : 1.0f);
 			const float Delay = Rule.bAllowStartJitter ? FMath::FRandRange(0.0f, Settings.StartJitterMax) : 0.0f;
 			if (Delay <= UE_KINDA_SMALL_NUMBER)

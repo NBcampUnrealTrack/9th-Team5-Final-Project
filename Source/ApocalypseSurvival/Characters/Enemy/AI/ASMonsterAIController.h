@@ -86,6 +86,7 @@ private:
     TWeakObjectPtr<AASMonsterCharacter> ControlledMonster;
 
     FDelegateHandle MonsterInitializedHandle;
+    FDelegateHandle MonsterPreloadFinishedHandle;
     FDelegateHandle NightStartedHandle;
     FDelegateHandle NightEndedHandle;
 

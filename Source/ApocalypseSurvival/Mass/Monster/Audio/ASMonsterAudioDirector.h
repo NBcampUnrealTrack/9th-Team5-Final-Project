@@ -25,16 +25,12 @@ struct FASMonsterSwarmBedState
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> Component;
 
-	UPROPERTY(Transient)
-	TObjectPtr<USoundBase> LoadedSound;
-
 	FVector Centroid = FVector::ZeroVector;
 	float TargetDensity = 0.0f;
 	float Density = 0.0f;
 	float BelowThresholdTime = 0.0f;
 	float LastDebugDensity = 0.0f;
 	FName LastDebugSound;
-	bool bSoundLoaded = false;
 };
 
 struct FASMonsterAudioRequest
@@ -287,6 +283,7 @@ private:
 		TWeakObjectPtr<ACharacter> Character;
 		TWeakObjectPtr<const UASMassMonsterAudioProfile> Profile;
 		FVector LastLocation = FVector::ZeroVector;
+		double NextMovementCueTime = 0.0;
 		float DistanceSinceStep = 0.0f;
 		float DistanceSinceChargeStep = 0.0f;
 		int32 LastMontageInstanceId = INDEX_NONE;
@@ -356,7 +353,6 @@ private:
 	TMap<TPair<FObjectKey, FGameplayTag>, int32> LastActorCueTakes;
 	int32 LastDebugActive = 0;
 	int32 LastDebugScheduled = 0;
-	bool bBedAttenuationLoaded = false;
 	bool bLoggedInitialAudioDebugState = false;
 	/** Zoom whose shape CombatAttenuation holds (used by new voices). */
 	float CombatAttenuationZoomAlpha = -1.0f;
@@ -369,9 +365,6 @@ private:
 
 	UPROPERTY(Transient)
 	FASMonsterSwarmBedState ZombieBed;
-
-	UPROPERTY(Transient)
-	TObjectPtr<USoundAttenuation> LoadedBedAttenuation;
 
 	/** Runtime attenuation built from settings; null when the override is off. */
 	UPROPERTY(Transient)

@@ -308,7 +308,9 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
         ? TimeProgress(SinceStart - (Setup.ChargeDuration - OrbWindupHotTime), OrbWindupHotTime) : 0.0f;
     const float OrbScale = Setup.OrbScale * OrbAlpha;
     const float BeamFade = bEnding ? 1.0f - TimeProgress(PhaseElapsed, Setup.BeamFadeOutTime) : 1.0f;
-    const bool bShowBeams = !bWindup && BeamFade > 0.0f;
+    const float FireElapsed = bEnding ? Setup.FireDuration : PhaseElapsed;
+    const float BeamRange = FASBossSpiderPoisonBeamTrace::FiringRange(Setup.BeamMaxLength, FireElapsed, Setup.BeamExtendTime);
+    const bool bShowBeams = !bWindup && BeamFade > 0.0f && BeamRange > 0.0f;
     const float BeamDuration = Setup.FireDuration + Setup.BeamFadeOutTime;
 
     FASPoisonBeamTraceParams TraceParams;
@@ -316,7 +318,7 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
     {
         TraceParams.World = GetWorld();
         TraceParams.IgnoreActor = GetOwner();
-        TraceParams.MaxLength = Setup.BeamMaxLength;
+        TraceParams.MaxLength = BeamRange;
         TraceParams.Width = Setup.BeamWidth;
         TraceParams.CellSize = Setup.CellSize;
         TraceParams.ExitProbeLength = Setup.ExitProbeLength;
@@ -377,27 +379,19 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
                 BeamComponents[Index]->SetVariableFloat(BeamFadeParameter, BeamFade);
             }
         }
-        // 벽 접점 조준은 빔에만 적용하고, 구슬은 기본 발사 방향을 유지한다.
-        const FVector BeamDelta = TraceResult.ImpactSurface.IsValid()
-            ? TraceResult.ImpactPoint - Geometry.OrbLocation : Geometry.BeamDirection * TraceResult.Length;
-        // 발사 직후에는 빔이 구슬에서 뻗어 나간다 (표시만). 막힌 지점보다 길어지지는 않는다.
-        const float ExtendAlpha = Phase == EASPoisonOrbRigPhase::Firing
-            ? TimeProgress(PhaseElapsed, Setup.BeamExtendTime) : 1.0f;
-        const float VisualLength = FMath::Max(FMath::Min(static_cast<float>(BeamDelta.Size()),
-            Setup.BeamMaxLength * ExtendAlpha), MinVisualBeamLength);
-        const FVector BeamDirection = BeamDelta.GetSafeNormal(UE_SMALL_NUMBER, Geometry.BeamDirection);
+        // The rendered beam follows the same sweep centerline and block distance used for damage.
+        const float VisualLength = FMath::Max(TraceResult.Length, MinVisualBeamLength);
         if (Setup.bBeamVFXReadsLengthEveryFrame)
         {
-            PlaceParametricBeamEffect(BeamComponents[Index], Geometry.OrbLocation, BeamDirection, VisualLength, BeamFade);
+            PlaceParametricBeamEffect(BeamComponents[Index], Geometry.OrbLocation, Geometry.BeamDirection,
+                VisualLength, BeamFade);
         }
         else
         {
-            PlaceBeamEffect(BeamComponents[Index], Geometry.OrbLocation, BeamDirection,
+            PlaceBeamEffect(BeamComponents[Index], Geometry.OrbLocation, Geometry.BeamDirection,
                 VisualLength / FMath::Max(Setup.BeamMaxLength, MinVisualBeamLength), BeamFade);
         }
-        // 빔 끝이 아직 벽까지 뻗지 않았으면 물보라 · 자국도 아직 만들지 않는다 (표시 접점과 연출 시점 일치).
-        const bool bBeamReachedSurface = VisualLength + 1.0f >= BeamDelta.Size();
-        if (Phase != EASPoisonOrbRigPhase::Firing || !bBeamReachedSurface)
+        if (Phase != EASPoisonOrbRigPhase::Firing)
         {
             ClearWallContact(Index);
             continue;
@@ -409,6 +403,10 @@ void AASBossSpiderPoisonOrbRig::Tick(const float DeltaSeconds)
         {
             PaintWallStroke(EWallStrokeKind::Hole, Pierce.EntrySurface, Pierce.EntryPoint, Pierce.EntryNormal,
                 1.0f, ServerNow);
+            if (FVector::DotProduct(Pierce.ExitPoint - Geometry.OrbLocation, Geometry.BeamDirection) > TraceResult.Length)
+            {
+                continue;
+            }
             PaintWallStroke(EWallStrokeKind::Hole, Pierce.ExitSurface, Pierce.ExitPoint, Pierce.ExitNormal,
                 1.0f, ServerNow);
             if (Pierce.ExitSurface.IsValid() && !HoleFxCells.Contains(Pierce.Cell))

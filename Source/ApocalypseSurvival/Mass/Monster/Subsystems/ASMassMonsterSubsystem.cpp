@@ -730,6 +730,7 @@ void UASMassMonsterSubsystem::FindAliveMonsterTargetsAlongSegment(
 		Snapshot.TargetId = Entity.AsNumber();
 		Snapshot.Location = Location;
 		Snapshot.HitRadius = HitRadius;
+		Snapshot.AudioProfile = Config->AudioProfile.Get();
 		Snapshot.SortKey = SegmentLengthSquared > SMALL_NUMBER
 			? FMath::Clamp(FVector::DotProduct(Location2D - Start2D, Segment) / SegmentLengthSquared, 0.0f, 1.0f)
 			: 0.0f;
@@ -908,7 +909,7 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 	if (FASMassMonsterChargeRuntimeFragment* ChargeRuntime =
 		EntityManager.GetFragmentDataPtr<FASMassMonsterChargeRuntimeFragment>(Entity))
 	{
-		ChargeRuntime->DistanceTraveled = 0.0f;
+		ChargeRuntime->Trajectory = {};
 	}
 	if (FASMassMonsterSummonRuntimeFragment* SummonRuntime =
 		EntityManager.GetFragmentDataPtr<FASMassMonsterSummonRuntimeFragment>(Entity))

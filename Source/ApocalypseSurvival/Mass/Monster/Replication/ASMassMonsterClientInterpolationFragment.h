@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "MassEntityTypes.h"
 #include "ASMassMonsterClientInterpolationFragment.generated.h"
 
@@ -25,4 +26,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterClientInterpolationFragment : public
 	float DurationSeconds = 0.1f;
 	float LastServerTimeSeconds = -1.0f;
 	bool bInitialized = false;
+	FASMassMonsterChargeTrajectory Charge;
+	double ChargeServerClockOffset = 0.0;
+	bool bDisplayingCharge = false;
 };

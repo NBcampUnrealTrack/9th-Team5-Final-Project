@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Characters/ASCharacterBase.h"
+#include "GameplayEffectTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "ASMonsterCharacter.generated.h"
 
@@ -140,7 +141,13 @@ public:
      * 서버 권한에서 DesiredFacing까지 일정한 Yaw 속도로 회전한다.
      * 패턴 중 제자리 회전 애니메이션과 실제 Actor 회전을 동기화할 때 사용한다.
      */
-    void RotateTowardFacing(const FVector& DesiredFacing, float DegreesPerSecond = 180.0f);
+    virtual void RotateTowardFacing(const FVector& DesiredFacing, float DegreesPerSecond = 180.0f);
+
+    /** Called on the server before a damaging GAS modifier reaches Health. */
+    virtual float ModifyIncomingDamage(float Damage, const FGameplayEffectSpec& Spec) { return Damage; }
+
+    /** Opt in when incoming damage rules read hit classification from the combat query. */
+    virtual bool UsesIncomingImpactTags() const { return false; }
 
     /** 서버 전용. 피해를 준 플레이어에게 즉시 어그로를 건다. */
     void NotifyDamagedBy(AActor* InstigatorActor);
@@ -206,6 +213,10 @@ public:
      */
     void SendMonsterAudioCue(const FGameplayTag& Tag, EASMonsterAudioCueKind Kind, const FVector& Location,
         float Magnitude = 0.0f, int32 Index = 0);
+
+    /** Runs a cue whose RawMagnitude is its duration, ending at the supplied server time. */
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastExecuteMonsterCueUntil(FGameplayTag Tag, const FGameplayCueParameters& Parameters, double EndServerTime);
 
 protected:
     /** 예고음이 빠지면 안 되므로 Reliable. 프로필에 있는 태그만 보내서 빈도는 패턴당 몇 번이다. */

@@ -21,6 +21,7 @@ class APOCALYPSESURVIVAL_API AASMassMonsterFunctionalTestActor : public AActor
 
 public:
 	AASMassMonsterFunctionalTestActor();
+	const UMassEntityConfigAsset* GetEntityConfig() const { return EntityConfig; }
 
 	virtual void Tick(float DeltaSeconds) override;
 

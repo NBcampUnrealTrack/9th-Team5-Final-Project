@@ -214,7 +214,8 @@ bool AASRifleBurstSequence::IsBurstStillValid() const
 	}
 	if (const AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(CurrentAvatar))
 	{
-		return !Character->IsDead() && !Character->IsDowned() && !Character->IsWebBound();
+		return !Character->IsDead() && !Character->IsDowned() && !Character->IsWebBound()
+			&& !Character->IsZombieGrabControlLocked();
 	}
 	return true;
 }

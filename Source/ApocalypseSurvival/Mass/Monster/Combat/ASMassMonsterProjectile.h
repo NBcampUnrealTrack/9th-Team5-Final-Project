@@ -14,6 +14,24 @@ class UNiagaraSystem;
 struct FASMassMonsterRangedConfigFragment;
 
 USTRUCT()
+struct FASMassMonsterProjectileFlight
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector Origin = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector Velocity = FVector::ZeroVector;
+
+	UPROPERTY()
+	double ServerStartTime = 0.0;
+
+	UPROPERTY()
+	float Duration = 0.0f;
+};
+
+USTRUCT()
 struct FASMassMonsterProjectileVisual
 {
 	GENERATED_BODY()
@@ -55,6 +73,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -75,10 +94,15 @@ private:
 	UFUNCTION()
 	void HandleStop(const FHitResult& ImpactResult);
 
+	void UpdateClientFlight();
 	bool TryHitTarget(AActor* Target, const FVector& HitLocation);
 	void EndProjectile();
 
 	float Damage = 0.0f;
+
+	UPROPERTY(Replicated)
+	FASMassMonsterProjectileFlight Flight;
+
 	UPROPERTY(ReplicatedUsing = OnRep_FlightVisual)
 	FASMassMonsterProjectileVisual FlightVisual;
 
@@ -90,7 +114,9 @@ private:
 
 	FVector SourceLocation = FVector::ZeroVector;
 	FASCombatImpactContext ImpactContext;
+	double ClientFlightStartTime = 0.0;
 	float FlightTime = 1.0f;
+	bool bProjectileInitialized = false;
 	bool bFlightVisualStarted = false;
 	bool bEnded = false;
 	FTimerHandle RangeTimerHandle;

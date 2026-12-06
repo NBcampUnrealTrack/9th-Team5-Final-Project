@@ -222,7 +222,7 @@ void UASMonsterPatternAbility::StopPresentationMontage(const float OverrideBlend
 }
 
 void UASMonsterPatternAbility::ExecutePresentationCue(const FGameplayTag& CueTag,
-	const FGameplayCueParameters& CueParameters)
+	const FGameplayCueParameters& CueParameters, const TOptional<double> EndServerTime)
 {
 	if (!HasSkillAuthority() || !CueTag.IsValid())
 	{
@@ -233,7 +233,16 @@ void UASMonsterPatternAbility::ExecutePresentationCue(const FGameplayTag& CueTag
 	{
 		FGameplayCueParameters ResolvedParameters = CueParameters;
 		InitializePresentationCueParameters(ResolvedParameters);
-		ASC->ExecuteGameplayCue(CueTag, ResolvedParameters);
+		AASMonsterCharacter* Monster = EndServerTime.IsSet()
+			? Cast<AASMonsterCharacter>(GetAvatarActorFromActorInfo()) : nullptr;
+		if (Monster)
+		{
+			Monster->MulticastExecuteMonsterCueUntil(CueTag, ResolvedParameters, EndServerTime.GetValue());
+		}
+		else
+		{
+			ASC->ExecuteGameplayCue(CueTag, ResolvedParameters);
+		}
 		SendPresentationAudio(CueTag, EASMonsterAudioCueKind::Play, ResolvedParameters.Location,
 			ResolvedParameters.RawMagnitude, ResolvedParameters.GameplayEffectLevel);
 	}

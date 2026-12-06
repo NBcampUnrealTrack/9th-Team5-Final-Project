@@ -9,6 +9,7 @@
 
 class AActor;
 class ACharacter;
+class AASPlayerCharacter;
 
 /** 타겟 검색에 포함할 전투 백엔드 범위. */
 enum class EASCombatTargetDomain : uint8
@@ -147,6 +148,8 @@ public:
 	void AddMassTickPrerequisites(FTickFunction& TickFunction);
 
 	static bool IsValidActorTarget(const AActor* Target, const AActor* Instigator, bool bCanHitPlayers);
+	static bool BlocksZombieGrabEffectApplication(const AASPlayerCharacter& Player, const FGameplayEffectSpec& Spec);
+	static bool BlocksZombieGrabDamage(const AASPlayerCharacter& Player, const FGameplayEffectSpec& Spec);
 	static int32 ApplyEffectSpecsToActor(TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, AActor* Target);
 	static int32 ApplyEffectSpecsToActor(TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, AActor* Target,
 		const FASCombatImpactContext& ImpactContext);

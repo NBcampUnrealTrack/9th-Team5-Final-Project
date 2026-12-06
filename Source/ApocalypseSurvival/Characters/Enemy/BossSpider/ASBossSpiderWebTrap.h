@@ -8,10 +8,6 @@
 
 class AASMonsterCharacter;
 class AASPlayerCharacter;
-class UASMonsterGroundFieldMeshComponent;
-class UDecalComponent;
-class UMaterialInstanceDynamic;
-class UMaterialInterface;
 class USceneComponent;
 
 /** 서버가 복제하는 거미줄 장판의 명시적 생명주기다. */
@@ -37,9 +33,9 @@ class APOCALYPSESURVIVAL_API AASBossSpiderWebTrap : public AActor
 public:
     AASBossSpiderWebTrap();
 
+    virtual void PreInitializeComponents() override;
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-    virtual void PostRepNotifies() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     /** Deferred Spawn 중 서버 Ability가 한 번 호출한다. */
@@ -70,7 +66,7 @@ public:
 	bool IsCaptureActiveFor(const AActor* Target) const;
 
 protected:
-    /** State가 바뀐 모든 머신에서 Decal/연출만 갱신한다. */
+    /** State가 바뀐 모든 머신에서 거미줄 메시와 연출을 갱신한다. */
     UFUNCTION(BlueprintImplementableEvent, Category = "Boss Spider|Web Trap|Cosmetic")
     void OnTrapStateChanged(EASBossSpiderWebTrapState NewState);
 
@@ -96,24 +92,11 @@ private:
     void SetTrapState(EASBossSpiderWebTrapState NewState);
     /** 포획 · 해제 · 만료 소리. 상태가 바뀐 모든 머신에서 한 번씩. */
     void PlayTrapStateAudio();
-    void RefreshGroundFieldVisual();
     bool IsPlayerEligible(const AASPlayerCharacter& Player) const;
     double GetWorldTimeSeconds() const;
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<USceneComponent> SceneRoot;
-
-    UPROPERTY(VisibleAnywhere, Category = "Components")
-    TObjectPtr<UASMonsterGroundFieldMeshComponent> GroundFieldMesh;
-
-    UPROPERTY(EditDefaultsOnly, Category = "Boss Spider|Web Trap|Cosmetic")
-    TObjectPtr<UMaterialInterface> GroundFieldMaterial;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UMaterialInstanceDynamic> GroundFieldMID;
-
-    TWeakObjectPtr<UDecalComponent> WebGroundDecal;
-    TWeakObjectPtr<UMaterialInterface> AppliedDecalMaterial;
 
     UPROPERTY(ReplicatedUsing = OnRep_TrapState)
     EASBossSpiderWebTrapState TrapState = EASBossSpiderWebTrapState::Arming;

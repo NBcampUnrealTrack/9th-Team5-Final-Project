@@ -38,6 +38,8 @@ public:
 			&& CurrentVisualData.AttackState == NewVisualData.AttackState
 			&& CurrentVisualData.AttackSequence == NewVisualData.AttackSequence
 			&& CurrentVisualData.AttackStartServerTimeSeconds == NewVisualData.AttackStartServerTimeSeconds
+			&& CurrentVisualData.Charge == NewVisualData.Charge
+			&& CurrentVisualData.VisualScale == NewVisualData.VisualScale
 			&& CurrentVisualData.AnimationState == NewVisualData.AnimationState
 			&& CurrentVisualData.AnimationStartServerTimeSeconds == NewVisualData.AnimationStartServerTimeSeconds
 			&& CurrentVisualData.AnimationPlayRate == NewVisualData.AnimationPlayRate

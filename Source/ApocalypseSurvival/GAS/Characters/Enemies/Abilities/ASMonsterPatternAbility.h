@@ -90,7 +90,8 @@ protected:
 	void StopPresentationMontage(float OverrideBlendOutTime = -1.0f);
 
 	/** 서버 ASC를 통해 일회성 GameplayCue를 실행한다. */
-	void ExecutePresentationCue(const FGameplayTag& CueTag, const FGameplayCueParameters& CueParameters);
+	void ExecutePresentationCue(const FGameplayTag& CueTag, const FGameplayCueParameters& CueParameters,
+		TOptional<double> EndServerTime = {});
 
 	/** 서버 ASC에 지속 GameplayCue를 추가하고 종료 시 정리할 수 있도록 추적한다. */
 	void AddPresentationCue(const FGameplayTag& CueTag, const FGameplayCueParameters& CueParameters);

@@ -11,7 +11,6 @@
 class AASGameMode;
 class AASMapZone;
 class AASMonsterCharacter;
-struct FStreamableHandle;
 class UASMapDefinition;
 class UASSpawnDefinition;
 class UMassEntityConfigAsset;
@@ -145,8 +144,6 @@ private:
 	void PublishCampMarkers();
 	/** 기존 몬스터를 밤 웨이브로 이월하고 Mass 행동을 전환한다. */
 	void CarryOverExistingMonsters();
-	/** 모든 밤 웨이브 몬스터 에셋을 매치 시작에 비동기로 불러와 밤 시작의 동기 로드 끊김을 막는다. */
-	void PreloadNightWaves();
 	/** 밤 웨이브 행에서 생성 가능한 유닛 목록을 구성한다. */
 	void BuildWaveUnits(const FASZoneNightWaveRow& Wave);
 	void SpawnWaveTick();
@@ -187,7 +184,7 @@ private:
 	bool IsDay() const;
 	bool IsNight() const;
 	bool IsSeen(const FVector& Location) const;
-	/** 몬스터 클래스나 Mass 설정을 실제로 불러올 수 있는지 확인한다. */
+	/** 로드된 몬스터 클래스나 Mass 설정을 스폰에 사용할 수 있는지 확인한다. */
 	bool IsUnitSpawnable(const FASMonsterSpawnGroupUnitEntry& Unit) const;
 	bool GetZoneDanger(FName ZoneId, int32& OutDanger) const;
 	TArray<FVector> GetLivingPlayerLocations() const;
@@ -209,8 +206,6 @@ private:
 	FTimerHandle CampWakeTimer;
 	double WaveDeadlineWorldTime = -1.0;
 	double CampWakeDeadlineWorldTime = -1.0;
-	/** 밤 웨이브 에셋을 매치 동안 붙잡아 두는 비동기 로드 핸들. */
-	TSharedPtr<FStreamableHandle> WavePreloadHandle;
 	/** 행의 총량과 구성 비율을 보존하며 소진할 때마다 다시 섞는 순환 목록. */
 	TArray<FASMonsterSpawnGroupUnitEntry> WaveUnits;
 	int32 WaveUnitIndex = 0;

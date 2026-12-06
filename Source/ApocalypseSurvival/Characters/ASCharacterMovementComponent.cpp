@@ -132,9 +132,15 @@ void UASCharacterMovementComponent::ApplyProneTraversalVisualOffset(UWorld* Worl
 	}
 	ClearProneTraversalVisualOffset();
 	AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(CharacterOwner);
-	if (!IsValid(Player) || !HasValidData() || (!IsMovingOnGround() && !IsFalling())
+	if (!IsValid(Player) || !HasValidData()
 		|| !GetGravityDirection().Equals(FVector::DownVector)
 		|| Player->IsDead() || Player->IsDowned() || Player->IsPlayingRootMotion() || HasRootMotionSources())
+	{
+		return;
+	}
+	const bool bCanTraverseProne = IsMovingOnGround() || IsFalling();
+	const float SlamOffset = Player->GetZombieSlamPresentationOffset();
+	if (!bCanTraverseProne && FMath::IsNearlyZero(SlamOffset))
 	{
 		return;
 	}
@@ -156,8 +162,10 @@ void UASCharacterMovementComponent::ApplyProneTraversalVisualOffset(UWorld* Worl
 	{
 		Feet.Z = FMath::Min(Feet.Z, CurrentFloor.HitResult.ImpactPoint.Z);
 	}
-	const float Lift = Monsters->GetProneTraversalLift({Feet, Capsule->GetScaledCapsuleRadius(), HalfHeight * 2.0f});
-	if (Lift <= UE_SMALL_NUMBER)
+	const float ProneLift = bCanTraverseProne
+		? Monsters->GetProneTraversalLift({Feet, Capsule->GetScaledCapsuleRadius(), HalfHeight * 2.0f}) : 0.0f;
+	const float Offset = ProneLift > UE_SMALL_NUMBER ? FMath::Max(SlamOffset, ProneLift) : SlamOffset;
+	if (FMath::IsNearlyZero(Offset))
 	{
 		return;
 	}
@@ -173,7 +181,7 @@ void UASCharacterMovementComponent::ApplyProneTraversalVisualOffset(UWorld* Worl
 	}
 	const FVector BaseLocation = Visual->GetRelativeLocation();
 	// Apply the render offset after both the source pose and the retargeted floor IK have finished.
-	Visual->AddWorldOffset(FVector::UpVector * Lift);
+	Visual->AddWorldOffset(FVector::UpVector * Offset);
 	ProneTraversalVisualMesh = Visual;
 	MeshLocationWithProneOffset = Visual->GetRelativeLocation();
 	AppliedProneMeshOffset = MeshLocationWithProneOffset - BaseLocation;

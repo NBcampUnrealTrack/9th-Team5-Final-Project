@@ -26,6 +26,7 @@ namespace
 
 	TMap<TWeakObjectPtr<APlayerController>, FActiveShake> ActiveShakes;
 	TMap<TWeakObjectPtr<const AActor>, TMap<FGameplayTag, double>> LastPlayedTimes;
+	TMap<TWeakObjectPtr<UWorld>, TMap<FGameplayTag, double>> LastSharedTimes;
 
 	const FASMonsterCameraShakeEntry* FindCameraShake(const AActor* Source, const FGameplayTag Tag)
 	{
@@ -61,6 +62,13 @@ namespace
 				It.RemoveCurrent();
 			}
 		}
+		for (auto It = LastSharedTimes.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
 	}
 
 	void PlayAtLocation(UWorld& World, const TWeakObjectPtr<const AActor>& Source, const FGameplayTag Tag,
@@ -69,6 +77,15 @@ namespace
 		PruneStaleState();
 		const UASMonsterCameraShakeSettings& Settings = *GetDefault<UASMonsterCameraShakeSettings>();
 		const double Now = World.GetTimeSeconds();
+		const TWeakObjectPtr<UWorld> WorldKey(&World);
+		const TMap<FGameplayTag, double>* Times = Entry.bShareIntervalAcrossSources
+			? LastSharedTimes.Find(WorldKey) : LastPlayedTimes.Find(Source);
+		if (const double* Previous = Times ? Times->Find(Tag) : nullptr;
+			Previous && !ASMonsterCameraShake::CanPlayForInterval(Now, *Previous, Entry.MinInterval))
+		{
+			LogShake(Tag, Index, 0.0, 0.0f, 0.0f, TEXT("Skipped(MinInterval)"));
+			return;
+		}
 		const float IndexScale = ASMonsterCameraShake::CalculateIndexScale(Entry, Index);
 		FCameraShakeDuration ShakeDuration;
 		UCameraShakeBase::GetCameraShakeDuration(Entry.ShakeClass, ShakeDuration);
@@ -129,9 +146,16 @@ namespace
 			LogShake(Tag, Index, Distance, Falloff, FinalScale, Instance ? TEXT("Played") : TEXT("Skipped(StartFailed)"));
 		}
 
-		if (bPlayed && Entry.MinInterval > 0.0f && Source.IsValid())
+		if (bPlayed && Entry.MinInterval > 0.0f)
 		{
-			LastPlayedTimes.FindOrAdd(Source).Add(Tag, Now);
+			if (Entry.bShareIntervalAcrossSources)
+			{
+				LastSharedTimes.FindOrAdd(WorldKey).Add(Tag, Now);
+			}
+			else if (Source.IsValid())
+			{
+				LastPlayedTimes.FindOrAdd(Source).Add(Tag, Now);
+			}
 		}
 	}
 }

@@ -1,6 +1,8 @@
 #include "GAS/ASAbilitySystemComponent.h"
 
 #include "Core/Input/ASInputTags.h"
+#include "Characters/Player/ASPlayerCharacter.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "GAS/ASAbilityTags.h"
 #include "Skills/ASSkillTags.h"
 #include "Core/Framework/ASGameState.h"
@@ -16,8 +18,23 @@ UASAbilitySystemComponent::UASAbilitySystemComponent()
 bool UASAbilitySystemComponent::AreAbilityTagsBlocked(const FGameplayTagContainer& Tags) const
 {
 	const AASGameState* State = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+	const bool bGrabControlLocked = HasMatchingGameplayTag(ASGameplayTags::State_Grabbed)
+		|| HasMatchingGameplayTag(ASGameplayTags::State_GrabThrown);
 	return AASPrivateLobbyGameMode::IsPrivateLobby(GetWorld())
-		|| (State && State->IsGameEnded()) || Super::AreAbilityTagsBlocked(Tags);
+		|| (State && State->IsGameEnded())
+		|| (bGrabControlLocked && !Tags.HasTag(ASGameplayTags::Ability_Behavior_SurvivesDeath))
+		|| Super::AreAbilityTagsBlocked(Tags);
+}
+
+FActiveGameplayEffectHandle UASAbilitySystemComponent::ApplyGameplayEffectSpecToSelf(
+	const FGameplayEffectSpec& Spec, FPredictionKey PredictionKey)
+{
+	const AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(GetAvatarActor());
+	if (Player && UASCombatTargetSubsystem::BlocksZombieGrabEffectApplication(*Player, Spec))
+	{
+		return FActiveGameplayEffectHandle();
+	}
+	return Super::ApplyGameplayEffectSpecToSelf(Spec, PredictionKey);
 }
 
 void UASAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
@@ -28,6 +45,8 @@ void UASAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& Input
 	if (!InputTag.IsValid() || IsDead()
 		|| HasMatchingGameplayTag(ASGameplayTags::State_Downed)
 		|| HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
+		|| HasMatchingGameplayTag(ASGameplayTags::State_Grabbed)
+		|| HasMatchingGameplayTag(ASGameplayTags::State_GrabThrown)
 		|| HasMatchingGameplayTag(ASGameplayTags::State_WebBound))
 	{
 		return;

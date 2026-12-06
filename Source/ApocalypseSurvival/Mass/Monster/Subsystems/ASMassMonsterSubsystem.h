@@ -10,6 +10,7 @@
 
 class UMassEntityConfigAsset;
 class UMassSpawnerSubsystem;
+class UASMassMonsterAudioProfile;
 class AActor;
 struct FMassEntityManager;
 
@@ -21,6 +22,7 @@ struct FASMassMonsterTargetSnapshot
 	FVector Location = FVector::ZeroVector;
 	float HitRadius = 0.0f;
 	float SortKey = 0.0f;
+	const UASMassMonsterAudioProfile* AudioProfile = nullptr;
 };
 
 /** 낮 필드 스폰포인트가 Entity별 Home Fragment에 덮어쓸 설정. */

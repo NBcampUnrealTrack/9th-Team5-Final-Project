@@ -14,6 +14,8 @@
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogASBossSpiderEgg, Log, All);
+
 namespace
 {
     constexpr float EggHealthBarRevealDelay = 0.35f;
@@ -27,6 +29,17 @@ AASBossSpiderEgg::AASBossSpiderEgg()
 {
     bReplicates = true;
     SetReplicateMovement(true);
+}
+
+void AASBossSpiderEgg::GatherHatchlingPreloadPaths(TSet<FSoftObjectPath>& OutPaths)
+{
+    for (const TSoftClassPtr<AASMonsterCharacter>& HatchlingClass : GetDefault<AASBossSpiderEgg>()->HatchlingClasses)
+    {
+        if (!HatchlingClass.IsNull())
+        {
+            OutPaths.Add(HatchlingClass.ToSoftObjectPath());
+        }
+    }
 }
 
 void AASBossSpiderEgg::InitializeEgg(AASMonsterCharacter* InBossMonster,
@@ -381,7 +394,24 @@ bool AASBossSpiderEgg::SpawnEliteMinion()
     TSubclassOf<AASMonsterCharacter> MinionClass = ActiveConfig.EliteMinionClass;
     if (!HatchlingClasses.IsEmpty())
     {
-        MinionClass = HatchlingClasses[FMath::RandHelper(HatchlingClasses.Num())].LoadSynchronous();
+        TArray<UClass*> LoadedClasses;
+        LoadedClasses.Reserve(HatchlingClasses.Num());
+        for (const TSoftClassPtr<AASMonsterCharacter>& HatchlingClass : HatchlingClasses)
+        {
+            if (UClass* LoadedClass = HatchlingClass.Get())
+            {
+                LoadedClasses.Add(LoadedClass);
+            }
+            else if (!HatchlingClass.IsNull())
+            {
+                UE_LOG(LogASBossSpiderEgg, Warning, TEXT("Hatchling class was not preloaded: %s"), *HatchlingClass.ToString());
+            }
+        }
+        if (LoadedClasses.IsEmpty())
+        {
+            return false;
+        }
+        MinionClass = LoadedClasses[FMath::RandHelper(LoadedClasses.Num())];
     }
     if (!MinionClass)
     {
