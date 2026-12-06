@@ -24,6 +24,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterHealthFragment : public FMassFragmen
 	GENERATED_BODY()
 
 	float CurrentHealth = 100.0f;
+	// Returning home or reviving can restore health without undoing the encounter.
+	bool bHasTakenDamage = false;
 	double PlayerDamageRevealEndTimeSeconds = 0.0;
 	float DeathTimeRemaining = 0.0f;
 	bool bDeathTimerStarted = false;
@@ -70,6 +72,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterTargetFragment : public FMassFragmen
 	float TargetLockTimeRemaining = 0.0f;
 	bool bRefreshScheduleInitialized = false;
 	bool bStartedFlowBlockingAttack = false;
+	// Target resets preserve whether this entity has already engaged.
+	bool bHasAcquiredTarget = false;
 
 	bool HasPrimaryTarget() const
 	{
@@ -93,8 +97,16 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterTargetFragment : public FMassFragmen
 			return false;
 		}
 		PrimaryTarget = NewTarget;
+		bHasAcquiredTarget |= NewTarget.IsValid();
 		ClearBlockingTarget();
 		return true;
+	}
+
+	void SetBlockingTarget(const FASTargetHandle NewTarget, const FVector& Location)
+	{
+		BlockingTarget = NewTarget;
+		CachedBlockingTargetLocation = Location;
+		bHasAcquiredTarget |= NewTarget.IsValid();
 	}
 
 	void MarkBlockingAttackStarted(const FASTargetHandle AttackedTarget)

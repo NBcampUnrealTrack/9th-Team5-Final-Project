@@ -107,8 +107,7 @@ namespace
 			return false;
 		}
 
-		Target.BlockingTarget = Blocking;
-		Target.CachedBlockingTargetLocation = Snapshot.Location;
+		Target.SetBlockingTarget(Blocking, Snapshot.Location);
 		Target.FlowBlockingTargetSelectedAt = World.GetTimeSeconds();
 		return true;
 	}

@@ -107,6 +107,10 @@ public:
 
     bool HasSpawnHome() const { return bHasSpawnHome; }
     bool IsOutsideSpawnLeash() const;
+
+    /** 지연 스폰 중 호출해 첫 타깃 획득과 체력 손실부터 캠프 상호작용을 기록한다. */
+    void TrackCampInteraction();
+    bool HasCampInteraction() const { return bHasCampInteraction; }
     const FVector& GetSpawnHomeLocation() const { return SpawnHomeLocation; }
     float GetReturnAcceptanceRadius() const { return ReturnAcceptanceRadius; }
     float GetReturnHealthPercentPerSecond() const { return ReturnHealthPercentPerSecond; }
@@ -307,6 +311,8 @@ private:
     EASMonsterDayBehavior DayBehavior = EASMonsterDayBehavior::ProximityAggro;
       bool bCountsTowardNightWave = true;
     bool bDeferNightAggression = false;
+    bool bTrackCampInteraction = false;
+    bool bHasCampInteraction = false;
     bool bHasSpawnHome = false;
     FVector SpawnHomeLocation = FVector::ZeroVector;
     float SpawnLeashRadius = 0.0f;

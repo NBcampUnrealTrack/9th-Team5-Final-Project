@@ -613,6 +613,18 @@ bool AASMonsterCharacter::IsOutsideSpawnLeash() const
        && FVector::Dist2D(GetActorLocation(), SpawnHomeLocation) > SpawnLeashRadius;
 }
 
+void AASMonsterCharacter::TrackCampInteraction()
+{
+    bTrackCampInteraction = true;
+    TargetingComponent->OnTargetChangedNative.AddWeakLambda(this, [this](AActor*, AActor* Target)
+    {
+       if (IsValid(Target))
+       {
+          bHasCampInteraction = true;
+       }
+    });
+}
+
 void AASMonsterCharacter::SetFaceControllerFocus(bool bFaceControllerFocus)
 {
     if (!HasAuthority())
@@ -901,6 +913,11 @@ void AASMonsterCharacter::OnRep_MonsterDisplayName()
 
 void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 {
+    if (bTrackCampInteraction && bMonsterInitialized && Data.NewValue < Data.OldValue)
+    {
+       bHasCampInteraction = true;
+    }
+
     if (Data.NewValue < Data.OldValue && HitPresentationComponent)
     {
        HitPresentationComponent->PlayDamageFlash();

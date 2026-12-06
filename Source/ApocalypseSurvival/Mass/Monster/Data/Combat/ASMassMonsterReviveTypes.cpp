@@ -13,6 +13,7 @@ void ASMassMonsterRevive::ApplyDamage(FMassEntityManager& EntityManager, const F
 {
 	if (Damage > 0.0f && Health.CurrentHealth > 0.0f)
 	{
+		Health.bHasTakenDamage = true;
 		if (FASMassMonsterHitReactionFragment* HitReaction =
 			EntityManager.GetFragmentDataPtr<FASMassMonsterHitReactionFragment>(Entity))
 		{
