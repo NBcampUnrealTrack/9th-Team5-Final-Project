@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
 
 namespace
@@ -17,6 +18,13 @@ namespace
 	constexpr float RoofTolerance = 120.0f;
 	// 1층 벽의 처마 장식이 천장 높이를 조금 넘는 것은 위층으로 보지 않는다.
 	constexpr float UpperFloorMargin = 150.0f;
+
+	// 전체 스위치. 치트 변수가 아니므로 Config/DefaultEngine.ini 의 [ConsoleVariables] 값이 모든 빌드에 적용된다.
+	TAutoConsoleVariable<bool> CVarBuildingCutawayEnable(
+		TEXT("as.BuildingCutaway.Enable"), true,
+		TEXT("건물 잘라 보기(AASBuildingCutaway)를 켠다. false 면 지붕과 위층을 숨기지 않고, 숨겨 둔 부품은 다음 틱에 되돌린다. ")
+		TEXT("2026-12-05 부터 DefaultEngine.ini [ConsoleVariables] 에서 false 로 끈다(들어갈 수 있던 집을 막았기 때문). 그 줄을 지우면 다시 켜진다."),
+		ECVF_Default);
 }
 
 AASBuildingCutaway::AASBuildingCutaway()
@@ -65,7 +73,7 @@ void AASBuildingCutaway::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	const bool bInside = IsLocalPawnInside();
+	const bool bInside = CVarBuildingCutawayEnable.GetValueOnGameThread() && IsLocalPawnInside();
 	if (bInside != bCut)
 	{
 		ApplyCut(bInside);

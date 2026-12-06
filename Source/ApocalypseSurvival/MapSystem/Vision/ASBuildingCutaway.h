@@ -13,6 +13,7 @@ class UPrimitiveComponent;
  * 로컬 플레이어의 캐릭터가 이 상자 안(건물 안이나 건물 뒤)에 들어오면
  * 대상 건물에서 CutHeight 보다 위에 있는 부품(위층, 지붕)을 그 플레이어 화면에서만 숨긴다.
  * 표시만 바꾼다. 충돌, 내비게이션, 다른 플레이어의 화면에는 영향을 주지 않는다.
+ * 콘솔 변수 as.BuildingCutaway.Enable 이 false 면 아무것도 숨기지 않는다(2026-12-05 부터 DefaultEngine.ini 에서 끔).
  */
 UCLASS(Blueprintable)
 class APOCALYPSESURVIVAL_API AASBuildingCutaway : public AActor
