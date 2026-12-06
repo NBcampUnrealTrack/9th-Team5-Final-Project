@@ -30,13 +30,6 @@ float UASVisionSourceComponent::GetVisionRadius(const FASVisionSettings& Setting
 	return FMath::Lerp(DayRadius, NightRadius, FMath::Clamp(NightAlpha, 0.0f, 1.0f)) * Multiplier;
 }
 
-float UASVisionSourceComponent::GetMaxVisionRadius(const FASVisionSettings& Settings) const
-{
-	const float DayRadius = DayVisionRadius > 0.0f ? DayVisionRadius : Settings.DayVisionRadius;
-	const float NightRadius = NightVisionRadius > 0.0f ? NightVisionRadius : Settings.NightVisionRadius;
-	return FMath::Max(DayRadius, NightRadius) * UASVisionAttributeSet::MaxVisionRadiusMultiplier;
-}
-
 float UASVisionSourceComponent::GetBlendedVisionMultiplier(float TargetMultiplier, float BlendSeconds) const
 {
 	const UWorld* World = GetWorld();

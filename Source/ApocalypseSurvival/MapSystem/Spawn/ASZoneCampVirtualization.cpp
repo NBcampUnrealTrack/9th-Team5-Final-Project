@@ -4,14 +4,10 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "CoreGlobals.h"
 #include "Engine/World.h"
-#include "GameFramework/Pawn.h"
-#include "MapSystem/Shared/ASMapAbilityUtils.h"
-#include "MapSystem/Spawn/ASCampVirtualizationSettings.h"
 #include "MapSystem/Spawn/ASSpawnDefinition.h"
 #include "MapSystem/Vision/ASFogOfWarManager.h"
 #include "MapSystem/Vision/ASVisionAttributeSet.h"
 #include "MapSystem/Vision/ASVisionDefinition.h"
-#include "MapSystem/Vision/ASVisionSourceComponent.h"
 #include "MapSystem/Vision/ASVisionWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
 #include "MapSystem/Zone/ASMapZone.h"
@@ -20,7 +16,13 @@
 #include "MassCommonFragments.h"
 #include "MassEntitySubsystem.h"
 
-double UASZoneSpawnSubsystem::GetCampMaterializeRadius(const UASVisionSourceComponent* Source) const
+namespace
+{
+	// 캠프 관찰자 확인 주기(초).
+	constexpr double ObserverCheckInterval = 0.25;
+}
+
+double UASZoneSpawnSubsystem::GetCampMaterializeRadius() const
 {
 	const UASVisionWorldSubsystem* VisionWorld = UASVisionWorldSubsystem::Get(this);
 	const AASFogOfWarManager* FogManager = VisionWorld ? VisionWorld->GetFogOfWarManager() : nullptr;
@@ -31,64 +33,35 @@ double UASZoneSpawnSubsystem::GetCampMaterializeRadius(const UASVisionSourceComp
 	}
 	const FASVisionSettings DefaultVision;
 	const FASVisionSettings& Vision = Definition ? Definition->Settings : DefaultVision;
-	const float MaxVision = Source ? Source->GetMaxVisionRadius(Vision)
-		: FMath::Max(Vision.DayVisionRadius, Vision.NightVisionRadius) * UASVisionAttributeSet::MaxVisionRadiusMultiplier;
-	const UASCampVirtualizationSettings* Settings = GetDefault<UASCampVirtualizationSettings>();
-	const double Radius = FMath::Max(Settings->MinimumMaterializeRadius, MaxVision + FMath::Max(0.0f, Settings->VisionMargin));
-	const double WakeRadius = SpawnDefinition ? SpawnDefinition->NightCircleRadius : 0.0;
-	return FMath::Max(Radius, WakeRadius + 1.0);
+	const float MaxVision = FMath::Max(Vision.DayVisionRadius, Vision.NightVisionRadius) * UASVisionAttributeSet::MaxVisionRadiusMultiplier;
+	return FMath::Max(SpawnDefinition->NightCircleRadius, MaxVision);
 }
 
-double UASZoneSpawnSubsystem::GetCampVirtualizeRadius(double MaterializeRadius) const
+double UASZoneSpawnSubsystem::GetCampCandidateDistanceSquared(const FCamp& Camp, TConstArrayView<FVector> Players)
 {
-	return MaterializeRadius + FMath::Max(0.0f, GetDefault<UASCampVirtualizationSettings>()->VirtualizeRadiusPadding);
-}
-
-TArray<UASZoneSpawnSubsystem::FCampObserver> UASZoneSpawnSubsystem::GetCampObservers() const
-{
-	TArray<const APawn*> Pawns;
-	ASMapAbilityUtils::GetLivingPlayerPawns(GetWorld(), Pawns);
-	TArray<FCampObserver> Observers;
-	Observers.Reserve(Pawns.Num());
-	for (const APawn* Pawn : Pawns)
-	{
-		const double Radius = GetCampMaterializeRadius(Pawn->FindComponentByClass<UASVisionSourceComponent>());
-		Observers.Add({Pawn->GetActorLocation(), Radius, GetCampVirtualizeRadius(Radius)});
-	}
-	return Observers;
-}
-
-double UASZoneSpawnSubsystem::GetCampCandidateDistanceSquared(const FCamp& Camp, TConstArrayView<FCampObserver> Observers)
-{
+	const FVector Location = Camp.Anchor.GetLocation();
 	double Nearest = TNumericLimits<double>::Max();
-	for (const FCampObserver& Observer : Observers)
+	for (const FVector& Player : Players)
 	{
-		const double Distance = FVector::DistSquared2D(Camp.Anchor.GetLocation(), Observer.Location);
-		if (Distance <= FMath::Square(Observer.MaterializeRadius))
-		{
-			Nearest = FMath::Min(Nearest, Distance);
-		}
+		Nearest = FMath::Min(Nearest, FVector::DistSquared2D(Location, Player));
 	}
 	return Nearest;
 }
 
 void UASZoneSpawnSubsystem::UpdateCampPresence()
 {
-	if (!bRunning || CampDayStartFrame == GFrameCounter || (!IsDay() && !IsNight()))
+	if (!bRunning || !SpawnDefinition || (!IsDay() && !IsNight()))
 	{
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	const bool bCheckObservers = Now >= NextCampObserverCheckAt;
-	if (!bCheckObservers && PendingCampMaterializations.IsEmpty())
+	if (Now >= NextCampObserverCheckAt)
 	{
-		return;
-	}
-	const TArray<FCampObserver> Observers = GetCampObservers();
-	if (bCheckObservers)
-	{
-		const UASCampVirtualizationSettings* Settings = GetDefault<UASCampVirtualizationSettings>();
-		NextCampObserverCheckAt = Now + FMath::Max(Settings->ObserverCheckInterval, UE_KINDA_SMALL_NUMBER);
+		NextCampObserverCheckAt = Now + ObserverCheckInterval;
+		const TArray<FVector> Players = GetLivingPlayerLocations();
+		const double MaterializeRadius = GetCampMaterializeRadius();
+		const double MaterializeRadiusSquared = FMath::Square(MaterializeRadius);
+		const float VirtualizeDelay = FMath::Max(0.0f, SpawnDefinition->VirtualizeDelay);
 		PendingCampMaterializations.Reset();
 		for (int32 CampIndex = 0; CampIndex < Camps.Num(); ++CampIndex)
 		{
@@ -99,17 +72,16 @@ void UASZoneSpawnSubsystem::UpdateCampPresence()
 			}
 			if (Camp.Presence == ECampPresence::Virtual)
 			{
-				const double Nearest = GetCampCandidateDistanceSquared(Camp, Observers);
-				if (Nearest < TNumericLimits<double>::Max())
+				const double Nearest = GetCampCandidateDistanceSquared(Camp, Players);
+				if (Nearest <= MaterializeRadiusSquared)
 				{
 					PendingCampMaterializations.Add({CampIndex, Nearest});
 				}
 				continue;
 			}
-			const bool bObserved = Algo::AnyOf(Observers, [&Camp](const FCampObserver& Observer)
+			const bool bObserved = Algo::AnyOf(Players, [&Camp, MaterializeRadiusSquared](const FVector& Player)
 			{
-				return FVector::DistSquared2D(Camp.Anchor.GetLocation(), Observer.Location)
-					<= FMath::Square(Observer.VirtualizeRadius);
+				return FVector::DistSquared2D(Camp.Anchor.GetLocation(), Player) <= MaterializeRadiusSquared;
 			});
 			if (bObserved)
 			{
@@ -120,43 +92,38 @@ void UASZoneSpawnSubsystem::UpdateCampPresence()
 			{
 				Camp.UnobservedSince = Now;
 			}
-			if (Now - Camp.UnobservedSince >= FMath::Max(0.0f, Settings->VirtualizeDelay))
+			if (Now - Camp.UnobservedSince >= VirtualizeDelay)
 			{
 				VirtualizeCamp(Camp);
 			}
 		}
+		PendingCampMaterializations.Sort([](const FCampSpawnCandidate& A, const FCampSpawnCandidate& B)
+		{
+			return A.DistanceSquared < B.DistanceSquared
+				|| (A.DistanceSquared == B.DistanceSquared && A.CampIndex < B.CampIndex);
+		});
 	}
-	if (LastCampMaterializationFrame == GFrameCounter)
+	if (LastCampMaterializationFrame == GFrameCounter || PendingCampMaterializations.IsEmpty())
 	{
 		return;
 	}
-	// 플레이어가 이동했으면 남은 후보의 거리와 유효성을 갱신한다.
-	for (int32 Index = PendingCampMaterializations.Num() - 1; Index >= 0; --Index)
+
+	const FCampSpawnCandidate Candidate = PendingCampMaterializations[0];
+	PendingCampMaterializations.RemoveAt(0, 1, EAllowShrinking::No);
+	LastCampMaterializationFrame = GFrameCounter;
+	FCamp& Camp = Camps[Candidate.CampIndex];
+	const AASMapZone* Zone = Camp.Zone.Get();
+	if (Camp.State != ECampState::Ready || Camp.Presence != ECampPresence::Virtual || !Zone)
 	{
-		FCampSpawnCandidate& Candidate = PendingCampMaterializations[Index];
-		const FCamp& Camp = Camps[Candidate.CampIndex];
-		Candidate.DistanceSquared = GetCampCandidateDistanceSquared(Camp, Observers);
-		if (Camp.State != ECampState::Ready || Camp.Presence != ECampPresence::Virtual || !Camp.Zone.IsValid()
-			|| Candidate.DistanceSquared == TNumericLimits<double>::Max())
-		{
-			PendingCampMaterializations.RemoveAtSwap(Index, 1, EAllowShrinking::No);
-		}
+		return;
 	}
-	if (!PendingCampMaterializations.IsEmpty())
+	MaterializeCamp(Camp, *Zone, Now);
+	// 즉시 기상 여부는 이번 관찰자 확인에서 저장한 거리로 판단한다.
+	if (Camp.State == ECampState::Ready && Camp.Presence == ECampPresence::Materialized
+		&& IsNight() && IsCampWakeWindowOpen(Now)
+		&& Candidate.DistanceSquared <= FMath::Square(SpawnDefinition->NightCircleRadius))
 	{
-		const FCampSpawnCandidate* Nearest = &PendingCampMaterializations[0];
-		for (const FCampSpawnCandidate& Candidate : PendingCampMaterializations)
-		{
-			if (Candidate.DistanceSquared < Nearest->DistanceSquared
-				|| (Candidate.DistanceSquared == Nearest->DistanceSquared && Candidate.CampIndex < Nearest->CampIndex))
-			{
-				Nearest = &Candidate;
-			}
-		}
-		FCamp& Camp = Camps[Nearest->CampIndex];
-		PendingCampMaterializations.RemoveAtSwap(Nearest - PendingCampMaterializations.GetData(), 1, EAllowShrinking::No);
-		LastCampMaterializationFrame = GFrameCounter;
-		MaterializeCamp(Camp, *Camp.Zone.Get(), Now);
+		WakeCamp(Camp);
 	}
 }
 
