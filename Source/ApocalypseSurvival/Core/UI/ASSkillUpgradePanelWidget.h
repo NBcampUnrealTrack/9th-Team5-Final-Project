@@ -105,19 +105,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UImage> CardIcon3;
 
-	//"Q · 스프레드 오브 강화" (ViewModel.TitleText)
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> TitleText;
-
-	//헤더를 따로 꾸밀 때: 스킬 아이콘 / "Q" / "스프레드 오브"
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
-	TObjectPtr<UImage> SkillIcon;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> SlotKeyText;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> SkillNameText;
+	//강화할 스킬 아이콘·이름 헤더는 배너 토글(UASSkillUpgradeToggleWidget)이 보여 준다
 
 private:
 	UFUNCTION()
