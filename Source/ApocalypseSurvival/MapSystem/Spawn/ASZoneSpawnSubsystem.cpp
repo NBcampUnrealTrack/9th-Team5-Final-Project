@@ -1,6 +1,7 @@
 ﻿#include "MapSystem/Spawn/ASZoneSpawnSubsystem.h"
 
 #include "AbilitySystemComponent.h"
+#include "Algo/AnyOf.h"
 #include "ApocalypseSurvival.h"
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
@@ -8,7 +9,6 @@
 #include "Core/Framework/ASGameState.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
-#include "CoreGlobals.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -144,7 +144,6 @@ void UASZoneSpawnSubsystem::HandleDayStarted(int32 Day)
 	StopWave();
 	GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
 	CampWakeDeadlineWorldTime = -1.0;
-	CampDayStartFrame = GFrameCounter;
 	NextCampObserverCheckAt = -1.0;
 	PendingCampMaterializations.Reset();
 	bRunning = true;
@@ -320,6 +319,11 @@ void UASZoneSpawnSubsystem::CarryOverExistingMonsters()
 		}
 	}
 }
+bool UASZoneSpawnSubsystem::IsCampWakeWindowOpen(double Now) const
+{
+	return CampWakeDeadlineWorldTime < 0.0 || Now < CampWakeDeadlineWorldTime;
+}
+
 
 void UASZoneSpawnSubsystem::CheckCampWake()
 {
@@ -327,7 +331,7 @@ void UASZoneSpawnSubsystem::CheckCampWake()
 	{
 		return;
 	}
-	if (CampWakeDeadlineWorldTime >= 0.0 && GetWorld()->GetTimeSeconds() >= CampWakeDeadlineWorldTime)
+	if (!IsCampWakeWindowOpen(GetWorld()->GetTimeSeconds()))
 	{
 		GetWorld()->GetTimerManager().ClearTimer(CampWakeTimer);
 		UE_LOG(LogApocalypseSurvival, Log, TEXT("[ZoneSpawn] Camp wake window closed."));
@@ -339,12 +343,19 @@ void UASZoneSpawnSubsystem::CheckCampWake()
 	{
 		return;
 	}
+	const float RadiusSquared = FMath::Square(SpawnDefinition->NightCircleRadius);
 
 	for (FCamp& Camp : Camps)
 	{
-		if (Camp.State == ECampState::Ready && Camp.Presence == ECampPresence::Materialized && HasLivingMembers(Camp.Pack)
-			&& !ASSpawnRules::CollectNightCandidatePoints(MakeArrayView(&Camp.Anchor, 1), Players,
-				SpawnDefinition->NightCircleRadius, [](const FVector&) { return false; }).IsEmpty())
+		if (Camp.State != ECampState::Ready || Camp.Presence != ECampPresence::Materialized || !HasLivingMembers(Camp.Pack))
+		{
+			continue;
+		}
+		const FVector Location = Camp.Anchor.GetLocation();
+		if (Algo::AnyOf(Players, [&Location, RadiusSquared](const FVector& Player)
+		{
+			return FVector::DistSquared2D(Location, Player) <= RadiusSquared;
+		}))
 		{
 			WakeCamp(Camp);
 		}

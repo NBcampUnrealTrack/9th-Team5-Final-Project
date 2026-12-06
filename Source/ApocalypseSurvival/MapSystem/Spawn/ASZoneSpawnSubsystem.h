@@ -14,7 +14,6 @@ class AASMonsterCharacter;
 struct FStreamableHandle;
 class UASMapDefinition;
 class UASSpawnDefinition;
-class UASVisionSourceComponent;
 class UMassEntityConfigAsset;
 class UNavigationSystemV1;
 
@@ -110,13 +109,6 @@ private:
 		bool bWipedSinceDraw = false;
 	};
 
-	struct FCampObserver
-	{
-		FVector Location;
-		double MaterializeRadius;
-		double VirtualizeRadius;
-	};
-
 	struct FCampSpawnCandidate
 	{
 		int32 CampIndex;
@@ -142,10 +134,9 @@ private:
 	bool VirtualizeCamp(FCamp& Camp);
 	void DestroyCampMembers(TConstArrayView<FPackMember> Members);
 	bool CanVirtualizeCamp(const FCamp& Camp) const;
-	TArray<FCampObserver> GetCampObservers() const;
-	double GetCampMaterializeRadius(const UASVisionSourceComponent* Source = nullptr) const;
-	double GetCampVirtualizeRadius(double MaterializeRadius) const;
-	static double GetCampCandidateDistanceSquared(const FCamp& Camp, TConstArrayView<FCampObserver> Observers);
+	double GetCampMaterializeRadius() const;
+	static double GetCampCandidateDistanceSquared(const FCamp& Camp, TConstArrayView<FVector> Players);
+	bool IsCampWakeWindowOpen(double Now) const;
 	void CheckCampWake();
 	void WakeCamp(FCamp& Camp);
 	void ReportCampWaveSpawned(AASGameMode& GameMode, int32 Count);
@@ -235,7 +226,6 @@ private:
 	TArray<FCamp> Camps;
 	TArray<FCampSpawnCandidate> PendingCampMaterializations;
 	double NextCampObserverCheckAt = -1.0;
-	uint64 CampDayStartFrame = MAX_uint64;
 	uint64 LastCampMaterializationFrame = MAX_uint64;
 	TMap<FName, int32> ZoneCampWipes;
 };
