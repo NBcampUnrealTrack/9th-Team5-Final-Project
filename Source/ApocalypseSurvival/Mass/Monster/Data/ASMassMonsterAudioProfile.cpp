@@ -144,6 +144,8 @@ USoundConcurrency* UASMassMonsterAudioProfile::GetConcurrency(const EASMassMonst
 	case EASMassMonsterAudioEvent::Death: return DeathConcurrency.Get();
 	case EASMassMonsterAudioEvent::Attack: return AttackConcurrency.Get();
 	case EASMassMonsterAudioEvent::SuicideWarning: return SuicideWarningConcurrency.Get();
+	case EASMassMonsterAudioEvent::Footstep:
+	case EASMassMonsterAudioEvent::ChargeStep: return FootstepConcurrency.Get();
 	default: return nullptr;
 	}
 }

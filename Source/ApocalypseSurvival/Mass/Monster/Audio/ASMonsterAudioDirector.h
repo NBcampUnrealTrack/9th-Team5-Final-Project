@@ -283,6 +283,7 @@ private:
 		TWeakObjectPtr<ACharacter> Character;
 		TWeakObjectPtr<const UASMassMonsterAudioProfile> Profile;
 		FVector LastLocation = FVector::ZeroVector;
+		double NextMovementCueTime = 0.0;
 		float DistanceSinceStep = 0.0f;
 		float DistanceSinceChargeStep = 0.0f;
 		int32 LastMontageInstanceId = INDEX_NONE;
