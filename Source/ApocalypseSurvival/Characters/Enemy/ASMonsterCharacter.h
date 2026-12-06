@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Characters/ASCharacterBase.h"
+#include "GameplayEffectTypes.h"
 #include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "ASMonsterCharacter.generated.h"
 
@@ -206,6 +207,10 @@ public:
      */
     void SendMonsterAudioCue(const FGameplayTag& Tag, EASMonsterAudioCueKind Kind, const FVector& Location,
         float Magnitude = 0.0f, int32 Index = 0);
+
+    /** Runs a cue whose RawMagnitude is its duration, ending at the supplied server time. */
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastExecuteMonsterCueUntil(FGameplayTag Tag, const FGameplayCueParameters& Parameters, double EndServerTime);
 
 protected:
     /** 예고음이 빠지면 안 되므로 Reliable. 프로필에 있는 태그만 보내서 빈도는 패턴당 몇 번이다. */

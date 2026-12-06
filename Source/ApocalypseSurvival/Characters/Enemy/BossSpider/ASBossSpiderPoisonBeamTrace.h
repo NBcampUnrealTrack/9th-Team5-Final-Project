@@ -75,6 +75,7 @@ struct FASPoisonOrbBeamGeometry
 namespace FASBossSpiderPoisonBeamTrace
 {
 	FIntPoint CellOf(const FVector& Position, float CellSize);
+	float FiringRange(float MaxLength, double FireElapsedTime, float ExtendTime);
 	void TraceBeam(const FASPoisonBeamTraceParams& In, FASPoisonBeamTraceResult& Out);
 	/**
 	 * 레이저 BeamIndex가 Now에 Cell을 맞혔음을 기록한다. 같은 레이저의 마지막 접촉에서 RearmTime이 지났으면 새 통과로 센다.

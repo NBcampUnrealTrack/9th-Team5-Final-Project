@@ -45,6 +45,7 @@
 #include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "Mass/Monster/Audio/ASMonsterCameraShakeLibrary.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NavMesh/RecastNavMesh.h"
@@ -114,6 +115,23 @@ void AASMonsterCharacter::MulticastPlayMonsterAudioCue_Implementation(const FGam
 {
     UASMonsterCameraShakeLibrary::TryPlay(this, Tag, Location, Index, ASMonsterCameraShake::IsStartCue(Tag, Kind));
     UASMonsterAudioDirector::HandleActorCue(this, Tag, Kind, Location, Magnitude, Index);
+}
+
+void AASMonsterCharacter::MulticastExecuteMonsterCueUntil_Implementation(const FGameplayTag Tag,
+    const FGameplayCueParameters& Parameters, const double EndServerTime)
+{
+    if (GetNetMode() == NM_DedicatedServer || !OwnedAbilitySystemComponent)
+    {
+        return;
+    }
+
+    const double Remaining = EndServerTime - UASVisionFunctionLibrary::GetServerTimeSeconds(this);
+    if (Remaining > 0.0 && Parameters.RawMagnitude > 0.0f)
+    {
+        FGameplayCueParameters TimedParameters = Parameters;
+        TimedParameters.RawMagnitude = FMath::Min(static_cast<float>(Remaining), Parameters.RawMagnitude);
+        OwnedAbilitySystemComponent->InvokeGameplayCueEvent(Tag, EGameplayCueEvent::Executed, TimedParameters);
+    }
 }
 
 void AASMonsterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

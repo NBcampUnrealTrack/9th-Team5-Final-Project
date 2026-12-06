@@ -24,6 +24,12 @@ FIntPoint FASBossSpiderPoisonBeamTrace::CellOf(const FVector& Position, const fl
 	return FIntPoint(FMath::FloorToInt32(Position.X / CellSize), FMath::FloorToInt32(Position.Y / CellSize));
 }
 
+float FASBossSpiderPoisonBeamTrace::FiringRange(const float MaxLength, const double FireElapsedTime, const float ExtendTime)
+{
+	return ExtendTime > 0.0f
+		? MaxLength * static_cast<float>(FMath::Clamp(FireElapsedTime / ExtendTime, 0.0, 1.0)) : MaxLength;
+}
+
 void FASBossSpiderPoisonBeamTrace::TraceBeam(const FASPoisonBeamTraceParams& In, FASPoisonBeamTraceResult& Out)
 {
 	Out = {};

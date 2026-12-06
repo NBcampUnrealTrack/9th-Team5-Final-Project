@@ -624,7 +624,8 @@ void UASBossSpiderPoisonOrbAbility::SimulateFire(AASMonsterCharacter& Monster, A
 	FASPoisonBeamTraceParams Params;
 	Params.World = World;
 	Params.IgnoreActor = &Monster;
-	Params.MaxLength = ActiveConfig.BeamMaxLength;
+	Params.MaxLength = FASBossSpiderPoisonBeamTrace::FiringRange(ActiveConfig.BeamMaxLength,
+		Now - FireStartTime, ActiveConfig.BeamExtendTime);
 	Params.Width = ActiveConfig.BeamWidth;
 	Params.CellSize = ActiveConfig.CorrosionCellSize;
 	Params.ExitProbeLength = ActiveConfig.ExitProbeLength;
@@ -674,7 +675,7 @@ void UASBossSpiderPoisonOrbAbility::SimulateFire(AASMonsterCharacter& Monster, A
 		if (CombatTargets)
 		{
 			CollectTargets(*CombatTargets, Monster, Geometry.OrbLocation, Geometry.BeamDirection,
-				Trace.Length, Trace.bBlocked && Trace.Length < ActiveConfig.BeamMaxLength, Targets);
+				Trace.Length, Trace.bBlocked, Targets);
 		}
 		if (bDebug)
 		{
