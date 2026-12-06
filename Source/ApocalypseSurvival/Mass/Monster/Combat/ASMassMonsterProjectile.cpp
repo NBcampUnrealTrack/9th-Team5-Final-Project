@@ -4,10 +4,14 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/SphereComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameplayEffect.h"
+#include "HAL/IConsoleManager.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
+#include "Mass/Monster/Combat/ASMassMonsterProjectileMovement.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Net/UnrealNetwork.h"
@@ -15,8 +19,40 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterProjectile)
+
+namespace ASMassMonsterProjectileCVars
+{
+	static int32 ImpactVFX = 1;
+	static FAutoConsoleVariableRef CVarImpactVFX(
+		TEXT("as.Mass.VenomImpactVFX"),
+		ImpactVFX,
+		TEXT("1: a small venom splash where a Mass ranged venom ball ends (only if the ball was on screen). 0: none (old)."),
+		ECVF_Default);
+
+	static int32 ImpactMaxPerFrame = 4;
+	static FAutoConsoleVariableRef CVarImpactMaxPerFrame(
+		TEXT("as.Mass.VenomImpactVFX.MaxPerFrame"),
+		ImpactMaxPerFrame,
+		TEXT("At most this many venom splashes start in one frame; the rest are skipped."),
+		ECVF_Default);
+
+	static int32 ImpactMaxAlive = 3;
+	static FAutoConsoleVariableRef CVarImpactMaxAlive(
+		TEXT("as.Mass.VenomImpactVFX.MaxAlive"),
+		ImpactMaxAlive,
+		TEXT("At most this many venom splashes play at the same time; new ones are skipped until one finishes (GPU cost cap)."),
+		ECVF_Default);
+
+	static FString ImpactOffEmitters = TEXT("water");
+	static FAutoConsoleVariableRef CVarImpactOffEmitters(
+		TEXT("as.Mass.VenomImpactVFX.OffEmitters"),
+		ImpactOffEmitters,
+		TEXT("Emitters of the splash effect switched off for venom balls (comma list, empty = all on). Default 'water': the refracting water mesh, which adds a full-screen distortion pass whenever one is on screen."),
+		ECVF_Default);
+}
 
 AASMassMonsterProjectile::AASMassMonsterProjectile()
 {
@@ -37,7 +73,8 @@ AASMassMonsterProjectile::AASMassMonsterProjectile()
 	CollisionComponent->OnComponentBeginOverlap.AddDynamic(this, &AASMassMonsterProjectile::HandleOverlap);
 	RootComponent = CollisionComponent;
 
-	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
+	// 땅 높이를 따라가는 직선 이동(as.Mass.VenomGroundFollow). 이름은 그대로 두어 BP 템플릿을 이어 쓴다.
+	ProjectileMovement = CreateDefaultSubobject<UASMassMonsterProjectileMovement>(TEXT("ProjectileMovement"));
 	ProjectileMovement->UpdatedComponent = CollisionComponent;
 	ProjectileMovement->InitialSpeed = 1200.0f;
 	ProjectileMovement->MaxSpeed = 1200.0f;
@@ -45,6 +82,13 @@ AASMassMonsterProjectile::AASMassMonsterProjectile()
 	ProjectileMovement->bRotationFollowsVelocity = true;
 	ProjectileMovement->bInitialVelocityInLocalSpace = false;
 	ProjectileMovement->OnProjectileStop.AddDynamic(this, &AASMassMonsterProjectile::HandleStop);
+
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultImpactFinder(
+		TEXT("/Game/ApocalypseSurvival/Characters/Enemy/Spider/VFX/Poison/NS_BossSpider_PoisonImpact.NS_BossSpider_PoisonImpact"));
+	if (DefaultImpactFinder.Succeeded())
+	{
+		DefaultImpactVFX = DefaultImpactFinder.Object;
+	}
 }
 
 void AASMassMonsterProjectile::InitializeProjectile(
@@ -63,6 +107,10 @@ void AASMassMonsterProjectile::InitializeProjectile(
 	ProjectileMovement->InitialSpeed = Speed;
 	ProjectileMovement->MaxSpeed = Speed;
 	ProjectileMovement->Velocity = Direction.GetSafeNormal() * Speed;
+	if (UASMassMonsterProjectileMovement* GroundMovement = Cast<UASMassMonsterProjectileMovement>(ProjectileMovement))
+	{
+		GroundMovement->RequestGroundFollow();
+	}
 }
 
 void AASMassMonsterProjectile::BeginPlay()
@@ -78,6 +126,10 @@ void AASMassMonsterProjectile::BeginPlay()
 
 void AASMassMonsterProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (EndPlayReason == EEndPlayReason::Destroyed)
+	{
+		SpawnImpactVisual();
+	}
 	if (IsValid(TransferredChargeVFX))
 	{
 		TransferredChargeVFX->DestroyComponent();
@@ -91,6 +143,8 @@ void AASMassMonsterProjectile::InitializeRangedPattern(
 {
 	FlightVisual.System = Pattern.ProjectileVFX;
 	FlightVisual.Scale = Pattern.ProjectileScale;
+	FlightVisual.ImpactSystem = Pattern.ImpactVFX ? Pattern.ImpactVFX.Get() : DefaultImpactVFX.Get();
+	FlightVisual.ImpactScale = (Pattern.ImpactVFX ? Pattern.ImpactVFXScale : DefaultImpactVFXScale) * Pattern.ProjectileScale;
 	TransferredChargeVFX = ChargeVFX;
 	OnHitStatusEffect = Pattern.OnHitStatusEffect;
 	if (Pattern.bStopOnWorldStatic)
@@ -129,6 +183,76 @@ void AASMassMonsterProjectile::OnRep_FlightVisual()
 
 	UNiagaraFunctionLibrary::SpawnSystemAttached(FlightVisual.System, CollisionComponent, NAME_None,
 		FVector::ZeroVector, FRotator::ZeroRotator, Scale, EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None);
+}
+
+void AASMassMonsterProjectile::SpawnImpactVisual() const
+{
+	if (ASMassMonsterProjectileCVars::ImpactVFX == 0 || !FlightVisual.ImpactSystem || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 이 화면의 카메라에 보이지 않는 자리에서 끝난 공은 튐을 만들지 않는다.
+	// (렌더 시각 확인 WasRecentlyRendered 는 공의 효과에서 거의 항상 false 라 쓰지 않는다: 2026-12-06 측정)
+	bool bOnScreen = false;
+	if (const APlayerController* PC = GEngine ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr)
+	{
+		int32 SizeX = 0;
+		int32 SizeY = 0;
+		PC->GetViewportSize(SizeX, SizeY);
+		FVector2D Screen;
+		bOnScreen = SizeX > 0 && SizeY > 0
+			&& PC->ProjectWorldLocationToScreen(GetActorLocation(), Screen, false)
+			&& Screen.X >= -64.0 && Screen.Y >= -64.0 && Screen.X <= SizeX + 64.0 && Screen.Y <= SizeY + 64.0;
+	}
+	if (!bOnScreen)
+	{
+		CSV_CUSTOM_STAT(MassMonsterProjectile, ImpactsOffScreen, 1, ECsvCustomStatOp::Accumulate);
+		return;
+	}
+
+	// 한 프레임에 많이 끝나도 튐은 몇 개까지만 시작한다.
+	static uint64 BudgetFrame = 0;
+	static int32 SpawnedThisFrame = 0;
+	if (BudgetFrame != GFrameCounter)
+	{
+		BudgetFrame = GFrameCounter;
+		SpawnedThisFrame = 0;
+	}
+	if (SpawnedThisFrame >= ASMassMonsterProjectileCVars::ImpactMaxPerFrame)
+	{
+		CSV_CUSTOM_STAT(MassMonsterProjectile, ImpactsOverBudget, 1, ECsvCustomStatOp::Accumulate);
+		return;
+	}
+
+	// 동시에 재생 중인 튐 수를 제한한다(몬스터가 아주 많을 때 그리기 비용 상한).
+	static TArray<TWeakObjectPtr<UNiagaraComponent>> AliveImpacts;
+	AliveImpacts.RemoveAllSwap([](const TWeakObjectPtr<UNiagaraComponent>& Impact)
+	{
+		return !Impact.IsValid() || !Impact->IsActive();
+	});
+	if (AliveImpacts.Num() >= FMath::Max(0, ASMassMonsterProjectileCVars::ImpactMaxAlive))
+	{
+		CSV_CUSTOM_STAT(MassMonsterProjectile, ImpactsOverBudget, 1, ECsvCustomStatOp::Accumulate);
+		return;
+	}
+	++SpawnedThisFrame;
+
+	CSV_CUSTOM_STAT(MassMonsterProjectile, ImpactsSpawned, 1, ECsvCustomStatOp::Accumulate);
+	if (UNiagaraComponent* Impact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FlightVisual.ImpactSystem,
+		GetActorLocation(), FRotator::ZeroRotator, FVector(FMath::Max(0.01f, FlightVisual.ImpactScale)), true, true,
+		ENCPoolMethod::AutoRelease, true))
+	{
+		// 굴절하는 물 메시는 하나만 화면에 있어도 화면 전체 왜곡 패스가 돌아 끈다(풀에 돌아가면 엔진이 다시 켠다).
+		// 2026-12-06 측정(원거리 거미 100/300마리, 같은 자리에서 튐 켬/끔 10초 교대): 물 메시 켬 +0.8~0.9 ms, 끔 +0.25~0.3 ms (프레임당).
+		TArray<FString> OffEmitters;
+		ASMassMonsterProjectileCVars::ImpactOffEmitters.ParseIntoArray(OffEmitters, TEXT(","), true);
+		for (const FString& EmitterName : OffEmitters)
+		{
+			Impact->SetEmitterEnable(FName(*EmitterName.TrimStartAndEnd()), false);
+		}
+		AliveImpacts.Add(Impact);
+	}
 }
 
 void AASMassMonsterProjectile::HandleOverlap(

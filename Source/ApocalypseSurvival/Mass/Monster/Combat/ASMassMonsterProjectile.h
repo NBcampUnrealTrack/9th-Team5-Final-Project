@@ -22,6 +22,13 @@ struct FASMassMonsterProjectileVisual
 
 	UPROPERTY()
 	float Scale = 1.0f;
+
+	/** 공이 사라질 때(부딪힘, 맞힘, 사거리 끝) 그 자리에 한 번 터지는 작은 독 튐. */
+	UPROPERTY()
+	TObjectPtr<UNiagaraSystem> ImpactSystem;
+
+	UPROPERTY()
+	float ImpactScale = 1.0f;
 };
 
 /** ASC를 갖지 않는 Mass 원거리 몬스터가 발사하는 서버 권위 직선 투사체. */
@@ -49,6 +56,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UProjectileMovementComponent> ProjectileMovement;
 
+	/** 패턴에 ImpactVFX 가 없을 때 쓰는 독 튐 효과. 크기 = DefaultImpactVFXScale x 패턴의 공 크기. */
+	UPROPERTY(EditDefaultsOnly, Category = "VFX")
+	TObjectPtr<UNiagaraSystem> DefaultImpactVFX;
+
+	UPROPERTY(EditDefaultsOnly, Category = "VFX", meta = (ClampMin = "0.01"))
+	float DefaultImpactVFXScale = 1.15f;
+
 private:
 	UFUNCTION()
 	void OnRep_FlightVisual();
@@ -63,6 +77,7 @@ private:
 
 	bool TryHitTarget(AActor* Target, const FVector& HitLocation);
 	void EndProjectile();
+	void SpawnImpactVisual() const;
 
 	float Damage = 0.0f;
 	UPROPERTY(ReplicatedUsing = OnRep_FlightVisual)

@@ -21,6 +21,13 @@ struct FASMassMonsterRangedConfigFragment : public FMassConstSharedFragment
 	UPROPERTY()
 	TSubclassOf<UGameplayEffect> OnHitStatusEffect;
 
+	/** 공이 끝나는 자리의 효과(패턴의 ImpactVFX). 비어 있으면 투사체의 DefaultImpactVFX. */
+	UPROPERTY()
+	TObjectPtr<UNiagaraSystem> ImpactVFX;
+
+	UPROPERTY()
+	float ImpactVFXScale = 1.15f;
+
 	UPROPERTY()
 	FVector MuzzleOffset = FVector::ZeroVector;
 
