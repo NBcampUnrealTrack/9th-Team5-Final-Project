@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Characters/ASCharacterBase.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
+#include "GameplayEffectTypes.h"
 #include "GameplayTagContainer.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetable.h"
 #include "Engine/StreamableManager.h"
@@ -23,12 +24,14 @@ class UInputAction;
 class UInputMappingContext;
 class UGameplayAbility;
 class USkeletalMesh;
+class USkeletalMeshComponent;
 class UAnimInstance;
 class UDecalComponent;
 class UCameraShakeBase;
 class UAnimMontage;
 class UASItemDefinition;
 class AASBossSpiderWebTrap;
+class AASZombieBruteCharacter;
 struct FGameplayEventData;
 
 struct FASKnockdownTiming
@@ -126,6 +129,26 @@ public:
 	/** 거미줄 등 특수 기믹에 완전히 속박되어 있는가. */
 	UFUNCTION(BlueprintPure, Category = "Combat|Status")
 	bool IsWebBound() const;
+
+	bool CanBeZombieGrabbed() const;
+	bool IsZombieGrabControlLocked() const;
+	/** Pass nullptr for Mass attacks, and the resolved owning monster for actor attacks. */
+	bool ShouldBlockZombieGrabDamage(const AActor* MonsterSource) const;
+	bool BeginZombieGrab(AASZombieBruteCharacter& Grabber, const FVector& FeetOffset);
+	void BeginZombieGrabLift(const AActor& Grabber, float HeightDelta, float Duration);
+	void PlayZombieGrabHeldPose(UAnimMontage* Montage, float Duration);
+	void PlayZombieGrabStruggle(UAnimMontage* Montage);
+	void EndZombieGrab(const AActor& Grabber, float ImmunityDuration);
+	void BeginZombieThrow(const AActor& Grabber, float ImmunityDuration, const FVector& Direction, float Distance,
+		float Height, float FlightDuration, const FGameplayEffectSpecHandle& LandingEffect, float KnockdownDuration,
+		UAnimMontage* ThrownMontage, float VisualPitchDegrees, UAnimMontage* GetUpMontage = nullptr, float RecoveryTail = 0.0f);
+	bool BeginZombieGrabSlamDescent(const AASZombieBruteCharacter& Grabber, float Duration);
+	bool UpdateZombieGrabSlamDescent(const AASZombieBruteCharacter& Grabber, float Progress);
+	bool IsZombieGrabSlamDescending() const { return bLocalZombieSlamDescending; }
+	float GetZombieSlamPresentationOffset() const;
+	bool SlamZombieGrab(const AASZombieBruteCharacter& Grabber, float ImmunityDuration,
+		const FGameplayEffectSpecHandle& LandingEffect, float LyingDuration, float RecoveryTail, FVector& OutImpactLocation);
+	void ApplyZombieGrabKnockdown(float Duration, float RecoveryTail = 0.0f);
 	
 	/**
 	* 아이템 사용 연출. 몽타주를 재생하고, 끝날 때까지 무기를 숨기고 평타를 막는다. GameplayCue에서 모든 머신이 각자 부른다.
@@ -196,6 +219,7 @@ public:
 	AASPlayerCharacter* GetCurrentReviveTarget() const;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void OnRep_AttachmentReplication() override;
 	
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
@@ -587,7 +611,86 @@ private:
 	/** 진행 중인 이동만 멈추고, 우클릭 홀드는 살려 둔다. 막힘이 풀리면 홀드한 방향으로 다시 움직인다. */
 	void StopMovementKeepHeldMove();
 	bool StartKnockback(const FVector& Direction, float Distance, float Height, float Duration,
-		float InitialSeparationDistance, bool bReplaceActiveKnockback);
+		float InitialSeparationDistance, bool bReplaceActiveKnockback, FName ReplacementSourceName = NAME_None);
+
+	void ApplyImpactReactionInternal(const FASCombatImpactContext& ImpactContext, bool bForcedGrabKnockdown,
+		float ForcedLyingDuration = 0.0f);
+	void BindZombieGrabEvents(UAbilitySystemComponent& ASC);
+	void UnbindZombieGrabEvents(UAbilitySystemComponent& ASC);
+	void HandleZombieGrabbedChanged(FGameplayTag Tag, int32 Count);
+	void HandleZombieThrownChanged(FGameplayTag Tag, int32 Count);
+	void ClearZombieGrabImmunity();
+	void ClearZombieGrabState();
+	void FinishZombieGrab(float ImmunityDuration);
+	void StartZombieGrabRecovery(float RecoveryTail);
+	void FinishZombieGrabRecovery();
+	void ClearZombieGrabRecovery();
+	void TickZombieGrabLift();
+	void ClearZombieThrow();
+	void ResolveZombieThrowLanding();
+	void PlayZombieThrowGetUp();
+
+	void StopZombieGrabStruggle();
+	float PlaySynchronizedZombieMontage(UAnimMontage* Montage, float Rate, float StartServerTime);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieGrabStruggle(UAnimMontage* Montage, float StartServerTime);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieGrabHeldPose(UAnimMontage* Montage, float Rate, float StartServerTime);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieGrabSlamDescent(float Duration, float StartServerTime, FVector FloorPoint,
+		FVector FloorNormal, float TorsoDepth);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastReleaseZombieGrab(bool bThrown, UAnimMontage* Montage, float Rate, float StartServerTime,
+		float FacingYaw, float VisualPitchDegrees, bool bSlammed);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastClearZombieThrowPresentation();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieThrowGetUp(UAnimMontage* Montage, float Duration, float StartServerTime);
+
+	void SetZombieThrowMeshRotation(const FRotator& Rotation);
+
+	FDelegateHandle ZombieGrabbedChangedHandle;
+	FDelegateHandle ZombieThrownChangedHandle;
+	FTimerHandle ZombieGrabImmunityTimer;
+	FTimerHandle ZombieGrabRecoveryTimer;
+	FTimerHandle ZombieGrabLiftTimer;
+	TWeakObjectPtr<AActor> ZombieGrabSource;
+	TWeakObjectPtr<UAnimMontage> LocalZombieGrabMontage;
+	FVector ZombieSlamStartOffset = FVector::ZeroVector;
+	FVector ZombieSlamLandingOffset = FVector::ZeroVector;
+	FVector ZombieSlamImpactPoint = FVector::ZeroVector;
+	FVector ZombieSlamSurfaceNormal = FVector::UpVector;
+	float ZombieSlamTorsoDepth = 0.0f;
+	float ZombieSlamStartServerTime = 0.0f;
+	float ZombieSlamDescentDuration = 0.0f;
+	double ZombieSlamStartPelvisHeight = 0.0;
+	bool bLocalZombieSlamDescending = false;
+	bool bApplyingZombieSlamDamage = false;
+	bool bZombieGrabReleaseGrounded = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> PendingZombieThrowGetUpMontage;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> LocalZombieThrowGetUpMontage;
+	TOptional<FRotator> SavedZombieThrowMeshRotation;
+	FGameplayEffectSpecHandle ZombieThrowLandingEffect;
+	FVector ZombieThrowOrigin = FVector::ZeroVector;
+	FVector ZombieThrowDirection = FVector::ZeroVector;
+	float ZombieThrowKnockdownDuration = 0.0f;
+	float PendingZombieThrowRecoveryTail = 0.0f;
+	float ZombieGrabRecoveryTail = 0.0f;
+	FVector ZombieGrabLiftStart = FVector::ZeroVector;
+	FVector ZombieGrabLiftOffset = FVector::ZeroVector;
+	double ZombieGrabLiftStartTime = 0.0;
+	float ZombieGrabLiftDuration = 0.0f;
+	TOptional<ECollisionEnabled::Type> SavedZombieGrabCollision;
+	bool bZombieGrabImmunityActive = false;
+	bool bZombieGrabRecoveryActive = false;
 	
 	void HandleKnockdownPhaseTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void HandleKnockdownPhaseTransition();

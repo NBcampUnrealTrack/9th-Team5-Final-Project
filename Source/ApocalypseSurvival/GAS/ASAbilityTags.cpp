@@ -15,6 +15,10 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Attack_CancelWindow, "Event.Attack.CancelWindow");
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(State_WebBound, "State.WebBound");
+	UE_DEFINE_GAMEPLAY_TAG(State_Grabbed, "State.Grabbed");
+	UE_DEFINE_GAMEPLAY_TAG(State_GrabRecovery, "State.GrabRecovery");
+	UE_DEFINE_GAMEPLAY_TAG(State_GrabThrown, "State.GrabThrown");
+	UE_DEFINE_GAMEPLAY_TAG(State_GrabImmunity, "State.GrabImmunity");
 	UE_DEFINE_GAMEPLAY_TAG(State_BossSpider_Capture_Active, "State.BossSpider.Capture.Active");
 	UE_DEFINE_GAMEPLAY_TAG(State_BossSpider_Egg_Active, "State.BossSpider.Egg.Active");
 	UE_DEFINE_GAMEPLAY_TAG(StateTreeEvent_BossSpider_CaptureReady, "StateTreeEvent.BossSpider.CaptureReady");

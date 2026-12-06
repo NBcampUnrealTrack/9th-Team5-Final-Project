@@ -50,6 +50,11 @@ namespace ASGameplayTags
 	/** 거미줄 등 특수 기믹에 완전히 속박된 상태. 이동·일반 전투 입력을 막고 탈출 전용 입력만 허용한다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_WebBound);
 
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Grabbed);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_GrabRecovery);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_GrabThrown);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_GrabImmunity);
+
 	/** 보스 스파이더가 CaptureCharge로 연계할 수 있는 완전 구속 대상을 하나 보유 중이다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_BossSpider_Capture_Active);
 

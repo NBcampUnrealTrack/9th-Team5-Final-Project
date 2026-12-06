@@ -293,7 +293,8 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					const ASMassMonsterDamage::EApplyResult DamageResult = ASMassMonsterDamage::ApplyToActor(
 						Target, RuntimeStats[EntityIt].AttackPower * DealtMultiplier, Start, Snapshot.Location, nullptr, ImpactContext);
 					if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target);
-						IsValid(Player) && DamageResult != ASMassMonsterDamage::EApplyResult::InvalidTarget)
+						IsValid(Player) && DamageResult != ASMassMonsterDamage::EApplyResult::InvalidTarget
+						&& !Player->ShouldBlockZombieGrabDamage(nullptr))
 					{
 						Player->ApplyChargeKnockback(ChargeDirection, DamageResult == ASMassMonsterDamage::EApplyResult::Applied);
 					}

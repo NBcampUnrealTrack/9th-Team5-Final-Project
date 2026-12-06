@@ -4,6 +4,7 @@
 #include "Components/DecalComponent.h"
 #include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Engine/World.h"
 #include "MapSystem/Vision/ASFogMaterialBinding.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -166,6 +167,11 @@ void AASMonsterAttackIndicatorActor::InitializeRectangleIndicator(float InLength
 
 void AASMonsterAttackIndicatorActor::UpdateRectangleBounds(const FVector& Center, const float InLength)
 {
+    UpdateRectangleBounds(Center, InLength, Width);
+}
+
+void AASMonsterAttackIndicatorActor::UpdateRectangleBounds(const FVector& Center, const float InLength, const float InWidth)
+{
     if (!HasAuthority() || Shape != EASMonsterAttackIndicatorShape::Rectangle || bImpactFinished)
     {
         return;
@@ -173,6 +179,7 @@ void AASMonsterAttackIndicatorActor::UpdateRectangleBounds(const FVector& Center
 
     SetActorLocation(Center);
     Length = FMath::Max(0.0f, InLength);
+    Width = FMath::Max(0.0f, InWidth);
     NotifyIndicatorInitialized();
     ForceNetUpdate();
 }
@@ -246,6 +253,11 @@ void AASMonsterAttackIndicatorActor::ApplyDamageAndExecute(const FASMonsterAttac
        {
           AActor* HitActor = Result.GetActor();
           if (!IsValid(HitActor) || HitActor == MonsterOwner)
+          {
+             continue;
+          }
+          if (const AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(HitActor);
+              Player && Player->ShouldBlockZombieGrabDamage(MonsterOwner))
           {
              continue;
           }

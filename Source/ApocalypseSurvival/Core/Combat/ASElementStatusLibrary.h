@@ -30,6 +30,7 @@ public:
 	/** 피해를 받은 Actor(플레이어·Actor 몬스터)에 속성 상태이상을 건다. 서버에서만 동작한다. */
 	UFUNCTION(BlueprintCallable, Category = "Combat|Element")
 	static void ApplyElementStatusToActor(AActor* Target, AActor* Instigator, EASElement Element);
+	static void ApplyMassMonsterElementStatusToActor(AActor* Target, AActor* DamageCauser, EASElement Element);
 	static void ApplyAmmoSlowToActor(AASMonsterCharacter& Target, const FASAmmoMonsterControl& Control);
 
 	/** GAS 피해가 적용된 직후 호출한다. 공격자가 속성을 가진 Actor 몬스터면 대상에게 상태이상을 건다. */
@@ -56,4 +57,8 @@ public:
 	/** Mass 몬스터가 주는 피해 배율. 약화면 1보다 작다. 공격 Processor 안에서 호출한다. */
 	static float GetMassDamageDealtMultiplier(const FMassExecutionContext& Context, const FMassEntityHandle& Entity,
 		double CurrentTimeSeconds);
+
+private:
+	static void ApplyElementStatusToActorInternal(AActor* Target, AActor* Instigator, EASElement Element,
+		bool bFromMassMonster);
 };

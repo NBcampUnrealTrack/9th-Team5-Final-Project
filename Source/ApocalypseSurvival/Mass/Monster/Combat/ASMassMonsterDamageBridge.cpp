@@ -30,6 +30,11 @@ ASMassMonsterDamage::EApplyResult ASMassMonsterDamage::ApplyToActor(
 	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(TargetActor);
 	const AASGameState* State = TargetActor->GetWorld()->GetGameState<AASGameState>();
 	if (State && State->IsGameEnded()) return EApplyResult::InvalidTarget;
+	AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(TargetActor);
+	if (Player && Player->ShouldBlockZombieGrabDamage(nullptr))
+	{
+		return EApplyResult::Blocked;
+	}
 	if (IsValid(TargetASC))
 	{
 		if (TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead)
@@ -51,12 +56,12 @@ ASMassMonsterDamage::EApplyResult ASMassMonsterDamage::ApplyToActor(
 		DamageSpec.SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -FMath::Max(0.0f, Damage));
 		DamageSpec.AddDynamicAssetTag(ASGameplayTags::Effect_Damage);
 		TargetASC->ApplyGameplayEffectSpecToSelf(DamageSpec);
-		if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(TargetActor))
+		if (Player)
 		{
 			Player->ApplyImpactReaction(
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, EASStaggerResistance::Normal, true));
 		}
-		UASElementStatusLibrary::ApplyElementStatusToActor(TargetActor, DamageCauser, ImpactContext.Element);
+		UASElementStatusLibrary::ApplyMassMonsterElementStatusToActor(TargetActor, DamageCauser, ImpactContext.Element);
 		return EApplyResult::Applied;
 	}
 

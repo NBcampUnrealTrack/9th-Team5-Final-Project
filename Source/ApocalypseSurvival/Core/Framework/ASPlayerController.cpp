@@ -651,6 +651,8 @@ bool AASPlayerController::IsPawnCombatControlBlocked() const
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Grabbed)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_GrabThrown)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_HitLocked)
