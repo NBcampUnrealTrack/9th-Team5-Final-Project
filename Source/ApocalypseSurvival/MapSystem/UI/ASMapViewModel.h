@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SlateWrapperTypes.h"
+#include "Items/Data/ASItemTypes.h"
 #include "MVVMViewModelBase.h"
 #include "ASMapViewModel.generated.h"
 
@@ -85,9 +86,12 @@ struct APOCALYPSESURVIVAL_API FASLootChestMapMarker
 	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
 	bool bOpened = false;
 
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	EASLootRarity Rarity = EASLootRarity::Uncommon;
+
 	bool operator==(const FASLootChestMapMarker& Other) const
 	{
-		return Location == Other.Location && bOpened == Other.bOpened;
+		return Location == Other.Location && bOpened == Other.bOpened && Rarity == Other.Rarity;
 	}
 };
 

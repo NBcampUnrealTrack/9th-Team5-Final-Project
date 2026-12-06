@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Items/Data/ASItemTypes.h"
 #include "MapSystem/Ping/ASPingTypes.h"
 #include "Styling/SlateBrush.h"
 #include "ASMapWidget.generated.h"
@@ -291,6 +292,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor InteractableColor = FLinearColor(0.6f, 1.0f, 0.6f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Map|Markers")
+	TMap<EASLootRarity, FLinearColor> LootChestRarityColors;
+
+	UPROPERTY(EditAnywhere, Category = "Map|Markers", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OpenedLootChestOpacity = 0.5f;
 
 	/** 발견한 캠프(몬스터가 있음). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")

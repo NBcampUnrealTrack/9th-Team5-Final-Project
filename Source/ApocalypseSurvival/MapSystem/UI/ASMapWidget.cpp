@@ -485,6 +485,12 @@ namespace ASMapWidgetPrivate
 
 UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, LootChestRarityColors{
+		{ EASLootRarity::Uncommon, FLinearColor::FromSRGBColor(FColor(0xE6, 0xE6, 0xE6)) },
+		{ EASLootRarity::Rare, FLinearColor::FromSRGBColor(FColor(0x4D, 0x8B, 0xFF)) },
+		{ EASLootRarity::Epic, FLinearColor::FromSRGBColor(FColor(0xB5, 0x66, 0xFF)) },
+		{ EASLootRarity::Legendary, FLinearColor::FromSRGBColor(FColor(0xFF, 0x4D, 0x6A)) }
+	}
 	, ZoneEventPatternMaterial(FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/MapSystem/UI/MapEvent/M_MapZoneEventPattern.M_MapZoneEventPattern")))
 	, JamDropoutLabelText(LOCTEXT("JammedMapDropoutLabel", "신호 없음"))
 	, JamLabelText(LOCTEXT("JammedMapLabel", "전파 방해"))
@@ -1257,6 +1263,7 @@ void UASMapWidget::DrawMarker(const FPaintContext& Context, EASMapIconType Type,
 {
 	using namespace ASMapWidgetPrivate;
 
+	const bool bIsLootChest = Type == EASMapIconType::LootChest || Type == EASMapIconType::LootChestOpened;
 	if (DrawIcon(Context, Type, Center, Size, Color, Layer + 1) || Size <= 0.0f)
 	{
 		return;
@@ -1267,8 +1274,10 @@ void UASMapWidget::DrawMarker(const FPaintContext& Context, EASMapIconType Type,
 	if (MarkerOutlineThickness > 0.0f)
 	{
 		const FVector2D OutlineSize(Size + 2.0f * MarkerOutlineThickness);
+		FLinearColor OutlineColor = MarkerOutlineColor;
+		OutlineColor.A *= bIsLootChest ? Color.A : 1.0f;
 		DrawRect(Context.Out, Layer, Context.Geometry, MarkerBrush, Center - OutlineSize * 0.5, OutlineSize,
-			MarkerOutlineColor * Context.ColorAndOpacityTint);
+			OutlineColor * Context.ColorAndOpacityTint);
 	}
 	const FVector2D FillSize(Size);
 	DrawRect(Context.Out, Layer + 1, Context.Geometry, MarkerBrush, Center - FillSize * 0.5, FillSize,
@@ -1534,7 +1543,13 @@ int32 UASMapWidget::NativePaint(
 			for (const FASLootChestMapMarker& Chest : ViewModel->GetLootChestMarkers())
 			{
 				const EASMapIconType Type = Chest.bOpened ? EASMapIconType::LootChestOpened : EASMapIconType::LootChest;
-				DrawMarker(Context, Type, Context.WorldToLocal(Chest.Location), MarkerSize, InteractableColor, Layer);
+				const FLinearColor* RarityColor = LootChestRarityColors.Find(Chest.Rarity);
+				FLinearColor Color = RarityColor ? *RarityColor : InteractableColor;
+				if (Chest.bOpened)
+				{
+					Color.A *= OpenedLootChestOpacity;
+				}
+				DrawMarker(Context, Type, Context.WorldToLocal(Chest.Location), MarkerSize, Color, Layer);
 			}
 		}
 		Layer += 2;

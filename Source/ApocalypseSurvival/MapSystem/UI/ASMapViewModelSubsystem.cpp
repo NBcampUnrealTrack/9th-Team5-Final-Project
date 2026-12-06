@@ -183,6 +183,11 @@ void UASMapViewModelSubsystem::ResetMarkerDiscoveryForMatch(int32 MatchId)
 		DiscoveredLootChests.Reset();
 		CampRespawnTotals.Reset();
 		DiscoveredMatchId = MatchId;
+		LastDiscoveryTime = -1.0;
+		if (MapViewModel)
+		{
+			MapViewModel->SetLootChestMarkers({});
+		}
 	}
 }
 
@@ -211,7 +216,7 @@ void UASMapViewModelSubsystem::RefreshLootChestMarkers(const UASMapStateComponen
 		}
 		if (bShowAllLootChestMarkers || bDiscovered || bVisible)
 		{
-			VisibleMarkers.Add({ Chest.Location, Chest.bOpened });
+			VisibleMarkers.Add({ Chest.Location, Chest.bOpened, Chest.Rarity });
 		}
 	}
 	MapViewModel->SetLootChestMarkers(MoveTemp(VisibleMarkers));
