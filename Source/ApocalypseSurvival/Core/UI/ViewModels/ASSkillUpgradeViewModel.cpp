@@ -409,6 +409,12 @@ void UASSkillUpgradeViewModel::Refresh()
 		UE_MVVM_SET_PROPERTY_VALUE(PendingCountText, NewCountText);
 	}
 
+	const int32 NewPendingCount = bHasChoice ? Component->GetPendingChoiceCount() : 0;
+	if (PendingCount != NewPendingCount)
+	{
+		UE_MVVM_SET_PROPERTY_VALUE(PendingCount, NewPendingCount);
+	}
+
 	if (!TitleText.EqualTo(NewTitleText))
 	{
 		UE_MVVM_SET_PROPERTY_VALUE(TitleText, NewTitleText);

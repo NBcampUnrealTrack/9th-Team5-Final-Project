@@ -12,7 +12,7 @@ class UASSkillUpgradeCardViewModel;
 class UASSkillUpgradeComponent;
 
 /*
- * 스킬 강화 UI(토글 버튼 + 카드 패널)가 함께 바라보는 MVVM 데이터 모델
+ * 스킬 강화 UI(배너 토글 + 카드 패널)가 함께 바라보는 MVVM 데이터 모델
  * 게임 데이터와 서버 검증은 UASSkillUpgradeComponent가 소유하고,
  * 이 ViewModel은 표시용 값과 UI 명령(ChooseCard)만 제공한다.
  * 이 ViewModel은 UASSkillUpgradeUISubsystem이 로컬 플레이어마다 하나 소유하고,
@@ -56,6 +56,10 @@ public:
 	//"Q 강화 가능 (2)"
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
 	FText GetPendingCountText() const { return PendingCountText; }
+
+	//밀려 있는 강화 단계 수 (배너 뱃지 숫자, 선택지가 없으면 0)
+	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
+	int32 GetPendingCount() const { return PendingCount; }
 
 	//"Q · 스프레드 오브 강화"
 	UFUNCTION(BlueprintPure, Category = "HUD|Skill Upgrade")
@@ -109,6 +113,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
 	FText PendingCountText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
+	int32 PendingCount = 0;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Skill Upgrade", meta = (AllowPrivateAccess = "true"))
 	FText TitleText;

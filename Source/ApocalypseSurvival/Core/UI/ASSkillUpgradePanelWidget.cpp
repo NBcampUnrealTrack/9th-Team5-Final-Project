@@ -76,12 +76,6 @@ void UASSkillUpgradePanelWidget::SubscribeViewModel()
 	const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
 		[this](UObject*, UE::FieldNotification::FFieldId) { RefreshView(); });
 
-	using FFields = UASSkillUpgradeViewModel::FFieldNotificationClassDescriptor;
-	ViewModel->AddFieldValueChangedDelegate(FFields::TitleText, Changed);
-	ViewModel->AddFieldValueChangedDelegate(FFields::SlotKeyText, Changed);
-	ViewModel->AddFieldValueChangedDelegate(FFields::SkillNameText, Changed);
-	ViewModel->AddFieldValueChangedDelegate(FFields::SkillIcon, Changed);
-
 	UASSkillUpgradeCardViewModel* Cards[CardCount];
 	ASSkillUpgradePanelWidgetPrivate::GetCards(ViewModel, Cards);
 	using FCardFields = UASSkillUpgradeCardViewModel::FFieldNotificationClassDescriptor;
@@ -184,31 +178,6 @@ void UASSkillUpgradePanelWidget::RefreshView()
 			}
 			Icon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		}
-	}
-
-	if (TitleText)
-	{
-		TitleText->SetText(ViewModel ? ViewModel->GetTitleText() : FText::GetEmpty());
-	}
-
-	if (SlotKeyText)
-	{
-		SlotKeyText->SetText(ViewModel ? ViewModel->GetSlotKeyText() : FText::GetEmpty());
-	}
-
-	if (SkillNameText)
-	{
-		SkillNameText->SetText(ViewModel ? ViewModel->GetSkillNameText() : FText::GetEmpty());
-	}
-
-	if (SkillIcon)
-	{
-		UTexture2D* Texture = ViewModel ? ViewModel->GetSkillIcon() : nullptr;
-		if (Texture)
-		{
-			SkillIcon->SetBrushFromTexture(Texture);
-		}
-		SkillIcon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
