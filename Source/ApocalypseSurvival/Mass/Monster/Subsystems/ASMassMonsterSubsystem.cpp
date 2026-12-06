@@ -908,7 +908,7 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 	if (FASMassMonsterChargeRuntimeFragment* ChargeRuntime =
 		EntityManager.GetFragmentDataPtr<FASMassMonsterChargeRuntimeFragment>(Entity))
 	{
-		ChargeRuntime->DistanceTraveled = 0.0f;
+		ChargeRuntime->Trajectory = {};
 	}
 	if (FASMassMonsterSummonRuntimeFragment* SummonRuntime =
 		EntityManager.GetFragmentDataPtr<FASMassMonsterSummonRuntimeFragment>(Entity))

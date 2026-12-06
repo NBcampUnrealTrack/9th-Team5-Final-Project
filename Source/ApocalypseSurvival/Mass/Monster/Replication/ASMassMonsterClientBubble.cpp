@@ -117,7 +117,8 @@ void FASMassMonsterClientBubbleHandler::QueueInterpolationSnapshot(const FMassEn
 		Interpolation->TargetLocation, PositionSnapshotTolerance);
 	const bool bYawChanged = FMath::Abs(FMath::FindDeltaAngleRadians(
 		Interpolation->TargetYawRadians, PositionYaw.GetYaw())) > YawSnapshotToleranceRadians;
-	if (!bDead && !bPositionChanged && !bYawChanged)
+	const bool bChargeEnded = Interpolation->Charge.Duration > 0.0f && Agent.GetVisualData().Charge.Duration <= 0.0f;
+	if (!bDead && !bPositionChanged && !bYawChanged && !bChargeEnded)
 	{
 		return;
 	}
@@ -149,6 +150,29 @@ void FASMassMonsterClientBubbleHandler::ApplyVisualData(const FMassEntityView& E
 	const FASMassMonsterReplicatedAgent& Agent, const bool bPlayTransientAudio) const
 {
 	const FASReplicatedMonsterVisualData& VisualData = Agent.GetVisualData();
+	if (FTransformFragment* Transform = EntityView.GetFragmentDataPtr<FTransformFragment>())
+	{
+		Transform->GetMutableTransform().SetScale3D(VisualData.VisualScale);
+	}
+	if (FASMassMonsterClientInterpolationFragment* Interpolation =
+		EntityView.GetFragmentDataPtr<FASMassMonsterClientInterpolationFragment>();
+		Interpolation && Interpolation->Charge != VisualData.Charge)
+	{
+		if (Interpolation->Charge.Duration <= 0.0f && VisualData.Charge.Duration > 0.0f)
+		{
+			const UWorld* World = GetWorld();
+			if (World)
+			{
+				const AGameStateBase* GameState = World->GetGameState();
+				const double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : Agent.GetServerTimeSeconds();
+				const double InitialChargeTime = FMath::Max3(ServerTime,
+					static_cast<double>(Agent.GetServerTimeSeconds()),
+					static_cast<double>(VisualData.AttackStartServerTimeSeconds));
+				Interpolation->ChargeServerClockOffset = InitialChargeTime - World->GetTimeSeconds();
+			}
+		}
+		Interpolation->Charge = VisualData.Charge;
+	}
 	if (FASMassMonsterMovementAudioFragment* Audio = EntityView.GetFragmentDataPtr<FASMassMonsterMovementAudioFragment>())
 	{
 		Audio->SpawnGroupId = VisualData.AudioSpawnGroupId;

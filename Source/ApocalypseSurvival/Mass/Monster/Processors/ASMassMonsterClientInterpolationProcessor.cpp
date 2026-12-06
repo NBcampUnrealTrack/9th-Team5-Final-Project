@@ -1,5 +1,6 @@
 #include "Mass/Monster/Processors/ASMassMonsterClientInterpolationProcessor.h"
 
+#include "Engine/World.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
 #include "MassExecutionContext.h"
@@ -32,8 +33,15 @@ void UASMassMonsterClientInterpolationProcessor::ConfigureQueries(
 void UASMassMonsterClientInterpolationProcessor::Execute(
 	FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
 	const float DeltaTime = FMath::Max(0.0f, Context.GetDeltaTimeSeconds());
-	EntityQuery.ForEachEntityChunk(Context, [DeltaTime](FMassExecutionContext& QueryContext)
+	const double LocalTime = World->GetTimeSeconds();
+	EntityQuery.ForEachEntityChunk(Context, [DeltaTime, LocalTime](FMassExecutionContext& QueryContext)
 	{
 		const TArrayView<FTransformFragment> Transforms =
 			QueryContext.GetMutableFragmentView<FTransformFragment>();
@@ -53,12 +61,34 @@ void UASMassMonsterClientInterpolationProcessor::Execute(
 			const float Alpha = Interpolation.DurationSeconds > UE_SMALL_NUMBER
 				? Interpolation.ElapsedSeconds / Interpolation.DurationSeconds
 				: 1.0f;
-			const float InterpolatedYaw = Interpolation.StartYawRadians
+			float InterpolatedYaw = Interpolation.StartYawRadians
 				+ FMath::FindDeltaAngleRadians(Interpolation.StartYawRadians, Interpolation.TargetYawRadians)
 					* FMath::Clamp(Alpha, 0.0f, 1.0f);
 
+			FVector Location = FMath::Lerp(Interpolation.StartLocation, Interpolation.TargetLocation, Alpha);
+			const double ChargeTime = LocalTime + Interpolation.ChargeServerClockOffset;
 			FTransform& Transform = Transforms[EntityIt].GetMutableTransform();
-			Transform.SetLocation(FMath::Lerp(Interpolation.StartLocation, Interpolation.TargetLocation, Alpha));
+			if (Interpolation.Charge.Duration > 0.0f && ChargeTime >= Interpolation.Charge.LaunchServerTime)
+			{
+				FVector ChargeLocation = Interpolation.Charge.GetLocationAtTime(ChargeTime);
+				const FVector CurrentLocation = Transform.GetLocation();
+				// Let a newly slowed schedule catch up to the rendered position without reversing.
+				if (Interpolation.bDisplayingCharge
+					&& FVector::DotProduct(ChargeLocation - CurrentLocation, Interpolation.Charge.Velocity) < 0.0)
+				{
+					ChargeLocation = CurrentLocation;
+				}
+				Location.X = ChargeLocation.X;
+				Location.Y = ChargeLocation.Y;
+				InterpolatedYaw = static_cast<float>(
+					FMath::Atan2(Interpolation.Charge.Velocity.Y, Interpolation.Charge.Velocity.X));
+				Interpolation.bDisplayingCharge = true;
+			}
+			else
+			{
+				Interpolation.bDisplayingCharge = false;
+			}
+			Transform.SetLocation(Location);
 			Transform.SetRotation(FQuat(FVector::UpVector, InterpolatedYaw));
 		}
 	});

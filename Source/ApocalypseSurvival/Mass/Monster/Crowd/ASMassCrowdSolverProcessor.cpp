@@ -353,7 +353,8 @@ void UASMassCrowdSolverProcessor::Execute(FMassEntityManager& EntityManager, FMa
 				// Match ActorSeparation's exclusion. Melee locks still get the obstacle and wall checks.
 				Body.bObstacleExempt = bIncapacitated || Hits[It].IsControlActive(Now)
 					|| (Pattern == EASMassMonsterAttackPattern::Charge
-						&& Combats[It].AttackState == EASMassMonsterAttackState::Executing)
+						&& (Combats[It].AttackState == EASMassMonsterAttackState::Windup
+							|| Combats[It].AttackState == EASMassMonsterAttackState::Executing))
 					|| (Pattern == EASMassMonsterAttackPattern::RangedProjectile
 						&& ASMassMonsterRanged::IsMovementLocked(Combats[It], Now));
 				const bool bUsesMelee = ASMassMonsterUsesPrimaryMelee(Pattern)

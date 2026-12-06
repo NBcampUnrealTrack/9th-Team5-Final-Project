@@ -8,6 +8,7 @@
 #include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "Mass/Monster/Replication/ASMassMonsterClientBubble.h"
 #include "Mass/Monster/Replication/ASMassMonsterReplicatedAgent.h"
+#include "MassCommonFragments.h"
 #include "MassExecutionContext.h"
 #include "MassReplicationTransformHandlers.h"
 
@@ -35,6 +36,8 @@ void UASMassMonsterReplicator::AddRequirements(FMassEntityQuery& EntityQuery)
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterChargeRuntimeFragment>(EMassFragmentAccess::ReadOnly,
+		EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterMovementAudioFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterVisualStateFragment>(EMassFragmentAccess::ReadOnly,
 		EMassFragmentPresence::Optional);
@@ -58,6 +61,8 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 	FMassReplicationProcessorPositionYawHandler PositionYawHandler;
 	FMassReplicationSharedFragment* ReplicationSharedFragment = nullptr;
 	const FMassReplicationParameters* ReplicationParameters = nullptr;
+	TConstArrayView<FTransformFragment> Transforms;
+	TConstArrayView<FASMassMonsterChargeRuntimeFragment> ChargeRuntimes;
 	TConstArrayView<FASMassMonsterHealthFragment> Healths;
 	TConstArrayView<FASMassMonsterCombatFragment> Combats;
 	TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats;
@@ -69,8 +74,16 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 	const FASMassMonsterConfigFragment* MonsterConfig = nullptr;
 
 	const double CurrentTime = ReplicationContext.World.GetTimeSeconds();
+	auto GetActiveCharge = [&Healths, &Combats, &ChargeRuntimes](const int32 EntityIndex)
+	{
+		const EASMassMonsterAttackState State = Combats[EntityIndex].AttackState;
+		return !ChargeRuntimes.IsEmpty() && Healths[EntityIndex].CurrentHealth > 0.0f
+			&& (State == EASMassMonsterAttackState::Windup || State == EASMassMonsterAttackState::Executing)
+			? ChargeRuntimes[EntityIndex].Trajectory
+			: FASMassMonsterChargeTrajectory{};
+	};
 	auto BuildVisualData = [&Healths, &Combats, &RuntimeStats, &HitReactions, &VisualStates, &Explosions, &MovementAudio,
-		&MonsterConfig, CurrentTime](const int32 EntityIndex)
+		&MonsterConfig, &Transforms, &GetActiveCharge, CurrentTime](const int32 EntityIndex)
 	{
 		FASReplicatedMonsterVisualData VisualData;
 		const FASMassMonsterHealthFragment& Health = Healths[EntityIndex];
@@ -85,6 +98,8 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 		VisualData.AttackState = Combat.AttackState;
 		VisualData.AttackSequence = Combat.AttackSequence;
 		VisualData.AttackStartServerTimeSeconds = static_cast<float>(Combat.AttackStartTimeSeconds);
+		VisualData.Charge = GetActiveCharge(EntityIndex);
+		VisualData.VisualScale = Transforms[EntityIndex].GetTransform().GetScale3D();
 		if (!VisualStates.IsEmpty())
 		{
 			const FASMassMonsterVisualStateFragment& Animation = VisualStates[EntityIndex];
@@ -120,11 +135,13 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 
 	auto CacheViewsCallback = [&PositionYawHandler, &ReplicationSharedFragment,
 		&ReplicationParameters, &Healths, &Combats, &RuntimeStats, &HitReactions, &VisualStates, &Explosions,
-		&MovementAudio, &ReplicatedAgents, &MonsterConfig](FMassExecutionContext& ExecutionContext)
+		&MovementAudio, &ReplicatedAgents, &MonsterConfig, &Transforms, &ChargeRuntimes](FMassExecutionContext& ExecutionContext)
 	{
 		PositionYawHandler.CacheFragmentViews(ExecutionContext);
 		ReplicationSharedFragment = &ExecutionContext.GetMutableSharedFragment<FMassReplicationSharedFragment>();
 		ReplicationParameters = &ExecutionContext.GetConstSharedFragment<FMassReplicationParameters>();
+		Transforms = ExecutionContext.GetFragmentView<FTransformFragment>();
+		ChargeRuntimes = ExecutionContext.GetFragmentView<FASMassMonsterChargeRuntimeFragment>();
 		Healths = ExecutionContext.GetFragmentView<FASMassMonsterHealthFragment>();
 		Combats = ExecutionContext.GetFragmentView<FASMassMonsterCombatFragment>();
 		RuntimeStats = ExecutionContext.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
@@ -155,13 +172,14 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 	};
 
 	auto ModifyEntityCallback = [&ReplicationSharedFragment, &ReplicationParameters, &PositionYawHandler,
-		&ReplicatedAgents, &BuildVisualData](FMassExecutionContext& ExecutionContext, const int32 EntityIndex,
+		&ReplicatedAgents, &BuildVisualData, &ChargeRuntimes, &GetActiveCharge](FMassExecutionContext& ExecutionContext, const int32 EntityIndex,
 		const EMassLOD::Type LOD, const double Time, const FMassReplicatedAgentHandle Handle,
 		const FMassClientHandle ClientHandle)
 	{
 		FMassReplicatedAgentData& AgentData = ReplicatedAgents[EntityIndex].AgentData;
 		const double UpdateInterval = ReplicationParameters->UpdateInterval[LOD];
-		if (Time - AgentData.LastUpdateTime < UpdateInterval)
+		const bool bBeforeNextUpdate = Time - AgentData.LastUpdateTime < UpdateInterval;
+		if (bBeforeNextUpdate && ChargeRuntimes.IsEmpty())
 		{
 			return;
 		}
@@ -169,6 +187,11 @@ void UASMassMonsterReplicator::ProcessClientReplication(FMassExecutionContext& C
 		AASMassMonsterClientBubbleInfo& BubbleInfo =
 			ReplicationSharedFragment->GetTypedClientBubbleInfoChecked<AASMassMonsterClientBubbleInfo>(ClientHandle);
 		FASMassMonsterClientBubbleHandler& Bubble = BubbleInfo.GetMonsterSerializer().GetBubble();
+		// Forward charge start, path changes and cancellation without waiting for a movement snapshot.
+		if (bBeforeNextUpdate && Bubble.GetAgentChecked(Handle).GetVisualData().Charge == GetActiveCharge(EntityIndex))
+		{
+			return;
+		}
 		const FReplicatedAgentPositionYawData PreviousPositionYaw =
 			Bubble.GetAgentChecked(Handle).GetReplicatedPositionYawData();
 		PositionYawHandler.ModifyEntity(Handle, EntityIndex, Bubble.GetTransformHandlerMutable());

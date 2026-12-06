@@ -161,6 +161,19 @@ void AASMonsterAttackIndicatorActor::InitializeRectangleIndicator(float InLength
     InitializeIndicator(EASMonsterAttackIndicatorShape::Rectangle, 0.0f, InLength, InWidth, InDuration);
 }
 
+void AASMonsterAttackIndicatorActor::UpdateRectangleBounds(const FVector& Center, const float InLength)
+{
+    if (!HasAuthority() || Shape != EASMonsterAttackIndicatorShape::Rectangle || bImpactFinished)
+    {
+        return;
+    }
+
+    SetActorLocation(Center);
+    Length = FMath::Max(0.0f, InLength);
+    NotifyIndicatorInitialized();
+    ForceNetUpdate();
+}
+
 void AASMonsterAttackIndicatorActor::InitializeTelegraph(const FASMonsterAttackPattern& Pattern, AActor* MonsterOwner)
 {
     if (!HasAuthority())
