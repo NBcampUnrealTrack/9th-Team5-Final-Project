@@ -102,10 +102,11 @@ private:
 		float RespawnSeconds = 0.0f;
 		double SpawnAt = 0.0;
 		double UnobservedSince = -1.0;
+		bool bNoSelectableRow = false;
 		bool bDataWarningLogged = false;
 		/** 밤에 깨어난 캠프는 다시 생성될 때까지 위험도 하강 집계에서 뺀다. */
 		bool bChasedAtNight = false;
-		/** 직전 위험도 추첨 이후 낮에 정리한 캠프. 재등장이나 배치 실패와 관계없이 분모에 넣는다. */
+		/** 직전 위험도 추첨 이후 낮에 정리한 캠프. 재등장 횟수와 관계없이 한 번만 센다. */
 		bool bWipedSinceDraw = false;
 	};
 
@@ -227,5 +228,4 @@ private:
 	TArray<FCampSpawnCandidate> PendingCampMaterializations;
 	double NextCampObserverCheckAt = -1.0;
 	uint64 LastCampMaterializationFrame = MAX_uint64;
-	TMap<FName, int32> ZoneCampWipes;
 };
