@@ -16,6 +16,8 @@ struct FASCraftingEntryPresentation
 	GENERATED_BODY()
 	UPROPERTY(BlueprintReadOnly) FText Name;
 	UPROPERTY(BlueprintReadOnly) FText SecondaryText;
+	UPROPERTY(BlueprintReadOnly) FText OwnedQuantity;
+	UPROPERTY(BlueprintReadOnly) FText RequiredQuantity;
 	UPROPERTY(BlueprintReadOnly) FText Category;
 	UPROPERTY(BlueprintReadOnly) TObjectPtr<UTexture2D> Icon = nullptr;
 	UPROPERTY(BlueprintReadOnly) bool bSelected = false;
@@ -32,6 +34,7 @@ public:
 	void Initialize(UASCraftingViewModel* InOwner, UASItemDefinition* Item, FName InRecipeId, const FText& Name, const FText& Category = FText::GetEmpty());
 	void SetCategoryHeading(const FText& Category);
 	void Update(const FText& Secondary, bool bSatisfied, bool bEnabled, bool bSelected = false);
+	void UpdateMaterialQuantities(int64 Owned, int64 Required, bool bEnabled);
 	void Release();
 	UFUNCTION(BlueprintCallable, Category="Crafting|ViewModel") void Select();
 	UASItemDefinition* GetDefinition() const { return Definition.Get(); }

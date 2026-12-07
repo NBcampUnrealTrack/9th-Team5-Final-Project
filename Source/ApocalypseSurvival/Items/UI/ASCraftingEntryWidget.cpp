@@ -57,7 +57,8 @@ void UASCraftingEntryWidget::Refresh()
 	if (IsDesignTime() || !ASItemViewBinding::HasView(this))
 	{
 		if (NameText) NameText->SetText(P.Name);
-		if (SecondaryText) SecondaryText->SetText(P.SecondaryText);
+		if (SecondaryText) SecondaryText->SetText(RequiredQuantityText ? P.OwnedQuantity : P.SecondaryText);
+		if (RequiredQuantityText) RequiredQuantityText->SetText(P.RequiredQuantity);
 		if (CategoryText) CategoryText->SetText(P.Category);
 	}
 	if (CategoryText) CategoryText->SetVisibility(P.Category.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
