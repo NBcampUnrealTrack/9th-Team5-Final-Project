@@ -79,6 +79,8 @@ public:
 
 	void BeginBossIntro(const FVector& BossLocation);
 	void SetBossIntroBlend(float Alpha);
+	void SetBossIntroFocus(const FVector& BossLocation);
+	void SetBossIntroShake(const FVector& Offset);
 	void EndBossIntro();
 	
 	/** Duration 초 동안 모션 블러를 끈다. 화면이 흔들릴 때 화면 전체가 번지지 않게 한다. */
@@ -214,4 +216,6 @@ private:
 	FMinimalViewInfo SavedBossIntroView;
 	FMinimalViewInfo BossIntroView;
 	FVector BossIntroCameraLocation = FVector::ZeroVector;
+	FVector BossIntroShakeOffset = FVector::ZeroVector;
+	float BossIntroBlendAlpha = 0.0f;
 };

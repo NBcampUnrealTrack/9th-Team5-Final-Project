@@ -262,20 +262,35 @@ void AASPlayerCameraManager::BeginBossIntro(const FVector& BossLocation)
 	if (bBossIntroActive) return;
 	SavedBossIntroView = GetCameraCacheView();
 	BossIntroView = SavedBossIntroView;
-	BossIntroCameraLocation = BossLocation - SavedBossIntroView.Rotation.Vector() * ViewCameraDistance;
+	BossIntroShakeOffset = FVector::ZeroVector;
+	BossIntroBlendAlpha = 0.0f;
+	SetBossIntroFocus(BossLocation);
 	bBossIntroActive = true;
 }
 
 void AASPlayerCameraManager::SetBossIntroBlend(float Alpha)
 {
+	BossIntroBlendAlpha = FMath::Clamp(Alpha, 0.0f, 1.0f);
 	BossIntroView.Location = FMath::Lerp(SavedBossIntroView.Location, BossIntroCameraLocation,
-		FMath::SmoothStep(0.0f, 1.0f, Alpha));
+		FMath::SmoothStep(0.0f, 1.0f, BossIntroBlendAlpha)) + BossIntroShakeOffset;
 	UpdateCamera(0.0f);
+}
+
+void AASPlayerCameraManager::SetBossIntroFocus(const FVector& BossLocation)
+{
+	BossIntroCameraLocation = BossLocation - SavedBossIntroView.Rotation.Vector() * ViewCameraDistance;
+}
+
+void AASPlayerCameraManager::SetBossIntroShake(const FVector& Offset)
+{
+	BossIntroShakeOffset = Offset;
+	if (bBossIntroActive) SetBossIntroBlend(BossIntroBlendAlpha);
 }
 
 void AASPlayerCameraManager::EndBossIntro()
 {
 	if (!bBossIntroActive) return;
+	BossIntroShakeOffset = FVector::ZeroVector;
 	SetBossIntroBlend(0.0f);
 	bBossIntroActive = false;
 }
