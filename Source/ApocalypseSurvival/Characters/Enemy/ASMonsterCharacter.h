@@ -17,6 +17,7 @@ class UASMonsterHitPresentationComponent;
 class UASMonsterTargetingComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UPrimitiveComponent;
 class UWidgetComponent;
 class AController;
 struct FOnAttributeChangeData;
@@ -150,6 +151,9 @@ public:
 
     /** Opt in when incoming damage rules read hit classification from the combat query. */
     virtual bool UsesIncomingImpactTags() const { return false; }
+
+    /** Equipment root whose mesh and parts share local vision at its position. */
+    virtual UPrimitiveComponent* GetFogPresentationAttachment() const { return nullptr; }
 
     /** 서버 전용. 피해를 준 플레이어에게 즉시 어그로를 건다. */
     void NotifyDamagedBy(AActor* InstigatorActor);

@@ -303,11 +303,12 @@ void UASVisibilityComponent::UpdateLocalPresentation(bool bForce)
 		// 일반 적은 수풀 은폐를 적용하고, 보스의 몸체는 탐색 경계 마스크로 표시한다.
 		const bool bAllowClippedMeshes = Owner && Owner->IsA<AASMonsterCharacter>() && Manager
 			&& (bVisible || FogExploredCutoff > 0.0f || !Manager->IsLocationConcealedByBushLocally(Owner->GetActorLocation()));
-		SetOwnerPresentationVisible(bVisible, bAllowClippedMeshes, FogExploredCutoff);
+		SetOwnerPresentationVisible(bVisible, bAllowClippedMeshes, FogExploredCutoff, Manager);
 	}
 }
 
-void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible, bool bAllowClippedMeshes, float FogExploredCutoff)
+void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible, bool bAllowClippedMeshes, float FogExploredCutoff,
+	const AASFogOfWarManager* Manager)
 {
 	AActor* Owner = GetOwner();
 	if (!Owner)
@@ -338,6 +339,9 @@ void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible, bool bAl
 		return;
 	}
 	const bool bBypassFog = bAlwaysVisible || bBossIntroVisible;
+	const UPrimitiveComponent* FogAttachment = Monster ? Monster->GetFogPresentationAttachment() : nullptr;
+	const bool bShowFogAttachment = FogAttachment && (bBypassFog || (bVisible
+		&& (!Manager || Manager->IsLocationVisibleLocally(FogAttachment->Bounds.Origin))));
 
 	TArray<AActor*> Actors;
 	Owner->GetAttachedActors(Actors, true, true);
@@ -367,6 +371,12 @@ void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible, bool bAl
 			}
 			UMeshComponent* Mesh = bClipMonsterMeshes ? Cast<UMeshComponent>(Primitive) : nullptr;
 			const bool bHasFogMaterial = Mesh && BindFogMesh(*Mesh, *Owner, bBypassFog, FogExploredCutoff);
+			if (FogAttachment && (Primitive == FogAttachment || Primitive->IsAttachedTo(FogAttachment)))
+			{
+				// Pose updates own equipment readiness through SetVisibility.
+				Primitive->SetHiddenInGame(!bShowFogAttachment && !(bHasFogMaterial && bAllowClippedMeshes));
+				continue;
+			}
 			if (bVisible || (bHasFogMaterial && bAllowClippedMeshes))
 			{
 				if (HiddenPrimitives.RemoveSingleSwap(Primitive) > 0)

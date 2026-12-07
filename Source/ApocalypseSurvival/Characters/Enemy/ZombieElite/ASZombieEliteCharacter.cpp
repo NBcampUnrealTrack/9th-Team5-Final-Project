@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
@@ -202,16 +203,23 @@ void AASZombieEliteCharacter::OnHitReactChanged(FGameplayTag, const int32 Count)
 
 void AASZombieEliteCharacter::HandleDeath()
 {
-	if (HasAuthority() && !IsDead() && DeathMontage)
-	{
-		Super::HandleDeath();
-		MulticastPlayDeathMontage();
-		return;
-	}
+	const bool bWasDead = IsDead();
 	Super::HandleDeath();
+	if (HasAuthority() && !bWasDead && IsDead() && DeathMontage && !IsActorBeingDestroyed())
+	{
+		MulticastPlayDeathMontage();
+	}
 }
 
 void AASZombieEliteCharacter::MulticastPlayDeathMontage_Implementation()
 {
-	PlayAnimMontage(DeathMontage);
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	if (Anim && Anim->Montage_Play(DeathMontage) > 0.0f)
+	{
+		if (FAnimMontageInstance* Instance = Anim->GetActiveInstanceForMontage(DeathMontage))
+		{
+			// Keep the last death pose until the server despawns the corpse.
+			Instance->bEnableAutoBlendOut = false;
+		}
+	}
 }
