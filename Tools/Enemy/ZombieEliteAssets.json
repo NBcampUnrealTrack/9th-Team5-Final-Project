@@ -275,7 +275,8 @@
     ],
     "Shared/AM_ZombieElite_Death": [
       {
-        "clip": "Shared/Anims/Zombie_Death_Back_Mid_1_IPC"
+        "clip": "Shared/Anims/Zombie_Death_Back_Mid_1_IPC",
+        "autoBlendOut": false
       }
     ],
     "Riot/AM_ZombieRiot_GuardBreak": [

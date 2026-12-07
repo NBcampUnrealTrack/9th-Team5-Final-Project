@@ -8,6 +8,7 @@ class UASBossHealthBarViewModel;
 class UASStatusEffectIconListWidget;
 class UASStatusEffectListViewModel;
 class UProgressBar;
+class USpacer;
 class UTextBlock;
 class UWidget;
 
@@ -61,6 +62,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UASStatusEffectIconListWidget> StatusEffectIcons;
 
+	// A collapsed Designer spacer provides the gap below the timeline without consuming layout space.
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<USpacer> DayNightTimelineGap;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Boss Health Bar|Damage Trail", meta = (ClampMin = "0.0", Units = "s"))
 	float DamageTrailHoldSeconds = 0.18f;
 
@@ -69,11 +74,14 @@ protected:
 
 private:
 	void RefreshView();
+	void UpdateTimelinePlacement(const FGeometry& MyGeometry);
 	void UpdatePhaseMarker();
 	void UpdateGuardBand();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UASBossHealthBarViewModel> ViewModel;
 
+	TWeakObjectPtr<UWidget> BossVisualGroup;
+	FVector2D AuthoredBarTranslation = FVector2D::ZeroVector;
 	bool bCaptureIntroInput = false;
 };

@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
+#include "MapSystem/Vision/ASVisibilityComponent.h"
 #include "NativeGameplayTags.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
@@ -130,6 +131,11 @@ AASZombieRiotCharacter::AASZombieRiotCharacter()
 	GuardConfig.GuardBreakCue = GuardBreakCueTag;
 }
 
+UPrimitiveComponent* AASZombieRiotCharacter::GetFogPresentationAttachment() const
+{
+	return GuardConfig.ShieldAsset ? ShieldMesh.Get() : nullptr;
+}
+
 void AASZombieRiotCharacter::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -155,8 +161,8 @@ void AASZombieRiotCharacter::BeginPlay()
 		SkeletalComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 		if (GetNetMode() != NM_DedicatedServer)
 		{
-			bRestoreBodyVisibility = SkeletalComponent->IsVisible();
-			SkeletalComponent->SetVisibility(false);
+			bRevealBodyAfterShieldPose = !SkeletalComponent->bHiddenInGame;
+			SkeletalComponent->SetHiddenInGame(true);
 		}
 	}
 	ShieldPoseHandle = SkeletalComponent->RegisterOnBoneTransformsFinalizedDelegate(
@@ -207,6 +213,7 @@ void AASZombieRiotCharacter::ApplyShieldConfig()
 	bHasGuardGrip = false;
 	bHasShieldHandle = false;
 	bShieldPoseReady = false;
+	bShieldFogRefreshPending = true;
 }
 
 void AASZombieRiotCharacter::BeginShieldPush(const float WindupTime, const float RecoveryTime,
@@ -621,28 +628,25 @@ void AASZombieRiotCharacter::PresentShieldPose()
 	if (ShieldDrop.bDropped)
 	{
 		ApplyDroppedShieldPose();
-		if (bRestoreBodyVisibility)
-		{
-			GetMesh()->SetVisibility(true);
-			bRestoreBodyVisibility = false;
-		}
-		return;
 	}
-	if (!bShieldPoseReady)
+	else if (bShieldPoseReady)
+	{
+		const FTransform HandToActor = GetMesh()->GetSocketTransform(GuardConfig.ShieldSocketName, RTS_Actor);
+		ShieldMesh->SetRelativeTransform(PendingShieldToActor.GetRelativeTransform(HandToActor));
+		ShieldGrip->SetRelativeLocation(GuardGripInShield);
+		UpdateShieldHandle();
+		ShowShield();
+	}
+	else
 	{
 		return;
 	}
 
-	const FTransform HandToActor = GetMesh()->GetSocketTransform(GuardConfig.ShieldSocketName, RTS_Actor);
-	ShieldMesh->SetRelativeTransform(PendingShieldToActor.GetRelativeTransform(HandToActor));
-	ShieldGrip->SetRelativeLocation(GuardGripInShield);
-	UpdateShieldHandle();
-	if (bRestoreBodyVisibility)
+	if (bRevealBodyAfterShieldPose)
 	{
-		GetMesh()->SetVisibility(true);
-		bRestoreBodyVisibility = false;
+		GetMesh()->SetHiddenInGame(false);
+		bRevealBodyAfterShieldPose = false;
 	}
-	ShieldMesh->SetVisibility(true);
 }
 
 void AASZombieRiotCharacter::UpdateShieldHandle()
@@ -707,6 +711,19 @@ void AASZombieRiotCharacter::UpdateShieldHandle()
 	bHasShieldHandle = true;
 }
 
+void AASZombieRiotCharacter::ShowShield()
+{
+	if (bShieldFogRefreshPending)
+	{
+		bShieldFogRefreshPending = false;
+		if (UASVisibilityComponent* Visibility = FindComponentByClass<UASVisibilityComponent>())
+		{
+			Visibility->RefreshLocalPresentation();
+		}
+	}
+	ShieldMesh->SetVisibility(true);
+}
+
 bool AASZombieRiotCharacter::FindShieldGroundTransform(const FTransform& Release, FTransform& OutGround) const
 {
 	const UStaticMesh* Plate = ShieldMesh->GetStaticMesh();
@@ -750,6 +767,7 @@ void AASZombieRiotCharacter::ApplyDroppedShieldPose()
 	if (ShieldMesh->GetAttachParent())
 	{
 		ShieldMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		bShieldFogRefreshPending = true;
 	}
 
 	const double Duration = FMath::Max(GuardConfig.ShieldFallDuration, UE_KINDA_SMALL_NUMBER);
@@ -762,7 +780,7 @@ void AASZombieRiotCharacter::ApplyDroppedShieldPose()
 	ShieldMesh->SetWorldTransform(Current);
 	ShieldGrip->SetRelativeLocation(GuardGripInShield);
 	UpdateShieldHandle();
-	ShieldMesh->SetVisibility(true);
+	ShowShield();
 }
 
 void AASZombieRiotCharacter::OnRep_ShieldDrop()
@@ -774,6 +792,8 @@ void AASZombieRiotCharacter::OnRep_ShieldDrop()
 	else if (!ShieldMesh->GetAttachParent())
 	{
 		ShieldMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepWorldTransform, GuardConfig.ShieldSocketName);
+		bShieldPoseReady = false;
+		bShieldFogRefreshPending = true;
 	}
 }
 
