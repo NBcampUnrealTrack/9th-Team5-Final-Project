@@ -48,7 +48,8 @@ bool FASMapRuleEngine::WillDrawDanger(const FASMapPhaseContext& Context) const
 }
 
 bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios)
+	const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios,
+	float RisePlayerMultiplier, float StayPlayerMultiplier)
 {
 	const FName PhaseKey = Context.GetPhaseKey();
 	if (ProcessedPhaseKeys.Contains(PhaseKey))
@@ -62,7 +63,8 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 
 	if (bDraw)
 	{
-		DrawDangerChanges(State, PhaseKey, Rule, ZonesWithPlayers, ZoneClearRatios, Context.DayPhase == EASDayPhase::Night);
+		DrawDangerChanges(State, PhaseKey, Rule, ZonesWithPlayers, ZoneClearRatios,
+			RisePlayerMultiplier, StayPlayerMultiplier, Context.DayPhase == EASDayPhase::Night);
 	}
 	else if (Context.DayPhase == EASDayPhase::Day && Context.Day >= 2)
 	{
@@ -81,22 +83,24 @@ bool FASMapRuleEngine::BeginStep(FASMapStateSnapshot& State, const FASMapPhaseCo
 }
 
 void FASMapRuleEngine::DrawDangerChanges(FASMapStateSnapshot& State, FName PhaseKey, const FASZoneDangerScheduleRow& Rule,
-	const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios, bool bPreRoll) const
+	const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios,
+	float RisePlayerMultiplier, float StayPlayerMultiplier, bool bPreRoll) const
 {
 	// FName 내부 인덱스 대신 문자열 CRC를 사용해 같은 매치와 스텝을 재현한다.
 	const FString StepString = PhaseKey.ToString().ToLower();
 	const uint32 StepHash = FCrc::StrCrc32(*StepString);
 	const uint32 Seed = FCrc::MemCrc32(&MatchSeed, sizeof(MatchSeed), StepHash);
 	FRandomStream Stream(static_cast<int32>(Seed));
+	const double StayWeight = static_cast<double>(Rule.StayWeight) * StayPlayerMultiplier;
 
 	for (FASZoneRuntimeState& Zone : State.Zones)
 	{
 		const double ClearRatio = ZoneClearRatios.FindRef(Zone.ZoneId);
-		const double RiseMultiplier = ZonesWithPlayers.Contains(Zone.ZoneId) ? Rule.PlayerZoneRiseMultiplier : 1.0;
+		const double PlayerZoneRiseMultiplier = ZonesWithPlayers.Contains(Zone.ZoneId) ? Rule.PlayerZoneRiseMultiplier : 1.0;
 		const double RiseWeight = Zone.DangerLevel < ASMap::MaxDangerLevel
-			? Rule.RiseWeight * RiseMultiplier * (1.0 - ClearRatio) : 0.0;
+			? Rule.RiseWeight * PlayerZoneRiseMultiplier * (1.0 - ClearRatio) * RisePlayerMultiplier : 0.0;
 		const double DropWeight = Zone.DangerLevel > ASMap::MinDangerLevel ? Rule.MaxDropWeight * ClearRatio : 0.0;
-		const double RiseAndStayWeight = RiseWeight + Rule.StayWeight;
+		const double RiseAndStayWeight = RiseWeight + StayWeight;
 		const double TotalWeight = RiseAndStayWeight + DropWeight;
 		const double Roll = Stream.FRand() * TotalWeight;
 
