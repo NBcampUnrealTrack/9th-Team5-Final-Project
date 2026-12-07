@@ -102,6 +102,20 @@ bool UASMapDefinition::ValidateDefinition(TArray<FString>& OutErrors) const
 		}
 	}
 
+	const auto CheckPlayerMultipliers = [&AssetName, &OutErrors](const TArray<float>& Multipliers, const TCHAR* PropertyName)
+	{
+		for (int32 Index = 0; Index < Multipliers.Num(); ++Index)
+		{
+			const float Multiplier = Multipliers[Index];
+			if (!FMath::IsFinite(Multiplier) || Multiplier < 0.0f)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: %s[%d] must be finite and >= 0."), *AssetName, PropertyName, Index));
+			}
+		}
+	};
+	CheckPlayerMultipliers(DangerRisePlayerCountMultipliers, TEXT("DangerRisePlayerCountMultipliers"));
+	CheckPlayerMultipliers(DangerStayPlayerCountMultipliers, TEXT("DangerStayPlayerCountMultipliers"));
+
 	for (int32 Index = 0; Index < ZonePassages.Num(); ++Index)
 	{
 		const FASZonePassage& Passage = ZonePassages[Index];
@@ -133,6 +147,18 @@ float UASMapDefinition::GetNightSpawnMultiplier(int32 DangerLevel) const
 {
 	const int32 Index = DangerLevel - ASMap::MinDangerLevel;
 	return DangerLevels.IsValidIndex(Index) ? DangerLevels[Index].NightSpawnMultiplier : 0.0f;
+}
+
+float UASMapDefinition::GetDangerRisePlayerMultiplier(int32 PlayerCount) const
+{
+	const TArray<float>& Multipliers = DangerRisePlayerCountMultipliers;
+	return PlayerCount <= 0 || Multipliers.IsEmpty() ? 1.0f : Multipliers[FMath::Min(PlayerCount, Multipliers.Num()) - 1];
+}
+
+float UASMapDefinition::GetDangerStayPlayerMultiplier(int32 PlayerCount) const
+{
+	const TArray<float>& Multipliers = DangerStayPlayerCountMultipliers;
+	return PlayerCount <= 0 || Multipliers.IsEmpty() ? 1.0f : Multipliers[FMath::Min(PlayerCount, Multipliers.Num()) - 1];
 }
 
 FVector2D UASMapDefinition::WorldToMapUV(const FVector& WorldLocation) const

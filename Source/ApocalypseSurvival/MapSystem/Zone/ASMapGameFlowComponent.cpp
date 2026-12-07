@@ -239,16 +239,21 @@ void UASMapGameFlowComponent::HandlePhaseChanged(const FASMapPhaseContext& Phase
 
 	FASMapStateSnapshot Working = MapState->GetSnapshot();
 	TMap<FName, float> ZoneClearRatios;
-	// 실제 추첨 스텝에서만 캠프 정리 집계를 비운다.
+	int32 PlayerCount = 0;
+	// 실제 추첨 스텝에서만 캠프 정리 집계를 비우고 접속 인원을 확인한다.
 	if (RuleEngine.WillDrawDanger(PhaseContext))
 	{
-		UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>();
+		UWorld* World = GetWorld();
+		UASZoneSpawnSubsystem* ZoneSpawn = World->GetSubsystem<UASZoneSpawnSubsystem>();
 		if (ZoneSpawn && ZoneSpawn->IsActive())
 		{
 			ZoneClearRatios = ZoneSpawn->ConsumeCampClearRatios();
 		}
+		const AASGameState* GS = GameState.Get();
+		PlayerCount = GS ? GS->PlayerArray.Num() : 0;
 	}
-	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers(), ZoneClearRatios))
+	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers(), ZoneClearRatios,
+		MapDefinition->GetDangerRisePlayerMultiplier(PlayerCount), MapDefinition->GetDangerStayPlayerMultiplier(PlayerCount)))
 	{
 		WriteSnapshot(Working);
 	}

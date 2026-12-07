@@ -31,15 +31,17 @@ public:
 	/**
 	 * 낮/밤 스텝을 기록하고, 밤 시작에 가중치로 구역별 위험도 상승·유지·하강을 추첨한다.
 	 * 2일차부터 낮 시작에 결과를 적용한다. 직전 밤을 건너뛰면 낮 시작에 추첨해 적용한다.
-	 * 생존 플레이어가 있는 구역과 직전 추첨 이후 구역별 캠프 정리 비율을 사용한다.
+	 * 접속 인원별 가중치 배율, 생존 플레이어가 있는 구역, 직전 추첨 이후 구역별 캠프 정리 비율을 사용한다.
 	 * 중복 키는 상태를 그대로 두고 false를 반환한다.
 	 */
 	bool BeginStep(FASMapStateSnapshot& State, const FASMapPhaseContext& Context,
-		const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios);
+		const FASZoneDangerScheduleRow& Rule, const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios,
+		float RisePlayerMultiplier, float StayPlayerMultiplier);
 
 private:
 	void DrawDangerChanges(FASMapStateSnapshot& State, FName PhaseKey, const FASZoneDangerScheduleRow& Rule,
-		const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios, bool bPreRoll) const;
+		const TSet<FName>& ZonesWithPlayers, const TMap<FName, float>& ZoneClearRatios,
+		float RisePlayerMultiplier, float StayPlayerMultiplier, bool bPreRoll) const;
 
 	TArray<FASZoneConfig> Zones;
 	TSet<FName> ProcessedPhaseKeys;

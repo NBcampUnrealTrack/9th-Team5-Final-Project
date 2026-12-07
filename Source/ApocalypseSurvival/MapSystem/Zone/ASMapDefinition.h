@@ -148,6 +148,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Danger", meta = (EditFixedSize))
 	TArray<FASDangerLevelSettings> DangerLevels;
 
+	/** 접속 인원별 위험도 상승 가중치 배율. 인덱스 0은 1명이며, 인원이 배열 길이를 넘으면 마지막 값을 쓴다. 비우면 1을 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger", meta = (ClampMin = "0"))
+	TArray<float> DangerRisePlayerCountMultipliers;
+
+	/** 접속 인원별 위험도 유지 가중치 배율. 인덱스 0은 1명이며, 인원이 배열 길이를 넘으면 마지막 값을 쓴다. 비우면 1을 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Danger", meta = (ClampMin = "0"))
+	TArray<float> DangerStayPlayerCountMultipliers;
+
 	/**
 	 * 공통 규칙과 표시 설정의 값 범위를 검사한다.
 	 * @return 오류가 없으면 true.
@@ -159,6 +167,9 @@ public:
 
 	/** 범위 밖의 위험도는 0을 반환해 스폰하지 않는다. */
 	float GetNightSpawnMultiplier(int32 DangerLevel) const;
+
+	float GetDangerRisePlayerMultiplier(int32 PlayerCount) const;
+	float GetDangerStayPlayerMultiplier(int32 PlayerCount) const;
 
 	/** 월드 위치를 [0,1] 맵 UV로 변환한다. 범위 밖의 값은 [0,1] 밖에 놓인다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
