@@ -223,6 +223,7 @@ public:
 
 	virtual float ModifyIncomingDamage(float Damage, const FGameplayEffectSpec& Spec) override;
 	virtual bool UsesIncomingImpactTags() const override { return true; }
+	virtual UPrimitiveComponent* GetFogPresentationAttachment() const override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	void BeginShieldPush(float WindupTime, float RecoveryTime, float Reach, float ThrustTime);
@@ -267,6 +268,7 @@ private:
 	void ApplyShieldConfig();
 	void PresentShieldPose();
 	void UpdateShieldHandle();
+	void ShowShield();
 	void ApplyDroppedShieldPose();
 	bool FindShieldGroundTransform(const FTransform& Release, FTransform& OutGround) const;
 	void DropShield();
@@ -328,5 +330,6 @@ private:
 	bool bHasGuardGrip = false;
 	bool bHasShieldHandle = false;
 	bool bShieldPoseReady = false;
-	bool bRestoreBodyVisibility = false;
+	bool bShieldFogRefreshPending = true;
+	bool bRevealBodyAfterShieldPose = false;
 };

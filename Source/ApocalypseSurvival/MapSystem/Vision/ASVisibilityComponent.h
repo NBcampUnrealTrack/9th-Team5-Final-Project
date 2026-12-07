@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "ASVisibilityComponent.generated.h"
 
+class AASFogOfWarManager;
 class UAbilitySystemComponent;
 class UGameplayAbility;
 class UPrimitiveComponent;
@@ -88,7 +89,8 @@ private:
 	void HandleAbilityActivated(UGameplayAbility* Ability);
 	void HandleHealthChanged(const FOnAttributeChangeData& Data);
 	void UpdateLocalPresentation(bool bForce);
-	void SetOwnerPresentationVisible(bool bVisible, bool bAllowClippedMeshes, float FogExploredCutoff);
+	void SetOwnerPresentationVisible(bool bVisible, bool bAllowClippedMeshes, float FogExploredCutoff,
+		const AASFogOfWarManager* Manager);
 
 	/** 안개가 숨기지 않는 목표물과 유사한 대상. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (AllowPrivateAccess = "true"))
