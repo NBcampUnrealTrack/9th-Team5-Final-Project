@@ -29,6 +29,10 @@ struct FASSettingsValues
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	int32 AntiAliasingQualityIndex = INDEX_NONE;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	int32 GlobalIlluminationQualityIndex = INDEX_NONE;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	int32 ReflectionQualityIndex = INDEX_NONE;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	int32 SmartCastIndex = INDEX_NONE;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	ECheckBoxState VSyncState = ECheckBoxState::Unchecked;

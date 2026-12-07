@@ -512,6 +512,57 @@ namespace
 		return 0;
 	}
 
+	int32 AddGraphicsOffRows()
+	{
+		UWidgetBlueprint* Panel = LoadObject<UWidgetBlueprint>(nullptr, PanelPath);
+		if (!Panel || !Panel->WidgetTree) return 1;
+		UWidgetTree* Tree = Panel->WidgetTree;
+		UComboBoxString* SourceCombo = Cast<UComboBoxString>(Tree->FindWidget(TEXT("ShadowQualityComboBox")));
+		const USizeBox* SourceSize = SourceCombo ? Cast<USizeBox>(SourceCombo->GetParent()) : nullptr;
+		const UHorizontalBox* SourceRow = SourceSize ? Cast<UHorizontalBox>(SourceSize->GetParent()) : nullptr;
+		const UTextBlock* SourceLabel = SourceRow && SourceRow->GetChildrenCount() > 0 ? Cast<UTextBlock>(SourceRow->GetChildAt(0)) : nullptr;
+		UVerticalBox* List = SourceRow ? Cast<UVerticalBox>(SourceRow->GetParent()) : nullptr;
+		if (!SourceCombo || !SourceRow || !SourceLabel || !SourceSize || !List)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[SettingsPanelAuthoring] The shadow quality row does not have the expected layout."));
+			return 1;
+		}
+
+		Panel->Modify();
+		Tree->Modify();
+		int32 InsertIndex = List->GetChildIndex(const_cast<UHorizontalBox*>(SourceRow)) + 1;
+		for (const auto& RowInfo : { TPair<const TCHAR*, const TCHAR*>(TEXT("GlobalIlluminationQuality"), TEXT("전역 조명")),
+			TPair<const TCHAR*, const TCHAR*>(TEXT("ReflectionQuality"), TEXT("반사")) })
+		{
+			const FString ComboName = FString::Printf(TEXT("%sComboBox"), RowInfo.Key);
+			if (Tree->FindWidget(*ComboName)) continue;
+			const FString RowName = FString::Printf(TEXT("%sRow"), RowInfo.Key);
+			const FString LabelName = FString::Printf(TEXT("%sLabel"), RowInfo.Key);
+			const FString SizeName = FString::Printf(TEXT("%sSizeBox"), RowInfo.Key);
+			UHorizontalBox* Row = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(*RowName));
+			UTextBlock* Label = CloneLeaf(Tree, SourceLabel, *LabelName);
+			Label->bIsVariable = false;
+			Label->SetText(FText::FromString(RowInfo.Value));
+			USizeBox* Size = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(*SizeName));
+			CopyDeclaredProperties(SourceSize, Size, USizeBox::StaticClass());
+			UComboBoxString* Combo = CloneLeaf(Tree, SourceCombo, *ComboName);
+			Combo->ClearOptions();
+			const auto Attach = [](UPanelWidget* Parent, UWidget* Child, const UWidget* Template)
+			{
+				UPanelSlot* NewSlot = Parent->AddChild(Child);
+				if (NewSlot && Template && Template->Slot && Template->Slot->GetClass() == NewSlot->GetClass())
+					CopyDeclaredProperties(Template->Slot, NewSlot, NewSlot->GetClass());
+			};
+			Attach(Row, Label, SourceLabel);
+			Attach(Row, Size, SourceSize);
+			Attach(Size, Combo, SourceCombo);
+			UPanelSlot* RowSlot = List->InsertChildAt(InsertIndex++, Row);
+			if (RowSlot && SourceRow->Slot && SourceRow->Slot->GetClass() == RowSlot->GetClass())
+				CopyDeclaredProperties(SourceRow->Slot, RowSlot, RowSlot->GetClass());
+		}
+		return CompileAndSave(Panel) ? 0 : 1;
+	}
+
 	int32 BuildTabs()
 	{
 		UWidgetBlueprint* Panel = LoadObject<UWidgetBlueprint>(nullptr, PanelPath);
@@ -658,6 +709,7 @@ int32 UASSettingsPanelAuthoringCommandlet::Main(const FString& Params)
 	if (Params.Contains(TEXT("-Polish"))) return Polish();
 	if (Params.Contains(TEXT("-Monitor"))) return AddMonitorRow();
 	if (Params.Contains(TEXT("-Ambient"))) return AddAmbientRow();
+	if (Params.Contains(TEXT("-GraphicsOffRows"))) return AddGraphicsOffRows();
 	FString AssetName;
 	FParse::Value(*Params, TEXT("-Asset="), AssetName);
 	const FString Path = AssetName.IsEmpty() ? FString(PanelPath) : MenuRoot + AssetName + TEXT(".") + AssetName;

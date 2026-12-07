@@ -60,6 +60,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> AntiAliasingQualityComboBox;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UComboBoxString> GlobalIlluminationQualityComboBox;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UComboBoxString> ReflectionQualityComboBox;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UComboBoxString> SmartCastComboBox;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UCheckBox> VSyncCheckBox;
@@ -176,7 +180,6 @@ private:
 	int32 FindCurrentMonitorIndex(UGameUserSettings* Settings) const;
 	TArray<float> FrameRates;
 	bool bUpdatingUI = false;
-	int32 PendingOverallQuality = INDEX_NONE;
 	UPROPERTY(Transient)
 	TObjectPtr<UASKeyBindingsWidget> KeyBindingsWidget;
 	UPROPERTY(Transient)
