@@ -33,7 +33,7 @@ void UASRunRewardComponent::ReportMonsterDefeated(UWorld* World, const UASMonste
 	const int64 Points = GetDefault<UASRunRewardSettings>()->GetKillScore(Tier);
 	Rewards->TeamScore = FMath::Min(Rewards->TeamScore, MAX_int64 - Points) + Points;
 }
-void UASRunRewardComponent::FinishRun(bool bVictory)
+void UASRunRewardComponent::FinishRun(bool bVictory, EASRunFailureReason FailureReason)
 {
 	if (!GetOwner()->HasAuthority() || bFinalized) return;
 	if (!RunId.IsValid()) RunId = FGuid::NewGuid();
@@ -49,6 +49,7 @@ void UASRunRewardComponent::FinishRun(bool bVictory)
 		if (!Result) continue;
 		FASRunResult Snapshot;
 		Snapshot.RunId = RunId; Snapshot.bVictory = bVictory; Snapshot.TeamScore = TeamScore; Snapshot.PlayTimeSeconds = Duration;
+		Snapshot.FailureReason = bVictory ? EASRunFailureReason::None : FailureReason;
 		const auto* Profile = Player->PlayerState->FindComponentByClass<UASPlayerProfileComponent>();
 		const auto* Quests = Player->PlayerState->FindComponentByClass<UASQuestComponent>();
 		RewardSettings->RollModules(RewardScore, Quests,

@@ -17,7 +17,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	void StartRun();
 	static void ReportMonsterDefeated(UWorld* World, const UASMonsterDefinition* Definition, bool bScheduledBoss = false);
-	void FinishRun(bool bVictory);
+	void FinishRun(bool bVictory, EASRunFailureReason FailureReason = EASRunFailureReason::None);
 	void RefreshReturnReadiness(const AController* Leaving = nullptr);
 	UFUNCTION(BlueprintPure, Category="Run Rewards") bool CanReturnToLobby() const { return bReturnReady; }
 	UPROPERTY(BlueprintAssignable) FASRunReturnReadinessChanged OnReturnReadinessChanged;

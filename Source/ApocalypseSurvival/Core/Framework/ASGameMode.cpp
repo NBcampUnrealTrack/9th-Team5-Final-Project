@@ -436,7 +436,7 @@ void AASGameMode::OnNightTimeUp()
 	// 보스를 잡으면 그 다음 시점에 바로 승리 처리
 	if (IsBossDay(Day) && !bBossDefeatedThisNight)
 	{
-		EndGame(false);
+		EndGame(false, EASRunFailureReason::BossTimeout);
 		return;
 	}
 	
@@ -476,7 +476,7 @@ void AASGameMode::TryEndNightEarly()
 	OnNightTimeUp();
 }
 
-void AASGameMode::EndGame(bool bVictory)
+void AASGameMode::EndGame(bool bVictory, EASRunFailureReason FailureReason)
 {
 	if (!HasAuthority() || IsGameEnded()) return;
 	// 최종 보스가 이미 죽어 클리어 대기 중이면 승리가 확정된 것이므로 패배 판정은 무시한다.
@@ -504,7 +504,7 @@ void AASGameMode::EndGame(bool bVictory)
 	
 	if (AASGameState* GS = GetASGameState())
 	{
-		if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->FinishRun(bVictory);
+		if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->FinishRun(bVictory, FailureReason);
 		GS->SetPhase(bVictory ? EGamePhase::Victory : EGamePhase::Defeat, 0.f);
 		GS->ForceNetUpdate();
 	}
@@ -987,7 +987,7 @@ void AASGameMode::OnPlayerDied(AController* DeadController)
 			// 허용 횟수를 넘으면 패배
 			if (Record->GetDeathCount() > MaxDeathCount)
 			{
-				EndGame(false);
+				EndGame(false, EASRunFailureReason::DeathLimit);
 				return;
 			}
 		}
@@ -1094,7 +1094,7 @@ void AASGameMode::CheckPartyWipe()
 	}
 	
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] 파티 전멸"));
-	EndGame(false);
+	EndGame(false, EASRunFailureReason::PartyWipe);
 }
 
 TArray<AASPlayerCharacter*> AASGameMode::GetSpectateCandidates(const APlayerController* Spectator) const

@@ -1,9 +1,13 @@
 #include "Core/UI/ASUIManagerSubsystem.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Core/Rewards/ASRunResultComponent.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
+#include "Core/UI/ASResultWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "Framework/Application/SlateApplication.h"
 
 void UASUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -89,14 +93,32 @@ void UASUIManagerSubsystem::ShowResultScreen(UUserWidget* Widget, const int32 ZO
 	ULocalPlayer* Local = Widget ? Widget->GetOwningLocalPlayer() : nullptr;
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
-	if (Widget->GetOwningPlayer() != Local->GetPlayerController(Local->GetWorld())) return;
+	const APlayerController* Player = Local->GetPlayerController(Local->GetWorld());
+	if (!Player || Widget->GetOwningPlayer() != Player) return;
+	const bool bRunResult = Widget->IsA<UASResultWidget>();
+	if (bRunResult)
+	{
+		// The Blueprint HUD can react to GameState before the owner's result arrives.
+		const auto* Source = Player->PlayerState ? Player->PlayerState->FindComponentByClass<UASRunResultComponent>() : nullptr;
+		if (!Source || !Source->CanPresentResult())
+		{
+			Widget->RemoveFromParent();
+			return;
+		}
+	}
 	if (UUserWidget* Existing = UI->GetScreen(TEXT("GameResult")))
 	{
 		if (Existing != Widget) Widget->RemoveFromParent();
 		return;
 	}
 	UI->CloseAllScreens(false);
-	UI->ShowScreen(TEXT("GameResult"), Widget, ZOrder, false);
+	if (UI->ShowScreen(TEXT("GameResult"), Widget, ZOrder, false) && bRunResult)
+	{
+		if (auto* LocalSettings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
+		{
+			LocalSettings->SetResultAudioDucked(true);
+		}
+	}
 }
 
 void UASUIManagerSubsystem::CloseScreen(const FName ScreenName, const bool bRestoreInput)

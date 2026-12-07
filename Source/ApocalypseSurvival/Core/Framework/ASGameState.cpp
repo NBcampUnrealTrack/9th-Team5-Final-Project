@@ -1,5 +1,6 @@
 ﻿#include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Net/UnrealNetwork.h"
 #include "Core/Rewards/ASRunRewardComponent.h"
 #include "MapSystem/Zone/ASMapStateComponent.h"
@@ -179,6 +180,11 @@ void AASGameState::StopGameplay()
 
 		Actor->SetActorTickEnabled(false);
 		Actor->SetActorEnableCollision(false);
+		// Cancelling the fade timer alone can leave the last hit's red overlay on the viewport.
+		if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Actor))
+		{
+			Player->ClearLocalHitVignette();
+		}
 		GetWorldTimerManager().ClearAllTimersForObject(Actor);
 		TInlineComponentArray<UActorComponent*> Components(Actor);
 		for (UActorComponent* Component : Components)

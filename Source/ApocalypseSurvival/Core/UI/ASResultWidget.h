@@ -7,8 +7,8 @@
 class UButton;
 class UTextBlock;
 class UPanelWidget;
-class UASRunResultComponent;
-class UASRunRewardComponent;
+class UASRunResultViewModel;
+class UWidget;
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASResultWidget : public UUserWidget
@@ -26,15 +26,25 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Session", meta = (BindWidget))
 	TObjectPtr<UButton> MainMenuButton;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ResultTitleText;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> RunResultSubtitle;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> RunResultsBackdrop;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> WipeIntroOverlay;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> PlayTimeText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> TeamScoreText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> RewardStatusText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UPanelWidget> RewardListPanel;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> RetrySaveButton;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Run Result", meta = (ClampMin = "0.0", Units = "s"))
+	float WipeIntroSeconds = 2.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Run Result", meta = (ClampMin = "0.0", Units = "s"))
+	float WipeFadeSeconds = 0.35f;
+
 private:
-	UFUNCTION() void RefreshResult();
+	void Render();
+	void RenderWipeOpacity();
 	UFUNCTION() void RetrySave();
-	TWeakObjectPtr<UASRunResultComponent> ResultSource;
-	TWeakObjectPtr<UASRunRewardComponent> RewardSource;
+	UPROPERTY(Transient) TObjectPtr<UASRunResultViewModel> ViewModel;
 	TArray<FGuid> RenderedModules;
 };

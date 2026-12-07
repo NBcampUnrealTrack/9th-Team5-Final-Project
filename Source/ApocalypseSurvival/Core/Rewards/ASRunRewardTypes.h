@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Core/Framework/ASGameTypes.h"
 #include "Modules/Data/ASModuleTypes.h"
 #include "ASRunRewardTypes.generated.h"
 
@@ -21,6 +22,7 @@ struct FASRunResult
 	GENERATED_BODY()
 	UPROPERTY(BlueprintReadOnly) FGuid RunId;
 	UPROPERTY(BlueprintReadOnly) bool bVictory = false;
+	UPROPERTY(BlueprintReadOnly) EASRunFailureReason FailureReason = EASRunFailureReason::None;
 	UPROPERTY(BlueprintReadOnly) int64 TeamScore = 0;
 	UPROPERTY(BlueprintReadOnly) float PlayTimeSeconds = 0.f;
 	UPROPERTY(BlueprintReadOnly) TArray<FASModuleInstanceData> Modules;

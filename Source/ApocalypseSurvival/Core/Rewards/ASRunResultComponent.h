@@ -19,6 +19,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	void SetRunResult(const FASRunResult& Snapshot);
 	void ResetForNewRun();
+	bool CanPresentResult() const;
 	UFUNCTION(BlueprintPure, Category="Run Rewards") FASRunResult GetResult() const { return Result; }
 	UFUNCTION(BlueprintPure, Category="Run Rewards") bool AreRewardsSaved() const { return bLocalSaved; }
 	UFUNCTION(BlueprintPure, Category="Run Rewards") FString GetSaveError() const { return LocalSaveError; }

@@ -280,7 +280,7 @@ protected:
 	void TrySpawnNightBoss();
 	void OnDayTimeUp();
 	void OnNightTimeUp();
-	void EndGame(bool bVictory);
+	void EndGame(bool bVictory, EASRunFailureReason FailureReason = EASRunFailureReason::None);
 	
 	// 보스를 잡았는가
 	bool bBossDefeatedThisNight = false;

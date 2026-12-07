@@ -2,7 +2,6 @@
 #include "Core/Rewards/ASRunRewardComponent.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Settings/ASFrontendSettings.h"
-#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Core/UI/ASResultWidget.h"
 #include "Core/UI/ASUIManagerSubsystem.h"
 #include "Engine/LocalPlayer.h"
@@ -88,16 +87,19 @@ void UASRunResultComponent::ServerConfirmSaved_Implementation(FGuid Id)
 		if (auto* Rewards = State->FindComponentByClass<UASRunRewardComponent>()) Rewards->RefreshReturnReadiness();
 }
 void UASRunResultComponent::HandlePhase(EGamePhase Phase) { TryPresentResult(); }
+bool UASRunResultComponent::CanPresentResult() const
+{
+	return Result.RunId.IsValid() && BoundState.IsValid() && BoundState->IsGameEnded();
+}
+
 void UASRunResultComponent::TryPresentResult()
 {
-	if (!Result.RunId.IsValid() || !BoundState.IsValid() || !BoundState->IsGameEnded()) return;
+	if (!CanPresentResult()) return;
 	const auto* State = Cast<APlayerState>(GetOwner());
 	auto* Player = State ? State->GetPlayerController() : nullptr;
 	const auto* Local = Player ? Player->GetLocalPlayer() : nullptr;
 	auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI || UI->GetScreen(TEXT("GameResult"))) return;
-	// 사망 효과음 등 게임 효과음이 결과창 뒤에서 이어지지 않게 낮춘다.
-	if (auto* LocalSettings = Local->GetSubsystem<UASLocalSettingsSubsystem>()) LocalSettings->SetResultAudioDucked(true);
 	const auto* Settings = GetDefault<UASFrontendSettings>();
 	if (auto* Widget = CreateWidget<UASResultWidget>(Player, Settings->ResultWidgetClass.LoadSynchronous()))
 		UASUIManagerSubsystem::ShowResultScreen(Widget, Settings->ResultWindowZOrder);
