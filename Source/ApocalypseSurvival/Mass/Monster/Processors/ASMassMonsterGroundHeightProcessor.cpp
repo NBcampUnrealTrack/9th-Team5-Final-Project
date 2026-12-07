@@ -33,20 +33,20 @@ namespace
 		ECVF_Default);
 
 	/** 발밑에서 위아래로 이 거리 안의 네비메시만 찾는다(엔진 높이는 볼록한 둑에서 1 m 넘게 땅속이었다). */
-	constexpr double SearchHalfHeight = 200.0;
+	constexpr double GroundSearchHalfHeight = 200.0;
 	/** 네비메시 가장자리 밖으로 조금 밀린 몸도 가장 가까운 바닥 높이를 쓴다. */
-	constexpr double SearchRadius = 30.0;
+	constexpr double GroundSearchRadius = 30.0;
 	/** 이보다 크게 벌어지면(층이 바뀜, 순간 이동) 한 번에 옮기지 않고 부드럽게 따라간다. */
-	constexpr double SnapLimit = 60.0;
-	constexpr float CatchUpSeconds = 0.12f;
+	constexpr double GroundSnapLimit = 60.0;
+	constexpr float GroundCatchUpSeconds = 0.12f;
 	/** 지난번 맞춘 뒤 이보다 덜 움직인 몬스터는 건너뛴다(제자리에 선 몬스터가 대부분이다). */
-	constexpr double UnmovedTolerance = 0.5;
+	constexpr double GroundUnmovedTolerance = 0.5;
 	/** 건너뛰는 몬스터도 이 프레임 수마다 한 번은 다시 확인한다(엔티티마다 다른 프레임에 나눠서). */
-	constexpr uint64 IdleRecheckFrames = 16;
+	constexpr uint64 GroundIdleRecheckFrames = 16;
 	/** 네비메시 밖으로 나간 몸(돌진이 물가나 둑 속으로 데려감)을 되돌릴 때 찾는 범위. 2026-12-06 돌진 몬스터는 시간의 31 %를 네비메시 밖에 있었다. */
-	constexpr double LeashRadius = 600.0;
-	constexpr double LeashHalfHeight = 400.0;
-	const FVector NotFixedYet(UE_BIG_NUMBER);
+	constexpr double GroundLeashRadius = 600.0;
+	constexpr double GroundLeashHalfHeight = 400.0;
+	const FVector GroundNotFixedYet(UE_BIG_NUMBER);
 }
 
 UASMassMonsterGroundHeightProcessor::UASMassMonsterGroundHeightProcessor()
@@ -92,7 +92,7 @@ void UASMassMonsterGroundHeightProcessor::Execute(FMassEntityManager& EntityMana
 	}
 
 	const FSharedConstNavQueryFilter Filter = NavMesh->GetDefaultQueryFilter();
-	const FVector Extent(SearchRadius, SearchRadius, SearchHalfHeight);
+	const FVector Extent(GroundSearchRadius, GroundSearchRadius, GroundSearchHalfHeight);
 	int32 NumQueried = 0;
 	int32 NumLeashed = 0;
 	const uint64 Frame = GFrameCounter;
@@ -111,14 +111,14 @@ void UASMassMonsterGroundHeightProcessor::Execute(FMassEntityManager& EntityMana
 				LastFixed.SetNumUninitialized(NewNum);
 				for (int32 Index = OldNum; Index < NewNum; ++Index)
 				{
-					LastFixed[Index] = NotFixedYet;
+					LastFixed[Index] = GroundNotFixedYet;
 				}
 			}
 			// 공격 동작(Animate) 중에도 고친다: 돌진(UASMassMonsterChargeAttackProcessor)과 넉백은
 			// 그 상태에서 몸을 수평으로만 옮기므로, 여기서 맞추지 않으면 비탈에서 땅속이나 공중으로 간다.
 			FTransform& Transform = Transforms[It].GetMutableTransform();
 			FVector Location = Transform.GetLocation();
-			if (LastFixed[EntityIndex].Equals(Location, UnmovedTolerance) && (Frame + EntityIndex) % IdleRecheckFrames != 0)
+			if (LastFixed[EntityIndex].Equals(Location, GroundUnmovedTolerance) && (Frame + EntityIndex) % GroundIdleRecheckFrames != 0)
 			{
 				continue;
 			}
@@ -129,7 +129,7 @@ void UASMassMonsterGroundHeightProcessor::Execute(FMassEntityManager& EntityMana
 			{
 				// 네비메시 밖: 가장 가까운 네비메시 위로 되돌린다. 돌진은 네비메시를 보지 않고 직선으로 움직여서
 				// 물가나 둑 속으로 나가 그대로 갇혔다. 매 프레임 되돌리면 몸은 네비메시 가장자리에서 멈춘다.
-				const FVector LeashExtent(LeashRadius, LeashRadius, LeashHalfHeight);
+				const FVector LeashExtent(GroundLeashRadius, GroundLeashRadius, GroundLeashHalfHeight);
 				if (NavMesh->ProjectPoint(Location, Ground, LeashExtent, Filter))
 				{
 					Location = Ground.Location;
@@ -141,7 +141,7 @@ void UASMassMonsterGroundHeightProcessor::Execute(FMassEntityManager& EntityMana
 			}
 
 			const double GroundZ = Ground.Location.Z;
-			if (FMath::Abs(GroundZ - Location.Z) <= SnapLimit)
+			if (FMath::Abs(GroundZ - Location.Z) <= GroundSnapLimit)
 			{
 				Location.Z = GroundZ;
 				LastFixed[EntityIndex] = Location;
@@ -149,8 +149,8 @@ void UASMassMonsterGroundHeightProcessor::Execute(FMassEntityManager& EntityMana
 			else
 			{
 				// 크게 벌어진 높이는 여러 프레임에 걸쳐 따라가므로, 다음 프레임에도 반드시 다시 맞춘다.
-				FMath::ExponentialSmoothingApprox(Location.Z, GroundZ, DeltaTime, CatchUpSeconds);
-				LastFixed[EntityIndex] = NotFixedYet;
+				FMath::ExponentialSmoothingApprox(Location.Z, GroundZ, DeltaTime, GroundCatchUpSeconds);
+				LastFixed[EntityIndex] = GroundNotFixedYet;
 			}
 			Transform.SetLocation(Location);
 		}
