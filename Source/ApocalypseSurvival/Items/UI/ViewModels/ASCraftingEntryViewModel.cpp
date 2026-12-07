@@ -6,6 +6,7 @@
 bool FASCraftingEntryPresentation::operator==(const FASCraftingEntryPresentation& O) const
 {
 	return Name.EqualTo(O.Name) && SecondaryText.EqualTo(O.SecondaryText) && Category.EqualTo(O.Category)
+		&& OwnedQuantity.EqualTo(O.OwnedQuantity) && RequiredQuantity.EqualTo(O.RequiredQuantity)
 		&& Icon == O.Icon && bSelected == O.bSelected && bSatisfied == O.bSatisfied && bEnabled == O.bEnabled;
 }
 
@@ -21,6 +22,18 @@ void UASCraftingEntryViewModel::Update(const FText& Secondary, bool bSatisfied, 
 {
 	FASCraftingEntryPresentation Value = Presentation;
 	Value.SecondaryText = Secondary; Value.bSatisfied = bSatisfied; Value.bEnabled = bEnabled; Value.bSelected = bSelected;
+	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
+}
+
+void UASCraftingEntryViewModel::UpdateMaterialQuantities(int64 Owned, int64 Required, bool bEnabled)
+{
+	FASCraftingEntryPresentation Value = Presentation;
+	Value.OwnedQuantity = FText::AsNumber(Owned);
+	const FText RequiredNumber = FText::AsNumber(Required);
+	Value.RequiredQuantity = FText::Format(NSLOCTEXT("ASCrafting", "RequiredQuantity", " / {0}"), RequiredNumber);
+	Value.SecondaryText = FText::Format(NSLOCTEXT("ASCrafting", "MaterialQuantity", "{0} / {1}"), Value.OwnedQuantity, RequiredNumber);
+	Value.bSatisfied = Owned >= Required;
+	Value.bEnabled = bEnabled;
 	UE_MVVM_SET_PROPERTY_VALUE(Presentation, Value);
 }
 

@@ -302,8 +302,7 @@ void UASCraftingViewModel::Refresh()
 		UASCraftingEntryViewModel* Entry = MaterialEntries[Index];
 		const UASItemDefinition* Material = Entry->GetDefinition();
 		const int64 Owned = Preview.GetItemCount(Material);
-		Entry->Update(FText::Format(NSLOCTEXT("ASCrafting", "MaterialQuantity", "{0} / {1}"), FText::AsNumber(Owned), FText::AsNumber(RequiredQuantities[Index])),
-			Owned >= RequiredQuantities[Index], !bAwaitingResult && !FindMaterialRecipe(Material).IsNone());
+		Entry->UpdateMaterialQuantities(Owned, RequiredQuantities[Index], !bAwaitingResult && !FindMaterialRecipe(Material).IsNone());
 	}
 	UASItemDefinition* Item = Recipe ? Recipe->Result.ItemDefinition.Get() : nullptr;
 	const FText Name = Recipe ? Item && !Item->DisplayName.IsEmpty() ? Item->DisplayName : !Recipe->DisplayName.IsEmpty() ? Recipe->DisplayName : FText::FromName(SelectedRecipe) : NSLOCTEXT("ASCrafting", "NoItemSelection", "제작할 아이템을 선택하세요");

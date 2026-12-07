@@ -33,6 +33,7 @@ private:
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UTextBlock> IconFallback;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UTextBlock> NameText;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UTextBlock> SecondaryText;
+	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UTextBlock> RequiredQuantityText;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true")) TObjectPtr<UTextBlock> CategoryText;
 	UPROPERTY(EditDefaultsOnly, Category="Crafting|Appearance") FLinearColor SelectedColor = FLinearColor(0.18f, 0.14f, 0.065f, 1);
 	UPROPERTY(EditDefaultsOnly, Category="Crafting|Appearance") FLinearColor SatisfiedColor = FLinearColor(0.4f, 0.75f, 0.44f, 1);

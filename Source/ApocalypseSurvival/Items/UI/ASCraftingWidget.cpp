@@ -112,7 +112,7 @@ void UASCraftingWidget::NativePreConstruct()
 		{
 			auto* Entry = NewObject<UASCraftingEntryViewModel>(this);
 			Entry->Initialize(nullptr, nullptr, NAME_None, NSLOCTEXT("ASCrafting", "PreviewMaterial", "재료 이름"));
-			Entry->Update(FText::FromString(TEXT("2 / 5")), false, true); Materials.Add(Entry);
+			Entry->UpdateMaterialQuantities(2, 5, true); Materials.Add(Entry);
 		}
 		Populate(RecipeList, Recipes, RecipeEntryClass ? RecipeEntryClass.Get() : GetDefault<UASFrontendSettings>()->CraftingRecipeEntryClass.LoadSynchronous());
 		Populate(MaterialList, Materials, MaterialEntryClass ? MaterialEntryClass.Get() : GetDefault<UASFrontendSettings>()->CraftingMaterialEntryClass.LoadSynchronous());
