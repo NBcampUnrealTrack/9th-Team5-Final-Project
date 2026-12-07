@@ -372,16 +372,10 @@ void AASPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(MeleeHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(ImpactHitStopTimerHandle);
 	GetWorldTimerManager().ClearTimer(StandUpTimerHandle);
-	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	ClearLocalHitVignette();
 	// 입력 제한 태그는 PlayerState 의 ASC 에 붙어 있어서, 캐릭터가 사라질 때 직접 떼야 다음 캐릭터에 남지 않는다.
 	ClearBossHitLock();
 	ClearMobHitAttackLock();
-	// 사망·리스폰으로 캐릭터가 사라지면 화면에 남은 효과도 같이 치운다.
-	if (HitVignetteWidget)
-	{
-		HitVignetteWidget->RemoveFromParent();
-		HitVignetteWidget = nullptr;
-	}
 	
 	// 외형이 아직 로드 중이면 취소한다. 이미 적용됐으면 메시는 컴포넌트가 붙잡고 있어서 핸들만 놓아도 된다.
 	if (VisualMeshLoadHandle.IsValid())
@@ -1027,6 +1021,9 @@ void AASPlayerCharacter::PlayLocalHitSound(bool bPeriodic)
 
 void AASPlayerCharacter::PlayLocalHitVignette(const float Opacity)
 {
+	const auto* GameState = GetWorld()->GetGameState<AASGameState>();
+	if (GameState && GameState->IsGameEnded()) return;
+
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	if (!HitVignetteWidgetClass || !PlayerController || !PlayerController->IsLocalController())
 	{
@@ -1050,6 +1047,16 @@ void AASPlayerCharacter::PlayLocalHitVignette(const float Opacity)
 	HitVignetteStartTime = GetWorld()->GetTimeSeconds();
 	HitVignetteWidget->SetRenderOpacity(HitVignetteStartOpacity);
 	GetWorldTimerManager().SetTimer(HitVignetteTimerHandle, this, &AASPlayerCharacter::TickHitVignetteFade, 0.016f, true);
+}
+
+void AASPlayerCharacter::ClearLocalHitVignette()
+{
+	GetWorldTimerManager().ClearTimer(HitVignetteTimerHandle);
+	if (HitVignetteWidget)
+	{
+		HitVignetteWidget->RemoveFromParent();
+		HitVignetteWidget = nullptr;
+	}
 }
 
 void AASPlayerCharacter::TickHitVignetteFade()

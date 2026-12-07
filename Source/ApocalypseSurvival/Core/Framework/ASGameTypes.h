@@ -6,6 +6,9 @@
 UENUM(BlueprintType)
 enum class EGamePhase : uint8 { Ready, Day, Night, Victory, Defeat };
 
+UENUM(BlueprintType)
+enum class EASRunFailureReason : uint8 { None, BossTimeout, PartyWipe, DeathLimit };
+
 USTRUCT(BlueprintType)
 struct FWaveResult
 {
