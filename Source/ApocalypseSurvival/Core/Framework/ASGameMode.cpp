@@ -281,6 +281,11 @@ void AASGameMode::StartDay(int32 Day)
 	if (Day == 1) if (auto* Rewards = GS->FindComponentByClass<UASRunRewardComponent>()) Rewards->StartRun();
 	const float Duration = GetDayDuration(Day);
 	GS->SetCurrentDay(Day);
+	FASDayNightCycleInfo Cycle;
+	Cycle.DayDuration = Duration;
+	Cycle.NightDuration = GetNightDuration(Day);
+	Cycle.bBossNight = IsBossDay(Day);
+	GS->SetDayNightCycle(Cycle);
 	GS->SetPhase(EGamePhase::Day, bDebugDayNightTimerPaused ? 0.0f : Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 낮 시작 (%.0f초)"), Day, Duration);
 

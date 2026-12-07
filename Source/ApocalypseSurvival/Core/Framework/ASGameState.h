@@ -23,6 +23,8 @@ public:
 	void SetPhase(EGamePhase NewPhase, float Duration);
 	void SetPhaseTimeLimit(float Duration);
 	void SetCurrentDay(int32 NewDay);
+	/** 현재 일차의 낮밤 길이와 보스 밤 여부. 낮 시작 시 GameMode가 설정한다. */
+	void SetDayNightCycle(const FASDayNightCycleInfo& NewCycle);
 	/** 서버가 확정한 스테이지 난이도 배율 입력값. 몬스터 스탯 Resolver가 모든 스폰에 공통 사용한다. */
 	void SetMonsterStatDifficulty(float NewDifficulty);
 	void ResetWaveCounts();
@@ -46,6 +48,9 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = "GameFlow")
 	int32 GetCurrentDay() const {return CurrentDay;}
+
+	UFUNCTION(BlueprintPure, Category = "GameFlow")
+	FASDayNightCycleInfo GetDayNightCycle() const { return DayNightCycle; }
 
 	UFUNCTION(BlueprintPure, Category = "GameFlow|Monster Stats")
 	float GetMonsterStatDifficulty() const { return MonsterStatDifficulty; }
@@ -78,6 +83,10 @@ protected:
 	
 	UPROPERTY(Replicated)
 	int32 CurrentDay = 0;
+
+	// 하루에 한 번 바뀐다. 클라이언트 타임라인 HUD가 하루 전체 비율을 계산할 때 쓴다.
+	UPROPERTY(Replicated)
+	FASDayNightCycleInfo DayNightCycle;
 
 	/** 1.0이 기본 난이도다. Curve 기반 성장에서 X 값으로 사용한다. */
 	UPROPERTY(Replicated)
