@@ -4,6 +4,11 @@
 #include "Engine/Engine.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossMeleeAbility.h"
 #include "AIController.h"
+#include "Core/Framework/ASPlayerCameraManager.h"
+#include "Core/Framework/ASPlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
@@ -251,7 +256,7 @@ bool UASHumanoidBossPhaseComponent::AllowsPattern(const FASMonsterPatternEntry& 
 	const auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
 	if (!IsTwoHanded() && Monster && Monster->GetCombatComponent()->GetHealthPercent() <= TwoHandHealthThreshold) return false;
 	if (const auto* Leap = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>())
-		return !IsTwoHanded() && Leap->RequiredPhase == 1;
+		return Leap->RequiredPhase == (IsTwoHanded() ? 2 : 1);
 	if (const auto* Charge = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>())
 		return Charge->RequiredPhase == (IsTwoHanded() ? 2 : 1);
 	const auto* Config = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossMeleeConfig>();
@@ -279,6 +284,11 @@ void UASHumanoidBossPhaseComponent::BeginPlay()
 		}
 }
 
+float UASHumanoidBossPhaseComponent::GetDeathMontageDuration() const
+{
+	return DeathMontage ? FMath::Max(0.0f, DeathMontage->GetPlayLength()) / FMath::Max(0.1f, DeathMontagePlayRate) : 0.0f;
+}
+
 void UASHumanoidBossPhaseComponent::HandleMonsterDied()
 {
 	if (!DeathMontage || !GetWorld()) return;
@@ -297,7 +307,52 @@ void UASHumanoidBossPhaseComponent::MulticastPlayDeath_Implementation(UAnimMonta
 	if (!Anim || !Montage) return;
 	StopRecoveryTurn();
 	Anim->Montage_Stop(0.1f);
-	Anim->Montage_Play(Montage, 1.0f);
+	Anim->Montage_Play(Montage, FMath::Max(0.1f, DeathMontagePlayRate));
+	StartDeathPresentation();
+}
+
+float UASHumanoidBossPhaseComponent::ComputeDeathCameraBlend(const float Elapsed, const float BlendIn)
+{
+	if (!FMath::IsFinite(Elapsed) || !FMath::IsFinite(BlendIn) || Elapsed <= 0.0f) return 0.0f;
+	if (BlendIn <= 0.0f || Elapsed >= BlendIn) return 1.0f;
+	return Elapsed / BlendIn;
+}
+
+void UASHumanoidBossPhaseComponent::StartDeathPresentation()
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
+	const AActor* Boss = GetOwner();
+	if (!Boss) return;
+	DeathCameraTarget = Boss->GetActorLocation();
+	FTimerManager& Timers = World->GetTimerManager();
+	if (!DeathSound.IsNull())
+	{
+		const auto Play = [this]()
+		{
+			if (USoundBase* Sound = DeathSound.LoadSynchronous())
+				UGameplayStatics::PlaySoundAtLocation(this, Sound, DeathCameraTarget, DeathSoundVolume);
+		};
+		if (DeathSoundDelay <= 0.0f) Play();
+		else Timers.SetTimer(DeathSoundTimer, FTimerDelegate::CreateWeakLambda(this, Play), DeathSoundDelay, false);
+	}
+	AASPlayerController* Player = Cast<AASPlayerController>(World->GetFirstPlayerController());
+	if (!bDeathCameraFocus || !Player || !Player->IsLocalController() || !Player->GetASPlayerCameraManager()) return;
+	// 카메라는 결과화면까지 보스에 머문다. 되돌리지 않는다.
+	Player->GetASPlayerCameraManager()->BeginBossIntro(DeathCameraTarget);
+	if (bDeathBlocksInput) Player->SetBossIntroInputBlocked(true);
+	DeathPresentationStart = FPlatformTime::Seconds();
+	Timers.SetTimer(DeathCameraTimer, FTimerDelegate::CreateUObject(this, &ThisClass::TickDeathCamera), 0.01f, true);
+	TickDeathCamera();
+}
+
+void UASHumanoidBossPhaseComponent::TickDeathCamera()
+{
+	const AASPlayerController* Player = GetWorld() ? Cast<AASPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
+	AASPlayerCameraManager* Camera = Player ? Player->GetASPlayerCameraManager() : nullptr;
+	const float Alpha = ComputeDeathCameraBlend(static_cast<float>(FPlatformTime::Seconds() - DeathPresentationStart), DeathCameraBlendIn);
+	if (Camera) Camera->SetBossIntroBlend(Alpha);
+	if (!Camera || Alpha >= 1.0f) GetWorld()->GetTimerManager().ClearTimer(DeathCameraTimer);
 }
 
 void UASHumanoidBossPhaseComponent::OnPlayerDamageContact(AActor* Instigator, AActor* Target, bool bInvulnerable)

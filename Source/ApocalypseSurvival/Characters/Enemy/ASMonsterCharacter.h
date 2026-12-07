@@ -77,6 +77,8 @@ public:
     bool IsDead() const;
 
     bool IsEliteSpider() const;
+    /** 서버 전용. 즉시 정지하고 지정한 지연 후 보상 없이 정상 사망 연출을 실행한다. */
+    void BeginFinalBossPurge(float Delay);
 
     /** State.Monster.HitReact 태그로 판정한다. 경직 중에는 AI 이동과 공격을 멈춘다. */
     UFUNCTION(BlueprintPure, Category = "Enemy")
@@ -335,6 +337,8 @@ private:
     bool bHealthBarEnabled = false;
     bool bHealthBarVisibleRequested = false;
     bool bDeathHandlingQueued = false;
+    bool bFinalBossPurgeDeath = false;
+    FTimerHandle FinalBossPurgeTimerHandle;
     
     /** Rapid 프리셋의 다음 실제 경직 허용 시각. 피해와 피격 플래시는 이 제한을 받지 않는다. */
     double NextRapidImpactReactionTime = 0.0;

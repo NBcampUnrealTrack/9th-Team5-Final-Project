@@ -152,6 +152,9 @@ public:
 	int32 SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior WorldBehavior);
 	int32 SetMonstersWorldBehavior(TConstArrayView<FMassEntityHandle> Entities, EASMassMonsterWorldBehavior WorldBehavior);
 
+	/** Stops living managed monsters and schedules their reward-free death after individual random delays. */
+	void BeginFinalBossPurge(float MaxDelay);
+
 	/** 이 Subsystem이 생성하고 아직 살아 있는 몬스터만 제거한다. */
 	bool DestroyMonster(FMassEntityHandle Entity);
 	int32 DestroyMonsters(TConstArrayView<FMassEntityHandle> Entities);
@@ -230,6 +233,11 @@ private:
 		FVector InitialTargetLocation = FVector::ZeroVector;
 		bool bCountTowardWave = false;
 	};
+	struct FFinalBossPurgeEntry
+	{
+		FMassEntityHandle Entity;
+		float RemainingDelay = 0.0f;
+	};
 
 	bool CanMutateEntities(FString& OutError) const;
 	static void ApplyImpactReactionToMonster(FMassEntityManager& EntityManager, FMassEntityHandle Entity,
@@ -240,6 +248,7 @@ private:
 		TFunctionRef<bool(FMassEntityHandle, const FVector&,
 			const struct FASMassMonsterConfigFragment&)> Predicate);
 	void FlushQueuedMonsterSpawns();
+	void TickFinalBossPurge();
 	void ScheduleQueuedMonsterSpawnFlush();
 	void ConfigureInitialTargets(TConstArrayView<FMassEntityHandle> Entities, FASTargetHandle PrimaryTarget,
 		const FVector& TargetLocation);
@@ -251,7 +260,10 @@ private:
 	TArray<FMassEntityHandle> ManagedEntities;
 	TArray<FQueuedMonsterSpawnRequest> QueuedMonsterSpawnRequests;
 	FTimerHandle QueuedMonsterSpawnFlushTimerHandle;
+	FTimerHandle FinalBossPurgeTimerHandle;
+	TArray<FFinalBossPurgeEntry> FinalBossPurgeEntries;
 	uint32 LastAudioSpawnGroupId = 0;
 	bool bQueuedMonsterSpawnFlushScheduled = false;
 	bool bMutationInProgress = false;
+	bool bFinalBossPurgeActive = false;
 };

@@ -212,6 +212,7 @@ void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
           DistanceTicks->UnregisterMonster(*this);
        }
 
+       World->GetTimerManager().ClearTimer(FinalBossPurgeTimerHandle);
        if (UASCombatTargetSubsystem* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>())
        {
           CombatTargets->UnregisterPhysicsAssetTarget(*this);
@@ -1001,11 +1002,14 @@ void AASMonsterCharacter::HandleDeath()
     }
 
     OwnedAbilitySystemComponent->AddMinimalReplicationGameplayTag(ASGameplayTags::State_Monster_Dead);
-    // Record quest progress before the final boss can end the run and save the profile.
-    const auto* RewardMode = GetWorld()->GetAuthGameMode<AASGameMode>();
-    UASRunRewardComponent::ReportMonsterDefeated(GetWorld(), MonsterDefinition, RewardMode && RewardMode->IsActiveBoss(this));
-    FASQuestEventLibrary::ReportMonsterDefeated(GetWorld(), MonsterDefinition, LastDamageKillerController.Get());
-	ASCombatEvents::ReportEnemyKilled(LastDamageKillerController.Get());
+    if (!bFinalBossPurgeDeath)
+    {
+       // Record quest progress before the final boss can end the run and save the profile.
+       const auto* RewardMode = GetWorld()->GetAuthGameMode<AASGameMode>();
+       UASRunRewardComponent::ReportMonsterDefeated(GetWorld(), MonsterDefinition, RewardMode && RewardMode->IsActiveBoss(this));
+       FASQuestEventLibrary::ReportMonsterDefeated(GetWorld(), MonsterDefinition, LastDamageKillerController.Get());
+	   ASCombatEvents::ReportEnemyKilled(LastDamageKillerController.Get());
+    }
     OnMonsterDied.Broadcast();
 #if !UE_BUILD_SHIPPING
     const AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>();
@@ -1018,19 +1022,25 @@ void AASMonsterCharacter::HandleDeath()
 #endif
     SetHealthBarEnabled(false);
     SetTargetedAttackMaterialTint(false);
-    AwardExperienceToKiller();
-    if (UASMonsterDropSubsystem* DropSubsystem = GetWorld()->GetSubsystem<UASMonsterDropSubsystem>())
+    if (!bFinalBossPurgeDeath)
     {
-       DropSubsystem->SpawnDrops(MonsterDefinition ? MonsterDefinition->DropGroup : FDataTableRowHandle(),
-          GetActorLocation(), LastDamageKillerController.Get());
+       AwardExperienceToKiller();
+       if (UASMonsterDropSubsystem* DropSubsystem = GetWorld()->GetSubsystem<UASMonsterDropSubsystem>())
+       {
+          DropSubsystem->SpawnDrops(MonsterDefinition ? MonsterDefinition->DropGroup : FDataTableRowHandle(),
+             GetActorLocation(), LastDamageKillerController.Get());
+       }
     }
-   // 웨이브 처치 집계는 BP 오버라이드와 관계없이 항상 보고한다.
-   if (AASGameMode* KillGameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
+   if (!bFinalBossPurgeDeath)
    {
-      KillGameMode->OnEnemiesKilled(1, LastDamageKillerController.Get(), bCountsTowardNightWave);
+      // 웨이브 처치 집계는 BP 오버라이드와 관계없이 항상 보고한다.
+      if (AASGameMode* KillGameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
+      {
+         KillGameMode->OnEnemiesKilled(1, LastDamageKillerController.Get(), bCountsTowardNightWave);
+      }
+      // 보스 처치 등 추가 보고 (BP에서 오버라이드 가능)
+      ReportDeathToGameMode();
    }
-   // 보스 처치 등 추가 보고 (BP에서 오버라이드 가능)
-   ReportDeathToGameMode();
 
     FGameplayTagContainer AttackAbilityTags;
     AttackAbilityTags.AddTag(ASGameplayTags::Ability_Monster_Attack);
@@ -1059,6 +1069,35 @@ void AASMonsterCharacter::HandleDeath()
     {
        SetLifeSpan(DespawnDelay);
     }
+}
+
+void AASMonsterCharacter::BeginFinalBossPurge(const float Delay)
+{
+    if (!HasAuthority() || IsDead() || !OwnedHealthAttributeSet || OwnedHealthAttributeSet->GetHealth() <= 0.0f
+       || bFinalBossPurgeDeath || !GetWorld())
+    {
+       return;
+    }
+
+    bFinalBossPurgeDeath = true;
+    StopMovementAndAI();
+    FGameplayTagContainer AttackAbilityTags;
+    AttackAbilityTags.AddTag(ASGameplayTags::Ability_Monster_Attack);
+    OwnedAbilitySystemComponent->CancelAbilities(&AttackAbilityTags, nullptr, nullptr);
+
+    const float SafeDelay = FMath::IsFinite(Delay) ? FMath::Max(0.0f, Delay) : 0.0f;
+    if (SafeDelay <= 0.0f)
+    {
+       OwnedAbilitySystemComponent->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), 0.0f);
+       return;
+    }
+    GetWorldTimerManager().SetTimer(FinalBossPurgeTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+    {
+       if (HasAuthority() && !IsDead() && OwnedHealthAttributeSet && OwnedHealthAttributeSet->GetHealth() > 0.0f)
+       {
+          OwnedAbilitySystemComponent->SetNumericAttributeBase(UASHealthAttributeSet::GetHealthAttribute(), 0.0f);
+       }
+    }), SafeDelay, false);
 }
 
 void AASMonsterCharacter::StopMovementAndAI()

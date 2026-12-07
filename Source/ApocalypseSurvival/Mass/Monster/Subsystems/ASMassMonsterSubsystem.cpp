@@ -126,7 +126,9 @@ void UASMassMonsterSubsystem::Deinitialize()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(QueuedMonsterSpawnFlushTimerHandle);
+		World->GetTimerManager().ClearTimer(FinalBossPurgeTimerHandle);
 	}
+	FinalBossPurgeEntries.Reset();
 	bQueuedMonsterSpawnFlushScheduled = false;
 	SpawnerSubsystem = nullptr;
 	Super::Deinitialize();
@@ -141,7 +143,7 @@ bool UASMassMonsterSubsystem::QueueMonsterSpawns(UMassEntityConfigAsset* EntityC
 {
 	UWorld* World = GetWorld();
 	const AASGameState* State = World ? World->GetGameState<AASGameState>() : nullptr;
-	if (State && State->IsGameEnded()) return false;
+	if (bFinalBossPurgeActive || (State && State->IsGameEnded())) return false;
 	if (!World || World->GetNetMode() == NM_Client || !IsValid(EntityConfig) || SpawnTransforms.IsEmpty()
 		|| SpawnTransforms.Num() > MaxMassMonsterSpawnBatchSize)
 	{
@@ -194,6 +196,12 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 		return Result;
 	}
 	const AASGameState* State = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+	if (bFinalBossPurgeActive)
+	{
+		Result.Status = EASMassMonsterSpawnStatus::InvalidRequest;
+		Result.ErrorMessage = TEXT("The final boss purge is active.");
+		return Result;
+	}
 	if (State && State->IsGameEnded())
 	{
 		Result.Status = EASMassMonsterSpawnStatus::InvalidRequest;
@@ -328,6 +336,11 @@ void UASMassMonsterSubsystem::ScheduleQueuedMonsterSpawnFlush()
 void UASMassMonsterSubsystem::FlushQueuedMonsterSpawns()
 {
 	bQueuedMonsterSpawnFlushScheduled = false;
+	if (bFinalBossPurgeActive)
+	{
+		QueuedMonsterSpawnRequests.Reset();
+		return;
+	}
 	if (QueuedMonsterSpawnRequests.IsEmpty())
 	{
 		return;
@@ -367,6 +380,121 @@ void UASMassMonsterSubsystem::FlushQueuedMonsterSpawns()
 				GameMode->ReportWaveSpawned(Result.SpawnedCount);
 			}
 		}
+	}
+}
+
+void UASMassMonsterSubsystem::BeginFinalBossPurge(const float MaxDelay)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_Client || bFinalBossPurgeActive)
+	{
+		return;
+	}
+
+	bFinalBossPurgeActive = true;
+	QueuedMonsterSpawnRequests.Reset();
+	World->GetTimerManager().ClearTimer(QueuedMonsterSpawnFlushTimerHandle);
+	bQueuedMonsterSpawnFlushScheduled = false;
+
+	FString MutationError;
+	if (!CanMutateEntities(MutationError))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MassMonster] Could not start final boss purge: %s"), *MutationError);
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, MaxDelay]()
+		{
+			bFinalBossPurgeActive = false;
+			BeginFinalBossPurge(MaxDelay);
+		}));
+		return;
+	}
+
+	FMassEntityManager& EntityManager = SpawnerSubsystem->GetEntityManagerChecked();
+	TGuardValue<bool> MutationGuard(bMutationInProgress, true);
+	FinalBossPurgeEntries.Reset();
+	for (const FMassEntityHandle Entity : ManagedEntities)
+	{
+		if (!EntityManager.IsEntityValid(Entity))
+		{
+			continue;
+		}
+		FASMassMonsterHealthFragment* Health = EntityManager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Entity);
+		FASMassMonsterBehaviorFragment* Behavior = EntityManager.GetFragmentDataPtr<FASMassMonsterBehaviorFragment>(Entity);
+		if (!Health || !Behavior || Health->CurrentHealth <= 0.0f || Health->bDeathTimerStarted)
+		{
+			continue;
+		}
+
+		Health->bFinalBossPurgePending = true;
+		Health->bIncapacitated = true;
+		Behavior->State = EASMassMonsterState::Idle;
+		if (FASMassMonsterTargetFragment* Target = EntityManager.GetFragmentDataPtr<FASMassMonsterTargetFragment>(Entity))
+		{
+			Target->Reset();
+		}
+		if (FASMassMonsterCombatFragment* Combat = EntityManager.GetFragmentDataPtr<FASMassMonsterCombatFragment>(Entity))
+		{
+			Combat->AttackState = EASMassMonsterAttackState::Ready;
+		}
+
+		FFinalBossPurgeEntry& Entry = FinalBossPurgeEntries.AddDefaulted_GetRef();
+		Entry.Entity = Entity;
+		Entry.RemainingDelay = FMath::Clamp(FMath::FRand(), 0.0f, 1.0f) * FMath::Max(0.0f, FMath::IsFinite(MaxDelay) ? MaxDelay : 0.0f);
+		if (Entry.RemainingDelay <= 0.0f)
+		{
+			Health->CurrentHealth = 0.0f;
+			FinalBossPurgeEntries.Pop(EAllowShrinking::No);
+		}
+	}
+
+	if (!FinalBossPurgeEntries.IsEmpty())
+	{
+		World->GetTimerManager().SetTimer(FinalBossPurgeTimerHandle, this,
+			&UASMassMonsterSubsystem::TickFinalBossPurge, 0.01f, true);
+	}
+}
+
+void UASMassMonsterSubsystem::TickFinalBossPurge()
+{
+	if (FinalBossPurgeEntries.IsEmpty())
+	{
+		if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(FinalBossPurgeTimerHandle);
+		return;
+	}
+
+	FString MutationError;
+	if (!CanMutateEntities(MutationError) || bMutationInProgress)
+	{
+		return;
+	}
+
+	FMassEntityManager& EntityManager = SpawnerSubsystem->GetEntityManagerChecked();
+	TGuardValue<bool> MutationGuard(bMutationInProgress, true);
+	const float DeltaSeconds = 0.01f;
+	for (int32 Index = FinalBossPurgeEntries.Num() - 1; Index >= 0; --Index)
+	{
+		FFinalBossPurgeEntry& Entry = FinalBossPurgeEntries[Index];
+		if (!EntityManager.IsEntityValid(Entry.Entity))
+		{
+			FinalBossPurgeEntries.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+			continue;
+		}
+
+		Entry.RemainingDelay -= DeltaSeconds;
+		if (Entry.RemainingDelay > 0.0f)
+		{
+			continue;
+		}
+
+		if (FASMassMonsterHealthFragment* Health = EntityManager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Entry.Entity))
+		{
+			Health->CurrentHealth = 0.0f;
+		}
+		FinalBossPurgeEntries.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+	}
+
+	if (FinalBossPurgeEntries.IsEmpty())
+	{
+		if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(FinalBossPurgeTimerHandle);
 	}
 }
 
