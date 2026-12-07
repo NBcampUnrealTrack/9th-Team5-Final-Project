@@ -5,14 +5,17 @@
 #include "AbilitySystemGlobals.h"
 #include "Components/SphereComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/ReplicatedState.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameplayEffect.h"
 #include "HAL/IConsoleManager.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Mass/Monster/Combat/ASMassMonsterDamageBridge.h"
 #include "Mass/Monster/Combat/ASMassMonsterProjectileMovement.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterChargePresentationSubsystem.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
@@ -111,16 +114,100 @@ void AASMassMonsterProjectile::InitializeProjectile(
 	{
 		GroundMovement->RequestGroundFollow();
 	}
+	bProjectileInitialized = true;
 }
 
 void AASMassMonsterProjectile::BeginPlay()
 {
+	const bool bPredictFlight = !HasAuthority() && Flight.Duration > 0.0f;
+	if (bPredictFlight)
+	{
+		// Super::BeginPlay registers the tick function for this proxy.
+		PrimaryActorTick.bCanEverTick = true;
+	}
 	Super::BeginPlay();
 	if (HasAuthority())
 	{
-		OnRep_FlightVisual();
+		const FVector LaunchVelocity = ProjectileMovement->Velocity;
+		// Component settings are final after Blueprint construction and BeginPlay.
+		if (bProjectileInitialized && ProjectileMovement->UpdatedComponent.Get() == CollisionComponent.Get()
+			&& ProjectileMovement->IsActive() && ProjectileMovement->bSimulationEnabled && !CollisionComponent->IsSimulatingPhysics()
+			&& !ProjectileMovement->ShouldApplyGravity() && !ProjectileMovement->bIsHomingProjectile
+			&& !ProjectileMovement->bShouldBounce && !ProjectileMovement->bConstrainToPlane
+			&& !LaunchVelocity.IsNearlyZero() && LaunchVelocity.Equals(ProjectileMovement->ComputeVelocity(LaunchVelocity, 0.0f)))
+		{
+			Flight.Origin = FRepMovement::RebaseOntoZeroOrigin(GetActorLocation(), this);
+			Flight.Velocity = LaunchVelocity;
+			Flight.ServerStartTime = GetWorld()->GetTimeSeconds();
+			Flight.Duration = FlightTime;
+			// 땅 따라가기는 서버에서 높이만 바꾸므로, 클라이언트도 같은 계산으로 예측하게 알린다.
+			const UASMassMonsterProjectileMovement* GroundMovement = Cast<UASMassMonsterProjectileMovement>(ProjectileMovement);
+			Flight.bFollowGround = GroundMovement && GroundMovement->WillFollowGround();
+			SetReplicateMovement(false);
+		}
 		GetWorldTimerManager().SetTimer(RangeTimerHandle, this,
 			&AASMassMonsterProjectile::EndProjectile, FlightTime, false);
+	}
+	else if (bPredictFlight)
+	{
+		ProjectileMovement->bSimulationEnabled = false;
+		ProjectileMovement->SetComponentTickEnabled(false);
+		ProjectileMovement->Velocity = Flight.Velocity;
+		ProjectileMovement->UpdateComponentVelocity();
+		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+		const FVector Origin = FRepMovement::RebaseOntoLocalOrigin(Flight.Origin, this);
+		const double SpawnAge = FVector::DotProduct(GetActorLocation() - Origin, Flight.Velocity)
+			/ Flight.Velocity.SizeSquared();
+		const double ServerAge = UASVisionFunctionLibrary::GetServerTimeSeconds(this) - Flight.ServerStartTime;
+		// Use the server's spawn snapshot as a minimum, then advance on the local clock.
+		const double InitialAge = FMath::Max(0.0, FMath::Max(SpawnAge, ServerAge));
+		ClientFlightStartTime = GetWorld()->GetTimeSeconds() - InitialAge;
+		bClientFollowGround = false;
+		if (Flight.bFollowGround)
+		{
+			if (UASMassMonsterProjectileMovement* GroundMovement = Cast<UASMassMonsterProjectileMovement>(ProjectileMovement))
+			{
+				// 발밑 땅을 못 찾으면 서버도 직선으로 날았으므로 직선 예측으로 둔다.
+				bClientFollowGround = GroundMovement->BeginPredictedGroundFollow(Origin, Flight.Velocity);
+			}
+		}
+		if (ProjectileMovement->bRotationFollowsVelocity)
+		{
+			FRotator Rotation = Flight.Velocity.Rotation();
+			if (ProjectileMovement->bRotationRemainsVertical)
+			{
+				Rotation.Pitch = 0.0;
+			}
+			SetActorRotation(Rotation);
+		}
+		SetActorTickEnabled(true);
+		UpdateClientFlight();
+	}
+	OnRep_FlightVisual();
+}
+
+void AASMassMonsterProjectile::Tick(const float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!HasAuthority() && Flight.Duration > 0.0f)
+	{
+		UpdateClientFlight();
+	}
+}
+
+void AASMassMonsterProjectile::UpdateClientFlight()
+{
+	const double Duration = Flight.Duration;
+	const double Age = FMath::Clamp(GetWorld()->GetTimeSeconds() - ClientFlightStartTime, 0.0, Duration);
+	const FVector Origin = FRepMovement::RebaseOntoLocalOrigin(Flight.Origin, this);
+	UASMassMonsterProjectileMovement* GroundMovement = bClientFollowGround
+		? Cast<UASMassMonsterProjectileMovement>(ProjectileMovement) : nullptr;
+	SetActorLocation(GroundMovement ? GroundMovement->PredictGroundFollowLocation(Age) : Origin + Flight.Velocity * Age);
+	if (Age >= Duration)
+	{
+		ProjectileMovement->StopMovementImmediately();
+		SetActorTickEnabled(false);
 	}
 }
 
@@ -130,21 +217,26 @@ void AASMassMonsterProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		SpawnImpactVisual();
 	}
-	if (IsValid(TransferredChargeVFX))
-	{
-		TransferredChargeVFX->DestroyComponent();
-		TransferredChargeVFX = nullptr;
-	}
+	UASMassMonsterChargePresentationSubsystem::ReleaseCharge(TransferredChargeVFX);
+	TransferredChargeVFX = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
 
 void AASMassMonsterProjectile::InitializeRangedPattern(
-	const FASMassMonsterRangedConfigFragment& Pattern, UNiagaraComponent* ChargeVFX)
+	const FASMassMonsterRangedConfigFragment& Pattern, UNiagaraComponent* ChargeVFX,
+	const FMassNetworkID Shooter, const uint8 AttackSequence, const float AttackStartTime)
 {
 	FlightVisual.System = Pattern.ProjectileVFX;
 	FlightVisual.Scale = Pattern.ProjectileScale;
 	FlightVisual.ImpactSystem = Pattern.ImpactVFX ? Pattern.ImpactVFX.Get() : DefaultImpactVFX.Get();
 	FlightVisual.ImpactScale = (Pattern.ImpactVFX ? Pattern.ImpactVFXScale : DefaultImpactVFXScale) * Pattern.ProjectileScale;
+	if (Pattern.ProjectileVFX && Shooter.IsValid())
+	{
+		FlightVisual.Shooter = Shooter;
+		FlightVisual.AttackSequence = AttackSequence;
+		FlightVisual.AttackStartTime = AttackStartTime;
+		FlightVisual.ChargeEndTime = AttackStartTime + Pattern.Windup;
+	}
 	TransferredChargeVFX = ChargeVFX;
 	OnHitStatusEffect = Pattern.OnHitStatusEffect;
 	if (Pattern.bStopOnWorldStatic)
@@ -157,14 +249,26 @@ void AASMassMonsterProjectile::InitializeRangedPattern(
 void AASMassMonsterProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AASMassMonsterProjectile, Flight, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AASMassMonsterProjectile, FlightVisual, COND_InitialOnly);
 }
 
 void AASMassMonsterProjectile::OnRep_FlightVisual()
 {
-	if (!FlightVisual.System || GetNetMode() == NM_DedicatedServer || bEnded)
+	if (!HasActorBegunPlay() || !FlightVisual.System || GetNetMode() == NM_DedicatedServer
+		|| bEnded || bFlightVisualStarted)
 	{
 		return;
+	}
+	bFlightVisualStarted = true;
+
+	if (!HasAuthority() && FlightVisual.Shooter.IsValid())
+	{
+		if (UASMassMonsterChargePresentationSubsystem* Charges = GetWorld()->GetSubsystem<UASMassMonsterChargePresentationSubsystem>())
+		{
+			TransferredChargeVFX = Charges->TakeReplicatedCharge(FlightVisual.Shooter, FlightVisual.AttackSequence,
+				FlightVisual.AttackStartTime, FlightVisual.ChargeEndTime);
+		}
 	}
 
 	const FVector Scale(FlightVisual.Scale);
@@ -175,9 +279,10 @@ void AASMassMonsterProjectile::OnRep_FlightVisual()
 		if (TransferredChargeVFX->AttachToComponent(CollisionComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale))
 		{
 			TransferredChargeVFX->SetWorldScale3D(Scale);
+			TransferredChargeVFX->SetVisibility(true);
 			return;
 		}
-		TransferredChargeVFX->DestroyComponent();
+		UASMassMonsterChargePresentationSubsystem::ReleaseCharge(TransferredChargeVFX);
 		TransferredChargeVFX = nullptr;
 	}
 

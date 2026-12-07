@@ -7,6 +7,7 @@
 class AASFogOfWarManager;
 class APawn;
 class UASMapViewModel;
+class UASMapStateComponent;
 class UASRadiationGaugeViewModel;
 class UASZoneHudViewModel;
 class UInputAction;
@@ -33,16 +34,15 @@ public:
 		float RespawnRemainingSeconds = -1.0f;
 		/** 전멸 후 처음 본 남은 시간. 진행률 계산용이며 살아 있으면 음수다. */
 		float RespawnTotalSeconds = -1.0f;
+		bool bAwakened = false;
 	};
 
 	struct FMarkerData
 	{
 		TArray<FVector> MassEnemyMarkerLocations;
-		/** 로컬 팀 시야에 한 번이라도 들어온, 아직 남아 있는 상자. */
-		TArray<FVector> LootChestMarkerLocations;
 		/** Personal active objective regions, visible through fog for navigation. */
 		TArray<FVector> QuestMarkerLocations;
-		/** 로컬 팀 시야에 한 번이라도 들어온 캠프. */
+		/** 발견했거나 디버그 공개로 표시되는 캠프. */
 		TArray<FCampMarker> CampMarkers;
 	};
 
@@ -74,6 +74,24 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	UASMapViewModel* GetMapViewModel() const { return MapViewModel; }
 
+	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
+	void SetShowNightSpawnRing(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
+	bool IsNightSpawnRingShown() const { return bShowNightSpawnRing; }
+
+	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
+	void SetShowAllCampMarkers(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
+	bool AreAllCampMarkersShown() const { return bShowAllCampMarkers; }
+
+	UFUNCTION(BlueprintCallable, Category = "AS|Map|Debug")
+	void SetShowAllLootChestMarkers(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "AS|Map|Debug")
+	bool AreAllLootChestMarkersShown() const { return bShowAllLootChestMarkers; }
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -86,17 +104,26 @@ private:
 	void UnregisterViewModels();
 	/** 로컬 팀 시야에 들어온 캠프와 상자를 발견 목록에 넣는다(Tick, 0.1초 간격). */
 	void DiscoverMarkers();
-	void RefreshLootChestMarkers(const AASFogOfWarManager* FogManager);
-	/** 발견했거나 디버그 공개로 표시되는 캠프의 위치와 남은 재등장 시간을 모은다. */
-	void RefreshCampMarkers(const AASFogOfWarManager* FogManager);
+	void ResetMarkerDiscoveryForMatch(int32 MatchId);
+	void RefreshLootChestMarkers(const UASMapStateComponent* State, const AASFogOfWarManager* FogManager);
+	/** 깨어난 캠프는 시야 밖에서도 발견한다. */
+	void RefreshCampMarkers(const UASMapStateComponent* State, const AASFogOfWarManager* FogManager);
 
 	FMarkerData MarkerData;
+	bool bShowNightSpawnRing = false;
+	bool bShowAllCampMarkers = false;
+	bool bShowAllLootChestMarkers = false;
 	double LastMarkerRefreshTime = -1.0;
 	TMap<TWeakObjectPtr<const APawn>, FJammedAllyGhost> JammedAllyGhosts;
 
 	/** 이 클라이언트가 발견한 (구역, CampId). 새 매치(MatchId 변경)에서 비운다. */
 	TSet<TPair<FName, int32>> DiscoveredCamps;
-	TMap<TPair<FName, int32>, float> CampRespawnTotals;
+	struct FCampRespawnTotal
+	{
+		float ServerTime = -1.0f;
+		float TotalSeconds = 0.0f;
+	};
+	TMap<TPair<FName, int32>, FCampRespawnTotal> CampRespawnTotals;
 	TSet<int32> DiscoveredLootChests;
 	int32 DiscoveredMatchId = INDEX_NONE;
 	double LastDiscoveryTime = -1.0;

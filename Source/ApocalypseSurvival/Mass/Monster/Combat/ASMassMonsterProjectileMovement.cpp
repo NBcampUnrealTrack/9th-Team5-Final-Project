@@ -60,7 +60,7 @@ void UASMassMonsterProjectileMovement::TickComponent(
 		if (bGroundFollowRequested)
 		{
 			bGroundFollowRequested = false;
-			bGroundFollowActive = BeginGroundFollow();
+			bGroundFollowActive = BeginGroundFollow(UpdatedComponent->GetComponentLocation(), Velocity);
 		}
 		if (bGroundFollowActive)
 		{
@@ -72,17 +72,69 @@ void UASMassMonsterProjectileMovement::TickComponent(
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }
 
-bool UASMassMonsterProjectileMovement::BeginGroundFollow()
+bool UASMassMonsterProjectileMovement::WillFollowGround() const
 {
-	const FVector Location = UpdatedComponent->GetComponentLocation();
-	const FVector2D Horizontal(Velocity.X, Velocity.Y);
+	return bGroundFollowRequested && ASMassMonsterProjectileMovementCVars::GroundFollow != 0;
+}
+
+bool UASMassMonsterProjectileMovement::BeginPredictedGroundFollow(const FVector& Origin, const FVector& LaunchVelocity)
+{
+	bGroundFollowRequested = false;
+	bGroundFollowActive = false;
+	if (!IsValid(UpdatedComponent) || !BeginGroundFollow(Origin, LaunchVelocity))
+	{
+		return false;
+	}
+	PredictedOrigin2D = FVector2D(Origin);
+	PredictedZ = static_cast<float>(Origin.Z);
+	PredictedAge = 0.0;
+	return true;
+}
+
+FVector UASMassMonsterProjectileMovement::PredictGroundFollowLocation(const double Age)
+{
+	CSV_SCOPED_TIMING_STAT(MassMonsterProjectile, PredictGroundFollow);
+
+	// 서버와 같은 식: 수평은 발사 속력 그대로 직선, 높이는 앞쪽 바닥 + 발사 때의 땅 위 높이를 경사 제한 안에서 따라간다.
+	const double ClampedAge = FMath::Max(Age, PredictedAge);
+	const FVector2D Horizontal = PredictedOrigin2D + Direction2D * (HorizontalSpeed * ClampedAge);
+	// 늦게 받은 공이나 프레임이 멈춘 뒤에는 한 번에 여러 걸음을 따라잡는다(비행 전체가 수십 걸음).
+	const float Floor = AdvanceSamplesTo(Horizontal, 256);
+	const float MaxStep = HorizontalSpeed * TanMaxSlope * static_cast<float>(ClampedAge - PredictedAge);
+	PredictedZ = FMath::Clamp(Floor + HoverHeight, PredictedZ - MaxStep, PredictedZ + MaxStep);
+	PredictedAge = ClampedAge;
+	return FVector(Horizontal.X, Horizontal.Y, PredictedZ);
+}
+
+float UASMassMonsterProjectileMovement::AdvanceSamplesTo(const FVector2D& Horizontal, const int32 MaxSteps)
+{
+	// 이번에 갈 수평 위치까지 측정 지점을 앞으로 옮긴다(한 걸음에 땅 높이 한 번).
+	const float MaxRise = StepLength * TanMaxSlope;
+	float Along = static_cast<float>(FVector2D::DotProduct(Horizontal - SampleOrigin, Direction2D));
+	for (int32 Guard = 0; Along > StepLength && Guard < MaxSteps; ++Guard)
+	{
+		SampleOrigin += Direction2D * StepLength;
+		GroundAtOrigin = GroundAhead;
+		float Ahead = 0.0f;
+		GroundAhead = SampleGround(SampleOrigin + Direction2D * StepLength, GroundAtOrigin, MaxRise, Ahead)
+			? Ahead : GroundAtOrigin;
+		Along -= StepLength;
+	}
+
+	const float Alpha = FMath::Clamp(Along / StepLength, 0.0f, 1.0f);
+	return FMath::Max(FMath::Lerp(GroundAtOrigin, GroundAhead, Alpha), ASMassMonsterProjectileMovementCVars::WaterZ);
+}
+
+bool UASMassMonsterProjectileMovement::BeginGroundFollow(const FVector& Location, const FVector& LaunchVelocity)
+{
+	const FVector2D Horizontal(LaunchVelocity.X, LaunchVelocity.Y);
 	if (Horizontal.IsNearlyZero())
 	{
 		return false;
 	}
 
 	// 지도 위 방향만 남기고, 발사 속력은 그대로 수평 속력으로 쓴다.
-	HorizontalSpeed = static_cast<float>(Velocity.Size());
+	HorizontalSpeed = static_cast<float>(LaunchVelocity.Size());
 	Direction2D = Horizontal.GetSafeNormal();
 	StepLength = FMath::Clamp(ASMassMonsterProjectileMovementCVars::SampleStep, 10.0f, 500.0f);
 	TanMaxSlope = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(MaxSlopeDegrees, 5.0f, 80.0f)));
@@ -117,24 +169,8 @@ bool UASMassMonsterProjectileMovement::BeginGroundFollow()
 void UASMassMonsterProjectileMovement::UpdateGroundFollow(const float DeltaTime)
 {
 	const FVector Location = UpdatedComponent->GetComponentLocation();
-	const float MaxRise = StepLength * TanMaxSlope;
-
-	// 이번 틱에 갈 수평 위치까지 측정 지점을 앞으로 옮긴다(한 걸음에 땅 높이 한 번).
 	const FVector2D Next = FVector2D(Location) + Direction2D * (HorizontalSpeed * DeltaTime);
-	float Along = static_cast<float>(FVector2D::DotProduct(Next - SampleOrigin, Direction2D));
-	for (int32 Guard = 0; Along > StepLength && Guard < 16; ++Guard)
-	{
-		SampleOrigin += Direction2D * StepLength;
-		GroundAtOrigin = GroundAhead;
-		float Ahead = 0.0f;
-		GroundAhead = SampleGround(SampleOrigin + Direction2D * StepLength, GroundAtOrigin, MaxRise, Ahead)
-			? Ahead : GroundAtOrigin;
-		Along -= StepLength;
-	}
-
-	const float Alpha = FMath::Clamp(Along / StepLength, 0.0f, 1.0f);
-	const float Floor = FMath::Max(FMath::Lerp(GroundAtOrigin, GroundAhead, Alpha),
-		ASMassMonsterProjectileMovementCVars::WaterZ);
+	const float Floor = AdvanceSamplesTo(Next, 16);
 	const float MaxVerticalSpeed = HorizontalSpeed * TanMaxSlope;
 	const float VerticalSpeed = FMath::Clamp(
 		(Floor + HoverHeight - static_cast<float>(Location.Z)) / DeltaTime, -MaxVerticalSpeed, MaxVerticalSpeed);

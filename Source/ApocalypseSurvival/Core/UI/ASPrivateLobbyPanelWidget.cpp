@@ -49,8 +49,7 @@ void UASPrivateLobbyPanelWidget::NativeConstruct()
 	if (Roster)
 	{
 		const auto* Current = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
-		SelectedIndex = Roster->Characters.IndexOfByKey(Current);
-		if (SelectedIndex == INDEX_NONE) CycleCharacter(1);
+		SelectedIndex = AASLobbyGameMode::ResolveCharacterIndex(Roster, Roster->Characters.IndexOfByKey(Current));
 	}
 	BuildCharacterList();
 	RefreshCharacter();
@@ -71,8 +70,8 @@ void UASPrivateLobbyPanelWidget::BuildCharacterList()
 	if (!Class) return;
 	for (int32 Index = 0; Index < Roster->Characters.Num(); ++Index)
 	{
-		const auto* Character = Roster->GetCharacterAt(Index);
-		if (!Character || !Character->CharacterClass) continue;
+		const auto* Character = Roster->GetSelectableCharacterAt(Index);
+		if (!Character) continue;
 		auto* Entry = CreateWidget<UASLobbyCharacterEntryWidget>(GetOwningPlayer(), Class);
 		CharacterList->AddChildToVerticalBox(Entry)->SetPadding(CharacterEntryPadding);
 		Entry->SetCharacter(Character, Index);
@@ -85,8 +84,7 @@ void UASPrivateLobbyPanelWidget::BuildCharacterList()
 void UASPrivateLobbyPanelWidget::SelectCharacter(const int32 Index)
 {
 	const auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
-	const auto* Character = Roster ? Roster->GetCharacterAt(Index) : nullptr;
-	if ((Player && Player->IsPrivateCharacterChangePending()) || !Character || !Character->CharacterClass) return;
+	if ((Player && Player->IsPrivateCharacterChangePending()) || !Roster || !Roster->GetSelectableCharacterAt(Index)) return;
 	SelectedIndex = Index;
 	if (StatusText) StatusText->SetText(FText::GetEmpty());
 	RefreshCharacter();
@@ -101,13 +99,17 @@ void UASPrivateLobbyPanelWidget::CycleCharacter(const int32 Direction)
 	const auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
 	if ((Player && Player->IsPrivateCharacterChangePending()) || !Roster || Roster->Characters.IsEmpty()) return;
 	const int32 Count = Roster->Characters.Num();
+	int32 Index = SelectedIndex;
 	for (int32 Step = 0; Step < Count; ++Step)
 	{
-		SelectedIndex = (SelectedIndex + Direction + Count) % Count;
-		const auto* Character = Roster->GetCharacterAt(SelectedIndex);
-		if (Character && Character->CharacterClass) break;
+		Index = (Index + Direction + Count) % Count;
+		if (Roster->GetSelectableCharacterAt(Index))
+		{
+			SelectedIndex = Index;
+			RefreshCharacter();
+			return;
+		}
 	}
-	RefreshCharacter();
 }
 
 void UASPrivateLobbyPanelWidget::RefreshCharacter()
@@ -161,7 +163,7 @@ void UASPrivateLobbyPanelWidget::RefreshCharacter()
 			if (!Data->Description.IsEmpty()) Skills += TEXT("\n") + Data->Description.ToString();
 		}
 	if (SkillDetailsText) SkillDetailsText->SetText(FText::FromString(Skills));
-	if (ApplyButton) ApplyButton->SetIsEnabled(!bApplying && Character && Character->CharacterClass && Character != Current);
+	if (ApplyButton) ApplyButton->SetIsEnabled(!bApplying && Character && Character->IsSelectable() && Character != Current);
 	if (ApplyLabel) ApplyLabel->SetText(Character == Current ? NSLOCTEXT("PrivateLobby", "InUse", "사용 중")
 		: FText::Format(NSLOCTEXT("PrivateLobby", "ApplyShortcut", "[{0}] 선택 적용"), ApplyCharacterKey.GetDisplayName()));
 	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
@@ -176,9 +178,9 @@ void UASPrivateLobbyPanelWidget::ApplyCharacter()
 	auto* Player = GetOwningPlayer<AASLobbyPlayerController>();
 	const auto* State = GetWorld()->GetGameState<AASLobbyGameState>();
 	if (!Player || !State || State->bGameStarting || Player->IsPrivateCharacterChangePending()) return;
-	const auto* Character = Roster ? Roster->GetCharacterAt(SelectedIndex) : nullptr;
+	const auto* Character = Roster ? Roster->GetSelectableCharacterAt(SelectedIndex) : nullptr;
 	const auto* Current = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->GetSelectedCharacter();
-	if (!Character || !Character->CharacterClass || Character == Current) return;
+	if (!Character || Character == Current) return;
 	Player->RequestPrivateCharacterChange(SelectedIndex);
 	// A listen host can receive the result and close the panel before the request returns.
 	if (IsInViewport()) RefreshCharacter();

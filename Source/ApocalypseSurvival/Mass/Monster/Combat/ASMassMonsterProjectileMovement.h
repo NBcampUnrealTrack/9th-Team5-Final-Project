@@ -29,6 +29,16 @@ public:
 	/** 발사 속도를 정한 뒤 서버에서 호출. 첫 틱에 발사 지점의 땅 높이를 재고 따라가기를 시작한다. */
 	void RequestGroundFollow();
 
+	/** 서버: 이 공이 땅을 따라 날 것인가(요청됨 + as.Mass.VenomGroundFollow 1). 클라이언트 예측에 알릴 때 쓴다. */
+	bool WillFollowGround() const;
+
+	/** 클라이언트 예측: 서버와 같은 출발점과 발사 속도로 땅 따라가기를 준비한다. 발밑 땅을 못 찾으면 false(직선 예측). */
+	bool BeginPredictedGroundFollow(const FVector& Origin, const FVector& LaunchVelocity);
+
+	/** 클라이언트 예측: 발사 후 Age 초의 위치. 수평은 직선, 높이는 서버와 같은 땅 측정과 경사 제한으로 계산한다.
+	 *  Age 는 줄어들지 않는다고 본다(더 작은 값은 직전 값으로 본다). */
+	FVector PredictGroundFollowLocation(double Age);
+
 	/** 땅 위 높이의 하한. 공 반지름 + 15 cm 보다 낮아지지는 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ground Follow", meta = (ClampMin = "0", Units = "cm"))
 	float MinHoverHeight = 30.0f;
@@ -46,7 +56,9 @@ public:
 	float GroundTraceDepth = 1000.0f;
 
 private:
-	bool BeginGroundFollow();
+	bool BeginGroundFollow(const FVector& Location, const FVector& LaunchVelocity);
+	/** 측정 지점을 수평 위치 Horizontal 까지 앞으로 옮기고, 그 자리의 바닥 높이(물 높이 아래로는 안 감)를 돌려준다. */
+	float AdvanceSamplesTo(const FVector2D& Horizontal, int32 MaxSteps);
 	void UpdateGroundFollow(float DeltaTime);
 
 	/** Point 의 땅 높이. ReferenceZ 보다 MaxRise 이상 높은 곳(벽, 건물)과 찾지 못한 경우는 false. */
@@ -65,4 +77,9 @@ private:
 	float GroundAtOrigin = 0.0f;
 	/** SampleOrigin + Direction2D * StepLength 의 땅 높이. */
 	float GroundAhead = 0.0f;
+
+	/** 클라이언트 예측 상태: 출발점(수평), 마지막 높이와 시각. */
+	FVector2D PredictedOrigin2D = FVector2D::ZeroVector;
+	float PredictedZ = 0.0f;
+	double PredictedAge = 0.0;
 };

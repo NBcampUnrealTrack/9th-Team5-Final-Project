@@ -13,6 +13,8 @@ class UASInventoryBarWidget;
 class UInputComponent;
 class UASInventoryPanelWidget;
 class UASInventoryViewModel;
+class UASAmmoWheelWidget;
+class UASItemDefinition;
 enum class EASPlayerMenuTab : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASInventoryActionFailedSignature, FText, Message);
@@ -32,6 +34,7 @@ public:
 	void CancelPendingInteraction();
 	bool HasPendingInteraction() const { return PendingTarget.IsValid(); }
 	bool IsLootOpen() const;
+	bool IsOverLootPanel(const FVector2D& ScreenPosition) const;
 	bool IsCursorOverInventory() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Item|Inventory")
@@ -40,6 +43,8 @@ public:
 	void OpenInventoryMenuTab(EASPlayerMenuTab Tab);
 	UFUNCTION(BlueprintCallable, Category = "Item|Inventory")
 	void CloseInventory();
+	/** 다른 창으로 전환할 때 사용. 닫는 효과음 없이 닫는다. */
+	void CloseInventoryQuietly();
 	UFUNCTION(BlueprintPure, Category = "Item|Inventory")
 	bool IsInventoryOpen() const;
 	bool IsQuestJournalOpen() const;
@@ -62,9 +67,17 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Item|ViewModel")
 	UASInventoryViewModel* GetInventoryViewModel();
+	bool HasSelectableRangedWeapon() const;
+	bool RequestSelectAmmo(UASItemDefinition* Definition);
+	void RequestCycleAmmo();
+	bool OpenAmmoWheel();
+	void ConfirmAmmoWheel();
+	void CloseAmmoWheel();
+	bool IsAmmoWheelOpen() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Item")
 	void RequestLoot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity);
+	void RequestLootToQuickSlot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity, int32 TargetSlot, FGuid ExpectedTarget);
 
 	/** Drop the current whole loot stack without requiring a free player-inventory slot. */
 	UFUNCTION(BlueprintCallable, Category = "Loot")
@@ -102,6 +115,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void CloseInventoryInternal(bool bPlaySound);
 	UPROPERTY(Transient)
 	TObjectPtr<UASInventoryViewModel> InventoryViewModel;
 	UFUNCTION(Client, Reliable)
@@ -117,6 +131,11 @@ private:
 	void ServerActivateSlot(int32 SlotIndex, FGuid ExpectedItem);
 
 	UFUNCTION(Server, Reliable)
+	void ServerSelectAmmo(int32 Index);
+	UFUNCTION(Server, Reliable)
+	void ServerCycleAmmo();
+
+	UFUNCTION(Server, Reliable)
 	void ServerSwapSlots(int32 FromSlot, int32 ToSlot, FGuid ExpectedFrom, FGuid ExpectedTo);
 
 	UFUNCTION(Server, Reliable)
@@ -129,7 +148,7 @@ private:
 	void ServerInteract(AActor* Target);
 
 	UFUNCTION(Server, Reliable)
-	void ServerTakeLoot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity);
+	void ServerTakeLoot(AASLootChest* Chest, FGuid InstanceId, int32 Quantity, int32 TargetSlot, FGuid ExpectedTarget);
 
 	UFUNCTION(Server, Reliable)
 	void ServerDropLoot(AASLootChest* Chest, FGuid InstanceId);
@@ -178,6 +197,8 @@ private:
 	TSoftClassPtr<UASInventoryPanelWidget> DefaultInventoryPanelClass;
 	UPROPERTY(Transient)
 	TObjectPtr<UASInventoryPanelWidget> InventoryPanel;
+	UPROPERTY(Transient)
+	TObjectPtr<UASAmmoWheelWidget> AmmoWheel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputComponent> InventoryInput;

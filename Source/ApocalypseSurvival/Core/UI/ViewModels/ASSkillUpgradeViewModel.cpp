@@ -109,29 +109,26 @@ namespace ASSkillUpgradeViewModelPrivate
 			FormatNumber(Value, Display.MinFractionalDigits, Display.MaxFractionalDigits), Display.Unit);
 	}
 
-	//지금 공격력·모듈 보너스 (못 찾으면 bValid false -> 실제 값 없이 공식만 표시)
+	// 현재 공격력을 조회하지 못하면 공식만 표시한다.
 	struct FDamageContext
 	{
 		bool bValid = false;
 		float AttackPower = 0.0f;
-		float BaseDamageBonus = 0.0f;
 	};
 
-	//"50 + 추가 공격력의 15%(30)" - 괄호 안은 지금 공격력으로 계산한 추가 데미지
-	//기본 데미지에는 모듈 보너스가 곱해진 실제 값을 보여 줌 (CalculateDamage 와 같은 식)
+	//"80 (50 + 공격력의 15%)" - 앞은 지금 공격력으로 계산한 총 데미지 (공격력을 못 읽으면 식만)
 	FText FormatDamage(const FASSkillStatsRow& Stats, const FDamageContext& Context)
 	{
 		const FText Percent = FormatNumber(Stats.AttackPowerScale * 100.0, 0, 1);
 		if (!Context.bValid)
 		{
-			return FText::Format(NSLOCTEXT("ASSkillUpgrade", "DamageFormula", "{0} + 추가 공격력의 {1}%"),
+			return FText::Format(NSLOCTEXT("ASSkillUpgrade", "DamageFormula", "{0} + 공격력의 {1}%"),
 				FormatNumber(Stats.BaseDamage, 0, 1), Percent);
 		}
 
-		const double BaseDamage = Stats.BaseDamage * (1.0 + Context.BaseDamageBonus);
-		const double BonusDamage = Context.AttackPower * Stats.AttackPowerScale;
-		return FText::Format(NSLOCTEXT("ASSkillUpgrade", "DamageFormulaValue", "{0} + 추가 공격력의 {1}%({2})"),
-			FormatNumber(BaseDamage, 0, 1), Percent, FormatNumber(BonusDamage, 0, 1));
+		const double TotalDamage = Stats.BaseDamage + Context.AttackPower * Stats.AttackPowerScale;
+		return FText::Format(NSLOCTEXT("ASSkillUpgrade", "DamageFormulaTotal", "{0} ({1} + 공격력의 {2}%)"),
+			FormatNumber(TotalDamage, 0, 1), FormatNumber(Stats.BaseDamage, 0, 1), Percent);
 	}
 
 	FText WithSign(double Value, const FText& Number)
@@ -182,7 +179,7 @@ namespace ASSkillUpgradeViewModelPrivate
 
 	/*
 	 * 카드 한 장의 강화 전후 수치
-	 * 데미지:  "50 + 추가 공격력의 15%(30)\n→ 50 + 추가 공격력의 35%(70)"
+	 * 데미지:  "80 (50 + 공격력의 15%)\n→ 120 (50 + 공격력의 35%)"
 	 * 그 외:   "쿨타임 8.0초 → 6.4초"
 	 * DT에 없는 스킬 전용 값과 태그(동작) 강화는 표시하지 않음
 	 */
@@ -206,7 +203,7 @@ namespace ASSkillUpgradeViewModelPrivate
 		}
 
 		FDamageContext DamageContext;
-		DamageContext.bValid = Component->GetDamageContext(SlotTag, DamageContext.AttackPower, DamageContext.BaseDamageBonus);
+		DamageContext.bValid = Component->GetDamageContext(SlotTag, DamageContext.AttackPower);
 
 		const FText Arrow = NSLOCTEXT("ASSkillUpgrade", "StatArrow", "{0} → {1}");
 		TArray<FText> Lines;
@@ -410,6 +407,12 @@ void UASSkillUpgradeViewModel::Refresh()
 	if (!PendingCountText.EqualTo(NewCountText))
 	{
 		UE_MVVM_SET_PROPERTY_VALUE(PendingCountText, NewCountText);
+	}
+
+	const int32 NewPendingCount = bHasChoice ? Component->GetPendingChoiceCount() : 0;
+	if (PendingCount != NewPendingCount)
+	{
+		UE_MVVM_SET_PROPERTY_VALUE(PendingCount, NewPendingCount);
 	}
 
 	if (!TitleText.EqualTo(NewTitleText))

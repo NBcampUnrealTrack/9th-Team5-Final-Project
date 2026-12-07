@@ -62,6 +62,9 @@ protected:
 
     /** Footstep dust and stop Cues. Other bosses reusing this executor replace the Spider tags; an empty tag plays nothing. */
     virtual FGameplayTag GetChargeMoveCueTag() const;
+
+    /** 예고 목소리 소리 태그. 포획 돌진은 일반 돌진과 다른 경고 포효를 쓴다. */
+    virtual FGameplayTag GetWindupAudioTag() const;
     virtual FGameplayTag GetChargeStopCueTag() const;
 
     /** 현재 AbilitySpec의 PatternId로 PatternSet RuntimeConfig를 찾아 실행 중 쓸 스냅샷을 만든다. */
@@ -84,6 +87,7 @@ private:
     void RestoreCharacterMovement();
     void SuspendOverlapGuard(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
     void RestoreOverlapGuard();
+    void ResolveChargeTerrainOverlap(AASMonsterCharacter& Monster) const;
     void ResolveEndOverlap(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);
 
     bool ResolveTravelDistance(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster,
@@ -103,6 +107,7 @@ private:
     FASBossSpiderChargeConfig ActiveConfig;
     bool bHasActiveConfig = false;
     FVector ChargeStartLocation = FVector::ZeroVector;
+    FVector LastClearChargeLocation = FVector::ZeroVector;
     FVector LockedChargeDirection = FVector::ForwardVector;
     float ResolvedTravelDistance = 0.0f;
     float NextChargeDustDistance = 0.0f;

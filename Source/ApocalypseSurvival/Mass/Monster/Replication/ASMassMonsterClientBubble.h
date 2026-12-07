@@ -38,8 +38,20 @@ public:
 			&& CurrentVisualData.AttackState == NewVisualData.AttackState
 			&& CurrentVisualData.AttackSequence == NewVisualData.AttackSequence
 			&& CurrentVisualData.AttackStartServerTimeSeconds == NewVisualData.AttackStartServerTimeSeconds
+			&& CurrentVisualData.Charge == NewVisualData.Charge
+			&& CurrentVisualData.VisualScale == NewVisualData.VisualScale
+			&& CurrentVisualData.AnimationState == NewVisualData.AnimationState
+			&& CurrentVisualData.AnimationStartServerTimeSeconds == NewVisualData.AnimationStartServerTimeSeconds
+			&& CurrentVisualData.AnimationPlayRate == NewVisualData.AnimationPlayRate
 			&& CurrentVisualData.ImpactReaction == NewVisualData.ImpactReaction
-			&& CurrentVisualData.ImpactReactionSequence == NewVisualData.ImpactReactionSequence)
+			&& CurrentVisualData.ImpactReactionSequence == NewVisualData.ImpactReactionSequence
+			&& CurrentVisualData.DamageSequence == NewVisualData.DamageSequence
+			&& CurrentVisualData.AudioHitSequence == NewVisualData.AudioHitSequence
+			&& CurrentVisualData.AudioAttackSequence == NewVisualData.AudioAttackSequence
+			&& CurrentVisualData.AudioSpawnGroupId == NewVisualData.AudioSpawnGroupId
+			&& CurrentVisualData.ReviveAudio == NewVisualData.ReviveAudio
+			&& CurrentVisualData.SuicideWarningEndServerTimeSeconds == NewVisualData.SuicideWarningEndServerTimeSeconds
+			&& CurrentVisualData.bAudioDead == NewVisualData.bAudioDead)
 		{
 			return false;
 		}
@@ -56,7 +68,7 @@ protected:
 	virtual void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize) override;
 
 	void ApplyVisualData(const FMassEntityView& EntityView,
-		const FASReplicatedMonsterVisualData& VisualData) const;
+		const FASMassMonsterReplicatedAgent& Agent, bool bPlayTransientAudio) const;
 	void InitializeInterpolation(const FMassEntityView& EntityView,
 		const FASMassMonsterReplicatedAgent& Agent) const;
 	void QueueInterpolationSnapshot(const FMassEntityView& EntityView,

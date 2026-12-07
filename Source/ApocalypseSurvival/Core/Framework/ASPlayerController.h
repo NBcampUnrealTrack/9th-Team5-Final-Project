@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/Navigation/NavigationTypes.h"
+#include "Core/Combat/ASCombatImpactTypes.h"
 #include "Core/Combat/ASDamageNumberTypes.h"
 #include "Engine/TimerHandle.h"
 #include "GameFramework/PlayerController.h"
@@ -9,6 +10,10 @@
 #include "ASPlayerController.generated.h"
 
 class STextBlock;
+class UAbilitySystemComponent;
+struct FGameplayEffectSpec;
+struct FActiveGameplayEffect;
+struct FActiveGameplayEffectHandle;
 enum class EASMenuShortcut : uint8;
 enum class EASOverheadActivity : uint8;
 class SWidget;
@@ -33,11 +38,22 @@ class UASSettingsWidget;
 class UMaterialInterface;
 class UDecalComponent;
 struct FInputActionValue;
+struct FStreamableHandle;
 struct FASPrimaryAttackRequest;
 namespace ASClickMove { struct FGoal; }
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLocalPawnChangedSignature, APawn*, NewPawn);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASLocalViewTargetChangedSignature, AActor*, NewViewTarget);
 DECLARE_MULTICAST_DELEGATE_OneParam(FASDamageNumberBatchSignature, const TArray<FASDamageNumberEntry>&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FASDebugZoneEventResultSignature, const FText&);
+
+/** 관전 중인 파티원의 스킬 쿨타임 하나. 서버가 관전자에게만 보내고, 관전자 HUD 가 진행률을 계산한다. */
+struct FASSpectateCooldown
+{
+	FGameplayTagContainer CooldownTags;
+	double StartServerTime = 0.0;
+	float Duration = 0.0f;
+};
 
 /**
  * 클릭 이동 방식의 플레이어 컨트롤러.
@@ -151,7 +167,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	UASPlayerAttackMoveComponent* GetAttackMoveComponent() const { return AttackMoveComponent; }
 
-	/** 실제 시전이 확정된 어빌리티가 기존 클릭 이동·공격 이동을 넘겨받는다. */
+	/**
+	* 기존 클릭 이동·공격 이동을 멈춘다. 시전이 확정된 어빌리티와 경직·넉백·빙결에서 쓴다.
+	* bKeepHeldMove 면 우클릭 홀드는 유지해서, 막힘이 풀리면 홀드한 방향으로 다시 움직인다.
+	*/
 	void CancelMovementForCommittedAbility(bool bKeepHeldMove = false);
 
 	/** 공격 이동이 준비한 요청을 Primary Attack Ability가 한 번 소비한다. */
@@ -168,6 +187,19 @@ public:
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Pawn")
 	FASLocalPawnChangedSignature OnLocalPawnChanged;
+	
+	/**
+	 * 로컬 화면이 비추는 대상(뷰 타깃)이 바뀌었을 때. 살아 있으면 내 폰, 관전 중이면 보고 있는 파티원이다.
+	 * HUD 가 관전 대상의 정보로 다시 연결할 때 쓴다. 이 머신의 화면을 가진 컨트롤러에서만 방송한다.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Pawn")
+	FASLocalViewTargetChangedSignature OnLocalViewTargetChanged;
+	
+	/** 서버 전용. 관전 대상을 정할 때 GameMode 가 부른다. 그 대상의 스킬 쿨타임을 이 관전자에게만 보내기 시작한다. */
+	void WatchSpectateTargetCooldowns(AActor* Target);
+
+	/** 로컬 관전 HUD 용. 보고 있는 파티원의 쿨타임 남은 비율 (1 = 방금 사용, 0 = 끝). 정보가 없으면 0. */
+	float GetSpectateCooldownPercent(const FGameplayTagContainer& CooldownTags) const;
 
 	/**
 	 * 디버그. 장착 UI 가 생기기 전까지 콘솔로 장착을 시험한다.
@@ -190,6 +222,20 @@ public:
 	void ServerDebugKillBoss();
 
 	UFUNCTION(Server, Reliable)
+	void ServerDebugStartZoneEvent(FName EventId);
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugStopZoneEvents();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDebugSetZoneDanger(int32 DangerLevel);
+
+	UFUNCTION(Client, Reliable)
+	void ClientDebugZoneEventResult(const FText& Message);
+
+	FASDebugZoneEventResultSignature OnDebugZoneEventResult;
+
+	UFUNCTION(Server, Reliable)
 	void ServerDebugNoDamage();
 
 	UFUNCTION(Server, Reliable)
@@ -208,6 +254,10 @@ public:
 	/** CheatManager의 유물 명령(Equip/Unequip/Slots/List/Status)을 서버에서 실행한다. */
 	UFUNCTION(Server, Reliable)
 	void ServerDebugRelic(FName Action, FName RelicId, int32 Value);
+
+	/** CheatManager의 스킬 명령(UpgradeUnlock/NoCost/NoCooldown)을 서버에서 실행한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerDebugSkill(FName Action, int32 Value);
 	
 	/** 테스트용: 콘솔에서 우클릭 공격 설정을 바꾼다. 예) DebugSetRightClickAttack 0 */
 	UFUNCTION(Exec)
@@ -217,6 +267,9 @@ public:
 	UFUNCTION(Exec)
 	void DebugUnlockZoom(bool bEnabled);
 
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayAmmoImpact(EASElement Element, FVector_NetQuantize Location, float SplashRadius);
+
 protected:
 	virtual void PostInitializeComponents() override;
 	virtual void SetupInputComponent() override;
@@ -225,6 +278,9 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	
 private:
+	TSharedPtr<FStreamableHandle> AmmoImpactVisualLoad;
+	void PreloadAmmoImpactVisuals();
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetDamageNumberMode(EASDamageNumberMode Mode);
 
@@ -242,10 +298,43 @@ private:
 	TArray<FASDamageNumberEntry> PendingDamageNumbers;
 
 	void ResetGameplayInputForMenu();
+	bool CanUseAmmoShortcut() const;
+	void ResetAmmoShortcut();
+	void UpdateAmmoShortcut();
+	double AmmoKeyPressedAt = -1;
+	bool bAmmoHoldProcessed = false;
 	void UpdateHumanoidDistance(bool bRecord);
 	void UpdateOverheadActivity();
 	TWeakObjectPtr<APawn> LastOverheadActivityPawn;
 	EASOverheadActivity LastOverheadActivity{};
+	
+	/** 로컬 뷰 타깃이 바뀌었는지 확인하고 바뀌면 OnLocalViewTargetChanged 를 방송한다. */
+	void UpdateLocalViewTarget();
+	TWeakObjectPtr<AActor> LastLocalViewTarget;
+	
+	/** 관전 대상의 쿨타임 하나를 관전자에게 보낸다. Duration 이 0 이면 그 쿨타임이 끝났다는 뜻이다. */
+	UFUNCTION(Client, Reliable)
+	void ClientSetSpectateCooldown(const FGameplayTagContainer& CooldownTags, double StartServerTime, float CooldownDuration);
+
+	/** 관전 대상이 바뀔 때 받아 둔 쿨타임을 모두 지운다. */
+	UFUNCTION(Client, Reliable)
+	void ClientClearSpectateCooldowns();
+	
+	/** 관전 중 F1~F3 으로 관전 대상을 고를 때. 서버가 GameMode 에 넘겨 검증한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerRequestSpectatePlayer(APlayerState* Target);
+
+	// 서버: 지금 쿨타임을 지켜보는 관전 대상의 ASC와 구독 핸들
+	void StopWatchingSpectateCooldowns();
+	void HandleWatchedEffectAdded(UAbilitySystemComponent* TargetASC, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
+	void HandleWatchedEffectRemoved(const FActiveGameplayEffect& Effect);
+	TWeakObjectPtr<UAbilitySystemComponent> WatchedCooldownASC;
+	FGameplayTagContainer WatchedCooldownTags;
+	FDelegateHandle WatchedEffectAddedHandle;
+	FDelegateHandle WatchedEffectRemovedHandle;
+
+	// 클라이언트: 관전 대상의 쿨타임 목록
+	TArray<FASSpectateCooldown> SpectateCooldowns;
 	bool bBossIntroInputBlocked = false;
 
 	/** 솔로 플레이에서 인게임 메뉴를 열며 월드를 일시정지했는지. 메뉴를 닫거나 컨트롤러가 사라질 때 해제한다. */

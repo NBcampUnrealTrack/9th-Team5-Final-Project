@@ -8,7 +8,7 @@
 class AASMonsterCharacter;
 class UMassEntityConfigAsset;
 
-/** 몬스터 그룹에 포함되는 특정 몬스터와 그 정확한 수량을 정의한다. */
+/** 몬스터 그룹에 포함되는 특정 몬스터와 수량을 정의한다. */
 USTRUCT(BlueprintType)
 struct FASMonsterSpawnGroupUnitEntry
 {
@@ -25,8 +25,19 @@ struct FASMonsterSpawnGroupUnitEntry
 		meta = (EditCondition = "SpawnBackend == EASMonsterSpawnBackend::Mass", EditConditionHides))
 	TSoftObjectPtr<UMassEntityConfigAsset> MassEntityConfig;
 
+	/** 기본 개체 수. 구역 밤 웨이브에서는 같은 지점에 배치할 무리 하나를 한 번으로 센다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Monster Spawn Group", meta = (ClampMin = "0"))
 	int32 Count = 0;
+
+	/** 구역 밤 웨이브에서 Mass 무리 하나를 생성하는 데 필요한 최소 개체 수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Night Wave",
+		meta = (ClampMin = "1", EditCondition = "SpawnBackend == EASMonsterSpawnBackend::Mass", EditConditionHides))
+	int32 NightPackMinCount = 1;
+
+	/** 구역 밤 웨이브에서 Mass 무리 하나에 배치할 최대 개체 수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Night Wave",
+		meta = (ClampMin = "1", EditCondition = "SpawnBackend == EASMonsterSpawnBackend::Mass", EditConditionHides))
+	int32 NightPackMaxCount = 1;
 
 	/**
 	 * 스폰포인트 기준 상대 위치(cm). 스폰포인트의 회전을 따른다 (+X가 정면).

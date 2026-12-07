@@ -87,9 +87,10 @@ public:
 	const TArray<FASLoadingMember>& GetExpectedParty() const { return ExpectedParty; }
 	const TArray<TObjectPtr<const UASCharacterDefinition>>& GetPendingBoardingParty() const { return PendingBoardingParty; }
 	const TArray<const UMassEntityConfigAsset*>* GetPreparedMassConfigs(const UWorld& World) const;
+	TSharedPtr<FASMonsterPreloadRequest> GetPreparedMonsterPreload(const UWorld& World) const;
 private:
 	friend class FASLoadingRetryTest;
-	bool StartLoadingLevelTravel(const FString& DestinationMap, bool bBoarding);
+	bool StartLoadingLevelTravel(const FString& DestinationMap, bool bIsMatchTravel);
 	void BeginLoading(FText Title, float RetryIntervalSeconds, bool bWaitForPSO);
 	struct FTask { FText Label; TWeakObjectPtr<UObject> Owner; };
 	TMap<FGuid, FTask> Tasks;
@@ -150,6 +151,10 @@ private:
 	void StartGrenadePreload();
 	/** Keeps grenade dependencies resident across seamless travel and throughout the match. */
 	FASItemAssetRequest GrenadePreload;
+	void StartAmmoImpactPreload();
+	void ReleaseAmmoImpactPreload();
+	FASItemAssetRequest AmmoCatalogPreload;
+	FASItemAssetRequest AmmoImpactPreload;
 
 	// The same task barrier gates monster assets, but their handles outlive the map read-ahead.
 	void StartMonsterPreload();

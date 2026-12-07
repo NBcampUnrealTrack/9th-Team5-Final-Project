@@ -8,7 +8,9 @@
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Characters/Enemy/Data/ASBossSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
+#include "Characters/Enemy/Data/ASZombieRiotPatternSet.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
+#include "Characters/Enemy/ZombieElite/ASZombieRiotCharacter.h"
 #include "Abilities/GameplayAbilityTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
@@ -754,6 +756,14 @@ bool UASMonsterCombatComponent::TryRequestPatternAttackAtIndex(const int32 Patte
     {
        return false;
     }
+
+	const FASZombieRiotShieldBashConfig* Bash = AttackPatterns[PatternIndex].RuntimeConfig.GetPtr<FASZombieRiotShieldBashConfig>();
+	if (AASZombieRiotCharacter* Riot = Bash ? Cast<AASZombieRiotCharacter>(GetOwner()) : nullptr;
+		Riot && !Riot->CanStartShieldBash(Bash->BashStartSeparation, Bash->BashSeparationRadius))
+	{
+		Riot->LogShieldBashSpacingDeferred(Bash->BashStartSeparation);
+		return false;
+	}
 
     UASAbilitySystemComponent* AbilitySystemComponent = GetOwnerAbilitySystemComponent();
     if (!IsValid(AbilitySystemComponent)

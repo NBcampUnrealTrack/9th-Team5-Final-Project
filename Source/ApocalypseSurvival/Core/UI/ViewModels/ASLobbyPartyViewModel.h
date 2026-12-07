@@ -33,6 +33,8 @@ struct FASLobbyPartyPresentation
 	UPROPERTY(BlueprintReadOnly) FText RoomCode;
 	UPROPERTY(BlueprintReadOnly) FText InviteHint;
 	UPROPERTY(BlueprintReadOnly) bool bCanInvite = false;
+	UPROPERTY(BlueprintReadOnly) bool bCanCopyRoomCode = false;
+	UPROPERTY(BlueprintReadOnly) FText CopyFeedback;
 	UPROPERTY(BlueprintReadOnly) bool bReadyEnabled = false;
 	UPROPERTY(BlueprintReadOnly) bool bStartEnabled = false;
 	UPROPERTY(BlueprintReadOnly) bool bShowStart = false;
@@ -46,11 +48,18 @@ class APOCALYPSESURVIVAL_API UASLobbyPartyViewModel : public UMVVMViewModelBase
 {
 	GENERATED_BODY()
 public:
+	/** Returns a lobby code only when it is safe to copy. */
+	static FString GetCopyableRoomCode(const AASLobbyGameState* State);
 	void Refresh(const AASLobbyGameState* State, const APlayerState* LocalPlayer, bool bInRoom, bool bProfileReady);
 	void InviteFriends(UASSessionSubsystem* Sessions);
+	/** Copies the current local lobby code and shows copy feedback. */
+	bool CopyRoomCode(const AASLobbyGameState* State);
+	/** Clears the transient copy feedback. */
+	void ClearCopyFeedback();
 	void ClearInviteError() { InviteError = FText::GetEmpty(); }
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Lobby") FASLobbyPartyPresentation Presentation;
 
 private:
 	FText InviteError;
+	FText CopyFeedbackText;
 };

@@ -33,7 +33,7 @@ public:
 	void Start(UAbilitySystemComponent* InASC);
 	void Stop();
 	virtual UWorld* GetWorld() const override;
-	float AbsorbDamage(float Damage);
+	float AbsorbDamage(float Damage, const FGameplayEffectSpec& Spec);
 
 private:
 	struct FReactionState
@@ -83,6 +83,7 @@ private:
 	TArray<TPair<FGameplayTag, FDelegateHandle>> TagDelegates;
 	TSet<FGameplayAbilitySpecHandle> CommittedAbilities;
 	double LastTick = 0.0, LastHit = -100.0, LastHurt = -100.0, LastDodge = -100.0, LastKill = -100.0;
+	double LastEnemyCombat = -100.0;
 	int32 ComboHits = 0, StreakKills = 0;
 	int32 HitSerial = 0, ManaSerial = 0, StaminaSerial = 0;
 	float RecentDamage = 0.0f, RecentManaSpent = 0.0f, RecentStaminaSpent = 0.0f;

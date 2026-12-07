@@ -5,7 +5,7 @@
 #include "ASDroppedItemOutlineSubsystem.generated.h"
 
 class APostProcessVolume;
-class UMaterialInterface;
+class UASLootOutlineDefinition;
 class UStaticMeshComponent;
 
 /** Manages the local post-process outline for visible world loot. */
@@ -15,7 +15,7 @@ class UASDroppedItemOutlineSubsystem : public UTickableWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	UASDroppedItemOutlineSubsystem();
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
@@ -24,8 +24,8 @@ public:
 	void UnregisterMesh(UStaticMeshComponent& Mesh);
 
 private:
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> OutlineMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<UASLootOutlineDefinition> Outline;
 
 	UPROPERTY(Transient)
 	TObjectPtr<APostProcessVolume> OutlineVolume;

@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "ActiveGameplayEffectHandle.h"
 #include "Components/ActorComponent.h"
+#include "Core/Framework/ASGameTypes.h"
 #include "GameplayEffect.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "Math/RandomStream.h"
 #include "ASZoneEffectComponent.generated.h"
 
+class AASGameState;
 class APawn;
 class UAbilitySystemComponent;
 class UASMapStateComponent;
@@ -86,6 +88,7 @@ private:
 	{
 		TWeakObjectPtr<const APawn> Pawn;
 		FActiveGameplayEffectHandle DamageHandle;
+		float LastDamageMagnitude = 0.0f;
 	};
 
 	void UpdateEffects();
@@ -95,7 +98,8 @@ private:
 	static void ResetRadiation(UAbilitySystemComponent* ASC, FRadiationState& RadiationState);
 	void BindMapState(UASMapStateComponent* NewMapState);
 	void WarnUnknownZoneRows();
-	void UpdateZoneEvents(UASMapStateComponent& State, double ServerTime);
+	bool CanRunZoneEvents(const AASGameState& GameState) const;
+	void UpdateZoneEvents(UASMapStateComponent& State, const AASGameState& GameState, double ServerTime);
 	void ResetZoneEvents();
 	FActiveGameplayEffectHandle ApplyEffect(UAbilitySystemComponent* ASC,
 		const FASZoneEffectGroup& Rows, int32 DangerLevel);
@@ -119,6 +123,10 @@ private:
 	TArray<FASZoneEventState> ZoneEvents;
 	FRandomStream ZoneEventRandom;
 	int32 ZoneEventMatchId = INDEX_NONE;
+	int32 ZoneEventDay = INDEX_NONE;
+	EGamePhase ZoneEventPhase = EGamePhase::Ready;
+	double ZoneEventPhaseStart = 0.0;
+	bool bZoneEventSlotUsed = false;
 	FTimerHandle UpdateTimer;
 	bool bUsesRadiation = false;
 	bool bRunning = false;

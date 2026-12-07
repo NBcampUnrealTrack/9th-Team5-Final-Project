@@ -2,7 +2,9 @@
 
 #include "Misc/AutomationTest.h"
 #include "Core/Audio/ASSoundSubsystem.h"
+#include "Core/Audio/ASUISoundSettings.h"
 #include "Core/Settings/ASLocalSettingsSaveGame.h"
+#include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundConcurrency.h"
@@ -50,6 +52,39 @@ bool FASBGMSettingsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Oldest sound is replaced"), Rule->Concurrency.ResolutionRule, EMaxConcurrentResolutionRule::StopOldest);
 		TestEqual(TEXT("Voice stealing fades briefly"), Rule->Concurrency.VoiceStealReleaseTime, 0.05f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASResultAudioDuckTest,
+	"ApocalypseSurvival.Audio.ResultSfxDuck",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASResultAudioDuckTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Not ducked keeps master*SFX"), UASLocalSettingsSubsystem::ComputeEffectsVolume(0.5f, 0.4f, false, 0.0f), 0.2f);
+	TestEqual(TEXT("Ducked to zero is silent"), UASLocalSettingsSubsystem::ComputeEffectsVolume(0.5f, 0.4f, true, 0.0f), 0.0f);
+	TestEqual(TEXT("Duck scale multiplies"), UASLocalSettingsSubsystem::ComputeEffectsVolume(1.0f, 0.5f, true, 0.5f), 0.25f);
+	TestEqual(TEXT("Duck scale is clamped"), UASLocalSettingsSubsystem::ComputeEffectsVolume(1.0f, 1.0f, true, 3.0f), 1.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASUISoundDefaultsTest,
+	"ApocalypseSurvival.Audio.UISoundDefaults",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASUISoundDefaultsTest::RunTest(const FString& Parameters)
+{
+	const UASUISoundSettings* Settings = GetDefault<UASUISoundSettings>();
+	TestEqual(TEXT("Inventory open has two variations"), Settings->InventoryOpen.Sounds.Num(), 2);
+	TestEqual(TEXT("Inventory close has one sound"), Settings->InventoryClose.Sounds.Num(), 1);
+	TestEqual(TEXT("Crafting open has two variations"), Settings->CraftingOpen.Sounds.Num(), 2);
+	TestEqual(TEXT("Crafting close has two variations"), Settings->CraftingClose.Sounds.Num(), 2);
+	TestEqual(TEXT("Crafting success has one sound"), Settings->CraftingSuccess.Sounds.Num(), 1);
+	TestTrue(TEXT("Pitch range is a valid span"), Settings->InventoryOpen.PitchMin < Settings->InventoryOpen.PitchMax);
+	for (const TSoftObjectPtr<USoundBase>& Sound : Settings->CraftingOpen.Sounds)
+		TestNotNull(TEXT("Default crafting open asset exists"), Sound.LoadSynchronous());
+	for (const TSoftObjectPtr<USoundBase>& Sound : Settings->InventoryOpen.Sounds)
+		TestNotNull(TEXT("Default inventory open asset exists"), Sound.LoadSynchronous());
 	return true;
 }
 

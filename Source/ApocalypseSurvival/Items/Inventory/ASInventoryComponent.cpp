@@ -1,6 +1,8 @@
 #include "Items/Inventory/ASInventoryComponent.h"
 
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Items/Inventory/ASInventorySlotPolicy.h"
 #include "Items/ASItemInstance.h"
 #include "UObject/UObjectGlobals.h"
@@ -21,6 +23,71 @@ UASInventoryComponent::UASInventoryComponent()
 
 	SetIsReplicatedByDefault(true);
 	bReplicateUsingRegisteredSubObjectList = true;
+}
+
+void UASInventoryComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (IsPlayerInventory())
+	{
+		UASAmmoCatalog* Configured = UASAmmoCatalog::LoadConfigured();
+		AmmoCatalog = Configured && Configured->HasValidChoices() ? Configured : nullptr;
+	}
+}
+
+const TArray<TObjectPtr<UASItemDefinition>>& UASInventoryComponent::GetAmmoChoices() const
+{
+	static const TArray<TObjectPtr<UASItemDefinition>> Empty;
+	return AmmoCatalog ? AmmoCatalog->Choices : Empty;
+}
+
+UASItemDefinition* UASInventoryComponent::GetSelectedAmmo() const
+{
+	const auto& Choices = GetAmmoChoices();
+	return SelectedAmmo ? SelectedAmmo.Get() : Choices.IsEmpty() ? nullptr : Choices[0].Get();
+}
+
+const UASRangedAttackProfile* UASInventoryComponent::GetEquippedRangedProfile() const
+{
+	const UASItemInstance* Item = GetItemAtSlot(WeaponSlotIndex);
+	const UASItemDefinition* Definition = Item ? Item->GetItemDefinition() : nullptr;
+	return Definition && Definition->WeaponType == EASWeaponType::Ranged
+		? Cast<UASRangedAttackProfile>(Definition->AttackProfile.Get()) : nullptr;
+}
+
+bool UASInventoryComponent::SupportsAmmoSelection(const UASRangedAttackProfile& Profile) const
+{
+	const auto& Choices = GetAmmoChoices();
+	return !Choices.IsEmpty() && Choices[0] == Profile.AmmoDefinition.Get();
+}
+
+UASItemDefinition* UASInventoryComponent::ResolveWeaponAmmo(const UASRangedAttackProfile& Profile) const
+{
+	return SupportsAmmoSelection(Profile) ? GetSelectedAmmo() : Profile.AmmoDefinition.Get();
+}
+
+bool UASInventoryComponent::TrySelectAmmo(UASItemDefinition* Definition)
+{
+	if (!HasInventoryAuthority() || !IsPlayerInventory() || !IsValid(Definition)
+		|| Definition->ItemType != EASItemType::Ammo || !GetAmmoChoices().Contains(Definition) || !HasItem(Definition)) return false;
+	if (GetSelectedAmmo() != Definition)
+	{
+		SelectedAmmo = Definition;
+		GetOwner()->ForceNetUpdate();
+		OnRep_SelectedAmmo();
+	}
+	return true;
+}
+
+void UASInventoryComponent::CycleAmmo()
+{
+	const auto& AmmoChoices = GetAmmoChoices();
+	if (!HasInventoryAuthority() || AmmoChoices.IsEmpty()) return;
+	const int32 Current = AmmoChoices.IndexOfByKey(GetSelectedAmmo());
+	for (int32 Offset = 1; Offset < AmmoChoices.Num(); ++Offset)
+	{
+		if (TrySelectAmmo(AmmoChoices[(Current + Offset) % AmmoChoices.Num()])) return;
+	}
 }
 
 void UASInventoryComponent::BeginPlay()
@@ -170,6 +237,13 @@ int32 UASInventoryComponent::TransferItemTo(
 	UASItemInstance* ItemInstance,
 	const int32 RequestedQuantity)
 {
+	return TransferItemToSlot(TargetInventory, ItemInstance, RequestedQuantity, INDEX_NONE, FGuid());
+}
+
+int32 UASInventoryComponent::TransferItemToSlot(
+	UASInventoryComponent* TargetInventory, UASItemInstance* ItemInstance, const int32 RequestedQuantity,
+	const int32 TargetSlot, const FGuid ExpectedTarget)
+{
 	if (!HasInventoryAuthority()
 		|| !IsValid(TargetInventory)
 		|| !TargetInventory->HasInventoryAuthority()
@@ -190,6 +264,14 @@ int32 UASInventoryComponent::TransferItemTo(
 
 	const int32 QuantityToTransfer = FMath::Min(RequestedQuantity, ItemInstance->GetQuantity());
 	int32 RemainingQuantity = QuantityToTransfer;
+	const bool bTargetSpecificSlot = TargetSlot != INDEX_NONE;
+	UASItemInstance* TargetStack = nullptr;
+	if (bTargetSpecificSlot)
+	{
+		if (!TargetInventory->CanPlaceItemAtSlot(ItemInstance->GetItemDefinition(), TargetSlot)) return 0;
+		TargetStack = TargetInventory->GetItemAtSlot(TargetSlot);
+		if ((TargetStack ? TargetStack->GetInstanceId() : FGuid()) != ExpectedTarget) return 0;
+	}
 
 	// Merge only with compatible instances. CanStackWith must be extended when
 	// durability or other per-instance properties affect stacking compatibility.
@@ -200,7 +282,8 @@ int32 UASInventoryComponent::TransferItemTo(
 			break;
 		}
 
-		if (IsValid(TargetItem) && TargetItem->InventorySlot >= 0 && TargetItem->CanStackWith(ItemInstance))
+		if (IsValid(TargetItem) && TargetItem->InventorySlot >= 0
+			&& (!bTargetSpecificSlot || TargetItem == TargetStack) && TargetItem->CanStackWith(ItemInstance))
 		{
 			const int32 AddedQuantity = TargetItem->AddQuantity(RemainingQuantity);
 			ItemInstance->RemoveQuantity(AddedQuantity);
@@ -211,7 +294,8 @@ int32 UASInventoryComponent::TransferItemTo(
 	// A duplicated UObject preserves all current and future UPROPERTY state. A
 	// split stack receives a new identity, while a completely moved instance
 	// retains its original identity.
-	const int32 FreeTargetSlot = TargetInventory->FindFreeSlotIndex(ItemInstance->GetItemDefinition());
+	const int32 FreeTargetSlot = bTargetSpecificSlot ? (TargetStack ? INDEX_NONE : TargetSlot)
+		: TargetInventory->FindFreeSlotIndex(ItemInstance->GetItemDefinition());
 	if (RemainingQuantity > 0 && FreeTargetSlot != INDEX_NONE)
 	{
 		const int32 NewInstanceQuantity = FMath::Min(RemainingQuantity, ItemInstance->GetQuantity());
@@ -400,6 +484,7 @@ void UASInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UASInventoryComponent, Items);
+	DOREPLIFETIME_CONDITION(UASInventoryComponent, SelectedAmmo, COND_OwnerOnly);
 }
 
 bool UASInventoryComponent::ReplicateSubobjects(UActorChannel* Channel, FOutBunch* Bunch, FReplicationFlags* RepFlags)
@@ -451,6 +536,11 @@ void UASInventoryComponent::OnRep_Items()
 	OnInventoryChanged.Broadcast();
 }
 
+void UASInventoryComponent::OnRep_SelectedAmmo()
+{
+	OnInventoryChanged.Broadcast();
+}
+
 void UASInventoryComponent::HandleLoadingStarted()
 {
 	PreloadItemAssets();
@@ -460,6 +550,11 @@ void UASInventoryComponent::PreloadItemAssets()
 {
 	if (!GetWorld() || GetWorld()->bIsTearingDown) return;
 	TArray<FSoftObjectPath> Paths;
+	if (GetNetMode() != NM_DedicatedServer && IsPlayerInventory())
+	{
+		for (const UASItemDefinition* Ammo : GetAmmoChoices())
+			if (Ammo && !Ammo->Icon.IsNull()) Paths.AddUnique(Ammo->Icon.ToSoftObjectPath());
+	}
 	for (UASItemInstance* Item : Items)
 	{
 		if (!IsValid(Item) || !Item->IsValidItemInstance()) continue;

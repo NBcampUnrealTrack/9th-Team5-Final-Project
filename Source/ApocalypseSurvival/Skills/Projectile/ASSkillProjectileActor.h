@@ -46,6 +46,8 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	/** 클라이언트에서 복제된 속도를 받는다. 받은 속도로 ProjectileMovement를 맞춘다. */
+	virtual void PostNetReceiveVelocity(const FVector& NewVelocity) override;
 
 	//사라질 때 각 화면에서 재생할 이펙트 (Niagara·Cascade, 비우면 안 함). 적중·사거리 끝 모두
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Projectile|VFX")
@@ -75,6 +77,9 @@ protected:
 	virtual void OnProjectileFinishedNative() {}
 
 	bool CanHitPlayers() const { return bCanHitPlayers; }
+
+	//0 = 첫 적에서 사라짐, -1 = 무한 관통 (퍼지는 구체가 관통마다 다시 퍼질 때 씀)
+	int32 GetPierceCount() const { return PierceCount; }
 
 	//false = 지나가는 길의 적 판정을 안 함 (유도 구체처럼 자식 클래스가 직접 피해를 줄 때)
 	bool bResolveSegmentHits = true;

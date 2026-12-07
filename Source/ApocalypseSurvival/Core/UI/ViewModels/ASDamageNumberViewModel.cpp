@@ -23,7 +23,7 @@ void UASDamageNumberViewModel::SetMode(const EASDamageNumberMode NewMode)
 	Mode = NewMode;
 	if (RemoveNumbers([NewMode](const FASDamageNumberPresentation& Number)
 	{
-		return !ShouldShowDamageNumber(NewMode, Number.bOwnDamage);
+		return !ShouldShowDamageNumber(NewMode, Number.bOwnDamage, Number.bEnvironmental);
 	}))
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Numbers);
@@ -42,11 +42,9 @@ void UASDamageNumberViewModel::AddNumbers(UWorld& World, const TArray<FASDamageN
 	const double Now = World.GetRealTimeSeconds();
 	const double EndTime = Now + Duration;
 	bool bChanged = RemoveExpiredNumbers(Now);
-	FNumberFormattingOptions Format;
-	Format.SetMaximumFractionalDigits(1);
 	for (const FASDamageNumberEntry& Entry : Batch)
 	{
-		if (!ShouldShowDamageNumber(Mode, Entry.bOwnDamage) || !FMath::IsFinite(Entry.Damage)
+		if (!ShouldShowDamageNumber(Mode, Entry.bOwnDamage, Entry.bEnvironmental) || !FMath::IsFinite(Entry.Damage)
 			|| Entry.Damage <= 0.0f || Entry.WorldPosition.ContainsNaN() || !FMath::IsFinite(Entry.Height)
 			|| !CanShowInLocalVision(Fog, Entry))
 		{
@@ -54,9 +52,10 @@ void UASDamageNumberViewModel::AddNumbers(UWorld& World, const TArray<FASDamageN
 		}
 		FASDamageNumberPresentation& Number = Numbers.AddDefaulted_GetRef();
 		Number.Id = ++NextId;
-		Number.Text = FText::AsNumber(Entry.Damage, &Format);
+		Number.Text = FText::AsNumber(RoundDamageForDisplay(Entry.Damage));
 		Number.WorldAnchor = FVector(Entry.WorldPosition) + FVector(0.0, 0.0, Entry.Height);
 		Number.bOwnDamage = Entry.bOwnDamage;
+		Number.bEnvironmental = Entry.bEnvironmental;
 		Number.TargetId = Entry.TargetId;
 		Number.bMassTarget = Entry.bMassTarget;
 		Number.EndTime = EndTime;

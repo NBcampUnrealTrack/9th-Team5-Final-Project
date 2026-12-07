@@ -45,6 +45,9 @@ public:
 
 	bool HasRemainingLoot() const;
 
+	UFUNCTION(BlueprintPure, Category = "Loot|Appearance")
+	bool IsOpened() const { return bIsOpened; }
+
 	/** Server-only. Sets (or clears with nullptr) the relic offered by this chest. Used by preset spawning. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot|Relic")
 	void SetRelicReward(UASRelicDefinition* InRelic);
@@ -66,6 +69,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Loot|Appearance")
 	EASLootRarity GetLootRarity() const { return LootRarity; }
+	EASLootChestContents GetLootContents() const { return LootContents; }
+	void SetLootContents(EASLootChestContents InContents);
 	/** Resolve configured appearance asynchronously while preserving the immediate spawn API. */
 	void SetLootRarityFromSettings(EASLootRarity Rarity);
 	
@@ -87,6 +92,8 @@ public:
 	/** Server revalidates range, recipient ownership and remaining quantity for every pickup. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot")
 	int32 TakeLoot(APawn* Interactor, UASInventoryComponent* TargetInventory, FGuid InstanceId, int32 Quantity);
+	int32 TakeLootToSlot(APawn* Interactor, UASInventoryComponent* TargetInventory, FGuid InstanceId, int32 Quantity,
+		int32 TargetSlot, FGuid ExpectedTarget);
 
 	/** Server-only: transfer a whole stack directly from this chest to a nearby replicated world drop. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Loot")
@@ -170,14 +177,27 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_LootRarityAppearance, VisibleInstanceOnly, BlueprintReadOnly,
 		Category = "Loot|Appearance", meta = (AllowPrivateAccess = "true"))
 	FName LootRarityColorParameter = NAME_None;
+
+	/** Open variants keyed by the closed mesh, including any meshes selected by loot presets. */
+	UPROPERTY(EditDefaultsOnly, Category = "Loot|Appearance")
+	TMap<TObjectPtr<UStaticMesh>, TObjectPtr<UStaticMesh>> OpenMeshVariants;
+
+	UPROPERTY(ReplicatedUsing = OnRep_LootRarityAppearance)
+	bool bIsOpened = false;
 	
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Loot", meta = (AllowPrivateAccess = "true"))
 	FText LootDisplayName;
+	UPROPERTY(Replicated)
+	EASLootChestContents LootContents = EASLootChestContents::Mixed;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction", meta = (AllowPrivateAccess = "true", ClampMin = "0.0", Units = "cm"))
 	float InteractionRange = 250.0f;
 
-	/** Seconds an empty chest remains in the world. Set to 0 to remove it immediately. */
+	/** Enable cleanup for temporary containers such as corpse loot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Loot")
+	bool bDespawnWhenEmpty = false;
+
+	/** Seconds a temporary empty container remains in the world. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot", meta = (AllowPrivateAccess = "true", ClampMin = "0.0", Units = "s"))
 	float EmptyDespawnDelay = 30.0f;
 

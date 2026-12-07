@@ -22,6 +22,7 @@
 #include "Items/GAS/ASItemAbilityLibrary.h"
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/Loot/ASLootSettings.h"
 #include "Math/RotationMatrix.h"
 #include "Net/UnrealNetwork.h"
 #include "Rendering/DrawElements.h"
@@ -341,10 +342,11 @@ void AASDroppedItem::Interact_Implementation(AActor* Interactor)
 	if (Interaction) Pickup(Pawn, Interaction->GetPlayerInventory());
 }
 
-int32 AASDroppedItem::Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory)
+int32 AASDroppedItem::Pickup(APawn* Interactor, UASInventoryComponent* TargetInventory, float MaxDistance)
 {
 	if (!HasAuthority() || !IsValid(Interactor) || !IsValid(TargetInventory)
-		|| FVector::DistSquared(Interactor->GetActorLocation(), GetActorLocation()) > FMath::Square(GetInteractionRange_Implementation())) return 0;
+		|| FVector::DistSquared(Interactor->GetActorLocation(), GetActorLocation())
+			> FMath::Square(MaxDistance > 0.0f ? MaxDistance : GetInteractionRange_Implementation())) return 0;
 	UAbilitySystemComponent* ASC = UASItemAbilityLibrary::ResolveInventoryAbilitySystem(TargetInventory, Interactor);
 	UASItemInstance* Item = GetDroppedItem();
 	if (!ASC || ASC->HasMatchingGameplayTag(ASGameplayTags::State_Dead) || !Item) return 0;
@@ -507,21 +509,26 @@ void AASDroppedItem::HandleInventoryChanged()
 	MeshAssetRequest.Request(Definition->WorldMesh.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this,
 		[this] { if (!IsActorBeingDestroyed()) HandleInventoryChanged(); }));
 	UStaticMesh* WorldMesh = Definition->WorldMesh.Get();
-	if (WorldMesh)
+	const UStaticMeshComponent* DefaultMesh = GetClass()->GetDefaultObject<AASDroppedItem>()->ItemMesh;
+	UStaticMesh* Mesh = WorldMesh;
+	if (!Mesh && Definition->WorldMesh.IsNull()) Mesh = DefaultMesh->GetStaticMesh();
+	if (Mesh)
 	{
-		ItemMesh->SetStaticMesh(WorldMesh);
-		ItemMesh->SetRelativeScale3D(FVector(2.0f));
-	}
-	const bool bMeshReady = WorldMesh || Definition->WorldMesh.IsNull();
-	if (const UStaticMesh* Mesh = bMeshReady ? ItemMesh->GetStaticMesh() : nullptr)
-	{
+		ItemMesh->SetStaticMesh(Mesh);
 		const FBox MeshBounds = Mesh->GetBoundingBox();
 		FQuat Rotation = DropMeshFacing.Quaternion();
 		if (WorldMesh && Definition->ItemType == EASItemType::Weapon)
 		{
 			Rotation = Rotation * GetWeaponRestRotation(MeshBounds.GetSize());
 		}
-		const FBox Bounds = MeshBounds.TransformBy(FTransform(Rotation, FVector::ZeroVector, ItemMesh->GetRelativeScale3D()));
+		// Recompute from the authored scale on every refresh, including late mesh loads and stack changes.
+		const FVector BaseScale = WorldMesh ? FVector(2.0) : DefaultMesh->GetRelativeScale3D();
+		const FTransform BaseTransform(Rotation, FVector::ZeroVector, BaseScale);
+		const double LongestSide = MeshBounds.TransformBy(BaseTransform * GetActorTransform()).GetSize().GetMax();
+		const double Limit = FMath::Max(1.0, static_cast<double>(GetDefault<UASLootSettings>()->MaxDroppedItemDimension));
+		const FVector Scale = LongestSide > Limit ? BaseScale * (Limit / LongestSide) : BaseScale;
+		ItemMesh->SetRelativeScale3D(Scale);
+		const FBox Bounds = MeshBounds.TransformBy(FTransform(Rotation, FVector::ZeroVector, Scale));
 		const FVector Center = Bounds.GetCenter();
 		// Keep the entire mesh clear of terrain detail, with extra height for the thinnest drops.
 		const double Clearance = FMath::GetMappedRangeValueClamped(FVector2D(2.0, 8.0),
@@ -530,7 +537,7 @@ void AASDroppedItem::HandleInventoryChanged()
 		SeparateFromNearbyDrops();
 		RefineGroundHeight(FVector2D(Bounds.GetExtent()));
 	}
-	ItemMesh->SetVisibility(bMeshReady);
+	ItemMesh->SetVisibility(Mesh != nullptr);
 	if (UASDroppedItemNameWidget* Label = Cast<UASDroppedItemNameWidget>(NameLabel->GetUserWidgetObject()))
 	{
 		Label->SetItem(this);

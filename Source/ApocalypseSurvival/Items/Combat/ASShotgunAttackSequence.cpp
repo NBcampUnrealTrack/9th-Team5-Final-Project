@@ -81,6 +81,7 @@ void AASShotgunPelletProjectile::ResolvePelletHit(const FVector& CurrentLocation
 
 	FASCombatImpactContext ResolvedImpact = ImpactContext;
 	ResolvedImpact.HitLocation = CurrentLocation;
+	ResolvedImpact.SetAmmoVisualTrace(Query.SearchOrigin, Query.EndLocation);
 	if (AASShotgunAttackSequence* Shotgun = Sequence.Get())
 	{
 		ResolvedImpact = Shotgun->BuildImpactContextForPotentialHit(Target, ResolvedImpact);
@@ -134,6 +135,7 @@ void AASShotgunAttackSequence::InitShotgun(
 	AbilitySystem = Context.AbilitySystem;
 	Weapon = Context.Weapon;
 	Profile = const_cast<UASShotgunAttackProfile*>(InProfile);
+	BaseImpact = Context.MakeBaseImpactContext();
 	AttackModeValue = static_cast<uint8>(Context.AttackMode);
 	AimDirection = Context.AimDirection;
 	bInitialized = true;
@@ -190,11 +192,8 @@ FVector AASShotgunAttackSequence::ResolveSpawnLocation(const FVector& Direction)
 FASCombatImpactContext AASShotgunAttackSequence::MakeBaseImpactContext(
 	const FVector& SpawnLocation, const FVector& Direction, const int32 PelletIndex) const
 {
-	FASCombatImpactContext Result;
+	FASCombatImpactContext Result = BaseImpact;
 	Result.Preset = EASImpactPreset::None;
-	const UASItemInstance* ElementWeapon = Weapon.Get();
-	const UASItemDefinition* ElementDefinition = ElementWeapon ? ElementWeapon->GetItemDefinition() : nullptr;
-	Result.Element = ElementDefinition ? ElementDefinition->Element : EASElement::None;
 	Result.AttackInstanceId = static_cast<int32>((GetUniqueID() & 0x0fffffff) * 16 + PelletIndex);
 	Result.HitLocation = SpawnLocation;
 	Result.HitDirection = Direction;
@@ -272,8 +271,18 @@ FASCombatImpactContext AASShotgunAttackSequence::BuildImpactContextForPotentialH
 	const FASCombatTargetRef& Target, const FASCombatImpactContext& BaseContext) const
 {
 	FASCombatImpactContext Result = BaseContext;
+	if (bAmmoSplashTriggered)
+	{
+		Result.AmmoSplashRadius = 0.0f;
+	}
 	const UASShotgunAttackProfile* CurrentProfile = Profile.Get();
-	if (!CurrentProfile || HasAppliedKnockback(Target))
+	const bool bAlreadyHit = HasAppliedKnockback(Target);
+	if (bAlreadyHit)
+	{
+		Result.bElementalAmmo = false;
+		Result.AmmoControl = {};
+	}
+	if (!CurrentProfile || bAlreadyHit)
 	{
 		Result.Preset = EASImpactPreset::None;
 		Result.KnockbackDistance = 0.0f;
@@ -289,6 +298,7 @@ FASCombatImpactContext AASShotgunAttackSequence::BuildImpactContextForPotentialH
 void AASShotgunAttackSequence::NotifyPelletHit(
 	const FASCombatTargetRef& Target, const FASCombatImpactContext& AppliedImpactContext)
 {
+	bAmmoSplashTriggered |= AppliedImpactContext.HasAmmoSplash();
 	const bool bAlreadyApplied = HasAppliedKnockback(Target);
 	if (AActor* Actor = Target.GetActor())
 	{

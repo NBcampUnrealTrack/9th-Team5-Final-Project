@@ -30,6 +30,7 @@ class APOCALYPSESURVIVAL_API AASBossSpiderEgg : public AASMonsterCharacter
 public:
     AASBossSpiderEgg();
 
+    static void GatherHatchlingPreloadPaths(TSet<FSoftObjectPath>& OutPaths);
     void InitializeEgg(AASMonsterCharacter* InBossMonster, const FASBossSpiderEggSummonConfig& InConfig);
 
     UFUNCTION(BlueprintPure, Category = "Boss Spider|Egg")
@@ -70,6 +71,8 @@ private:
     void SetEggState(EASBossSpiderEggState NewState);
     void ShowHealthBarAfterLanding();
     void PlayLandingEffects(USplineMeshComponent* WebStrand, const FVector& WebAnchor);
+    /** 상태가 바뀐 모든 머신에서 한 번씩 알 소리를 낸다(하강 · 착지 · 부화 대기 Loop · 균열 · 부화 · 파괴). */
+    void UpdateEggAudio();
 
     UPROPERTY(ReplicatedUsing = OnRep_EggState)
     EASBossSpiderEggState EggState = EASBossSpiderEggState::Descending;
@@ -92,6 +95,8 @@ private:
     FTimerHandle BossMonitorTimerHandle;
     FTimerHandle HealthBarRevealTimerHandle;
     float ObservedDescentEndServerTime = 0.0f;
+    /** 마지막으로 소리를 낸 상태. 같은 상태의 OnRep가 다시 와도 소리를 겹치지 않는다. */
+    TOptional<EASBossSpiderEggState> LastAudioEggState;
     bool bInitialized = false;
     bool bHatchStarted = false;
 	bool bEggActiveTagRegistered = false;

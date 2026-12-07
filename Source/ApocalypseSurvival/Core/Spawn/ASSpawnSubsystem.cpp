@@ -186,11 +186,18 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 				// NavMesh 좌표에 실제 바닥이 있는지 보스 캡슐을 내려 확인한다.
 				const FVector CandidateCenter = Candidate.Location + CapsuleCenterOffset;
 				FHitResult GroundHit;
-				if (!World->SweepSingleByChannel(GroundHit, CandidateCenter + GroundProbeOffset,
+				const bool bGroundHit = World->SweepSingleByChannel(GroundHit, CandidateCenter + GroundProbeOffset,
 					CandidateCenter - GroundProbeOffset, FQuat::Identity, Capsule->GetCollisionObjectType(),
-					SpawnCapsule, GroundQuery, GroundResponse) || !Movement->IsWalkable(GroundHit))
+					SpawnCapsule, GroundQuery, GroundResponse);
+				if (!bGroundHit || !Movement->IsWalkable(GroundHit))
 				{
 					++GroundFail;
+					if (BossSpawnFailureCount < 3 && GroundFail <= 3)
+					{
+						UE_LOG(LogTemp, Warning, TEXT("[Boss] Ground fail: Hit=%d Penetrating=%d Walkable=%d Actor=%s Normal=%s Z=%.1f Center=%.1f"),
+							bGroundHit, bGroundHit && GroundHit.bStartPenetrating, bGroundHit && Movement->IsWalkable(GroundHit),
+							*GetNameSafe(GroundHit.GetActor()), *GroundHit.ImpactNormal.ToString(), GroundHit.Location.Z, CandidateCenter.Z);
+					}
 					continue;
 				}
 				// 캡슐이 NavMesh 바닥보다 높은 곳(소품·바위 위)에 걸렸다면 그 후보는 버린다.
@@ -198,6 +205,10 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 				if (FMath::Abs(GroundHit.Location.Z - CandidateCenter.Z) > BossSpawnGroundHeightTolerance)
 				{
 					++GroundFail;
+					if (BossSpawnFailureCount < 3 && GroundFail <= 3)
+					{
+						UE_LOG(LogTemp, Warning, TEXT("[Boss] Height fail: HitZ=%.1f Center=%.1f Tolerance=%.1f"), GroundHit.Location.Z, CandidateCenter.Z, BossSpawnGroundHeightTolerance);
+					}
 					continue;
 				}
 
@@ -334,7 +345,7 @@ int32 UASSpawnSubsystem::SpawnDayGroup(const FASDayMonsterGroupSelectionEntry& G
 		ResolvedSpawn.SpawnBackend = Unit.SpawnBackend;
 		if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 		{
-			ResolvedSpawn.MassEntityConfig = Unit.MassEntityConfig.LoadSynchronous();
+			ResolvedSpawn.MassEntityConfig = Unit.MassEntityConfig.Get();
 			if (!ResolvedSpawn.MassEntityConfig)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] 그룹 %d의 Mass Entity Config가 비어 있어 제외함"),
@@ -344,7 +355,7 @@ int32 UASSpawnSubsystem::SpawnDayGroup(const FASDayMonsterGroupSelectionEntry& G
 		}
 		else
 		{
-			ResolvedSpawn.MonsterClass = Unit.MonsterClass.LoadSynchronous();
+			ResolvedSpawn.MonsterClass = Unit.MonsterClass.Get();
 			if (!ResolvedSpawn.MonsterClass)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] 그룹 %d의 몬스터 클래스 하나가 비어 있어 제외함"),
@@ -480,6 +491,7 @@ void UASSpawnSubsystem::StartWave(int32 Day, UDataTable* WaveDataTable,
 	else
 	{
 		// 기존 DT_WaveData 에셋이 즉시 깨지지 않도록 직접 Units를 한시적으로 지원한다.
+		UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>();
 		for (const FASWaveUnitEntry& Unit : WaveData->Units)
 		{
 			if (Unit.Count <= 0)
@@ -491,16 +503,20 @@ void UASSpawnSubsystem::StartWave(int32 Day, UDataTable* WaveDataTable,
 			PendingSpawn.SpawnBackend = Unit.SpawnBackend;
 			if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 			{
-				PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.LoadSynchronous();
+				PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.Get();
 				if (!PendingSpawn.MassEntityConfig)
 				{
 					UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 Mass Entity Config가 비어 있어 제외함"), *RowName.ToString());
 					continue;
 				}
+				if (Mass)
+				{
+					PendingSpawn.AudioSpawnGroupId = Mass->ReserveAudioSpawnGroupId();
+				}
 			}
 			else
 			{
-				PendingSpawn.MonsterClass = Unit.MonsterClass.LoadSynchronous();
+				PendingSpawn.MonsterClass = Unit.MonsterClass.Get();
 				if (!PendingSpawn.MonsterClass)
 				{
 					UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 몬스터 클래스가 비어 있어 제외함"), *RowName.ToString());
@@ -542,6 +558,7 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 	const int32 RepeatCount, const FString& SourceName)
 {
 	bool bAddedAny = false;
+	UASMassMonsterSubsystem* Mass = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>();
 	for (const FASMonsterSpawnGroupUnitEntry& Unit : MonsterGroupData.Units)
 	{
 		if (Unit.Count <= 0)
@@ -553,7 +570,7 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 		PendingSpawn.SpawnBackend = Unit.SpawnBackend;
 		if (Unit.SpawnBackend == EASMonsterSpawnBackend::Mass)
 		{
-			PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.LoadSynchronous();
+			PendingSpawn.MassEntityConfig = Unit.MassEntityConfig.Get();
 			if (!PendingSpawn.MassEntityConfig)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 그룹 %d에 Mass Entity Config가 비어 있어 제외함"),
@@ -563,7 +580,7 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 		}
 		else
 		{
-			PendingSpawn.MonsterClass = Unit.MonsterClass.LoadSynchronous();
+			PendingSpawn.MonsterClass = Unit.MonsterClass.Get();
 			if (!PendingSpawn.MonsterClass)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] %s의 그룹 %d에 몬스터 클래스가 비어 있어 제외함"),
@@ -572,10 +589,16 @@ bool UASSpawnSubsystem::AppendWaveGroup(const FASMonsterSpawnGroupDataRow& Monst
 			}
 		}
 
-		const int32 SpawnCount = Unit.Count * RepeatCount;
-		for (int32 Index = 0; Index < SpawnCount; ++Index)
+		for (int32 Repeat = 0; Repeat < RepeatCount; ++Repeat)
 		{
-			PendingWaveMonsters.Add(PendingSpawn);
+			if (Mass && PendingSpawn.SpawnBackend == EASMonsterSpawnBackend::Mass)
+			{
+				PendingSpawn.AudioSpawnGroupId = Mass->ReserveAudioSpawnGroupId();
+			}
+			for (int32 Index = 0; Index < Unit.Count; ++Index)
+			{
+				PendingWaveMonsters.Add(PendingSpawn);
+			}
 		}
 		bAddedAny = true;
 	}
@@ -644,18 +667,21 @@ void UASSpawnSubsystem::SpawnWaveTick()
 		}
 
 		TArray<FTransform> MassTransforms;
+		TArray<uint32> AudioSpawnGroupIds;
 		MassTransforms.Reserve(MassGroup.Value.Num());
+		AudioSpawnGroupIds.Reserve(MassGroup.Value.Num());
 		for (const int32 PendingIndex : MassGroup.Value)
 		{
 			const int32 AttemptIndex = PendingWaveMonsters.Num() - 1 - PendingIndex;
 			if (Locations.IsValidIndex(AttemptIndex))
 			{
 				MassTransforms.Emplace(FRotator::ZeroRotator, Locations[AttemptIndex]);
+				AudioSpawnGroupIds.Add(PendingWaveMonsters[PendingIndex].AudioSpawnGroupId);
 			}
 		}
 
 		const int32 MassSpawned = SpawnMassMonsters(*MassGroup.Key, MassTransforms,
-			EASMassMonsterWorldBehavior::NightAssault);
+			EASMassMonsterWorldBehavior::NightAssault, nullptr, AudioSpawnGroupIds);
 		if (MassSpawned == MassTransforms.Num())
 		{
 			SuccessfulIndices.Append(MassGroup.Value);
@@ -997,7 +1023,8 @@ int32 UASSpawnSubsystem::SpawnMassMonsters(
 	UMassEntityConfigAsset& EntityConfig,
 	const TConstArrayView<FTransform> SpawnTransforms,
 	const EASMassMonsterWorldBehavior WorldBehavior,
-	const AASMonsterSpawnPoint* HomeSpawnPoint)
+	const AASMonsterSpawnPoint* HomeSpawnPoint,
+	const TConstArrayView<uint32> AudioSpawnGroupIds)
 {
 	UASMassMonsterSubsystem* MassMonsterSubsystem = GetWorld()
 		? GetWorld()->GetSubsystem<UASMassMonsterSubsystem>()
@@ -1009,7 +1036,7 @@ int32 UASSpawnSubsystem::SpawnMassMonsters(
 
 	TArray<FMassEntityHandle> SpawnedEntities;
 	const FASMassMonsterSpawnResult Result = MassMonsterSubsystem->SpawnMonsters(
-		EntityConfig, SpawnTransforms, WorldBehavior, SpawnedEntities);
+		EntityConfig, SpawnTransforms, WorldBehavior, SpawnedEntities, AudioSpawnGroupIds);
 	if (!Result.IsSuccess())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[SpawnSubsystem] Mass 몬스터 생성 실패: %s"), *Result.ErrorMessage);

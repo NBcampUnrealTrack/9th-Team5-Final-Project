@@ -14,6 +14,7 @@
 #include "GameFramework/Character.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffectTypes.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "TimerManager.h"
 
 namespace
@@ -76,6 +77,7 @@ void UASBossSpiderWebTrapAbility::ActivateAbility(const FGameplayAbilitySpecHand
     }
 
     StartWindupPresentation();
+    PlayPresentationAudio(ASBossSpiderAudioTags::WebTrap_WindupVoice);
     OnWebTrapCastStarted();
     if (ActiveConfig.CastWindupTime <= 0.0f)
     {
@@ -159,16 +161,17 @@ void UASBossSpiderWebTrapAbility::LaunchWebProjectiles()
     SpawnFlightIndicators();
 
     const float FlightTime = FMath::Max(0.0f, ActiveConfig.ProjectileFlightTime);
+    const double LandingServerTime = UASVisionFunctionLibrary::GetServerTimeSeconds(Monster) + FlightTime;
     for (const FVector& TrapLocation : LockedTrapLocations)
     {
         // Cast cue contract: Location is the landing point, RawMagnitude is flight time in seconds,
-        // and NormalizedMagnitude carries the trap radius for cosmetic scaling.
+        // and NormalizedMagnitude carries the trap radius for cosmetic scaling. Clients use the remaining time.
         FGameplayCueParameters CueParameters;
         CueParameters.Location = TrapLocation;
         CueParameters.Normal = (TrapLocation - Monster->GetActorLocation()).GetSafeNormal();
         CueParameters.RawMagnitude = FlightTime;
         CueParameters.NormalizedMagnitude = ActiveConfig.TrapRadius;
-        ExecutePresentationCue(ASBossSpiderPresentationTags::WebTrap_Cast, CueParameters);
+        ExecutePresentationCue(ASBossSpiderPresentationTags::WebTrap_Cast, CueParameters, LandingServerTime);
     }
 
     if (FlightTime <= 0.0f)

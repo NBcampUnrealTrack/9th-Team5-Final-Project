@@ -46,12 +46,12 @@ protected:
 
 private:
 	friend class AASPingRelay;
+	friend class UASPingInputSubsystem;
 	friend class UASMapStateComponent;
 
 	struct FServerPlayer
 	{
 		TWeakObjectPtr<AASPingRelay> Relay;
-		TArray<double> AcceptedTimes;
 	};
 
 	void HandlePostLogin(AGameModeBase* GameMode, APlayerController* Controller);
@@ -65,11 +65,12 @@ private:
 	void RemoveRelay(APlayerController* Controller);
 	AASPingRelay* FindLocalRelay(const APlayerController* Controller);
 
-	void HandleServerRequest(APlayerController* Controller, EASPingType Type, const FVector& Location);
+	bool RequestPingForPlayer(APlayerController* Controller, EASPingType Type, const FVector& WorldLocation, bool bTeleport = false);
+	void HandleServerRequest(APlayerController* Controller, EASPingType Type, const FVector& Location, bool bTeleport = false);
 	void RemoveExpiredPings();
 	void ResetServerMatch();
 
-	void BroadcastAddedPings(const TArray<FASPingState>& OldPings, const TArray<FASPingState>& NewPings);
+	void BroadcastAddedPing(const FASPingState& Ping);
 
 	TMap<TObjectKey<APlayerController>, FServerPlayer> ServerPlayers;
 	TWeakObjectPtr<AASPingRelay> LocalRelay;

@@ -23,6 +23,8 @@ void UASCraftingViewModel::Initialize(APlayerController* Controller)
 	if (ObservedController.IsValid()) ObservedController->OnLocalPawnChanged.AddUniqueDynamic(this, &ThisClass::HandlePawnChanged);
 	BindPlayerStateSources();
 	BuildRecipeEntries();
+	UE_MVVM_SET_PROPERTY_VALUE(RecipeSearchText, FText::GetEmpty());
+	UE_MVVM_SET_PROPERTY_VALUE(RecipeCategoryFilter, RecipeCategories[0]);
 	UE_MVVM_SET_PROPERTY_VALUE(RecipeEntries, FilterRecipeEntries(FString(), FString()));
 	UE_MVVM_SET_PROPERTY_VALUE(bAwaitingResult, false);
 	UE_MVVM_SET_PROPERTY_VALUE(Status, FText::GetEmpty());
@@ -55,22 +57,51 @@ FText UASCraftingViewModel::GetEmptyRecipeListText() const
 bool UASCraftingViewModel::SetRecipeFilter(const FText& Search, const FString& Category)
 {
 	if (bAwaitingResult) return false;
+	UE_MVVM_SET_PROPERTY_VALUE(RecipeSearchText, Search);
+	UE_MVVM_SET_PROPERTY_VALUE(RecipeCategoryFilter, Category);
 	const auto Matches = FilterRecipeEntries(Search.ToString().TrimStartAndEnd(), Category);
 	if (Matches == RecipeEntries) return false;
 
 	UE_MVVM_SET_PROPERTY_VALUE(RecipeEntries, Matches);
-	const bool bSelectionVisible = RecipeEntries.ContainsByPredicate([this](const UASCraftingEntryViewModel* Entry)
-	{
-		return Entry->GetRecipeId() == SelectedRecipe;
-	});
-	if (!bSelectionVisible) SelectRecipe(RecipeEntries.IsEmpty() ? NAME_None : RecipeEntries[0]->GetRecipeId());
+	if (!IsRecipeVisible(SelectedRecipe)) SelectRecipe(RecipeEntries.IsEmpty() ? NAME_None : RecipeEntries[0]->GetRecipeId());
 	return true;
+}
+
+bool UASCraftingViewModel::IsRecipeVisible(FName Id) const
+{
+	return RecipeEntries.ContainsByPredicate([Id](const UASCraftingEntryViewModel* Entry)
+	{
+		return Entry->GetRecipeId() == Id;
+	});
+}
+
+FName UASCraftingViewModel::FindMaterialRecipe(const UASItemDefinition* Material) const
+{
+	const auto* Entry = AllRecipeEntries.FindByPredicate([Material](const UASCraftingEntryViewModel* Recipe)
+	{
+		return Material && Recipe->GetDefinition() == Material;
+	});
+	return Entry ? (*Entry)->GetRecipeId() : NAME_None;
+}
+
+void UASCraftingViewModel::SelectMaterialRecipe(const UASItemDefinition* Material)
+{
+	if (bAwaitingResult) return;
+	const FName Id = FindMaterialRecipe(Material);
+	if (Id.IsNone()) return;
+	if (!IsRecipeVisible(Id))
+	{
+		UE_MVVM_SET_PROPERTY_VALUE(RecipeSearchText, FText::GetEmpty());
+		UE_MVVM_SET_PROPERTY_VALUE(RecipeCategoryFilter, RecipeCategories[0]);
+		UE_MVVM_SET_PROPERTY_VALUE(RecipeEntries, FilterRecipeEntries(FString(), FString()));
+	}
+	SelectRecipe(Id);
 }
 
 void UASCraftingViewModel::SelectRecipe(FName Id)
 {
 	if (bAwaitingResult || SelectedRecipe == Id) return;
-	if (!Id.IsNone() && !RecipeEntries.ContainsByPredicate([Id](const UASCraftingEntryViewModel* Entry) { return Entry && Entry->GetRecipeId() == Id; })) return;
+	if (!Id.IsNone() && !IsRecipeVisible(Id)) return;
 	UE_MVVM_SET_PROPERTY_VALUE(SelectedRecipe, Id);
 	UE_MVVM_SET_PROPERTY_VALUE(Status, FText::GetEmpty());
 	Refresh();
@@ -179,21 +210,25 @@ FText CategoryFor(const UASItemDefinition* Item)
 void UASCraftingViewModel::BuildRecipeEntries()
 {
 	RecipeCategories.Add(NSLOCTEXT("ASCrafting", "AllRecipeCategories", "전체").ToString());
-	const auto Available = Crafting.IsValid() ? Crafting->GetAvailableRecipes() : TArray<UASCraftingRecipeDefinition*>();
-	for (ECraftingCategory Category : {ECraftingCategory::Melee, ECraftingCategory::Ranged, ECraftingCategory::OtherWeapon,
-		ECraftingCategory::Bag, ECraftingCategory::Material, ECraftingCategory::Ammo, ECraftingCategory::Consumable, ECraftingCategory::Other})
+	auto Available = Crafting.IsValid() ? Crafting->GetAvailableRecipes() : TArray<UASCraftingRecipeDefinition*>();
+	Available.StableSort([](const UASCraftingRecipeDefinition& A, const UASCraftingRecipeDefinition& B)
 	{
-		for (const UASCraftingRecipeDefinition* Recipe : Available)
-		{
-			UASItemDefinition* Item = Recipe->Result.ItemDefinition;
-			if (CategoryOf(Item) != Category) continue;
-			auto* Entry = NewObject<UASCraftingEntryViewModel>(this);
-			FText Name = !Recipe->DisplayName.IsEmpty() ? Recipe->DisplayName : Item && !Item->DisplayName.IsEmpty() ? Item->DisplayName : FText::FromName(Recipe->RecipeId);
-			if (Recipe->Result.Quantity > 1) Name = FText::Format(NSLOCTEXT("ASCrafting", "ResultNameQuantity", "{0} × {1}"), Name, FText::AsNumber(Recipe->Result.Quantity));
-			Entry->Initialize(this, Item, Recipe->RecipeId, Name);
-			AllRecipeEntries.Add(Entry);
-			RecipeCategories.AddUnique(CategoryFor(Item).ToString());
-		}
+		const UASItemDefinition* ItemA = A.Result.ItemDefinition;
+		const UASItemDefinition* ItemB = B.Result.ItemDefinition;
+		const ECraftingCategory CategoryA = CategoryOf(ItemA);
+		const ECraftingCategory CategoryB = CategoryOf(ItemB);
+		if (CategoryA != CategoryB) return CategoryA < CategoryB;
+		return CategoryA == ECraftingCategory::Ranged && ItemA->Rarity > ItemB->Rarity;
+	});
+	for (const UASCraftingRecipeDefinition* Recipe : Available)
+	{
+		UASItemDefinition* Item = Recipe->Result.ItemDefinition;
+		auto* Entry = NewObject<UASCraftingEntryViewModel>(this);
+		FText Name = !Recipe->DisplayName.IsEmpty() ? Recipe->DisplayName : Item && !Item->DisplayName.IsEmpty() ? Item->DisplayName : FText::FromName(Recipe->RecipeId);
+		if (Recipe->Result.Quantity > 1) Name = FText::Format(NSLOCTEXT("ASCrafting", "ResultNameQuantity", "{0} × {1}"), Name, FText::AsNumber(Recipe->Result.Quantity));
+		Entry->Initialize(this, Item, Recipe->RecipeId, Name);
+		AllRecipeEntries.Add(Entry);
+		RecipeCategories.AddUnique(CategoryFor(Item).ToString());
 	}
 }
 
@@ -264,8 +299,11 @@ void UASCraftingViewModel::Refresh()
 	}
 	for (int32 Index = 0; Index < MaterialEntries.Num(); ++Index)
 	{
-		const int64 Owned = Preview.GetItemCount(MaterialEntries[Index]->GetDefinition());
-		MaterialEntries[Index]->Update(FText::Format(NSLOCTEXT("ASCrafting", "MaterialQuantity", "{0} / {1}"), FText::AsNumber(Owned), FText::AsNumber(RequiredQuantities[Index])), Owned >= RequiredQuantities[Index], true);
+		UASCraftingEntryViewModel* Entry = MaterialEntries[Index];
+		const UASItemDefinition* Material = Entry->GetDefinition();
+		const int64 Owned = Preview.GetItemCount(Material);
+		Entry->Update(FText::Format(NSLOCTEXT("ASCrafting", "MaterialQuantity", "{0} / {1}"), FText::AsNumber(Owned), FText::AsNumber(RequiredQuantities[Index])),
+			Owned >= RequiredQuantities[Index], !bAwaitingResult && !FindMaterialRecipe(Material).IsNone());
 	}
 	UASItemDefinition* Item = Recipe ? Recipe->Result.ItemDefinition.Get() : nullptr;
 	const FText Name = Recipe ? Item && !Item->DisplayName.IsEmpty() ? Item->DisplayName : !Recipe->DisplayName.IsEmpty() ? Recipe->DisplayName : FText::FromName(SelectedRecipe) : NSLOCTEXT("ASCrafting", "NoItemSelection", "제작할 아이템을 선택하세요");
@@ -277,8 +315,6 @@ void UASCraftingViewModel::Refresh()
 		Stats = FText::Format(NSLOCTEXT("ASCrafting", "WeaponStats", "기본 공격력   {0}\n공격 간격   {1}초\n사거리   {2}m"), FText::AsNumber(Item->BaseDamage), FText::AsNumber(Item->AttackInterval), FText::AsNumber(Item->AttackRange / 100.0f));
 	else if (Item && Item->ItemType == EASItemType::Bag)
 		Stats = FText::Format(NSLOCTEXT("ASCrafting", "BagStats", "추가 보관 공간   +{0}칸"), FText::AsNumber(Item->BagAdditionalSlots));
-	else if (Item)
-		Stats = FText::Format(NSLOCTEXT("ASCrafting", "StackStats", "최대 중첩   {0}개"), FText::AsNumber(Item->MaxStackSize));
 	UE_MVVM_SET_PROPERTY_VALUE(WeaponStats, Stats);
 	UE_MVVM_SET_PROPERTY_VALUE(OwnedResultText, Recipe ? FText::Format(NSLOCTEXT("ASCrafting", "OutputAndOwned", "제작 수량: {0}개\n보유 수량: {1}개"), FText::AsNumber(Recipe->Result.Quantity), FText::AsNumber(Preview.GetItemCount(Item))) : FText::GetEmpty());
 	UTexture2D* Icon = nullptr;

@@ -13,6 +13,7 @@ UASBossSpiderPatternSet::UASBossSpiderPatternSet()
 #include <Characters/Enemy/BossSpider/ASBossSpiderWebTrap.h>
 
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
+#include "Characters/Enemy/ASMonsterSlowFieldActor.h"
 #include "Misc/DataValidation.h"
 
 EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContext& Context) const
@@ -405,6 +406,12 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
                 AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' LandingCapsuleClearance cannot be negative."),
                     *Entry.PatternId.ToString()));
             }
+            if (CeilingSlamConfig->LandingKnockbackClearance <= 0.0f || CeilingSlamConfig->LandingKnockbackHeight <= 0.0f
+                || CeilingSlamConfig->LandingKnockbackDuration <= 0.0f)
+            {
+                AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' requires positive landing knockback clearance, height and duration."),
+                    *Entry.PatternId.ToString()));
+            }
             if (CeilingSlamConfig->ShockwaveCount < 0 || CeilingSlamConfig->ShockwaveCount > 3)
             {
                 AddError(FString::Printf(TEXT("CeilingSlam pattern '%s' ShockwaveCount must be in [0, 3]."),
@@ -423,6 +430,72 @@ EDataValidationResult UASBossSpiderPatternSet::IsDataValid(FDataValidationContex
             {
                 AddError(FString::Printf(TEXT("Fan pattern '%s' requires DamageEffectClass."),
                     *Entry.PatternId.ToString()));
+            }
+        }
+
+        if (const FASBossSpiderPoisonOrbConfig* PoisonOrbConfig = Entry.RuntimeConfig.GetPtr<FASBossSpiderPoisonOrbConfig>())
+        {
+            const FString PatternId = Entry.PatternId.ToString();
+            if (!PoisonOrbConfig->DamageEffectClass)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires DamageEffectClass."), *PatternId));
+            }
+            if (!PoisonOrbConfig->OrbVFX || !PoisonOrbConfig->BeamVFX)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires OrbVFX and BeamVFX."), *PatternId));
+            }
+            if (!FMath::IsFinite(PoisonOrbConfig->OrbWindupHotTime) || PoisonOrbConfig->OrbWindupHotTime < 0.0f)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires a finite OrbWindupHotTime >= 0 s."), *PatternId));
+            }
+            if (!PoisonOrbConfig->PuddleFieldClass || !PoisonOrbConfig->PuddleMaterial || PoisonOrbConfig->PuddleRadius < 1.0f)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires PuddleFieldClass, PuddleMaterial and PuddleRadius >= 1 cm."),
+                    *PatternId));
+            }
+            if (PoisonOrbConfig->PiercePassCount < 1)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires PiercePassCount >= 1."), *PatternId));
+            }
+            if (PoisonOrbConfig->PuddleSpreadDuration > PoisonOrbConfig->OrbRiseDelay
+                || PoisonOrbConfig->OrbRiseDelay + PoisonOrbConfig->OrbSpawnTime + PoisonOrbConfig->OrbRiseTime
+                    > PoisonOrbConfig->WindupTime)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires puddle spread before orb formation and orb rise to complete by the end of WindupTime."),
+                    *PatternId));
+            }
+            if (!PoisonOrbConfig->ScorchDecalMaterial || !PoisonOrbConfig->HoleDecalMaterial)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires ScorchDecalMaterial and HoleDecalMaterial."),
+                    *PatternId));
+            }
+            if (!PoisonOrbConfig->IndicatorClass)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires a Rectangle IndicatorClass."),
+                    *PatternId));
+            }
+            if (PoisonOrbConfig->OrbCount < FASBossSpiderPoisonOrbConfig::MinOrbCount
+                || PoisonOrbConfig->OrbCount > FASBossSpiderPoisonOrbConfig::MaxOrbCount)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires OrbCount in [%d, %d]."),
+                    *PatternId, FASBossSpiderPoisonOrbConfig::MinOrbCount, FASBossSpiderPoisonOrbConfig::MaxOrbCount));
+            }
+            if (PoisonOrbConfig->BlockingObjectTypes.IsEmpty())
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires at least one BlockingObjectTypes entry."),
+                    *PatternId));
+            }
+            if (PoisonOrbConfig->IgniteDelay >= PoisonOrbConfig->ActionToLoopTime)
+            {
+                AddError(FString::Printf(TEXT("PoisonOrb pattern '%s' requires IgniteDelay < ActionToLoopTime."),
+                    *PatternId));
+            }
+            if (PoisonOrbConfig->WindupTime <= 0.0f || PoisonOrbConfig->FireDuration <= 0.0f
+                || PoisonOrbConfig->PierceRearmTime <= 0.0f)
+            {
+                AddError(FString::Printf(
+                    TEXT("PoisonOrb pattern '%s' requires WindupTime, FireDuration and PierceRearmTime to be positive."),
+                    *PatternId));
             }
         }
     }

@@ -6,11 +6,15 @@
 #include "Components/SplineMeshComponent.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilityTags.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "GameFramework/GameStateBase.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogASBossSpiderEgg, Log, All);
 
 namespace
 {
@@ -25,6 +29,17 @@ AASBossSpiderEgg::AASBossSpiderEgg()
 {
     bReplicates = true;
     SetReplicateMovement(true);
+}
+
+void AASBossSpiderEgg::GatherHatchlingPreloadPaths(TSet<FSoftObjectPath>& OutPaths)
+{
+    for (const TSoftClassPtr<AASMonsterCharacter>& HatchlingClass : GetDefault<AASBossSpiderEgg>()->HatchlingClasses)
+    {
+        if (!HatchlingClass.IsNull())
+        {
+            OutPaths.Add(HatchlingClass.ToSoftObjectPath());
+        }
+    }
 }
 
 void AASBossSpiderEgg::InitializeEgg(AASMonsterCharacter* InBossMonster,
@@ -95,6 +110,8 @@ void AASBossSpiderEgg::BeginPlay()
 void AASBossSpiderEgg::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GetWorldTimerManager().ClearTimer(LandingWebTimerHandle);
+    UASMonsterAudioDirector::StopActorCueLoop(this, ASBossSpiderAudioTags::Egg_Incubate);
+    UASMonsterAudioDirector::CancelPendingActorCues(this);
     if (HasAuthority())
     {
         GetWorldTimerManager().ClearTimer(LandingTimerHandle);
@@ -149,6 +166,7 @@ void AASBossSpiderEgg::OnRep_EggState()
 
     // Blueprint snaps the shell to its resting location and hides the strand.
     OnEggStateChanged(EggState);
+    UpdateEggAudio();
 
     if (bShowHealthBar)
     {
@@ -172,6 +190,50 @@ void AASBossSpiderEgg::OnRep_LandingEndServerTime()
     {
         ObservedDescentEndServerTime = LandingEndServerTime;
         OnEggStateChanged(EggState);
+        UpdateEggAudio();
+    }
+}
+
+void AASBossSpiderEgg::UpdateEggAudio()
+{
+    // 클라이언트는 기본값과 같은 Descending의 OnRep를 받지 못하므로, 하강 소리는 하강 종료 시간이 온 뒤에 낸다.
+    if (GetNetMode() == NM_DedicatedServer || (LastAudioEggState.IsSet() && LastAudioEggState.GetValue() == EggState)
+        || (EggState == EASBossSpiderEggState::Descending && LandingEndServerTime <= 0.0f))
+    {
+        return;
+    }
+    LastAudioEggState = EggState;
+    const FVector Location = GetActorLocation();
+    switch (EggState)
+    {
+    case EASBossSpiderEggState::Descending:
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderAudioTags::Egg_Descend, Location);
+        break;
+    case EASBossSpiderEggState::Incubating:
+    {
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderAudioTags::Egg_Land, Location);
+        UASMonsterAudioDirector::StartActorCueLoop(this, ASBossSpiderAudioTags::Egg_Incubate);
+        // 균열 소리는 부화 순간에 끝나도록 남은 시간을 넘긴다.
+        const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+        const float SecondsUntilHatch = GameState && HatchEndServerTime > 0.0f
+            ? HatchEndServerTime - static_cast<float>(GameState->GetServerWorldTimeSeconds()) : 0.0f;
+        if (SecondsUntilHatch > 0.0f)
+        {
+            UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderPresentationTags::Egg_Crack, Location,
+                SecondsUntilHatch);
+        }
+        break;
+    }
+    case EASBossSpiderEggState::Hatched:
+        UASMonsterAudioDirector::StopActorCueLoop(this, ASBossSpiderAudioTags::Egg_Incubate);
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderPresentationTags::Egg_Hatch, Location);
+        break;
+    case EASBossSpiderEggState::Expired:
+        // 부화 전에 깨지면 부화 순간에 맞춰 예약된 균열 소리를 지운다.
+        UASMonsterAudioDirector::CancelPendingActorCues(this);
+        UASMonsterAudioDirector::StopActorCueLoop(this, ASBossSpiderAudioTags::Egg_Incubate);
+        UASMonsterAudioDirector::PlayActorCue(this, ASBossSpiderPresentationTags::Egg_Destroy, Location);
+        break;
     }
 }
 
@@ -332,7 +394,24 @@ bool AASBossSpiderEgg::SpawnEliteMinion()
     TSubclassOf<AASMonsterCharacter> MinionClass = ActiveConfig.EliteMinionClass;
     if (!HatchlingClasses.IsEmpty())
     {
-        MinionClass = HatchlingClasses[FMath::RandHelper(HatchlingClasses.Num())].LoadSynchronous();
+        TArray<UClass*> LoadedClasses;
+        LoadedClasses.Reserve(HatchlingClasses.Num());
+        for (const TSoftClassPtr<AASMonsterCharacter>& HatchlingClass : HatchlingClasses)
+        {
+            if (UClass* LoadedClass = HatchlingClass.Get())
+            {
+                LoadedClasses.Add(LoadedClass);
+            }
+            else if (!HatchlingClass.IsNull())
+            {
+                UE_LOG(LogASBossSpiderEgg, Warning, TEXT("Hatchling class was not preloaded: %s"), *HatchlingClass.ToString());
+            }
+        }
+        if (LoadedClasses.IsEmpty())
+        {
+            return false;
+        }
+        MinionClass = LoadedClasses[FMath::RandHelper(LoadedClasses.Num())];
     }
     if (!MinionClass)
     {

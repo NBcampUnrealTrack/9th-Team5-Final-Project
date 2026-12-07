@@ -81,6 +81,15 @@ void UASMonsterSniperBeamAbility::ActivateAbility(const FGameplayAbilitySpecHand
 	Movement->bUseControllerDesiredRotation = false;
 	Character->bUseControllerRotationYaw = false;
 
+	if (const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Character);
+		bUsePatternConfig && Monster && Monster->IsEliteSpider())
+	{
+		if (USkeletalMeshComponent* Mesh = Character->GetMesh(); Mesh && Mesh->IsRegistered())
+		{
+			// 공격 태그가 방금 활성화됐다. 첫 조준 원점이 휴식 중의 본 위치를 쓰지 않게 한다.
+			Mesh->RefreshBoneTransforms();
+		}
+	}
 	LastTrackingUpdateTime = World->GetTimeSeconds();
 	UpdateTrackingAim();
 	if (!IsActive()) return;

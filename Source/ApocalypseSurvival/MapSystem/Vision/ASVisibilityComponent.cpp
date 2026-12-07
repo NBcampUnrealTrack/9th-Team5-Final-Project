@@ -330,7 +330,9 @@ void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible, bool bAl
 	{
 		HiddenPrimitives.RemoveAllSwap([](const TWeakObjectPtr<UPrimitiveComponent>& Primitive) { return !Primitive.IsValid(); });
 	}
-	const bool bClipMonsterMeshes = Owner->IsA<AASMonsterCharacter>();
+	const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Owner);
+	const bool bClipMonsterMeshes = Monster != nullptr;
+	const bool bUseLegacyHiddenBoneUpdates = !bVisible && Owner->HasAuthority() && (!Monster || !Monster->IsEliteSpider());
 	if (bVisible && !bClipMonsterMeshes)
 	{
 		return;
@@ -355,11 +357,11 @@ void UASVisibilityComponent::SetOwnerPresentationVisible(bool bVisible, bool bAl
 			{
 				continue;
 			}
-			if (!bVisible && Owner->HasAuthority())
+			if (bUseLegacyHiddenBoneUpdates)
 			{
 				if (USkeletalMeshComponent* SkeletalMesh = Cast<USkeletalMeshComponent>(Primitive))
 				{
-					// 리슨 서버에서는 로컬 시야 밖에서도 히트 판정에 쓰이는 본을 갱신한다.
+					// 정예 거미는 캐릭터에서 공격 중에만 본 갱신을 활성화한다.
 					SkeletalMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 				}
 			}

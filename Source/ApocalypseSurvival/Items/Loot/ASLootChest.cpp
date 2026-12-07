@@ -59,7 +59,9 @@ void AASLootChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AASLootChest, LootAppearanceMaterialIndex);
 	DOREPLIFETIME(AASLootChest, LootRarityColor);
 	DOREPLIFETIME(AASLootChest, LootRarityColorParameter);
+	DOREPLIFETIME(AASLootChest, bIsOpened);
 	DOREPLIFETIME(AASLootChest, LootDisplayName);
+	DOREPLIFETIME(AASLootChest, LootContents);
 	DOREPLIFETIME(AASLootChest, RelicReward);
 	DOREPLIFETIME(AASLootChest, bRelicRewardClaimed);
 }
@@ -129,6 +131,11 @@ void AASLootChest::SetLootRarityAppearance(const EASLootRarity Rarity, UStaticMe
 	ForceNetUpdate();
 }
 
+void AASLootChest::SetLootContents(const EASLootChestContents InContents)
+{
+	if (HasAuthority()) LootContents = InContents;
+}
+
 void AASLootChest::SetLootRarityFromSettings(const EASLootRarity Rarity)
 {
 	if (!HasAuthority() || !IsValidLootRarity(Rarity) || IsActorBeingDestroyed()) return;
@@ -163,7 +170,17 @@ void AASLootChest::OnRep_LootRarityAppearance()
 void AASLootChest::ApplyLootRarityAppearance()
 {
 	if (!IsValid(ChestMesh)) return;
-	if (IsValid(LootMeshOverride)) ChestMesh->SetStaticMesh(LootMeshOverride);
+	UStaticMesh* const CurrentMesh = ChestMesh->GetStaticMesh();
+	UStaticMesh* DesiredMesh = LootMeshOverride ? LootMeshOverride.Get() : CurrentMesh;
+	if (bIsOpened)
+	{
+		if (UStaticMesh* OpenMesh = OpenMeshVariants.FindRef(DesiredMesh)) DesiredMesh = OpenMesh;
+	}
+	if (DesiredMesh != CurrentMesh)
+	{
+		if (LootContents != EASLootChestContents::Mixed) ChestMesh->EmptyOverrideMaterials();
+		ChestMesh->SetStaticMesh(DesiredMesh);
+	}
 	if (LootAppearanceMaterialIndex >= ChestMesh->GetNumMaterials())
 	{
 		if (IsValid(LootMaterialOverride) || !LootRarityColorParameter.IsNone())
@@ -296,7 +313,7 @@ void AASLootChest::BeginPlay()
 		}
 	}
 
-	if (HasAuthority() && IsValid(LootInventory))
+	if (HasAuthority() && bDespawnWhenEmpty && IsValid(LootInventory))
 	{
 		LootInventory->OnInventoryChanged.AddUniqueDynamic(this, &AASLootChest::HandleLootInventoryChanged);
 		UpdateEmptyDespawnTimer();
@@ -329,7 +346,7 @@ void AASLootChest::HandleLootInventoryChanged()
 
 void AASLootChest::UpdateEmptyDespawnTimer()
 {
-	if (!HasAuthority() || !IsValid(LootInventory) || IsActorBeingDestroyed() || !GetWorld())
+	if (!HasAuthority() || !bDespawnWhenEmpty || !IsValid(LootInventory) || IsActorBeingDestroyed() || !GetWorld())
 	{
 		return;
 	}
@@ -366,7 +383,7 @@ void AASLootChest::DespawnIfStillEmpty()
 
 bool AASLootChest::CanInteract_Implementation(AActor* Interactor) const
 {
-	return IsValid(Interactor) && HasRemainingLoot();
+	return IsValid(Interactor) && IsValid(LootInventory) && !IsActorBeingDestroyed();
 }
 
 void AASLootChest::Interact_Implementation(AActor* Interactor)
@@ -374,6 +391,14 @@ void AASLootChest::Interact_Implementation(AActor* Interactor)
 	if (!HasAuthority() || !IASInteractable::Execute_CanInteract(this, Interactor) || !IsWithinInteractionRange(Interactor))
 	{
 		return;
+	}
+
+	if (!bIsOpened)
+	{
+		FlushNetDormancy();
+		bIsOpened = true;
+		ApplyLootRarityAppearance();
+		ForceNetUpdate();
 	}
 
 	OnLootInteractionRequested.Broadcast(this, Interactor);
@@ -402,19 +427,31 @@ bool AASLootChest::IsWithinInteractionRange(const AActor* Interactor) const
 int32 AASLootChest::TakeLoot(APawn* Interactor, UASInventoryComponent* TargetInventory,
 	const FGuid InstanceId, const int32 Quantity)
 {
+	return TakeLootToSlot(Interactor, TargetInventory, InstanceId, Quantity, INDEX_NONE, FGuid());
+}
+
+int32 AASLootChest::TakeLootToSlot(APawn* Interactor, UASInventoryComponent* TargetInventory,
+	const FGuid InstanceId, const int32 Quantity, const int32 TargetSlot, const FGuid ExpectedTarget)
+{
 	if (!HasAuthority() || !IsValid(Interactor) || !IsValid(TargetInventory) || !InstanceId.IsValid() || Quantity <= 0
 		|| (TargetInventory->GetOwner() != Interactor
 			&& TargetInventory->GetOwner() != Interactor->GetPlayerState()
 			&& TargetInventory->GetOwner() != Interactor->GetController())
 		|| !IsWithinInteractionRange(Interactor) || !IASInteractable::Execute_CanInteract(this, Interactor)) return 0;
 	UASItemInstance* Item = LootInventory->FindItemById(InstanceId);
-	if (Item && Item->GetItemDefinition()->ItemType == EASItemType::Quest)
+	if (!Item) return 0;
+	if (TargetSlot != INDEX_NONE)
+	{
+		if (TargetSlot < 0 || TargetSlot >= TargetInventory->GetQuickSlotCount()) return 0;
+		return LootInventory->TransferItemToSlot(TargetInventory, Item, Quantity, TargetSlot, ExpectedTarget);
+	}
+	if (Item->GetItemDefinition()->ItemType == EASItemType::Quest)
 	{
 		UASQuestComponent* Quests = Interactor->GetPlayerState() ? Interactor->GetPlayerState()->FindComponentByClass<UASQuestComponent>() : nullptr;
 		// Quest contents are personal entitlements. Leave the shared template for other players.
 		return Quests ? Quests->CollectQuestItem(Item->GetItemDefinition(), FMath::Min(Quantity, Item->GetQuantity())) : 0;
 	}
-	return Item ? LootInventory->TransferItemTo(TargetInventory, Item, Quantity) : 0;
+	return LootInventory->TransferItemTo(TargetInventory, Item, Quantity);
 }
 
 AASDroppedItem* AASLootChest::DropLoot(APawn* Interactor, const FGuid InstanceId)

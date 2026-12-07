@@ -20,6 +20,7 @@
 #include "Items/Combat/ASShotgunAttackSequence.h"
 #include "Items/Combat/ASSniperPiercingProjectile.h"
 #include "Skills/Projectile/ASSkillProjectileActor.h"
+#include "Items/Combat/ASBoomerangProjectile.h"
 
 namespace ASWeaponAttackExecutionPrivate
 {
@@ -37,8 +38,12 @@ namespace ASWeaponAttackExecutionPrivate
 
 	UASItemDefinition* GetAmmoDefinition(const FASWeaponAttackExecutionContext& Context)
 	{
+		if (UASItemDefinition* CapturedAmmo = Context.Ammo.Get())
+		{
+			return CapturedAmmo;
+		}
 		const UASRangedAttackProfile* Profile = Cast<UASRangedAttackProfile>(Context.Profile);
-		return Profile ? Profile->AmmoDefinition.Get() : nullptr;
+		return Profile && Context.Inventory ? Context.Inventory->ResolveWeaponAmmo(*Profile) : nullptr;
 	}
 
 	int32 GetAmmoPerShot(const FASWeaponAttackExecutionContext& Context)
@@ -55,11 +60,10 @@ namespace ASWeaponAttackExecutionPrivate
 	FASCombatImpactContext MakeImpactContext(const FASWeaponAttackExecutionContext& Context,
 		const FVector& HitLocation, const FVector& HitDirection)
 	{
-		FASCombatImpactContext Result;
-		Result.Preset = Context.Profile ? Context.Profile->ImpactPreset : EASImpactPreset::None;
-		Result.Element = Context.Definition ? Context.Definition->Element : EASElement::None;
+		FASCombatImpactContext Result = Context.MakeBaseImpactContext();
 		Result.HitLocation = HitLocation;
 		Result.HitDirection = HitDirection.GetSafeNormal();
+		Result.SetAmmoVisualTrace(HitLocation, HitLocation + HitDirection);
 		return Result;
 	}
 
@@ -119,6 +123,48 @@ namespace ASWeaponAttackExecutionPrivate
 		Projectile->FinishSpawning(SpawnTransform);
 	}
 	
+	void SpawnThrownProjectile(const FASWeaponAttackExecutionContext& Context, const UASMeleeAttackProfile& Profile)
+	{
+		UWorld* World = Context.Avatar ? Context.Avatar->GetWorld() : nullptr;
+		UClass* ProjectileClass = Profile.ThrownProjectileClass.LoadSynchronous();
+		if (!World || !ProjectileClass)
+		{
+			return;
+		}
+
+		FVector Direction = Context.AimDirection.GetSafeNormal2D();
+		if (Direction.IsNearlyZero())
+		{
+			Direction = Context.Avatar->GetActorForwardVector().GetSafeNormal2D();
+		}
+		if (Direction.IsNearlyZero())
+		{
+			return;
+		}
+
+		const FVector SpawnLocation = Context.Avatar->GetActorLocation() + Direction * 60.0f;
+		const FTransform SpawnTransform(Direction.Rotation(), SpawnLocation);
+		AASSkillProjectileActor* Projectile = World->SpawnActorDeferred<AASSkillProjectileActor>(
+			ProjectileClass, SpawnTransform, Context.Avatar, Context.Avatar,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Projectile)
+		{
+			return;
+		}
+
+		const TArray<FGameplayEffectSpecHandle> DamageSpecs = MakeDamageSpecs(Context);
+		const FASCombatImpactContext ImpactContext = MakeImpactContext(Context, SpawnLocation, Direction);
+		// 최대 비행 거리는 돌아오는 길까지 넉넉히 잡는다. 실제로는 던진 사람에게 닿으면 사라진다.
+		// 관통 -1 = 지나가는 적 전부.
+		Projectile->InitProjectile(DamageSpecs, Context.Avatar, Direction, Profile.ThrowSpeed,
+			Profile.ThrowDistance * 3.0f, -1, false, ImpactContext);
+		if (AASBoomerangProjectile* Boomerang = Cast<AASBoomerangProjectile>(Projectile))
+		{
+			Boomerang->SetOutDistance(Profile.ThrowDistance);
+		}
+		Projectile->FinishSpawning(SpawnTransform);
+	}
+	
 	void SpawnHomingProjectile(const FASWeaponAttackExecutionContext& Context, const UASRangedAttackProfile& Profile,
 	const FASCombatTargetRef& Target)
 	{
@@ -162,6 +208,26 @@ namespace ASWeaponAttackExecutionPrivate
 		Projectile->InitHoming(MakeDamageSpecs(Context), Context.Avatar, Target, Profile.HomingProjectileSpeed, ImpactContext);
 		Projectile->FinishSpawning(SpawnTransform);
 	}
+}
+
+FASCombatImpactContext FASWeaponAttackExecutionContext::MakeBaseImpactContext() const
+{
+	FASCombatImpactContext Result;
+	Result.Preset = Profile ? Profile->ImpactPreset : EASImpactPreset::None;
+	Result.Element = Definition ? Definition->Element : EASElement::None;
+	if (const UASItemDefinition* AmmoDefinition = Ammo.Get())
+	{
+		if (AmmoDefinition->Element != EASElement::None)
+		{
+			Result.Element = AmmoDefinition->Element;
+			Result.bElementalAmmo = true;
+		}
+		Result.AmmoSplashRadius = AmmoDefinition->AmmoSplashRadius;
+		Result.AmmoSplashDamageMultiplier = AmmoDefinition->AmmoSplashDamageMultiplier;
+		Result.bApplyElementStatus = AmmoDefinition->bAmmoAppliesElementStatus;
+		Result.AmmoControl = AmmoDefinition->AmmoControl;
+	}
+	return Result;
 }
 
 bool UASMeleeAttackExecution::CanPayCost(const FASWeaponAttackExecutionContext& Context) const
@@ -209,6 +275,13 @@ void UASMeleeAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext& 
 	const UASMeleeAttackProfile* Profile = Cast<UASMeleeAttackProfile>(Context.Profile);
 	if (!Profile) return;
 
+	// 던지기 무기(도끼): 부채꼴 판정 대신 부메랑 투사체를 던진다.
+	if (!Profile->ThrownProjectileClass.IsNull())
+	{
+		ASWeaponAttackExecutionPrivate::SpawnThrownProjectile(Context, *Profile);
+		return;
+	}
+
 	UASCombatTargetSubsystem* CombatTargets =
 		Context.Avatar->GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
 	if (!CombatTargets)
@@ -235,8 +308,19 @@ void UASMeleeAttackExecution::ExecuteHit(const FASWeaponAttackExecutionContext& 
 	Query.SearchRadius = AttackRange;
 	Query.AngleDegrees = Profile->HitAngle;
 	Query.Instigator = Context.Avatar;
+	
+	// 단일 대상(단검): 1명만 맞힌다. 적을 클릭해서 공격하면 그 적에 가까운 대상을 먼저 고른다.
+	if (Profile->TargetMode == EASAttackTargetMode::Single)
+	{
+		Query.MaxTargets = 1;
+		if (Context.RequestedTarget.IsValid() || Context.RequestedMassTargetNetworkId != 0)
+		{
+			Query.SortPolicy = EASCombatTargetSortPolicy::NearestToPriorityLocation;
+			Query.PriorityLocation = Context.TargetLocation;
+		}
+	}
 
-	// 부채꼴 안의 적 전부 (일반 몬스터 + Mass 몬스터)
+	// 부채꼴 안의 적 (일반 몬스터 + Mass 몬스터). Area면 전부, Single이면 1명
 	const TArray<FGameplayEffectSpecHandle> DamageSpecs = ASWeaponAttackExecutionPrivate::MakeDamageSpecs(Context);
 	const FASCombatImpactContext ImpactContext = ASWeaponAttackExecutionPrivate::MakeImpactContext(Context, Origin, Direction);
 	const FASCombatApplyResult ApplyResult = CombatTargets->ResolveAndApply(Query, DamageSpecs, ImpactContext);

@@ -12,7 +12,7 @@ class AASMapZone;
 /**
  * 서버 전용. 매일 낮 시작에 직접 생성한 상자를 제거하고 구역의 현재 위험도와
  * ChestTable/ChestSpawnPoints에 따라 새로 배치한다. 실제 생성은 UASLootSpawnSubsystem에 위임한다.
- * 월드에 남아 있는 모든 상자의 마커를 공유 맵 상태에 기록한다.
+ * 월드에 남아 있는 상자의 마커를 공유 맵 상태에 기록한다. 플레이어 시체 루팅 상자는 제외한다.
  */
 UCLASS()
 class APOCALYPSESURVIVAL_API UASZoneLootSpawnSubsystem : public UWorldSubsystem
@@ -42,13 +42,22 @@ private:
 
 	void Activate();
 	void DestroySpawnedChests();
+	struct FTrackedLootChest
+	{
+		int32 Id = 0;
+		bool bCorpse = false;
+	};
+
+	void TrackLootChest(AActor* Actor);
+
 	void PublishLootChestMarkers();
 	bool GetZoneDanger(FName ZoneId, int32& OutDanger) const;
 
 	TArray<FZone> Zones;
 	TArray<TWeakObjectPtr<AASLootChest>> SpawnedChests;
 	FTimerHandle LootChestMarkerTimer;
-	TMap<TWeakObjectPtr<AASLootChest>, int32> LootChestMarkerIds;
+	FDelegateHandle ChestSpawnHandle;
+	TMap<TWeakObjectPtr<AASLootChest>, FTrackedLootChest> TrackedLootChests;
 	int32 NextLootChestMarkerId = 1;
 	FRandomStream Random;
 	bool bActivationAttempted = false;

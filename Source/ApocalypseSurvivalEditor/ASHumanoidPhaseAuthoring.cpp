@@ -372,8 +372,11 @@ int32 AuthorHumanoidSpecials(const FString& Base, UBlueprint* Boss, UASHumanoidB
 	}
 	{
 		FASHumanoidBossComboConfig Config; Config.RequiredPhase = 2;
-		Config.Steps = {Attack(TEXT("2H_Attack_12_Seq"), 250, 70), Attack(TEXT("2H_Attack_05_Seq"), 500, 35)};
-		Config.Steps[0].Damage = 15; Config.Steps[1].Damage = 35; Config.Steps[1].bRequirePreviousHit = true;
+		Config.Steps = {Attack(TEXT("2H_Attack_12_Seq"), 250, 70), Attack(TEXT("2H_Attack_05_Seq"), 600, 35)};
+		Config.Steps[0].BoxLength = 250; Config.Steps[0].BoxWidth = 150;
+		Config.Steps[0].HitKnockbackDistance = 250; Config.Steps[0].HitGroggyDuration = 1.0f; Config.Steps[0].bChainWithoutIdle = true; Config.Steps[0].ChainDelayAfterHit = 0.4f;
+		Config.Steps[1].BoxLength = 600; Config.Steps[1].BoxWidth = 150;
+		Config.Steps[0].Damage = 15; Config.Steps[1].Damage = 35; Config.Steps[1].bRequirePreviousHit = true; Config.Steps[1].bReleaseGroggyOnHit = true;
 		if (!Add(TEXT("Kick2H"), Config, 7, 0, 250)) return 1;
 		Config.Steps = {Attack(TEXT("2H_Attack_01_Seq"), 450, 110, 160), Attack(TEXT("2H_Attack_02_Seq"), 450, 110, 160), Attack(TEXT("2H_Attack_03_Seq"), 500, 110, 160)};
 		if (!Add(TEXT("Combo2H"), Config, 10, 0, 650)) return 1;

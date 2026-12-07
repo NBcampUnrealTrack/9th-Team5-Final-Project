@@ -72,7 +72,7 @@ public:
 		FASSkillStatsRow& OutBefore, FASSkillStatsRow& OutAfter) const;
 
 	//UI 미리보기. 이 슬롯 스킬의 지금 공격력과 모듈 보너스 비율 (BaseDamage 에 곱해짐). 스킬이나 공격력 속성을 못 찾으면 false
-	bool GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower, float& OutBaseDamageBonus) const;
+	bool GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower) const;
 
 	//DT 에 없는 스킬 전용 값에 강화 적용 (강화가 없으면 BaseValue 그대로)
 	UFUNCTION(BlueprintPure, Category = "SkillUpgrade")
@@ -87,8 +87,13 @@ public:
 	//서버 전용. 로비 복귀 시 PlayerState 가 호출. 기록과 태그를 지운다
 	void ResetForNewMatch();
 
-	//서버 전용. 테스트용으로 강화 단계를 강제로 연다 (콘솔 AS.SkillUpgrade.Unlock)
-	void DebugUnlockTier(int32 TierIndex);
+	//서버 전용. 테스트용으로 강화 단계를 강제로 연다 (콘솔 AS.SkillUpgrade.Unlock, 치트 DebugSkillUpgradeUnlock)
+	//TierIndex < 0 이면 아직 안 연 가장 앞 단계 (SlotTag 를 주면 그 스킬 슬롯의 단계 중에서).
+	//연 단계 번호를 돌려주고, 못 열었으면 INDEX_NONE (이유는 OutMessage)
+	int32 DebugUnlockTier(int32 TierIndex, FString& OutMessage, FGameplayTag SlotTag = FGameplayTag());
+
+	//서버 전용. 아직 안 연 단계를 전부 연다. 연 단계 수를 돌려준다
+	int32 DebugUnlockAllTiers(FString& OutMessage);
 
 	//선택지가 생기거나 사라질 때 (서버는 바로, 클라이언트는 복제 도착 시)
 	UPROPERTY(BlueprintAssignable, Category = "SkillUpgrade")

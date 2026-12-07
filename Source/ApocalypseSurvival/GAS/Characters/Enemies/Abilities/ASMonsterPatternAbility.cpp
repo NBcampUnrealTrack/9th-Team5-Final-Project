@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "GameFramework/Character.h"
 #include "GameplayEffectTypes.h"
@@ -221,7 +222,7 @@ void UASMonsterPatternAbility::StopPresentationMontage(const float OverrideBlend
 }
 
 void UASMonsterPatternAbility::ExecutePresentationCue(const FGameplayTag& CueTag,
-	const FGameplayCueParameters& CueParameters)
+	const FGameplayCueParameters& CueParameters, const TOptional<double> EndServerTime)
 {
 	if (!HasSkillAuthority() || !CueTag.IsValid())
 	{
@@ -232,7 +233,18 @@ void UASMonsterPatternAbility::ExecutePresentationCue(const FGameplayTag& CueTag
 	{
 		FGameplayCueParameters ResolvedParameters = CueParameters;
 		InitializePresentationCueParameters(ResolvedParameters);
-		ASC->ExecuteGameplayCue(CueTag, ResolvedParameters);
+		AASMonsterCharacter* Monster = EndServerTime.IsSet()
+			? Cast<AASMonsterCharacter>(GetAvatarActorFromActorInfo()) : nullptr;
+		if (Monster)
+		{
+			Monster->MulticastExecuteMonsterCueUntil(CueTag, ResolvedParameters, EndServerTime.GetValue());
+		}
+		else
+		{
+			ASC->ExecuteGameplayCue(CueTag, ResolvedParameters);
+		}
+		SendPresentationAudio(CueTag, EASMonsterAudioCueKind::Play, ResolvedParameters.Location,
+			ResolvedParameters.RawMagnitude, ResolvedParameters.GameplayEffectLevel);
 	}
 }
 
@@ -250,6 +262,7 @@ void UASMonsterPatternAbility::AddPresentationCue(const FGameplayTag& CueTag,
 		InitializePresentationCueParameters(ResolvedParameters);
 		ASC->AddGameplayCue(CueTag, ResolvedParameters);
 		ActivePresentationCueTags.Add(CueTag);
+		SendPresentationAudio(CueTag, EASMonsterAudioCueKind::LoopStart, ResolvedParameters.Location, 0.0f, 0);
 	}
 }
 
@@ -264,6 +277,45 @@ void UASMonsterPatternAbility::RemovePresentationCue(const FGameplayTag& CueTag)
 	{
 		ASC->RemoveGameplayCue(CueTag);
 	}
+	SendPresentationAudio(CueTag, EASMonsterAudioCueKind::LoopStop, FVector::ZeroVector, 0.0f, 0);
+}
+
+void UASMonsterPatternAbility::PlayPresentationAudio(const FGameplayTag& AudioTag, const FVector& Location,
+	const float Magnitude, const int32 Index)
+{
+	if (HasSkillAuthority())
+	{
+		SendPresentationAudio(AudioTag, EASMonsterAudioCueKind::Play, Location, Magnitude, Index);
+	}
+}
+
+void UASMonsterPatternAbility::StartPresentationAudioLoop(const FGameplayTag& AudioTag)
+{
+	if (HasSkillAuthority() && AudioTag.IsValid() && !ActivePresentationAudioLoops.Contains(AudioTag))
+	{
+		ActivePresentationAudioLoops.Add(AudioTag);
+		SendPresentationAudio(AudioTag, EASMonsterAudioCueKind::LoopStart, FVector::ZeroVector, 0.0f, 0);
+	}
+}
+
+void UASMonsterPatternAbility::StopPresentationAudioLoop(const FGameplayTag& AudioTag)
+{
+	if (ActivePresentationAudioLoops.Remove(AudioTag) > 0)
+	{
+		SendPresentationAudio(AudioTag, EASMonsterAudioCueKind::LoopStop, FVector::ZeroVector, 0.0f, 0);
+	}
+}
+
+void UASMonsterPatternAbility::SendPresentationAudio(const FGameplayTag& Tag, const EASMonsterAudioCueKind Kind,
+	const FVector& Location, const float Magnitude, const int32 Index) const
+{
+	AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetAvatarActorFromActorInfo());
+	if (!Monster || !Tag.IsValid() || !HasSkillAuthority())
+	{
+		return;
+	}
+	const FVector SoundLocation = Location.IsNearlyZero() ? Monster->GetActorLocation() : Location;
+	Monster->SendMonsterAudioCue(Tag, Kind, SoundLocation, Magnitude, Index);
 }
 
 void UASMonsterPatternAbility::CleanupPresentation()
@@ -277,8 +329,17 @@ void UASMonsterPatternAbility::CleanupPresentation()
 			ASC->RemoveGameplayCue(CueTag);
 		}
 	}
+	for (const FGameplayTag& CueTag : ActivePresentationCueTags)
+	{
+		SendPresentationAudio(CueTag, EASMonsterAudioCueKind::LoopStop, FVector::ZeroVector, 0.0f, 0);
+	}
+	for (const FGameplayTag& AudioTag : ActivePresentationAudioLoops)
+	{
+		SendPresentationAudio(AudioTag, EASMonsterAudioCueKind::LoopStop, FVector::ZeroVector, 0.0f, 0);
+	}
 
 	ActivePresentationCueTags.Reset();
+	ActivePresentationAudioLoops.Reset();
 }
 
 void UASMonsterPatternAbility::InitializePresentationCueParameters(

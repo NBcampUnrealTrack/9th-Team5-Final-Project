@@ -2,6 +2,7 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterPresentationSettingsSubsystem)
@@ -14,6 +15,11 @@ UASMassMonsterPresentationSettingsSubsystem* UASMassMonsterPresentationSettingsS
 	}
 
 	return UGameInstance::GetSubsystem<UASMassMonsterPresentationSettingsSubsystem>(World->GetGameInstance());
+}
+
+bool UASMassMonsterPresentationSettingsSubsystem::ExcludesFromDynamicIndirectLighting(const UStaticMesh& Mesh) const
+{
+	return MeshesExcludedFromDynamicIndirectLighting.Contains(FSoftObjectPath(&Mesh));
 }
 
 void UASMassMonsterPresentationSettingsSubsystem::SetMassMonsterShadowsEnabled(const bool bEnabled)

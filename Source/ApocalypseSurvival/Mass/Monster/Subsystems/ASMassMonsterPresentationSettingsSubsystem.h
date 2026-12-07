@@ -5,9 +5,10 @@
 #include "ASMassMonsterPresentationSettingsSubsystem.generated.h"
 
 class UPrimitiveComponent;
+class UStaticMesh;
 class UWorld;
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, Config = Game, DefaultConfig)
 class APOCALYPSESURVIVAL_API UASMassMonsterPresentationSettingsSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
@@ -21,10 +22,15 @@ public:
 	bool IsMassMonsterShadowsEnabled() const { return bMassMonsterShadowsEnabled; }
 
 	static UASMassMonsterPresentationSettingsSubsystem* GetForWorld(const UWorld* World);
+	bool ExcludesFromDynamicIndirectLighting(const UStaticMesh& Mesh) const;
 	void RegisterShadowCaster(UPrimitiveComponent& Component);
 	void UnregisterShadowCaster(UPrimitiveComponent& Component);
 
 private:
+	/** Mass ISM 메시 중 Lumen의 동적 간접광 계산에서 제외할 대상. */
+	UPROPERTY(Config)
+	TArray<FSoftObjectPath> MeshesExcludedFromDynamicIndirectLighting;
+
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> ShadowCasters;
 	bool bMassMonsterShadowsEnabled = true;
 };

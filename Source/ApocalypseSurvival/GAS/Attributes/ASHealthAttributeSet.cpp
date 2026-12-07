@@ -6,6 +6,8 @@
 #include "Core/Framework/ASGameState.h"
 #include "AbilitySystemComponent.h"
 #include "Characters/Player/ASPlayerCharacter.h"
+#include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Combat/ASElementStatusLibrary.h"
 #include "Core/Combat/ASCombatEvents.h"
 #include "Modules/ASModuleComponent.h"
@@ -69,8 +71,12 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 			return false;
 		}
 
-		if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Data.Target.GetAvatarActor());
-			Player && Player->IsDebugNoDamageEnabled())
+		AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Data.Target.GetAvatarActor());
+		if (Player && UASCombatTargetSubsystem::BlocksZombieGrabDamage(*Player, Data.EffectSpec))
+		{
+			return false;
+		}
+		if (Player && Player->IsDebugNoDamageEnabled())
 		{
 			const float AttemptedDamage = -Data.EvaluatedData.Magnitude;
 			Data.EvaluatedData.ModifierOp = EGameplayModOp::Additive;
@@ -104,11 +110,16 @@ bool UASHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 				Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent());
 		if (AActor* Owner = Data.Target.GetOwnerActor())
 			if (UASModuleComponent* Modules = Owner->FindComponentByClass<UASModuleComponent>())
-				Data.EvaluatedData.Magnitude = -Modules->AbsorbDamage(-Data.EvaluatedData.Magnitude);
+				Data.EvaluatedData.Magnitude = -Modules->AbsorbDamage(-Data.EvaluatedData.Magnitude, Data.EffectSpec);
 		// 인간형 보스는 전환 지점(기본 50%) 아래로 한 번에 깎이지 않고, 전환 연출이 끝날 때까지 피해를 받지 않는다.
 		if (AActor* Owner = Data.Target.GetOwnerActor())
 			if (const UASHumanoidBossPhaseComponent* Phase = Owner->FindComponentByClass<UASHumanoidBossPhaseComponent>())
 				Data.EvaluatedData.Magnitude = -Phase->ClampIncomingDamage(-Data.EvaluatedData.Magnitude, GetHealth(), GetMaxHealth());
+		if (AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(Data.Target.GetAvatarActor());
+			Monster && Monster->HasAuthority() && Data.EvaluatedData.Magnitude < 0.0f)
+		{
+			Data.EvaluatedData.Magnitude = -Monster->ModifyIncomingDamage(-Data.EvaluatedData.Magnitude, Data.EffectSpec);
+		}
 	}
 
 	return true;

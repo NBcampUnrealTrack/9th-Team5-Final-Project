@@ -27,7 +27,6 @@
 #include "GenericTeamAgentInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "MapSystem/Vision/ASBuildingCutaway.h"
-#include "Mass/Monster/Presentation/ASMassMonsterSkeletalPresentationActor.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassVisualizationComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -46,7 +45,7 @@ namespace
 
 	const FName AllyColorParameter(TEXT("AllyColor"));
 	const FName EnemyColorParameter(TEXT("EnemyColor"));
-	const FName OpacityParameter(TEXT("Opacity"));
+	const FName SilhouetteOpacityParameter(TEXT("Opacity"));
 	const FName DepthBiasParameter(TEXT("DepthBias"));
 	const FName FarGapParameter(TEXT("FarGap"));
 	const FName SmallWidthParameter(TEXT("SmallWidth"));
@@ -112,7 +111,7 @@ namespace
 	void GatherIndicatorOccluders(const AActor& Actor, const UASOcclusionSilhouetteSettings& Settings,
 		bool bCutawayTarget, bool bLevelPlaced, TArray<TWeakObjectPtr<UPrimitiveComponent>>& OutComponents)
 	{
-		if (IsPartOfPawn(&Actor) || Actor.IsA<AASMassMonsterSkeletalPresentationActor>())
+		if (IsPartOfPawn(&Actor))
 		{
 			return;
 		}
@@ -304,7 +303,7 @@ bool UASOcclusionSilhouetteSubsystem::EnsurePostProcess()
 	// 프로젝트 설정에서 값을 바꾸면 다음 검사 때 바로 반영된다.
 	SilhouetteMaterial->SetVectorParameterValue(AllyColorParameter, Settings->AllyColor);
 	SilhouetteMaterial->SetVectorParameterValue(EnemyColorParameter, Settings->EnemyColor);
-	SilhouetteMaterial->SetScalarParameterValue(OpacityParameter, Settings->Opacity);
+	SilhouetteMaterial->SetScalarParameterValue(SilhouetteOpacityParameter, Settings->Opacity);
 	SilhouetteMaterial->SetScalarParameterValue(DepthBiasParameter, Settings->DepthBias);
 
 	// 높이 판정(픽셀 단위 규칙)의 값이다. 몸 판정은 RefreshTargets 에서 캐릭터 단위로 하고 UpdateHiddenSpheres 가 넘긴다.
@@ -382,14 +381,7 @@ void UASOcclusionSilhouetteSubsystem::RefreshTargets()
 	}
 	HiddenCharacters = MoveTemp(NowHidden);
 
-	// Mass 몬스터는 캡슐이 없어 몸 판정을 하지 않는다: 가까이 있을 때의 스켈레탈 표시 액터도, 멀리 있을 때의 인스턴스 메시도
-	// 높이 판정만 받는다.
-	for (TActorIterator<AASMassMonsterSkeletalPresentationActor> It(World); It; ++It)
-	{
-		MarkActor(*It, EnemyStencil, Seen);
-	}
-
-	// Mass 몬스터는 액터가 아니라 Visualizer 액터의 인스턴스 메시로 그려진다.
+	// Mass 몬스터의 인스턴스 메시는 캡슐이 없어 높이 판정만 받는다.
 	if (const UMassRepresentationSubsystem* Representation = World->GetSubsystem<UMassRepresentationSubsystem>())
 	{
 		const UMassVisualizationComponent* Visualization = Representation->GetVisualizationComponent();

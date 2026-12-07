@@ -98,6 +98,7 @@ private:
 	TWeakObjectPtr<UASInventoryComponent> Inventory;
 	TWeakObjectPtr<UASItemInstance> Weapon;
 	TWeakObjectPtr<UASRifleBurstAttackProfile> Profile;
+	FASCombatImpactContext BaseImpact;
 	TWeakObjectPtr<AActor> RequestedTarget;
 	uint32 RequestedMassTargetNetworkId = 0;
 	FVector AimDirection = FVector::ForwardVector;

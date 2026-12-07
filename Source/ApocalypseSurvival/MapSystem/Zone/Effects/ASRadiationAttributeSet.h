@@ -6,7 +6,8 @@
 #include "ASRadiationAttributeSet.generated.h"
 
 /**
- * 방사능 수치(0~MaxRadiation). 방사능 구역 효과 GE가 올리고, 서버의 구역 효과 컴포넌트가 내리며 피해를 건다.
+ * 방사능 수치는 0~999이며, 100부터 피폭된다.
+ * 방사능 구역 효과 GE가 수치를 올리고, 서버의 구역 효과 컴포넌트가 내리며 피해를 건다.
  * 서버의 구역 효과 컴포넌트가 플레이어 ASC에 붙이고, HUD 게이지가 읽도록 복제한다.
  */
 UCLASS()
@@ -15,7 +16,9 @@ class APOCALYPSESURVIVAL_API UASRadiationAttributeSet : public UAttributeSet
 	GENERATED_BODY()
 
 public:
-	static constexpr float MaxRadiation = 100.0f;
+	static constexpr float MaxRadiation = 999.0f;
+	static constexpr float ExposureRadiation = 100.0f;
+	static constexpr float FullGlowRadiation = 150.0f;
 
 	UASRadiationAttributeSet();
 

@@ -1,4 +1,5 @@
 #include "GAS/Characters/Enemies/Abilities/ASBossSpiderMeleeAbility.h"
+#include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 
 #include "AIController.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -131,6 +132,8 @@ void UASBossSpiderMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 		CancelMelee();
 		return;
 	}
+	// The swing sound ends on the hit frame. Monsters without the tag in their audio profile stay silent.
+	PlayPresentationAudio(ASBossSpiderAudioTags::Melee_Swing, FVector::ZeroVector, HitNotifyDelay);
 
 	if (ActiveConfig.FacingTrackingDuration <= 0.0f)
 	{
@@ -305,6 +308,10 @@ void UASBossSpiderMeleeAbility::HandleMeleeHitEvent(FGameplayEventData Payload)
 	const TArray<AActor*> HitActors = ApplyMeleeHit();
 	if (!HitActors.IsEmpty())
 	{
+		if (IsValid(HitActors[0]))
+		{
+			PlayPresentationAudio(ASBossSpiderAudioTags::Melee_Impact, HitActors[0]->GetActorLocation());
+		}
 		OnBasicMeleeHit();
 		for (AActor* HitActor : HitActors)
 		{

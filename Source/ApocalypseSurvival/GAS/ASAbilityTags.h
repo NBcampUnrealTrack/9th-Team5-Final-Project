@@ -28,6 +28,9 @@ namespace ASGameplayTags
 
 	/** 테스트 치트의 무적. 회피·리스폰 보호와 별개로 추가/제거하며 부모 무적 판정에 포함된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable_Debug);
+
+	/** 테스트 맵에서 DebugNoDamage 경로를 사용해 체력 감소만 막는다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debug_NoDamage);
 	
 	/** 회피 중 무적. 회피 어빌리티가 실행되는 동안만 붙고, 부모 무적 판정에 포함된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable_Dodge);
@@ -46,6 +49,11 @@ namespace ASGameplayTags
 
 	/** 거미줄 등 특수 기믹에 완전히 속박된 상태. 이동·일반 전투 입력을 막고 탈출 전용 입력만 허용한다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_WebBound);
+
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Grabbed);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_GrabRecovery);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_GrabThrown);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_GrabImmunity);
 
 	/** 보스 스파이더가 CaptureCharge로 연계할 수 있는 완전 구속 대상을 하나 보유 중이다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_BossSpider_Capture_Active);
@@ -77,6 +85,12 @@ namespace ASGameplayTags
 	
 	/** 무기 교체 동작 중. 공격·스킬·회피·아이템 사용·교체·줍기를 막는다. 서버가 붙이고 모든 머신에 복제된다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_WeaponSwapping);
+	
+	/** 보스한테 맞은 직후 짧은 입력 제한. 서버가 붙이고 모든 머신에 복제된다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_HitLocked);
+	
+	/** 잡몹한테 맞은 직후 짧은 공격·스킬 제한. 이동·회피는 막지 않는다. 서버가 붙이고 모든 머신에 복제된다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_AttackLocked);
 	
 	/** 바닥 아이템을 주웠을 때 줍기 동작 GameplayCue. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Player_Pickup);

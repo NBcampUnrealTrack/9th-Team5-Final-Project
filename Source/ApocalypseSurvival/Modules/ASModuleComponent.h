@@ -9,6 +9,7 @@
 
 class UASAbilitySystemComponent;
 class UASModuleReactionRuntime;
+struct FGameplayEffectSpec;
 
 USTRUCT()
 struct FASAppliedModule
@@ -55,7 +56,7 @@ public:
 	void InitializeForAvatar();
 	void SuspendForAvatar(AActor* Avatar);
 	/** Remaining health damage after this loadout's active barriers are consumed. */
-	float AbsorbDamage(float Damage);
+	float AbsorbDamage(float Damage, const FGameplayEffectSpec& Spec);
 
 	/** Game flow may clear the previous run before configuring the next one. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Modules")

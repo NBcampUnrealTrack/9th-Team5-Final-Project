@@ -6,12 +6,14 @@
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
 #include "Mass/Monster/Crowd/ASMassCrowdFragments.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterAttackTiming.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterTrait)
 
@@ -124,9 +126,35 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	Health.CurrentHealth = Config.MaxHealth;
 
 	BuildContext.AddFragment<FASMassMonsterBehaviorFragment>();
+	if (Config.AudioProfile && Config.AudioProfile->MovementSound)
+	{
+		BuildContext.AddFragment<FASMassMonsterMovementAudioFragment>();
+	}
 	BuildContext.AddFragment<FASMassMonsterTargetFragment>();
 	BuildContext.AddFragment<FASMassMonsterThreatFragment>();
 	BuildContext.AddFragment<FASMassMonsterCombatFragment>();
+	const bool bUseReviveSupport = Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile
+		&& ReviveSupportParameters.bCanRaiseWalkers;
+	const bool bUsesRevive = ReviveParameters.CanBeRaisedByOther();
+	if (bUseVisualState || bUsesRevive || bUseReviveSupport)
+	{
+		BuildContext.AddFragment<FASMassMonsterVisualStateFragment>();
+	}
+	if (bUsesRevive)
+	{
+		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(ReviveParameters));
+		BuildContext.AddFragment_GetRef<FASMassMonsterReviveFragment>().bCanSelfRevive = ReviveParameters.bCanSelfRevive;
+	}
+	if (FlankParameters.bUseFlankMovement)
+	{
+		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(FlankParameters));
+		BuildContext.AddFragment<FASMassMonsterFlankFragment>();
+	}
+	if (bUseReviveSupport)
+	{
+		BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(ReviveSupportParameters));
+		BuildContext.AddFragment<FASMassMonsterReviveSupportFragment>();
+	}
 	if (ASMassMonsterUsesPrimaryMelee(Config.AttackPattern)
 		|| Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile)
 	{

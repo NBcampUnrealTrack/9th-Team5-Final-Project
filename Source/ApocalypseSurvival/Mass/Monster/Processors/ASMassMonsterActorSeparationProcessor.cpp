@@ -62,6 +62,7 @@ void UASMassMonsterActorSeparationProcessor::ConfigureQueries(const TSharedRef<F
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterBehaviorFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassMonsterHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
@@ -107,6 +108,7 @@ void UASMassMonsterActorSeparationProcessor::Execute(FMassEntityManager& EntityM
 		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FAgentRadiusFragment> Radii = Context.GetFragmentView<FAgentRadiusFragment>();
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
+		const TConstArrayView<FASMassMonsterHealthFragment> Healths = Context.GetFragmentView<FASMassMonsterHealthFragment>();
 		const TConstArrayView<FASMassMonsterCombatFragment> Combats = Context.GetFragmentView<FASMassMonsterCombatFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
@@ -117,8 +119,9 @@ void UASMassMonsterActorSeparationProcessor::Execute(FMassEntityManager& EntityM
 				(Config.AttackPattern == EASMassMonsterAttackPattern::RangedProjectile
 					&& ASMassMonsterRanged::IsMovementLocked(Combats[EntityIt], CurrentTime))
 				|| (Config.AttackPattern == EASMassMonsterAttackPattern::Charge
-					&& Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing);
-			if (Behaviors[EntityIt].State == EASMassMonsterState::Dead
+					&& (Combats[EntityIt].AttackState == EASMassMonsterAttackState::Windup
+						|| Combats[EntityIt].AttackState == EASMassMonsterAttackState::Executing));
+			if (Behaviors[EntityIt].State == EASMassMonsterState::Dead || Healths[EntityIt].bIncapacitated
 				|| bIgnoresSeparation || HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				continue;

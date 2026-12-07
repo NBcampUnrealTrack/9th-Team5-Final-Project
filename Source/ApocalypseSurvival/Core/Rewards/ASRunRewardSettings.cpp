@@ -39,7 +39,7 @@ int32 UASRunRewardSettings::GetKillScore(EASMonsterRewardTier Tier) const
 
 int32 UASRunRewardSettings::GetRewardCount(int64 Score) const
 {
-	int32 Count = 2;
+	int32 Count = 0;
 	int64 BestThreshold = -1;
 	for (const auto& Entry : Thresholds)
 		if (Entry.MinimumScore >= 0 && Entry.MinimumScore <= Score && Entry.MinimumScore > BestThreshold)
@@ -47,7 +47,7 @@ int32 UASRunRewardSettings::GetRewardCount(int64 Score) const
 			BestThreshold = Entry.MinimumScore;
 			Count = Entry.ModuleCount;
 		}
-	return FMath::Clamp(Count, 2, 6);
+	return FMath::Clamp(Count, 0, 6);
 }
 
 bool UASRunRewardSettings::ValidateRules(FString& Error) const
@@ -59,12 +59,12 @@ bool UASRunRewardSettings::ValidateRules(FString& Error) const
 	{ Error = TEXT("Configure positive normal < elite < boss kill scores in Run Rewards."); return false; }
 	TArray<FASRunRewardThreshold> Sorted = Thresholds;
 	Sorted.Sort([](const auto& A, const auto& B) { return A.MinimumScore < B.MinimumScore; });
-	if (Sorted.IsEmpty() || Sorted[0].MinimumScore != 0 || Sorted[0].ModuleCount != 2 || Sorted.Last().ModuleCount != 6)
-	{ Error = TEXT("Reward thresholds must start at score 0 / 2 modules and reach 6 modules."); return false; }
+	if (Sorted.IsEmpty() || Sorted[0].MinimumScore != 0 || Sorted[0].ModuleCount != 0 || Sorted.Last().ModuleCount != 6)
+	{ Error = TEXT("Reward thresholds must start at score 0 / 0 modules and reach 6 modules."); return false; }
 	for (int32 Index = 0; Index < Sorted.Num(); ++Index)
-		if (Sorted[Index].MinimumScore < 0 || Sorted[Index].ModuleCount < 2 || Sorted[Index].ModuleCount > 6
+		if (Sorted[Index].MinimumScore < 0 || Sorted[Index].ModuleCount < 0 || Sorted[Index].ModuleCount > 6
 			|| (Index && (Sorted[Index].MinimumScore == Sorted[Index-1].MinimumScore || Sorted[Index].ModuleCount < Sorted[Index-1].ModuleCount)))
-		{ Error = TEXT("Reward thresholds must be unique and module counts must increase from 2 to 6."); return false; }
+		{ Error = TEXT("Reward thresholds must be unique and module counts must increase from 0 to 6."); return false; }
 	return true;
 }
 
@@ -73,6 +73,9 @@ bool UASRunRewardSettings::RollModules(int64 Score, const UASQuestComponent* Que
 {
 	OutModules.Reset();
 	if (!ValidateRules(Error)) return false;
+	const int32 RewardCount = GetRewardCount(Score);
+	if (RewardCount == 0) return true;
+
 	const auto* Settings = GetDefault<UASModuleSettings>();
 	const UDataTable* Table = Settings->ModuleBalanceTable.LoadSynchronous();
 	if (!Table || Table->GetRowStruct() != FASModuleBalanceRow::StaticStruct())
@@ -95,7 +98,7 @@ bool UASRunRewardSettings::RollModules(int64 Score, const UASQuestComponent* Que
 	}
 	if (Pool.IsEmpty()) { Error = TEXT("No active module with valid option weights is available for this player."); return false; }
 	TArray<FASModuleInstanceData> Rolled;
-	for (int32 Index = 0; Index < GetRewardCount(Score); ++Index)
+	for (int32 Index = 0; Index < RewardCount; ++Index)
 	{
 		FASModuleInstanceData Instance;
 		if (!Settings->GenerateInstanceFromConfiguredWeights(Pool[Random.RandRange(0, Pool.Num()-1)], Random, Instance, Error)) return false;

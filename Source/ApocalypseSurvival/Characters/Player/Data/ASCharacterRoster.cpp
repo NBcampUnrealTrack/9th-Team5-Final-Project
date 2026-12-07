@@ -12,6 +12,12 @@ const UASCharacterDefinition* UASCharacterRoster::GetCharacterAt(int32 Index) co
 	return Characters.IsValidIndex(Index) ? Characters[Index].Get() : nullptr;
 }
 
+const UASCharacterDefinition* UASCharacterRoster::GetSelectableCharacterAt(int32 Index) const
+{
+	const UASCharacterDefinition* Definition = GetCharacterAt(Index);
+	return Definition && Definition->IsSelectable() ? Definition : nullptr;
+}
+
 #if WITH_EDITOR
 EDataValidationResult UASCharacterRoster::IsDataValid(class FDataValidationContext& Context) const
 {

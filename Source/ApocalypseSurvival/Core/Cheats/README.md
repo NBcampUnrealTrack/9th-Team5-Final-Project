@@ -4,9 +4,9 @@
 
 플레이 중 **ESC → 환경설정 → 개발자 모드**를 체크하면 ESC 메뉴에 **개발자 모드** 버튼이 나타난다. 이 설정은 체크하는 즉시 로컬에 저장된다. 호스트와 클라이언트 모두 자신의 메뉴에서 명령을 실행할 수 있다.
 
-`Core/UI/Developer/WBP_DeveloperMenu`의 Designer에서 명령 목록, 아이템 선택, 수치 입력 화면을 편집한다. `DeveloperPages`의 Active Widget Index를 바꾸면 각 화면을 볼 수 있다. 동적으로 추가되는 무기·아이템 행의 디자인은 같은 폴더의 `WBP_DeveloperItemEntry`에서 편집한다. C++ `BindWidget`에 연결된 위젯의 이름과 타입은 기능 연결에 사용된다.
+`Core/UI/Developer/WBP_DeveloperMenu`의 Designer에서 명령 목록, 아이템 선택, 수치 입력 화면을 편집한다. `DeveloperPages`의 Active Widget Index를 바꾸면 각 화면을 볼 수 있다. 구역 이벤트와 위험도 선택 팝업은 같은 위젯의 `ZoneEventPopup`에서 편집한다. 동적으로 추가되는 무기·아이템·구역 이벤트·위험도 행의 디자인은 같은 폴더의 `WBP_DeveloperItemEntry`에서 편집한다. C++ `BindWidget`에 연결된 위젯의 이름과 타입은 기능 연결에 사용된다.
 
-플레이어와 지급 명령은 요청한 플레이어에게 적용된다. 단계 넘기기와 활성 보스 처치는 서버의 공용 게임 진행에 적용된다.
+플레이어와 지급 명령은 요청한 플레이어에게 적용된다. 단계 넘기기와 활성 보스 처치는 서버의 공용 게임 진행에 적용된다. 메뉴의 **구역 이벤트·설정**에서 요청한 플레이어가 서 있는 구역의 이벤트를 경고 없이 시작(**이벤트 실행**)하거나 종료(**이벤트 종료**)하고, 위험도를 1~5로 설정(**위험도 설정**)할 수 있다. 구역·경고·지속 시간을 지정하려면 호스트 콘솔의 `DebugZoneEvent`/`DebugZoneEventStop`을 쓴다. 호스트 콘솔의 `DebugZoneDanger <1..5> [ZoneId]`는 지정한 구역의 위험도를 설정하며, 구역을 생략하면 호스트가 서 있는 구역에 적용한다. Shipping 빌드에서는 동작하지 않는다.
 모듈 치트는 기존 로컬 협동 프로필 방식에 맞춰 본인의 개인 소유 목록에 저장한다. Shipping 빌드에서는 동작하지 않는다.
 
 | 명령 | 동작 |
@@ -21,6 +21,11 @@
 | `DebugSkipPhase` | 준비·낮·밤을 즉시 종료하고 기존 단계 전환 처리 실행. 보스가 살아 있는 보스 밤에는 기존 패배 조건이 적용됨 |
 | `DebugKillBoss` | 활성 보스의 체력을 0으로 설정하고 기존 처치 처리 실행. 활성 보스가 있을 때 적용 |
 | `DebugGiveRandomModule [수량]` | 랜덤 모듈을 개인 보유 목록에 지급·저장. 기본 1개, 최대 100개 |
+| `DebugSkillUpgradeUnlock [단계]` | 레벨업 없이 자신의 스킬 강화 단계를 연다. 단계 생략 시 아직 안 연 가장 앞 단계 |
+| `DebugSkillUpgradeUnlockSlot <Q\|W\|E\|R>` | 지정한 스킬 슬롯의 다음 강화 단계를 연다 |
+| `DebugSkillUpgradeUnlockAll` | 아직 안 연 스킬 강화 단계를 전부 연다. 열린 단계는 차례로 고른다 |
+| `DebugSkillNoCost` | 자신의 스킬 마나·스태미나 소모 없음 ON/OFF 토글 |
+| `DebugSkillNoCooldown` | 자신의 스킬 쿨타임 없음 ON/OFF 토글. 켤 때 돌고 있던 스킬 쿨타임도 지움 |
 
 **랜덤 모듈 지급**
 
@@ -92,6 +97,23 @@ DebugGiveItem Ammo 100
 이름은 대소문자를 구분하지 않는다. 바닥에 생성하지 않고 자신의 인벤토리에 지급한다. 수량은 양의 정수만 허용하며, 무기는 기존 `DebugGiveWeapon`을 사용한다.
 
 기존 묶음부터 채운 뒤 빈 슬롯에 추가한다. 공간이 부족하면 들어가는 수량만 지급하고 실제 지급량과 요청량을 출력한다. 잘못된 이름, 수량, 인벤토리 미준비 또는 에셋 로드 실패 시 지급하지 않는다. Shipping에서는 동작하지 않는다.
+
+**스킬 치트**
+
+```text
+DebugSkillUpgradeUnlock
+DebugSkillUpgradeUnlock 2
+DebugSkillUpgradeUnlockSlot R
+DebugSkillUpgradeUnlockAll
+DebugSkillNoCost
+DebugSkillNoCooldown
+```
+
+- 클라이언트 창에서 입력해도 서버 RPC로 전달되어 입력한 플레이어에게만 적용된다.
+- `DebugSkillUpgradeUnlock`은 기존 콘솔 `AS.SkillUpgrade.Unlock`과 같은 처리다. 성공하면 강화 토글 버튼이 나타난다.
+- `DebugSkillNoCost` / `DebugSkillNoCooldown`은 플레이어 ASC에 `Cheat.Skill.NoCost` / `Cheat.Skill.NoCooldown` 태그를 붙이고 `UASSkillAbility`가 그 태그를 보고 소모·쿨타임을 건너뛴다. 기본 공격과 몬스터 스킬에는 영향이 없다.
+- ASC가 PlayerState에 있어서 리스폰해도 유지된다. 다시 입력하면 해제된다.
+- 소모 없음 상태에서도 스킬바는 마나 부족 표시를 할 수 있다(시전은 됨).
 
 **새 치트 추가 시**
 

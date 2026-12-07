@@ -41,6 +41,7 @@
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
+#include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 
 AASGameMode::AASGameMode()
 {
@@ -112,15 +113,17 @@ const UASMapDefinition* AASGameMode::GetConfiguredMapDefinition() const
 	return MapFlow ? MapFlow->GetMapDefinition() : nullptr;
 }
 
-void AASGameMode::GatherMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bIncludeLegacySpawn,
-	bool bHasLegacySpawnPoints) const
+void AASGameMode::GatherBossPreloadPaths(TSet<FSoftObjectPath>& OutPaths) const
 {
 	for (const int32 Day : BossDays)
 	{
-		OutPaths.Add(GetBossClassForDay(Day).ToSoftObjectPath());
+		const FSoftObjectPath Path = GetBossClassForDay(Day).ToSoftObjectPath();
+		if (!Path.IsNull()) OutPaths.Add(Path);
 	}
-	if (!bIncludeLegacySpawn) return;
+}
 
+void AASGameMode::GatherLegacyMonsterPreloadPaths(TSet<FSoftObjectPath>& OutPaths, bool bHasLegacySpawnPoints) const
+{
 	const auto AddUnits = [&OutPaths](const auto& Units)
 	{
 		for (const auto& Unit : Units)
@@ -201,6 +204,11 @@ AASGameState* AASGameMode::GetASGameState() const
 
 bool AASGameMode::ReadyToStartMatch_Implementation()
 {
+	if (const UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>();
+		Preload && Preload->IsPreparingInitialAssets())
+	{
+		return false;
+	}
 	// 로딩 맵에서 넘어오는 중인 플레이어가 남아 있으면 Ready 단계를 시작하지 않는다.
 	// 먼저 도착한 쪽은 로딩 화면 뒤에서 기다리고, 매치가 시작되는 순간 모두의 화면이 같이 걷힌다(UASLoadingFlowSubsystem).
 	if (GetMatchState() == MatchState::WaitingToStart && NumTravellingPlayers > 0 && !bTravelWaitTimedOut)
@@ -367,16 +375,17 @@ void AASGameMode::TrySpawnNightBoss()
 	}
 
 	const int32 Day = GS->GetCurrentDay();
-	const TSubclassOf<AASMonsterCharacter> pBossClass = GetBossClassForDay(Day).LoadSynchronous();
-	if (!pBossClass)
+	const TSoftClassPtr<AASMonsterCharacter> BossAsset = GetBossClassForDay(Day);
+	UClass* LoadedBossClass = BossAsset.Get();
+	if (!LoadedBossClass)
 	{
 		GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
-		UE_LOG(LogTemp, Error, TEXT("[Boss] Day %d boss class could not be loaded."), Day);
+		UE_LOG(LogTemp, Error, TEXT("[Boss] Day %d boss class is missing from map preload: %s"), Day, *BossAsset.ToString());
 		return;
 	}
 
 	UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
-	ActiveBoss = SpawnSubsystem ? SpawnSubsystem->SpawnNightBoss(pBossClass) : nullptr;
+	ActiveBoss = SpawnSubsystem ? SpawnSubsystem->SpawnNightBoss(LoadedBossClass) : nullptr;
 	if (!ActiveBoss)
 	{
 		return;
@@ -1078,6 +1087,11 @@ void AASGameMode::StartSpectating(APlayerController* Spectator)
 	
 	// 서버에서 바꾸면 해당 클라이언트의 카메라에도 전달된다.
 	Spectator->SetViewTargetWithBlend(Nearest, 0.5f);
+	// 관전 대상의 스킬 쿨타임을 이 관전자에게만 보내기 시작한다
+	if (AASPlayerController* ASSpectator = Cast<AASPlayerController>(Spectator))
+	{
+		ASSpectator->WatchSpectateTargetCooldowns(Nearest);
+	}
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %s 관전: %s"), *GetNameSafe(Spectator), *GetNameSafe(Nearest));
 }
 
@@ -1118,7 +1132,43 @@ void AASGameMode::SpectateNext(APlayerController* Spectator)
 	const int32 NextIndex = (CurrentIndex == INDEX_NONE) ? 0 : (CurrentIndex + 1) % Candidates.Num();
 	
 	Spectator->SetViewTargetWithBlend(Candidates[NextIndex], 0.3f);
+	if (AASPlayerController* ASSpectator = Cast<AASPlayerController>(Spectator))
+	{
+		ASSpectator->WatchSpectateTargetCooldowns(Candidates[NextIndex]);
+	}
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %s 관전 전환: %s"), *GetNameSafe(Spectator), *GetNameSafe(Candidates[NextIndex]));
+}
+
+void AASGameMode::SpectatePlayer(APlayerController* Spectator, const APlayerState* TargetState)
+{
+	if (!Spectator || !Spectators.Contains(Spectator) || IsGameEnded() || !TargetState)
+	{
+		return;
+	}
+
+	// 자기 자신이면 자기 시체, 아니면 살아 있는 파티원만 허용
+	const bool bOwnBody = TargetState == Spectator->PlayerState;
+	AActor* NewTarget = bOwnBody ? Spectator->GetPawn() : nullptr;
+	if (!bOwnBody)
+	{
+		AASPlayerCharacter* Candidate = TargetState->GetPawn<AASPlayerCharacter>();
+		if (GetSpectateCandidates(Spectator).Contains(Candidate))
+		{
+			NewTarget = Candidate;
+		}
+	}
+	if (!NewTarget || Spectator->GetViewTarget() == NewTarget)
+	{
+		return;
+	}
+
+	Spectator->SetViewTargetWithBlend(NewTarget, 0.3f);
+	// 자기 시체를 볼 때는 내 HUD 가 원래 경로로 동작하므로 쿨타임 감시를 끈다
+	if (AASPlayerController* ASSpectator = Cast<AASPlayerController>(Spectator))
+	{
+		ASSpectator->WatchSpectateTargetCooldowns(bOwnBody ? nullptr : NewTarget);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[GameMode] %s 관전 선택: %s"), *GetNameSafe(Spectator), *GetNameSafe(NewTarget));
 }
 
 void AASGameMode::KillUnrevivablePlayers()

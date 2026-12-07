@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Items/UI/ASMenuStyle.h"
 #include "ASInventoryBarWidget.generated.h"
 
 class UASInventoryComponent;
@@ -9,6 +10,7 @@ class UASInventorySlotWidget;
 class UUniformGridPanel;
 class UBorder;
 class UTextBlock;
+class UImage;
 class UASInventoryViewModel;
 
 /** Ten quick slots and a separate weapon position, displayed at the bottom right. */
@@ -51,10 +53,15 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
 	TObjectPtr<UBorder> AmmoPanel;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> AmmoArea;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UBorder> AmmoHintPanel;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
 	TObjectPtr<UTextBlock> AmmoCountText;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
 	TObjectPtr<UTextBlock> AmmoStatusText;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> AmmoNameText;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> AmmoChangeHintText;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> AmmoIcon;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
 	TObjectPtr<UBorder> AmmoBulletOne;
 	UPROPERTY(BlueprintReadOnly, Category="UI", meta=(BindWidgetOptional, AllowPrivateAccess="true"))
@@ -63,11 +70,11 @@ protected:
 	TObjectPtr<UBorder> AmmoBulletThree;
 
 	UPROPERTY(EditDefaultsOnly, Category="Inventory|Ammo|Appearance")
-	FLinearColor AmmoNormalColor = FLinearColor(0.94f, 0.96f, 1.0f);
+	FLinearColor AmmoNormalColor = ASMenuStyle::Text;
 	UPROPERTY(EditDefaultsOnly, Category="Inventory|Ammo|Appearance")
-	FLinearColor AmmoLowColor = FLinearColor(1.0f, 0.65f, 0.22f);
+	FLinearColor AmmoLowColor = ASMenuStyle::Accent;
 	UPROPERTY(EditDefaultsOnly, Category="Inventory|Ammo|Appearance")
-	FLinearColor AmmoEmptyColor = FLinearColor(1.0f, 0.24f, 0.20f);
+	FLinearColor AmmoEmptyColor = ASMenuStyle::Danger;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory")
 	TSubclassOf<UASInventorySlotWidget> SlotWidgetClass;

@@ -11,6 +11,7 @@
 #include "Core/Combat/ASElementTags.h"
 #include "GAS/ASAbilityTags.h"
 #include "Skills/ASSkillTags.h"
+#include "Mass/Monster/Combat/ASMassMonsterDamageEffect.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Element/ASMassElementStatusSubsystem.h"
@@ -22,7 +23,8 @@ namespace ASElementStatusPrivate
 {
 	/** 같은 상태이상이 이미 있으면 지우고 새로 건다 (시간만 갱신, 중첩 없음). */
 	void ApplyStatusEffect(UAbilitySystemComponent& TargetASC, AActor* Instigator,
-		const TSubclassOf<UGameplayEffect> EffectClass, const float Duration, const float DamagePerTick = 0.0f)
+		const TSubclassOf<UGameplayEffect> EffectClass, const float Duration, const float DamagePerTick = 0.0f,
+		const bool bFromMassMonster = false)
 	{
 		if (!EffectClass || Duration <= 0.0f)
 		{
@@ -33,6 +35,11 @@ namespace ASElementStatusPrivate
 		// 공격자를 Instigator로 넣는다. 약화 배율과 처치 판정이 공격자 기준으로 동작한다.
 		FGameplayEffectContextHandle EffectContext = TargetASC.MakeEffectContext();
 		EffectContext.AddInstigator(Instigator, Instigator);
+		if (bFromMassMonster)
+		{
+			// Mass may have no instigator actor, so preserve the origin of its periodic damage in the context.
+			EffectContext.AddSourceObject(GetDefault<UASMassMonsterDamageEffect>());
+		}
 		const FGameplayEffectSpecHandle Spec = TargetASC.MakeOutgoingSpec(EffectClass, 1.0f, EffectContext);
 		if (!Spec.IsValid())
 		{
@@ -107,6 +114,17 @@ FASCombatImpactContext UASElementStatusLibrary::ResolveElementImpact(const FASCo
 
 void UASElementStatusLibrary::ApplyElementStatusToActor(AActor* Target, AActor* Instigator, const EASElement Element)
 {
+	ApplyElementStatusToActorInternal(Target, Instigator, Element, false);
+}
+
+void UASElementStatusLibrary::ApplyMassMonsterElementStatusToActor(AActor* Target, AActor* DamageCauser, const EASElement Element)
+{
+	ApplyElementStatusToActorInternal(Target, DamageCauser, Element, true);
+}
+
+void UASElementStatusLibrary::ApplyElementStatusToActorInternal(AActor* Target, AActor* Instigator,
+	const EASElement Element, const bool bFromMassMonster)
+{
 	if (!IsValid(Target) || !Target->HasAuthority() || Element == EASElement::None)
 	{
 		return;
@@ -121,17 +139,24 @@ void UASElementStatusLibrary::ApplyElementStatusToActor(AActor* Target, AActor* 
 		return;
 	}
 
-	const bool bIsPlayer = Target->IsA<AASPlayerCharacter>();
+	const AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target);
+	const AASMonsterCharacter* MonsterSource = Cast<AASMonsterCharacter>(Instigator);
+	if (Player && (bFromMassMonster || MonsterSource || TargetASC->HasMatchingGameplayTag(ASGameplayTags::State_Grabbed))
+		&& Player->ShouldBlockZombieGrabDamage(MonsterSource))
+	{
+		// An incoming burn must not remove or refresh the player's earlier periodic effect.
+		return;
+	}
 	switch (Element)
 	{
 	case EASElement::Fire:
 		ASElementStatusPrivate::ApplyStatusEffect(*TargetASC, Instigator, UASElementBurnEffect::StaticClass(),
-			Settings->BurnDuration, Settings->BurnDamagePerTick);
+			Settings->BurnDuration, Settings->BurnDamagePerTick, bFromMassMonster);
 		break;
 
 	case EASElement::Ice:
 		// 빙결은 플레이어만. Actor 몬스터(엘리트·보스)는 하드 CC 면역이다.
-		if (bIsPlayer
+		if (Player
 			&& !TargetASC->HasMatchingGameplayTag(ASGameplayTags::Cooldown_Element_Freeze)
 			&& ASElementStatusPrivate::RollHardCC(*Settings))
 		{
@@ -158,6 +183,26 @@ void UASElementStatusLibrary::ApplyElementStatusToActor(AActor* Target, AActor* 
 	default:
 		break;
 	}
+}
+
+void UASElementStatusLibrary::ApplyAmmoSlowToActor(AASMonsterCharacter& Target, const FASAmmoMonsterControl& Control)
+{
+	const UASMonsterDefinition* Definition = Target.GetMonsterDefinition();
+	if (!Control.AppliesSlow() || !Target.HasAuthority() || Target.IsDead() || !Definition
+		|| Definition->StaggerResistance != EASStaggerResistance::Normal)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = Target.GetAbilitySystemComponent();
+	if (!ASC) return;
+	const FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UASAmmoSlowEffect::StaticClass(), 1.0f, ASC->MakeEffectContext());
+	if (!Spec.IsValid()) return;
+	Spec.Data->SetDuration(Control.Duration, true);
+	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_AmmoSlowMultiplier,
+		FMath::Clamp(Control.MoveSpeedMultiplier, 0.01f, 1.0f));
+	ASC->RemoveActiveGameplayEffectBySourceEffect(UASAmmoSlowEffect::StaticClass(), nullptr);
+	ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
 }
 
 void UASElementStatusLibrary::HandleDamageEffectExecuted(const FGameplayEffectSpec& DamageSpec, AActor* TargetAvatar)
@@ -237,8 +282,11 @@ void UASElementStatusLibrary::ApplyElementStatusToMass(FMassEntityManager& Entit
 	switch (Element)
 	{
 	case EASElement::Fire:
+	{
 		// 화상 중에 다시 맞으면 끝나는 시간만 늘리고 피해 주기는 유지한다.
 		Status->BurnEndTimeSeconds = CurrentTimeSeconds + Settings->BurnDuration;
+		const auto* Health = EntityManager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Entity);
+		Status->BurnInstigator = Health ? Health->LastDamageInstigator : FASTargetHandle();
 		if (Status->NextBurnTickTimeSeconds <= CurrentTimeSeconds)
 		{
 			Status->NextBurnTickTimeSeconds = CurrentTimeSeconds + 1.0;
@@ -251,6 +299,7 @@ void UASElementStatusLibrary::ApplyElementStatusToMass(FMassEntityManager& Entit
 			}
 		}
 		break;
+	}
 
 	case EASElement::Ice:
 	{
@@ -290,6 +339,20 @@ void UASElementStatusLibrary::ApplyElementStatusToMass(FMassEntityManager& Entit
 	case EASElement::None:
 	default:
 		break;
+	}
+}
+
+void UASElementStatusLibrary::ApplyHitStatusToMass(FMassEntityManager& EntityManager, const FMassEntityHandle& Entity,
+	const FASCombatImpactContext& Impact, const EASStaggerResistance Resistance, const double CurrentTimeSeconds)
+{
+	ApplyElementStatusToMass(EntityManager, Entity, Impact.GetStatusElement(), Resistance, CurrentTimeSeconds);
+	if (Resistance == EASStaggerResistance::Normal && Impact.AmmoControl.AppliesSlow())
+	{
+		if (auto* Status = EntityManager.GetFragmentDataPtr<FASMassElementStatusFragment>(Entity))
+		{
+			Status->AmmoSlowEndTimeSeconds = CurrentTimeSeconds + Impact.AmmoControl.Duration;
+			Status->AmmoSlowMultiplier = FMath::Clamp(Impact.AmmoControl.MoveSpeedMultiplier, 0.01f, 1.0f);
+		}
 	}
 }
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Items/Data/ASItemTypes.h"
 #include "MapSystem/Ping/ASPingTypes.h"
 #include "Styling/SlateBrush.h"
 #include "ASMapWidget.generated.h"
@@ -11,6 +12,7 @@ class AASMapZone;
 class APlayerController;
 class UASMapDefinition;
 class UASMapStateComponent;
+class UASMapViewModel;
 class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
 class UASVisionWorldSubsystem;
@@ -44,7 +46,9 @@ enum class EASMapIconType : uint8
 	LocalPlayer,
 	Ally,
 	DeadPlayer,
-	Boss
+	Boss,
+	AlertCamp,
+	LootChestOpened
 };
 
 USTRUCT(BlueprintType)
@@ -117,6 +121,10 @@ public:
 	/** 발견한 캠프 위치. GetCampMarkerRespawnSeconds와 같은 순서다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
 	TArray<FVector> GetCampMarkerLocations() const;
+
+	/** 캠프 위치와 같은 순서의 각성 상태. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Map")
+	TArray<bool> GetCampMarkerAwakened() const;
 
 	/** 발견한 캠프의 남은 재등장 시간(초). 살아 있는 캠프는 음수다. */
 	UFUNCTION(BlueprintPure, Category = "Map")
@@ -233,6 +241,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor AllyColor = FLinearColor(0.2f, 0.8f, 1.0f, 1.0f);
 
+	/** 로컬 플레이어의 밤 스폰 반경 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor NightSpawnRingColor = FLinearColor(1.0f, 0.25f, 0.2f, 0.85f);
+
+	/** 아군의 밤 스폰 반경 색. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor NightSpawnRingAllyColor = FLinearColor(1.0f, 0.25f, 0.2f, 0.45f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "0.0"))
+	float NightSpawnRingThickness = 1.5f;
+
 	/** 플레이어 초상화 지름(픽셀). 로컬과 아군이 같다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style", meta = (ClampMin = "4.0"))
 	float PortraitSize = 33.0f;
@@ -274,9 +293,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor InteractableColor = FLinearColor(0.6f, 1.0f, 0.6f, 1.0f);
 
+	UPROPERTY(EditAnywhere, Category = "Map|Markers")
+	TMap<EASLootRarity, FLinearColor> LootChestRarityColors;
+
+	UPROPERTY(EditAnywhere, Category = "Map|Markers", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OpenedLootChestOpacity = 0.5f;
+
 	/** 발견한 캠프(몬스터가 있음). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor CampColor = FLinearColor(1.0f, 0.55f, 0.1f, 1.0f);
+
+	/** 밤에 깨어나 추격 중인 캠프. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor AlertCampColor = FLinearColor(1.0f, 0.12f, 0.08f, 1.0f);
 
 	/** 전멸해 재등장을 기다리는 캠프. 낮에는 재등장 진행률을 표시한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
@@ -479,10 +508,15 @@ private:
 	mutable EASMapWidgetMode PaintedMode = EASMapWidgetMode::Minimap;
 	mutable int32 DrawnPingCount = 0;
 	mutable int32 DrawnPassageDotCount = 0;
+	TWeakObjectPtr<UASMapViewModel> MarkerViewModel;
+	void BindMarkerViewModel(UASMapViewModel* ViewModel);
+	void InvalidateMarkerPaint();
+
 	mutable bool bPaintedZoneEvents = false;
 	mutable bool bPaintedLocalJammed = false;
 	mutable bool bPaintedJamWarning = false;
 	mutable bool bPaintedJammedAllies = false;
+	mutable bool bPaintedNightSpawnRings = false;
 	bool bDraggingCamera = false;
 
 	bool MoveCameraToExpandedLocal(FVector2D Local);
@@ -511,6 +545,37 @@ private:
 	FZoneAreaCache& GetCachedZoneArea(const AASMapZone* Zone) const;
 	mutable TMap<TWeakObjectPtr<const AASMapZone>, FZoneAreaCache> ZoneAreaCache;
 
+	struct FLocalZoneTriangle
+	{
+		FVector2D Points[3];
+		FBox2D Bounds{ForceInit};
+
+		bool operator==(const FLocalZoneTriangle& Other) const
+		{
+			return Points[0] == Other.Points[0] && Points[1] == Other.Points[1] && Points[2] == Other.Points[2];
+		}
+	};
+
+	struct FJamNoiseStreak
+	{
+		FVector2D Position;
+		FVector2D Size;
+		float Opacity;
+	};
+
+	struct FJamNoiseCache
+	{
+		int32 FrameIndex = INDEX_NONE;
+		int32 Count = 0;
+		FVector2D Origin = FVector2D::ZeroVector;
+		FVector2D Size = FVector2D::ZeroVector;
+		FMapView View;
+		TArray<FLocalZoneTriangle> ZoneTriangles;
+		TArray<FJamNoiseStreak> Streaks;
+	};
+
+	mutable FJamNoiseCache JamNoiseCache;
+
 	bool ComputeView(const FVector2D& LocalSize, const UASMapDefinition* Definition, double CameraYaw, FMapView& OutView) const;
 	float GetZoneFillOpacity(int32 Danger) const;
 	FLinearColor GetMarkerColor(uint8 MarkerType, EASMapIconType& OutIconType) const;
@@ -519,7 +584,7 @@ private:
 	struct FPaintContext;
 	int32 DrawExpandedMap(const FPaintContext& Context, const UASMapWorldSubsystem& Subsystem, bool bDrawFog, int32 Layer) const;
 	bool DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
-		const FLinearColor& Color, int32 Layer) const;
+		const FLinearColor& Color, int32 Layer, bool bForceTint = false) const;
 	void DrawMarker(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float Size,
 		const FLinearColor& Color, int32 Layer) const;
 	void DrawZones(const FPaintContext& Context, const UASMapStateComponent& MapState, const UASMapWorldSubsystem& Subsystem,
@@ -555,6 +620,7 @@ private:
 
 	void RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effects);
 	TWeakObjectPtr<const UASZoneEffectDefinition> CachedZoneEffects;
+	TSharedPtr<FStreamableHandle> ZoneEventPatternLoad;
 	TMap<FName, FSlateBrush> ZoneEventPatternBrushes;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> ZoneEventPatternInstances;

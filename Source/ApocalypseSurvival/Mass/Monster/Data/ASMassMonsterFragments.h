@@ -13,6 +13,7 @@
 class AASMassMonsterProjectile;
 class AASMonsterAttackIndicatorActor;
 class UMassEntityConfigAsset;
+class UASMassMonsterAudioProfile;
 class UASMonsterStatDefinition;
 class UASMonsterDefinition;
 
@@ -23,9 +24,14 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterHealthFragment : public FMassFragmen
 	GENERATED_BODY()
 
 	float CurrentHealth = 100.0f;
+	// Returning home or reviving can restore health without undoing the encounter.
+	bool bHasTakenDamage = false;
 	double PlayerDamageRevealEndTimeSeconds = 0.0;
 	float DeathTimeRemaining = 0.0f;
 	bool bDeathTimerStarted = false;
+	bool bIncapacitated = false;
+	uint16 AudioHitSequence = 0;
+	FASMassMonsterReviveAudioState ReviveAudio;
 	/** 가장 최근에 피해를 준 등록 타깃. 경험치 수령자 판정에만 쓴다. */
 	FASTargetHandle LastDamageInstigator;
 };
@@ -38,6 +44,16 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterBehaviorFragment : public FMassFragm
 
 	EASMassMonsterState State = EASMassMonsterState::Idle;
 	EASMassMonsterWorldBehavior WorldBehavior = EASMassMonsterWorldBehavior::DayTerritory;
+};
+
+/** Spawn membership is assigned by authority. Ungrouped voices keep their own local cooldown. */
+USTRUCT()
+struct FASMassMonsterMovementAudioFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	uint32 SpawnGroupId = 0;
+	double NextRequestTime = 0.0;
 };
 
 /** 타깃 Snapshot을 참조하기 위한 식별자와 마지막으로 확인한 위치. */
@@ -56,6 +72,8 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterTargetFragment : public FMassFragmen
 	float TargetLockTimeRemaining = 0.0f;
 	bool bRefreshScheduleInitialized = false;
 	bool bStartedFlowBlockingAttack = false;
+	// Target resets preserve whether this entity has already engaged.
+	bool bHasAcquiredTarget = false;
 
 	bool HasPrimaryTarget() const
 	{
@@ -79,8 +97,16 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterTargetFragment : public FMassFragmen
 			return false;
 		}
 		PrimaryTarget = NewTarget;
+		bHasAcquiredTarget |= NewTarget.IsValid();
 		ClearBlockingTarget();
 		return true;
+	}
+
+	void SetBlockingTarget(const FASTargetHandle NewTarget, const FVector& Location)
+	{
+		BlockingTarget = NewTarget;
+		CachedBlockingTargetLocation = Location;
+		bHasAcquiredTarget |= NewTarget.IsValid();
 	}
 
 	void MarkBlockingAttackStarted(const FASTargetHandle AttackedTarget)
@@ -159,8 +185,11 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterCombatFragment : public FMassFragmen
 	double NextAttackTimeSeconds = 0.0;
 	double PhaseEndTimeSeconds = 0.0;
 	double AttackStartTimeSeconds = 0.0;
+	float AttackCooldownMultiplier = 1.0f;
 	EASMassMonsterAttackState AttackState = EASMassMonsterAttackState::Ready;
 	uint8 AttackSequence = 0;
+	uint16 AudioAttackSequence = 0;
+	bool bMeleeAttackSoundStarted = false;
 
 	/** 공격 한 회를 시작하고 원격 Presentation이 구분할 Sequence와 서버 시작 시간을 기록한다. */
 	void BeginAttack(EASMassMonsterAttackState InitialState, double CurrentTimeSeconds, double InitialPhaseEndTimeSeconds)
@@ -169,6 +198,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterCombatFragment : public FMassFragmen
 		AttackStartTimeSeconds = CurrentTimeSeconds;
 		PhaseEndTimeSeconds = InitialPhaseEndTimeSeconds;
 		++AttackSequence;
+		bMeleeAttackSoundStarted = false;
 	}
 };
 
@@ -185,6 +215,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterHitReactionFragment : public FMassFr
 	double NextRapidReactionTimeSeconds = 0.0;
 	EASResolvedHitReaction Reaction = EASResolvedHitReaction::None;
 	uint8 ReactionSequence = 0;
+	uint8 DamageSequence = 0;
 
 	bool IsControlActive(const double CurrentTimeSeconds) const
 	{
@@ -283,6 +314,9 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterConfigFragment : public FMassConstSh
 
 	UPROPERTY(EditAnywhere, Category = "Identity")
 	FName MonsterTypeId = NAME_None;
+
+	UPROPERTY(EditAnywhere, Category = "Audio")
+	TObjectPtr<UASMassMonsterAudioProfile> AudioProfile;
 
 	/** 새 스탯 시스템의 단일 원본. 비어 있으면 아래 legacy Attributes를 그대로 사용한다. */
 	UPROPERTY(EditAnywhere, Category = "Stats")

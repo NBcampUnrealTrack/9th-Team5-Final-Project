@@ -22,6 +22,12 @@ public:
 	float SFXVolume = 1.0f;
 
 	UPROPERTY()
+	float AmbientVolume = 1.0f;
+
+	UPROPERTY()
+	bool bAmbientVolumeInitialized = false;
+
+	UPROPERTY()
 	TMap<FString, FKey> KeyOverrides;
 	
 	/** 몬스터 우클릭 시 공격 여부. false면 우클릭은 항상 이동만 한다. */
@@ -49,4 +55,7 @@ public:
 	/** 마지막으로 직접 고른 캐릭터 정의 경로. 비어 있으면 기록 없음. */
 	UPROPERTY()
 	FSoftObjectPath LastSelectedCharacter;
+
+	UPROPERTY()
+	bool bDisplayDefaultsApplied = false;
 };

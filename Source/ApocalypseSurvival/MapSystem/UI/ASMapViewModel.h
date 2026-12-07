@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SlateWrapperTypes.h"
+#include "Items/Data/ASItemTypes.h"
 #include "MVVMViewModelBase.h"
 #include "ASMapViewModel.generated.h"
 
@@ -74,6 +75,26 @@ struct APOCALYPSESURVIVAL_API FASZoneEventMapEntry
 	float RemainingRatio = 0.0f;
 };
 
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASLootChestMapMarker
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	bool bOpened = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Map")
+	EASLootRarity Rarity = EASLootRarity::Uncommon;
+
+	bool operator==(const FASLootChestMapMarker& Other) const
+	{
+		return Location == Other.Location && bOpened == Other.bOpened && Rarity == Other.Rarity;
+	}
+};
+
 /**
  * 전역 뷰모델 컬렉션에 "Map"으로 등록되는 로컬 맵 UI 상태.
  * 확장 맵의 Visibility를 GetExpandedMapVisibility에 바인딩한다.
@@ -95,12 +116,13 @@ public:
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetExpandedMapVisibility() const;
 
-	// 확장 지도가 열려 있고 콘텐츠 폭이 양수일 때만 패널을 표시한다.
+	// 확장 지도가 열려 있고 그려진 콘텐츠가 있을 때만 패널을 표시한다.
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetMapSidePanelVisibility() const;
 
 	float GetExpandedMapContentWidth() const { return ExpandedMapContentWidth; }
-	void SetExpandedMapContentWidth(float InWidth);
+	float GetExpandedMapContentHeight() const { return ExpandedMapContentHeight; }
+	void SetExpandedMapContentSize(const FVector2D& InSize);
 
 	const FText& GetToggleMapKeyText() const { return ToggleMapKeyText; }
 	void SetToggleMapKeyText(const FText& InText);
@@ -114,7 +136,8 @@ public:
 	bool IsNightWaveActive() const { return bNightWaveActive; }
 	int32 GetNightWaveSpawned() const { return NightWaveSpawned; }
 	int32 GetNightWaveKilled() const { return NightWaveKilled; }
-	void SetNightWave(bool bActive, int32 Spawned, int32 Killed);
+	int32 GetNightWaveCamp() const { return NightWaveCamp; }
+	void SetNightWave(bool bActive, int32 Spawned, int32 Killed, int32 Camp);
 
 	UFUNCTION(BlueprintPure, FieldNotify, Category = "AS|Map")
 	ESlateVisibility GetNightWaveVisibility() const;
@@ -126,6 +149,8 @@ public:
 	int32 GetDiscoveredCampCount() const { return DiscoveredCampCount; }
 	int32 GetRespawningCampCount() const { return RespawningCampCount; }
 	int32 GetKnownChestCount() const { return KnownChestCount; }
+	const TArray<FASLootChestMapMarker>& GetLootChestMarkers() const { return LootChestMarkers; }
+	void SetLootChestMarkers(TArray<FASLootChestMapMarker> InMarkers);
 	void SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int32 RespawningCamps, int32 KnownChests);
 
 	static TArray<FASZoneEventLegendEntry> BuildZoneEventLegend(const UASZoneEffectDefinition* Effects);
@@ -145,6 +170,9 @@ public:
 
 private:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	TArray<FASLootChestMapMarker> LootChestMarkers;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	TArray<FASZoneEventMapEntry> ZoneEventMapEntries;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
@@ -163,6 +191,9 @@ private:
 	float ExpandedMapContentWidth = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	float ExpandedMapContentHeight = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	FText ToggleMapKeyText;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsLocalJammed", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
@@ -179,6 +210,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	int32 NightWaveKilled = 0;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	int32 NightWaveCamp = 0;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	int32 TeamRevivesRemaining = 0;

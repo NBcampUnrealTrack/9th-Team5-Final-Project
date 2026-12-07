@@ -10,6 +10,7 @@
 
 class UMassEntityConfigAsset;
 class UMassSpawnerSubsystem;
+class UASMassMonsterAudioProfile;
 class AActor;
 struct FMassEntityManager;
 
@@ -21,6 +22,7 @@ struct FASMassMonsterTargetSnapshot
 	FVector Location = FVector::ZeroVector;
 	float HitRadius = 0.0f;
 	float SortKey = 0.0f;
+	const UASMassMonsterAudioProfile* AudioProfile = nullptr;
 };
 
 /** 낮 필드 스폰포인트가 Entity별 Home Fragment에 덮어쓸 설정. */
@@ -124,7 +126,11 @@ public:
 	FASMassMonsterSpawnResult SpawnMonsters(UMassEntityConfigAsset& EntityConfig,
 		TConstArrayView<FTransform> SpawnTransforms,
 		EASMassMonsterWorldBehavior WorldBehavior,
-		TArray<FMassEntityHandle>& OutEntities);
+		TArray<FMassEntityHandle>& OutEntities,
+		TConstArrayView<uint32> AudioSpawnGroupIds = {});
+
+	/** Keeps an authored pack together if its transforms are spawned in several batches. */
+	uint32 ReserveAudioSpawnGroupId();
 
 	/**
 	 * Mass Processor가 실행 중일 때 사용할 지연 생성 요청.
@@ -144,6 +150,7 @@ public:
 	/** 살아 있는 관리 Entity의 낮/밤 행동 모드를 일괄 전환한다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Mass|Monster")
 	int32 SetManagedMonsterWorldBehavior(EASMassMonsterWorldBehavior WorldBehavior);
+	int32 SetMonstersWorldBehavior(TConstArrayView<FMassEntityHandle> Entities, EASMassMonsterWorldBehavior WorldBehavior);
 
 	/** 이 Subsystem이 생성하고 아직 살아 있는 몬스터만 제거한다. */
 	bool DestroyMonster(FMassEntityHandle Entity);
@@ -186,7 +193,8 @@ public:
 	int32 ApplyDamageInRadius(const FVector& Center, float Radius, float Damage,
 		AActor* DamageInstigator, int32 MaxTargets = 0);
 	int32 ApplyDamageInRadiusWithImpact(const FVector& Center, float Radius, float Damage,
-		AActor* DamageInstigator, int32 MaxTargets, const FASCombatImpactContext& ImpactContext);
+		AActor* DamageInstigator, int32 MaxTargets, const FASCombatImpactContext& ImpactContext,
+		uint64 ExcludedTargetId = 0);
 
 	/** AimDirection을 중심으로 한 부채꼴 서버 피해. AngleDegrees가 360이면 원형 판정과 같다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Mass|Monster|Combat")
@@ -243,6 +251,7 @@ private:
 	TArray<FMassEntityHandle> ManagedEntities;
 	TArray<FQueuedMonsterSpawnRequest> QueuedMonsterSpawnRequests;
 	FTimerHandle QueuedMonsterSpawnFlushTimerHandle;
+	uint32 LastAudioSpawnGroupId = 0;
 	bool bQueuedMonsterSpawnFlushScheduled = false;
 	bool bMutationInProgress = false;
 };

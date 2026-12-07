@@ -1,9 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Core/Rewards/ASRunRewardSettings.h"
+#include "Core/Framework/ASGameState.h"
+#include "Core/Framework/ASPlayerState.h"
 #include "Core/Persistence/ASPlayerProfileStorage.h"
+#include "Core/Rewards/ASRunResultComponent.h"
+#include "Core/Rewards/ASRunRewardComponent.h"
+#include "Core/Rewards/ASRunRewardSettings.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -15,6 +20,74 @@
 #include "Quests/Data/ASQuestCatalog.h"
 #include "Quests/Data/ASQuestDefinition.h"
 #include "Quests/Data/ASQuestSettings.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASRunRewardBracketsTest,
+	"ApocalypseSurvival.RunRewards.ScoreBrackets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASRunRewardBracketsTest::RunTest(const FString& Parameters)
+{
+	auto* Settings = NewObject<UASRunRewardSettings>();
+	TestEqual(TEXT("Normal monster score"), Settings->GetKillScore(EASMonsterRewardTier::Normal), 5);
+	const int64 MinimumScores[] = {0, 600, 1400, 2400, 4200, 6800, 10300};
+	for (int32 Count = 0; Count < UE_ARRAY_COUNT(MinimumScores); ++Count)
+	{
+		const int64 Score = MinimumScores[Count];
+		TestEqual(FString::Printf(TEXT("Score %lld reaches its bracket"), Score), Settings->GetRewardCount(Score), Count);
+		if (Count > 0)
+			TestEqual(FString::Printf(TEXT("Score %lld stays in the previous bracket"), Score - 1),
+				Settings->GetRewardCount(Score - 1), Count - 1);
+	}
+	TestEqual(TEXT("Score above the final bracket caps at six modules"), Settings->GetRewardCount(16000), 6);
+
+	Settings->bUnlockedModulesOnly = true;
+	FRandomStream Random(725);
+	TArray<FASModuleInstanceData> Modules;
+	FString Error;
+	TestTrue(TEXT("A zero-module result succeeds with an empty reward pool"),
+		Settings->RollModules(MinimumScores[1] - 1, nullptr, {}, Random, Modules, Error));
+	TestTrue(TEXT("A zero-module result has no modules or reward error"), Modules.IsEmpty() && Error.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASRunDefeatRewardTest,
+	"ApocalypseSurvival.RunRewards.DefeatUsesHalfScore",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASRunDefeatRewardTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World)) return false;
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	auto* GameState = World->SpawnActor<AASGameState>();
+	auto* Player = World->SpawnActor<APlayerController>();
+	auto* PlayerState = World->SpawnActor<AASPlayerState>();
+	if (!TestNotNull(TEXT("Game state"), GameState) || !TestNotNull(TEXT("Player controller"), Player)
+		|| !TestNotNull(TEXT("Player state"), PlayerState)) return false;
+	World->SetGameState(GameState);
+	World->AddController(Player);
+	Player->SetPlayerState(PlayerState);
+
+	auto* Rewards = GameState->FindComponentByClass<UASRunRewardComponent>();
+	const auto* Result = PlayerState->FindComponentByClass<UASRunResultComponent>();
+	if (!TestNotNull(TEXT("Run reward component"), Rewards) || !TestNotNull(TEXT("Run result component"), Result)) return false;
+
+	const auto* Settings = GetDefault<UASRunRewardSettings>();
+	constexpr int32 BossKills = 5;
+	const int64 TeamScore = static_cast<int64>(Settings->GetKillScore(EASMonsterRewardTier::Boss)) * BossKills;
+	Rewards->StartRun();
+	for (int32 Kill = 0; Kill < BossKills; ++Kill)
+		UASRunRewardComponent::ReportMonsterDefeated(World, nullptr, true);
+	Rewards->FinishRun(false);
+
+	const FASRunResult Snapshot = Result->GetResult();
+	TestTrue(TEXT("Defeat publishes a result"), Snapshot.RunId.IsValid());
+	TestFalse(TEXT("Result is a defeat"), Snapshot.bVictory);
+	TestEqual(TEXT("Result retains the full team score"), Snapshot.TeamScore, TeamScore);
+	TestEqual(TEXT("Defeat rolls modules for the half-score bracket"), Snapshot.Modules.Num(), Settings->GetRewardCount(TeamScore / 2));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASRunRewardStoryTierTest,
 	"ApocalypseSurvival.RunRewards.PersonalStoryTiers",
@@ -29,6 +102,8 @@ bool FASRunRewardStoryTierTest::RunTest(const FString& Parameters)
 	{
 		FASModuleBalanceRow Row;
 		Row.CoreStat = EASModuleStat::AttackPower;
+		Row.CoreValue = 0.05f;
+		Row.ValueMode = EASModuleValueMode::PercentOfBase;
 		Row.PerformanceTier = Tier;
 		const FName Id(*FString::Printf(TEXT("StoryTierTest%d"), Tier));
 		ModuleIds.Add(Id);
@@ -52,18 +127,19 @@ bool FASRunRewardStoryTierTest::RunTest(const FString& Parameters)
 
 	const auto CheckPool = [&](const TCHAR* Context, const UASQuestComponent* Progress, int32 MaxTier, const TArray<FName>& PersonalUnlocked)
 	{
+		constexpr int64 ScoreForTwoModules = 1400;
 		FRandomStream Random(725);
 		TSet<FName> Seen;
 		for (int32 Roll = 0; Roll < 16; ++Roll)
 		{
 			TArray<FASModuleInstanceData> Modules;
 			FString Error;
-			if (!Rewards->RollModules(0, Progress, PersonalUnlocked, Random, Modules, Error))
+			if (!Rewards->RollModules(ScoreForTwoModules, Progress, PersonalUnlocked, Random, Modules, Error))
 			{
 				AddError(FString::Printf(TEXT("%s: %s"), Context, *Error));
 				return;
 			}
-			TestEqual(TEXT("Score zero grants two modules"), Modules.Num(), 2);
+			TestEqual(TEXT("The two-module bracket grants two modules"), Modules.Num(), 2);
 			for (const FASModuleInstanceData& Module : Modules) Seen.Add(Module.ModuleId);
 		}
 		TestEqual(Context, Seen.Num(), MaxTier);
@@ -128,27 +204,35 @@ bool FASModuleCatalogBalanceTest::RunTest(const FString& Parameters)
 	{
 		const FASModuleReaction& Rule = Row.Reaction;
 		const EASModuleAction Action = Rule.Action;
+		const auto IsLowResource = [](EASModuleCondition Condition)
+		{
+			return Condition == EASModuleCondition::LowHealth || Condition == EASModuleCondition::LowMana
+				|| Condition == EASModuleCondition::LowStamina;
+		};
+		TestFalse(FString::Printf(TEXT("%s has no low-resource trigger"), *Id.ToString()),
+			Rule.Trigger == EASModuleTrigger::LowHealth || Rule.Trigger == EASModuleTrigger::LowMana
+			|| Rule.Trigger == EASModuleTrigger::LowStamina || IsLowResource(Rule.Condition) || IsLowResource(Rule.SecondaryCondition));
 		const EASModuleStat Stat = Rule.IsEnabled() ? Rule.Stat : Row.CoreStat;
-		const bool bResource = Stat == EASModuleStat::MaxMana || Stat == EASModuleStat::MaxStamina
-			|| Action == EASModuleAction::RestoreMana || Action == EASModuleAction::RestoreStamina
-			|| Action == EASModuleAction::RegenerateMana || Action == EASModuleAction::RegenerateStamina
-			|| Action == EASModuleAction::RestoreAllyMana || Action == EASModuleAction::RestoreAllyStamina
-			|| Action == EASModuleAction::RegenerateAllyMana || Action == EASModuleAction::RegenerateAllyStamina
-			|| Action == EASModuleAction::RefundMana || Action == EASModuleAction::RefundStamina;
 		const bool bContinuous = Rule.Trigger == EASModuleTrigger::WhileCondition;
-		const bool bPassive = !Rule.IsEnabled() || (bContinuous && Rule.Condition == EASModuleCondition::Always
-			&& Rule.SecondaryCondition == EASModuleCondition::Always && !Rule.ScaleWithAllies && Rule.Warmup == 0.0f);
 		const bool bRegenerates = (Action >= EASModuleAction::RegenerateHealth && Action <= EASModuleAction::RegenerateStamina)
 			|| (Action >= EASModuleAction::RegenerateAllyHealth && Action <= EASModuleAction::RegenerateAllyStamina);
 		const float PeakScale = bRegenerates ? (bContinuous ? 10.0f : Rule.Duration)
 			: static_cast<float>(Rule.MaxStacks * (Rule.ScaleWithAllies ? 3 : 1));
-		const float Cap = bResource ? (bPassive ? 0.10f : 0.20f) : (bPassive ? 0.035f : 0.08f);
+		const bool bFlatRatio = Stat == EASModuleStat::DamageReduction || Stat == EASModuleStat::BasicSkillCooldownReduction
+			|| Stat == EASModuleStat::ReviveTimeReduction;
+		const bool bReduction = bFlatRatio || Action == EASModuleAction::ReduceEnemyDamage
+			|| Action == EASModuleAction::RefundMana || Action == EASModuleAction::RefundStamina;
+		const float Cap = bReduction ? 1.0f / 11.0f : 0.10f;
 		const float Peak = PeakScale * Row.CoreValue;
 		TestTrue(FString::Printf(TEXT("%s is within its core effect budget (%.4f <= %.4f)"), *Id.ToString(), Peak, Cap),
 			Peak <= Cap + UE_SMALL_NUMBER);
 		TestTrue(FString::Printf(TEXT("%s uses ratio-based balance"), *Id.ToString()), Row.AbilitySet.IsNull()
-			&& Row.ValueMode == (Stat == EASModuleStat::DamageReduction ? EASModuleValueMode::Flat : EASModuleValueMode::PercentOfBase));
+			&& Row.ValueMode == (bFlatRatio ? EASModuleValueMode::Flat : EASModuleValueMode::PercentOfBase));
 	});
+	TestEqual(TEXT("Old follow-up armor resolves to disengagement armor"),
+		Settings->ResolveModuleId(FName(TEXT("DamageTaken_Always_Guard"))), FName(TEXT("EmergencyRepair")));
+	TestEqual(TEXT("Old dodge counter resolves to the new counter coil"),
+		Settings->ResolveModuleId(FName(TEXT("Dodge_Always_Attack"))), FName(TEXT("LowHealth_Always_Attack")));
 
 	FASModuleInstanceData Base;
 	Base.InstanceId = FGuid::NewGuid();

@@ -9,7 +9,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
-#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Net/UnrealNetwork.h"
 #include "Skills/ASSkillAbility.h"
 #include "Skills/Data/ASSkillData.h"
@@ -204,16 +203,90 @@ void UASSkillUpgradeComponent::SyncWithProgression()
 	}
 }
 
-void UASSkillUpgradeComponent::DebugUnlockTier(int32 TierIndex)
+int32 UASSkillUpgradeComponent::DebugUnlockTier(int32 TierIndex, FString& OutMessage, FGameplayTag SlotTag)
 {
 	const UASProgressionComponent* Progression = GetProgressionComponent();
-	FASSkillUpgradeTier Tier;
-	if (!Progression || !Progression->GetSkillUpgradeTier(TierIndex, Tier))
+	if (!Progression || !GetOwner() || !GetOwner()->HasAuthority())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[SkillUpgrade] 단계 %d 가 성장 데이터에 없음"), TierIndex);
-		return;
+		OutMessage = TEXT("[SkillUpgrade] 서버의 성장 컴포넌트를 찾지 못함");
+		return INDEX_NONE;
 	}
+
+	FASSkillUpgradeTier Tier;
+	if (TierIndex < 0)
+	{
+		//번호 생략: 아직 열지도 고르지도 않은 가장 앞 단계 (슬롯을 주면 그 슬롯 단계만)
+		for (int32 Index = 0; Progression->GetSkillUpgradeTier(Index, Tier); ++Index)
+		{
+			if (!IsTierKnown(Index) && (!SlotTag.IsValid() || Tier.SkillSlotTag.MatchesTagExact(SlotTag)))
+			{
+				TierIndex = Index;
+				break;
+			}
+		}
+		if (TierIndex < 0)
+		{
+			OutMessage = SlotTag.IsValid()
+				? FString::Printf(TEXT("[SkillUpgrade] %s 에 더 열 단계가 없음 (이미 열었거나 골랐거나, 성장 데이터에 이 슬롯 단계가 없음)"), *SlotTag.ToString())
+				: TEXT("[SkillUpgrade] 더 열 단계가 없음 (모든 단계를 이미 열었거나 골랐음)");
+			return INDEX_NONE;
+		}
+		Progression->GetSkillUpgradeTier(TierIndex, Tier);
+	}
+	else if (!Progression->GetSkillUpgradeTier(TierIndex, Tier))
+	{
+		OutMessage = FString::Printf(TEXT("[SkillUpgrade] 단계 %d 가 성장 데이터에 없음"), TierIndex);
+		return INDEX_NONE;
+	}
+
+	if (IsTierKnown(TierIndex))
+	{
+		OutMessage = FString::Printf(TEXT("[SkillUpgrade] 단계 %d 는 이미 열었거나 골랐음"), TierIndex);
+		return INDEX_NONE;
+	}
+
+	const int32 PendingBefore = PendingChoices.Num();
 	HandleSkillUpgradeUnlocked(TierIndex, Tier.SkillSlotTag, Tier.ChoiceCount);
+	if (PendingChoices.Num() <= PendingBefore)
+	{
+		OutMessage = FString::Printf(TEXT("[SkillUpgrade] 단계 %d (%s) 선택지를 만들지 못함. 스킬이 부여됐는지, DA 의 UpgradeOptions 가 남아 있는지 확인"),
+			TierIndex, *Tier.SkillSlotTag.ToString());
+		return INDEX_NONE;
+	}
+
+	OutMessage = FString::Printf(TEXT("[SkillUpgrade] 단계 %d (%s) 열림. 대기 %d"), TierIndex, *Tier.SkillSlotTag.ToString(), PendingChoices.Num());
+	return TierIndex;
+}
+
+int32 UASSkillUpgradeComponent::DebugUnlockAllTiers(FString& OutMessage)
+{
+	const UASProgressionComponent* Progression = GetProgressionComponent();
+	if (!Progression || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		OutMessage = TEXT("[SkillUpgrade] 서버의 성장 컴포넌트를 찾지 못함");
+		return 0;
+	}
+
+	int32 OpenedCount = 0;
+	int32 FailedCount = 0;
+	FASSkillUpgradeTier Tier;
+	for (int32 Index = 0; Progression->GetSkillUpgradeTier(Index, Tier); ++Index)
+	{
+		if (IsTierKnown(Index))
+		{
+			continue;
+		}
+
+		const int32 PendingBefore = PendingChoices.Num();
+		HandleSkillUpgradeUnlocked(Index, Tier.SkillSlotTag, Tier.ChoiceCount);
+		PendingChoices.Num() > PendingBefore ? ++OpenedCount : ++FailedCount;
+	}
+
+	OutMessage = OpenedCount == 0 && FailedCount == 0
+		? TEXT("[SkillUpgrade] 더 열 단계가 없음 (모든 단계를 이미 열었거나 골랐음)")
+		: FString::Printf(TEXT("[SkillUpgrade] %d단계 열림 (대기 %d)%s"), OpenedCount, PendingChoices.Num(),
+			FailedCount > 0 ? *FString::Printf(TEXT(", %d단계는 선택지를 만들지 못함 (스킬 미부여 또는 남은 강화 없음)"), FailedCount) : TEXT(""));
+	return OpenedCount;
 }
 
 // ---------- 고르기 ----------
@@ -335,10 +408,9 @@ bool UASSkillUpgradeComponent::PreviewStatModifiers(const UASSkillData* SkillDat
 	return true;
 }
 
-bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower, float& OutBaseDamageBonus) const
+bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, float& OutAttackPower) const
 {
 	OutAttackPower = 0.0f;
-	OutBaseDamageBonus = 0.0f;
 
 	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 	if (!ASC || !SlotTag.IsValid())
@@ -346,7 +418,7 @@ bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, flo
 		return false;
 	}
 
-	//UASSkillAbility::CalculateDamage 와 같은 값 (BaseDamage x (1 + 모듈 보너스) + 공격력 x AttackPowerScale)
+	// UASSkillAbility::CalculateDamage와 같은 공격력 사용
 	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
 	{
 		if (!Spec.GetDynamicSpecSourceTags().HasTagExact(SlotTag))
@@ -362,7 +434,6 @@ bool UASSkillUpgradeComponent::GetDamageContext(const FGameplayTag& SlotTag, flo
 
 		bool bFound = false;
 		OutAttackPower = ASC->GetGameplayAttributeValue(Skill->GetAttackPowerAttribute(), bFound);
-		OutBaseDamageBonus = UASModulePercentStatEffect::GetAttackBonusRatio(ASC);
 		return bFound;
 	}
 	return false;
@@ -593,7 +664,7 @@ namespace ASSkillUpgradePrivate
 	//AS.SkillUpgrade.Unlock 단계 : 레벨업 없이 강화 단계 열기 (서버·호스트 창에서만)
 	FAutoConsoleCommandWithWorldAndArgs UnlockCommand(
 		TEXT("AS.SkillUpgrade.Unlock"),
-		TEXT("레벨업 없이 스킬 강화 단계 열기 (서버 전용). 예) AS.SkillUpgrade.Unlock 0"),
+		TEXT("레벨업 없이 스킬 강화 단계 열기 (서버 전용). 번호 생략 시 다음 단계. 예) AS.SkillUpgrade.Unlock / AS.SkillUpgrade.Unlock 0"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UASSkillUpgradeComponent* Component = FindLocalComponent(World);
@@ -602,7 +673,9 @@ namespace ASSkillUpgradePrivate
 				Print(TEXT("[SkillUpgrade] 서버(호스트) 창에서만 사용 가능"));
 				return;
 			}
-			Component->DebugUnlockTier(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0);
+			FString Message;
+			Component->DebugUnlockTier(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : INDEX_NONE, Message);
+			Print(Message);
 		}));
 
 	//AS.SkillUpgrade.Chosen : 고른 기록 출력

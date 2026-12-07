@@ -93,6 +93,18 @@ public:
 	/** 캐릭터 앞쪽 부채꼴 판정의 전체 각도 (임시값). 반경은 무기의 AttackRange */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Melee", meta = (ClampMin = "1.0", ClampMax = "360.0", Units = "deg"))
 	float HitAngle = 60.0f;
+	
+	/** 지정하면 부채꼴 판정 대신 이 투사체를 던진다 (도끼 부메랑) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Melee|Throw")
+	TSoftClassPtr<AASSkillProjectileActor> ThrownProjectileClass;
+
+	/** 던진 투사체 속도 (임시값) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Melee|Throw", meta = (ClampMin = "1.0", Units = "cm/s"))
+	float ThrowSpeed = 1500.0f;
+
+	/** 부메랑이 돌아오기 시작하는 거리 (임시값) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Melee|Throw", meta = (ClampMin = "0.0", Units = "cm"))
+	float ThrowDistance = 800.0f;
 };
 
 UCLASS(BlueprintType, Const)
@@ -193,6 +205,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Rifle Burst",
 		meta = (ClampMin = "0.01", Units = "s"))
 	float BurstShotInterval = 0.08f;
+
+	/** Cosmetic separation between the impact effects of consecutive burst rounds. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Rifle Burst",
+		meta = (ClampMin = "0.0", Units = "cm"))
+	float BurstImpactVisualSpread = 16.0f;
 
 	/** The final projectile gains FocusedImpactPreset after this many total hits on the same target. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack|Rifle Burst",

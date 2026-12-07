@@ -2,7 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Engine/NetSerialization.h"
+#include "Items/Data/ASItemTypes.h"
 #include "ASMapTypes.generated.h"
+
+class APlayerState;
 
 namespace ASMap
 {
@@ -131,10 +134,14 @@ struct APOCALYPSESURVIVAL_API FASCampMarkerState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	float RespawnServerTime = 0.0f;
 
+	/** 밤에 플레이어 반경에 들어와 깨어나 추격 중인 캠프. 낮이 시작되면 꺼진다. */
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bAwakened = false;
+
 	bool operator==(const FASCampMarkerState& Other) const
 	{
 		return ZoneId == Other.ZoneId && CampId == Other.CampId && Location == Other.Location
-			&& RespawnServerTime == Other.RespawnServerTime;
+			&& RespawnServerTime == Other.RespawnServerTime && bAwakened == Other.bAwakened;
 	}
 };
 
@@ -150,9 +157,34 @@ struct APOCALYPSESURVIVAL_API FASLootChestMarkerState
 	UPROPERTY(BlueprintReadOnly, Category = "Map")
 	FVector_NetQuantize Location = FVector::ZeroVector;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	bool bOpened = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Map")
+	EASLootRarity Rarity = EASLootRarity::Uncommon;
+
 	bool operator==(const FASLootChestMarkerState& Other) const
 	{
-		return ChestId == Other.ChestId && Location == Other.Location;
+		return ChestId == Other.ChestId && Location == Other.Location && bOpened == Other.bOpened
+			&& Rarity == Other.Rarity;
+	}
+};
+
+/** 죽은 플레이어의 사망 위치. 서버가 사망 태그를 보고 쓰며, 폰이 사라져도 지도 마커를 유지한다. */
+USTRUCT()
+struct APOCALYPSESURVIVAL_API FASDeathMarkerState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<APlayerState> PlayerState;
+
+	UPROPERTY()
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	bool operator==(const FASDeathMarkerState& Other) const
+	{
+		return PlayerState == Other.PlayerState && Location == Other.Location;
 	}
 };
 

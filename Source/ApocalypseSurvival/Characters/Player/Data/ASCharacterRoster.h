@@ -18,6 +18,7 @@ public:
 	
 	// 범위 밖이면 mullptr
 	const UASCharacterDefinition* GetCharacterAt(int32 Index) const;
+	const UASCharacterDefinition* GetSelectableCharacterAt(int32 Index) const;
 	
 #if WITH_EDITOR
 	// 빈 칸, 중복 경고

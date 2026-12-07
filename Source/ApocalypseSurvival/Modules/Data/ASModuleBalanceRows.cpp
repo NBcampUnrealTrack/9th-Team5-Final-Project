@@ -26,7 +26,7 @@ bool FASModuleBalanceRow::Validate(FString& OutError) const
 	}
 	if (!FMath::IsFinite(CoreValue) || static_cast<uint8>(Category) > static_cast<uint8>(EASModuleCategory::Utility)
 		|| static_cast<uint8>(ValueMode) > static_cast<uint8>(EASModuleValueMode::PercentOfBase)
-		|| static_cast<uint8>(CoreStat) > static_cast<uint8>(EASModuleStat::DamageReduction))
+		|| static_cast<uint8>(CoreStat) > static_cast<uint8>(EASModuleStat::ReviveTimeReduction))
 	{
 		OutError = TEXT("Module category, core stat, or core value is invalid.");
 		return false;
@@ -48,6 +48,26 @@ bool FASModuleBalanceRow::Validate(FString& OutError) const
 	{
 		OutError = TEXT("A module requires a CoreStat, or a special AbilitySet with a CoreEffectId.");
 		return false;
+	}
+	if (AbilitySet.IsNull())
+	{
+		const EASModuleStat Stat = Reaction.IsEnabled() ? Reaction.Stat : CoreStat;
+		const bool bReducesTime = Stat == EASModuleStat::BasicSkillCooldownReduction || Stat == EASModuleStat::ReviveTimeReduction;
+		const bool bReduction = bReducesTime || Stat == EASModuleStat::DamageReduction || Reaction.Action == EASModuleAction::ReduceEnemyDamage
+			|| Reaction.Action == EASModuleAction::RefundMana || Reaction.Action == EASModuleAction::RefundStamina;
+		const bool bRegenerates = (Reaction.Action >= EASModuleAction::RegenerateHealth && Reaction.Action <= EASModuleAction::RegenerateStamina)
+			|| (Reaction.Action >= EASModuleAction::RegenerateAllyHealth && Reaction.Action <= EASModuleAction::RegenerateAllyStamina);
+		const float PeakScale = bRegenerates ? (Reaction.Trigger == EASModuleTrigger::WhileCondition ? 10.0f : Reaction.Duration)
+			: static_cast<float>(Reaction.MaxStacks * (Reaction.ScaleWithAllies ? 3 : 1));
+		const EASModuleValueMode ExpectedMode = bReducesTime || Stat == EASModuleStat::DamageReduction
+			? EASModuleValueMode::Flat : EASModuleValueMode::PercentOfBase;
+		// A 1/11 reduction increases effective health or action frequency by at most 10%.
+		const float Cap = bReduction ? 1.0f / 11.0f : 0.1f;
+		if (ValueMode != ExpectedMode || CoreValue <= 0.0f || CoreValue * PeakScale > Cap + UE_SMALL_NUMBER)
+		{
+			OutError = TEXT("Module fixed effect must use ratio units and stay within its 10% performance budget.");
+			return false;
+		}
 	}
 	if (AbilitySet.IsNull()) return true;
 	const UASAbilitySet* Set = AbilitySet.LoadSynchronous();

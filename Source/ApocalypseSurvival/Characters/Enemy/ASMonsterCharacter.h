@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Characters/ASCharacterBase.h"
+#include "GameplayEffectTypes.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "ASMonsterCharacter.generated.h"
 
 class UASAbilitySystemComponent;
@@ -24,6 +26,7 @@ struct FGameplayTag;
 class UAbilitySystemComponent;
 struct FASCombatImpactContext;
 enum class EASResolvedHitReaction : uint8;
+enum class EVisibilityBasedAnimTickOption : uint8;
 
 /** MonsterDefinition에서 적용된 이름이 준비됐거나 변경됐을 때 UI에 알린다. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FASMonsterDisplayNameChanged, FText, NewDisplayName);
@@ -73,18 +76,25 @@ public:
     UFUNCTION(BlueprintPure, Category = "Enemy")
     bool IsDead() const;
 
+    bool IsEliteSpider() const;
+
     /** State.Monster.HitReact 태그로 판정한다. 경직 중에는 AI 이동과 공격을 멈춘다. */
     UFUNCTION(BlueprintPure, Category = "Enemy")
     bool IsHitReacting() const;
 
     /** 서버 전용. 공격이 명시적으로 전달한 충격 프리셋으로 실제 경직 여부를 판정한다. */
     void ApplyImpactReaction(const FASCombatImpactContext& ImpactContext);
+    bool TryApplyAmmoStun(const FASCombatImpactContext& ImpactContext);
 
     /** Normal 저항 몬스터만 충돌을 고려해 HitDirection 방향으로 실제 이동시킨다. */
     void ApplyImpactKnockback(const FASCombatImpactContext& ImpactContext);
 
     /** SpawnSubsystem이 FinishSpawning 전에 설정하는 낮 시간 행동 정책. */
     void SetDayBehavior(EASMonsterDayBehavior InDayBehavior) { DayBehavior = InDayBehavior; }
+
+    /** 캠프가 깨어날 때까지 밤 추격을 보류한다. */
+    void SetDeferNightAggression(bool bDefer) { bDeferNightAggression = bDefer; }
+    bool DefersNightAggression() const { return bDeferNightAggression; }
 
       /** Quest encounters are not registered in the night-wave spawn total. */
       void SetCountsTowardNightWave(bool bCounts) { bCountsTowardNightWave = bCounts; }
@@ -98,6 +108,10 @@ public:
 
     bool HasSpawnHome() const { return bHasSpawnHome; }
     bool IsOutsideSpawnLeash() const;
+
+    /** 지연 스폰 중 호출해 첫 타깃 획득과 체력 손실부터 캠프 상호작용을 기록한다. */
+    void TrackCampInteraction();
+    bool HasCampInteraction() const { return bHasCampInteraction; }
     const FVector& GetSpawnHomeLocation() const { return SpawnHomeLocation; }
     float GetReturnAcceptanceRadius() const { return ReturnAcceptanceRadius; }
     float GetReturnHealthPercentPerSecond() const { return ReturnHealthPercentPerSecond; }
@@ -127,7 +141,13 @@ public:
      * 서버 권한에서 DesiredFacing까지 일정한 Yaw 속도로 회전한다.
      * 패턴 중 제자리 회전 애니메이션과 실제 Actor 회전을 동기화할 때 사용한다.
      */
-    void RotateTowardFacing(const FVector& DesiredFacing, float DegreesPerSecond = 180.0f);
+    virtual void RotateTowardFacing(const FVector& DesiredFacing, float DegreesPerSecond = 180.0f);
+
+    /** Called on the server before a damaging GAS modifier reaches Health. */
+    virtual float ModifyIncomingDamage(float Damage, const FGameplayEffectSpec& Spec) { return Damage; }
+
+    /** Opt in when incoming damage rules read hit classification from the combat query. */
+    virtual bool UsesIncomingImpactTags() const { return false; }
 
     /** 서버 전용. 피해를 준 플레이어에게 즉시 어그로를 건다. */
     void NotifyDamagedBy(AActor* InstigatorActor);
@@ -177,6 +197,7 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Enemy|UI")
     bool IsHealthBarVisible() const;
+    UWidgetComponent* GetHealthBarComponent() const { return HealthBarComponent; }
 
 protected:
     virtual void BeginPlay() override;
@@ -184,6 +205,25 @@ protected:
 
     UFUNCTION(NetMulticast, Unreliable)
     void MulticastSetMonsterMeshShadowEnabled(bool bEnabled);
+
+public:
+    /**
+     * 서버 전용. 패턴의 소리 태그를 모든 머신에 보낸다.
+     * 이 몬스터의 오디오 프로필에 그 태그 소리가 없으면 RPC를 보내지 않는다.
+     */
+    void SendMonsterAudioCue(const FGameplayTag& Tag, EASMonsterAudioCueKind Kind, const FVector& Location,
+        float Magnitude = 0.0f, int32 Index = 0);
+
+    /** Runs a cue whose RawMagnitude is its duration, ending at the supplied server time. */
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastExecuteMonsterCueUntil(FGameplayTag Tag, const FGameplayCueParameters& Parameters, double EndServerTime);
+
+protected:
+    /** 예고음이 빠지면 안 되므로 Reliable. 프로필에 있는 태그만 보내서 빈도는 패턴당 몇 번이다. */
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastPlayMonsterAudioCue(FGameplayTag Tag, EASMonsterAudioCueKind Kind, FVector_NetQuantize Location,
+        float Magnitude, int32 Index);
+
 
     /** 자기 체력 변화를 구독한다. 베이스가 ASC 연결을 마친 뒤 모든 머신에서 불린다. */
     virtual void OnAbilitySystemInitialized() override;
@@ -209,6 +249,7 @@ protected:
 
     /** 서버 전용. Definition의 HitReactEffect에 전역 지속 시간을 주입하고 진행 중인 공격을 취소한다. */
     bool ApplyHitReact(EASResolvedHitReaction Reaction);
+    bool ApplyHitReactForDuration(float Duration);
 
     /** 처치 집계 후 추가로 GameMode에 보고한다. 기본 구현은 보스 처치만 보고한다. (처치 수 집계는 HandleDeath에서 항상 처리) */
     UFUNCTION(BlueprintNativeEvent, Category = "Enemy|Death")
@@ -253,6 +294,13 @@ private:
     void UnbindTargetedAttackTagDelegate();
     void HandleTargetedAttackTagChanged(const FGameplayTag Tag, int32 NewCount);
     void SetTargetedAttackMaterialTint(bool bActive);
+    void UnbindEliteAttackAnimationTagDelegate();
+    void HandleEliteAttackTagChanged(const FGameplayTag Tag, int32 NewCount);
+    void SetEliteAttackAnimationPolicy(bool bAttacking);
+
+    FDelegateHandle EliteAttackAnimationTagChangedHandle;
+    TOptional<EVisibilityBasedAnimTickOption> EliteIdleAnimationTickOption;
+    bool bEliteIdleUpdateRateOptimizations = false;
     
     /** 인접 몬스터의 피격 알림. 전파가 다시 전파되지 않도록 자기 자신만 어그로 처리한다. */
     void NotifyAllyDamagedBy(AActor* InstigatorActor, float AggroAmount);
@@ -273,6 +321,9 @@ private:
     /** Subsystem 밖에서 생성한 기존 몬스터의 낮 탐지 동작은 유지한다. 밤 웨이브만 NightOnly로 명시 설정한다. */
     EASMonsterDayBehavior DayBehavior = EASMonsterDayBehavior::ProximityAggro;
       bool bCountsTowardNightWave = true;
+    bool bDeferNightAggression = false;
+    bool bTrackCampInteraction = false;
+    bool bHasCampInteraction = false;
     bool bHasSpawnHome = false;
     FVector SpawnHomeLocation = FVector::ZeroVector;
     float SpawnLeashRadius = 0.0f;
@@ -287,6 +338,8 @@ private:
     
     /** Rapid 프리셋의 다음 실제 경직 허용 시각. 피해와 피격 플래시는 이 제한을 받지 않는다. */
     double NextRapidImpactReactionTime = 0.0;
+    double AmmoStunEndTimeSeconds = 0.0;
+    double NextAmmoStunTimeSeconds = 0.0;
     TWeakObjectPtr<AController> LastDamageKillerController;
     TSet<TWeakObjectPtr<AController>> BossDamageContributors;
 

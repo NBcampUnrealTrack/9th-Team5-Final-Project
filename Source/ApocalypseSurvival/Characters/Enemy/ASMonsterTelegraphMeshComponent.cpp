@@ -8,7 +8,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialShared.h"
 #include "SceneInterface.h"
-#include "ShaderCore.h"
 
 namespace
 {
@@ -32,7 +31,7 @@ UMaterialInstanceDynamic* UASMonsterTelegraphMeshComponent::SetTelegraphMaterial
 		{
 			return BaseMaterial && Entry.SourceMaterial.Get() == BaseMaterial;
 		});
-	UMaterialInterface* Overlay = Pair ? Pair->OverlayMaterial.LoadSynchronous() : nullptr;
+	UMaterialInterface* Overlay = Pair ? Pair->OverlayMaterial.Get() : nullptr;
 	if (!Overlay)
 	{
 		SetMaterial(0, nullptr);
@@ -115,16 +114,5 @@ bool UASMonsterTelegraphMeshComponent::IsTelegraphMaterialReady() const
 	FMaterialResource* Resource = Material && Scene
 		? Material->GetMaterialResource(Scene->GetShaderPlatform())
 		: nullptr;
-	if (!Resource)
-	{
-		return false;
-	}
-	if (Resource->IsGameThreadShaderMapComplete())
-	{
-		return true;
-	}
-#if WITH_EDITOR
-	Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::Normal);
-#endif
-	return false;
+	return Resource && Resource->IsGameThreadShaderMapComplete();
 }

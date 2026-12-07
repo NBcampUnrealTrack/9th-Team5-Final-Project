@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "MVVMViewModelBase.h"
+#include "Engine/TimerHandle.h"
+#include "GameplayTagContainer.h"
 #include "ASPlayerStatusViewModel.generated.h"
 
 class AActor;
@@ -55,6 +57,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Player Status")
 	FText GetHealthText() const { return HealthText; }
+	
+	/** 체력바 채움 색. 체력을 깎는 상태이상(독, 화상 등) 태그가 붙어 있으면 그 색, 없으면 기본색이다. */
+	UFUNCTION(BlueprintPure, Category = "HUD|Player Status")
+	FLinearColor GetHealthFillColor() const { return HealthFillColor; }
+
+	UFUNCTION(BlueprintPure, Category = "HUD|Player Status")
+	float GetDamageTrailPercent() const { return DamageTrailPercent; }
 
 	UFUNCTION(BlueprintPure, Category = "HUD|Player Status")
 	float GetManaPercent() const { return ManaPercent; }
@@ -88,6 +97,13 @@ private:
 	FText HealthText;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Player Status", meta = (AllowPrivateAccess = "true"))
+	FLinearColor HealthFillColor = FLinearColor::White;
+	
+	/** 맞은 직후 잠깐 남아 있다가 천천히 따라 내려오는 잔상 바 비율 */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Player Status", meta = (AllowPrivateAccess = "true"))
+	float DamageTrailPercent = 1.0f;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Player Status", meta = (AllowPrivateAccess = "true"))
 	float ManaPercent = 1.0f;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "HUD|Player Status", meta = (AllowPrivateAccess = "true"))
@@ -118,9 +134,18 @@ private:
 	void HandleStaminaChanged(const FOnAttributeChangeData& ChangeData);
 	void HandleMaxStaminaChanged(const FOnAttributeChangeData& ChangeData);
 	void RefreshHealth();
+	/** 머리 위 체력바와 같은 설정(ASOverheadHealthBarSettings)으로 상태이상 태그에 맞는 체력바 색을 정한다. */
+	void RefreshHealthColor();
+	void HandleStatusTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void RefreshMana();
 	void RefreshStamina();
 	void BindProgression(UASProgressionComponent* InProgressionComponent);
+	
+	/** 맞았을 때 잔상 바를 시작한다. 이미 내려오는 중이면 그 자리에서 이어서 내려간다. */
+	void StartDamageTrail();
+	/** 잔상 바를 현재 체력 쪽으로 내린다. 타이머로 불린다. */
+	void TickDamageTrail();
+	void StopDamageTrail();
 	
 	UFUNCTION()
 	void HandleLevelChanged(int32 NewLevel);
@@ -134,10 +159,23 @@ private:
 	FDelegateHandle CharacterDefinitionChangedHandle;
 	TSharedPtr<FStreamableHandle> PortraitLoadHandle;
 	TWeakObjectPtr<UASProgressionComponent> ProgressionComponent;
+	TMap<FGameplayTag, FDelegateHandle> StatusTagHandles;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;
 	FDelegateHandle ManaChangedHandle;
 	FDelegateHandle MaxManaChangedHandle;
 	FDelegateHandle StaminaChangedHandle;
 	FDelegateHandle MaxStaminaChangedHandle;
+	
+	/** 맞았을 때 잔상 바가 멈춰 있는 시간 (임시값) */
+	float DamageTrailHoldSeconds = 0.4f;
+	/** 잔상 바가 현재 체력까지 내려오는 시간 (임시값) */
+	float DamageTrailCatchUpSeconds = 0.5f;
+
+	FTimerHandle DamageTrailTimerHandle;
+	float DamageTrailFrom = 1.0f;
+	double DamageTrailBeginTime = 0.0;
+	float LastHealthValue = 0.0f;
+	bool bDamageTrailActive = false;
+	bool bHealthTrailInitialized = false;
 };

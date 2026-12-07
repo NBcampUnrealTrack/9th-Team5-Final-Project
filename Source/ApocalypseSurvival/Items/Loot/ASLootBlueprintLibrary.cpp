@@ -134,9 +134,24 @@ FASLootChestSpawnResult UASLootBlueprintLibrary::SpawnLootChestWithAppearance(UO
 		Chest->Destroy();
 		return Failure(EASLootChestSpawnStatus::InventoryInitializationFailed, TEXT("Chest refused the initial loot configuration."));
 	}
+	auto ApplyAppearance = [Chest, Preset]
+	{
+		if (Preset->MeshOverride)
+		{
+			const bool bWeapon = Preset->Contents == EASLootChestContents::Weapon;
+			Chest->SetLootRarityAppearance(Preset->Rarity, Preset->MeshOverride, nullptr, Preset->WeaponAccentSlot,
+				GetLootRarityColor(Preset->Rarity), bWeapon ? FName(TEXT("RarityColor")) : NAME_None);
+		}
+		else
+		{
+			Chest->SetLootRarityFromSettings(Preset->Rarity);
+		}
+	};
 	if (Preset)
 	{
-		Chest->SetLootRarityFromSettings(Preset->Rarity);
+		Chest->SetLootContents(Preset->Contents);
+		if (!Preset->DisplayName.IsEmpty()) Chest->SetLootDisplayName(Preset->DisplayName);
+		ApplyAppearance();
 	}
 	Chest->FinishSpawning(SpawnTransform);
 	if (!IsValid(Chest) || Chest->IsActorBeingDestroyed())
@@ -148,7 +163,7 @@ FASLootChestSpawnResult UASLootBlueprintLibrary::SpawnLootChestWithAppearance(UO
 	if (Preset)
 	{
 		// Construction scripts may set their default mesh/material after the deferred spawn setup.
-		Chest->SetLootRarityFromSettings(Preset->Rarity);
+		ApplyAppearance();
 	}
 	// Covers worlds that have not dispatched BeginPlay yet. BeginPlay will reuse this result.
 	if (!Chest->InitializeInitialLoot(Error))

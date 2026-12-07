@@ -41,7 +41,10 @@ private:
 	UFUNCTION() void OnRecipeSearchChanged(const FText& Search);
 	UFUNCTION() void OnRecipeCategoryChanged(FString Category, ESelectInfo::Type SelectionType);
 	void ApplyRecipeFilter(const FText& Search, const FString& Category);
+	void RefreshRecipeFilters();
+	void ScrollToSelectedRecipe();
 	void Populate(UPanelWidget* Panel, const TArray<TObjectPtr<UASCraftingEntryViewModel>>& Entries, TSubclassOf<UASCraftingEntryWidget> Class);
+	bool bRefreshingRecipeFilters = false;
 	UPROPERTY(Transient) TObjectPtr<UASCraftingViewModel> ViewModel;
 	UPROPERTY(Transient) TArray<TObjectPtr<UASCraftingEntryViewModel>> RenderedRecipes;
 	UPROPERTY(Transient) TArray<TObjectPtr<UASCraftingEntryViewModel>> RenderedMaterials;

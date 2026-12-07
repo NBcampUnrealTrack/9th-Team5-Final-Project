@@ -7,10 +7,12 @@
 #include "Items/Interaction/ASItemInteractionComponent.h"
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Loot/ASLootChest.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "Items/Combat/ASWeaponAttackProfile.h"
 #include "Relics/ASRelicComponent.h"
 
@@ -20,7 +22,9 @@ bool FASInventoryPresentation::operator==(const FASInventoryPresentation& O) con
 		&& Feedback.EqualTo(O.Feedback) && Title.EqualTo(O.Title) && TitleColor == O.TitleColor
 		&& bShowWeaponAmmo == O.bShowWeaponAmmo && bLowWeaponAmmo == O.bLowWeaponAmmo
 		&& bInsufficientWeaponAmmo == O.bInsufficientWeaponAmmo && WeaponAmmoCount == O.WeaponAmmoCount
-		&& WeaponAmmoText.EqualTo(O.WeaponAmmoText) && WeaponAmmoStatus.EqualTo(O.WeaponAmmoStatus);
+		&& WeaponAmmoText.EqualTo(O.WeaponAmmoText) && WeaponAmmoStatus.EqualTo(O.WeaponAmmoStatus)
+		&& WeaponAmmoName.EqualTo(O.WeaponAmmoName) && WeaponAmmoIcon == O.WeaponAmmoIcon
+		&& ChangeAmmoHint.EqualTo(O.ChangeAmmoHint);
 }
 
 void UASInventoryViewModel::Initialize(UASInventoryComponent* Source, APlayerController* Controller)
@@ -138,6 +142,11 @@ void UASInventoryViewModel::Refresh()
 			case EASLootRarity::Legendary: Value.Title = NSLOCTEXT("ASInventory", "LegendaryChest", "전설 보급품 상자"); Value.TitleColor = FLinearColor(0.96f, 0.60f, 0.28f); break;
 			}
 			if (!Chest->GetLootDisplayName().IsEmpty()) Value.Title = Chest->GetLootDisplayName();
+			if (Chest->GetLootContents() != EASLootChestContents::Mixed)
+			{
+				Value.TitleColor = Chest->GetLootContents() == EASLootChestContents::Weapon
+					? GetLootRarityColor(Chest->GetLootRarity()) : FLinearColor::White;
+			}
 		}
 	}
 	for (auto It = SlotModels.CreateIterator(); It; ++It)
@@ -154,14 +163,19 @@ void UASInventoryViewModel::Refresh()
 
 void UASInventoryViewModel::UpdateWeaponAmmo(FASInventoryPresentation& Value) const
 {
-	const UASItemInstance* Item = Inventory->GetItemAtSlot(UASInventoryComponent::WeaponSlotIndex);
-	const UASItemDefinition* Weapon = Item ? Item->GetItemDefinition() : nullptr;
-	if (!Weapon || Weapon->ItemType != EASItemType::Weapon || Weapon->WeaponType != EASWeaponType::Ranged) return;
 	// Inventory preloading publishes another change when soft dependencies finish loading.
-	const auto* Profile = Cast<UASRangedAttackProfile>(Weapon->AttackProfile.Get());
-	const UASItemDefinition* Ammo = Profile ? Profile->AmmoDefinition.Get() : nullptr;
+	const UASRangedAttackProfile* Profile = Inventory->GetEquippedRangedProfile();
+	const UASItemDefinition* Ammo = Profile ? Inventory->ResolveWeaponAmmo(*Profile) : nullptr;
 	if (!Ammo || Ammo->ItemType != EASItemType::Ammo || Profile->AmmoPerShot <= 0) return;
 	Value.bShowWeaponAmmo = true;
+	const auto& Choices = Inventory->GetAmmoChoices();
+	const UASAmmoCatalog* Catalog = Inventory->GetAmmoCatalog();
+	Value.WeaponAmmoName = !Choices.IsEmpty() && Ammo == Choices[0] && Catalog && !Catalog->StandardAmmoLabel.IsEmpty()
+		? Catalog->StandardAmmoLabel : Ammo->DisplayName;
+	Value.WeaponAmmoIcon = Ammo->Icon.Get();
+	if (Catalog && Catalog->ShortcutKey.IsValid() && Inventory->SupportsAmmoSelection(*Profile))
+		Value.ChangeAmmoHint = FText::Format(NSLOCTEXT("ASInventory", "ChangeAmmoHintWithKey", "{0}로 탄약 변경"),
+			Catalog->ShortcutKey.GetDisplayName());
 	Value.WeaponAmmoCount = Inventory->GetItemCount(Ammo);
 	Value.bInsufficientWeaponAmmo = Value.WeaponAmmoCount < Profile->AmmoPerShot;
 	Value.bLowWeaponAmmo = int64(Value.WeaponAmmoCount) <= int64(Profile->AmmoPerShot) * 3;
@@ -169,7 +183,7 @@ void UASInventoryViewModel::UpdateWeaponAmmo(FASInventoryPresentation& Value) co
 		? NSLOCTEXT("ASInventory", "WeaponAmmoOverflow", "999+") : FText::AsNumber(Value.WeaponAmmoCount);
 	Value.WeaponAmmoStatus = Value.WeaponAmmoCount == 0 ? NSLOCTEXT("ASInventory", "NoWeaponAmmo", "탄약 없음")
 		: Value.bLowWeaponAmmo ? NSLOCTEXT("ASInventory", "LowWeaponAmmo", "탄약 부족")
-		: NSLOCTEXT("ASInventory", "WeaponAmmo", "탄약");
+		: FText::GetEmpty();
 }
 
 bool UASInventoryViewModel::MatchesSlot(int32 Slot, FGuid Expected) const
@@ -182,6 +196,13 @@ bool UASInventoryViewModel::MatchesSlot(int32 Slot, FGuid Expected) const
 void UASInventoryViewModel::ActivateSlot(int32 Slot, FGuid Expected)
 {
 	if (IsPlayerSource() && Interaction.IsValid() && Expected.IsValid() && MatchesSlot(Slot, Expected)) Interaction->RequestActivateSlot(Slot, Expected);
+}
+
+void UASInventoryViewModel::SelectAmmoFromSlot(int32 Slot, FGuid Expected)
+{
+	if (!IsPlayerSource() || !Interaction.IsValid() || !Expected.IsValid() || !MatchesSlot(Slot, Expected)) return;
+	UASItemDefinition* Definition = Inventory->GetItemAtSlot(Slot)->GetItemDefinition();
+	if (Definition && Definition->ItemType == EASItemType::Ammo) Interaction->RequestSelectAmmo(Definition);
 }
 
 void UASInventoryViewModel::DropSlot(int32 Slot, FGuid Expected, bool bSingle)
@@ -219,6 +240,19 @@ void UASInventoryViewModel::LootItem(FGuid Expected)
 	if (Interaction.IsValid() && GetLootChest() && Item) Interaction->RequestLoot(GetLootChest(), Expected, Item->GetQuantity());
 }
 
+void UASInventoryViewModel::LootItemToQuickSlot(FGuid ExpectedItem, int32 Slot, FGuid ExpectedTarget)
+{
+	AASLootChest* Chest = GetLootChest();
+	const UASInventoryComponent* TargetInventory = Interaction.IsValid() ? Interaction->GetPlayerInventory() : nullptr;
+	if (!Chest || !TargetInventory || Slot < 0 || Slot >= TargetInventory->GetQuickSlotCount()) return;
+	const UASItemInstance* Item = Inventory->FindItemById(ExpectedItem);
+	if (!IsLootItemVisible(Item) || !TargetInventory->CanPlaceItemAtSlot(Item->GetItemDefinition(), Slot)) return;
+	const UASItemInstance* Target = TargetInventory->GetItemAtSlot(Slot);
+	if ((Target ? Target->GetInstanceId() : FGuid()) != ExpectedTarget) return;
+	if (Target && (!Target->CanStackWith(Item) || Target->GetRemainingStackSpace() <= 0)) return;
+	Interaction->RequestLootToQuickSlot(Chest, ExpectedItem, Item->GetQuantity(), Slot, ExpectedTarget);
+}
+
 void UASInventoryViewModel::DropLootItem(FGuid Expected)
 {
 	if (Interaction.IsValid() && GetLootChest() && Inventory->FindItemById(Expected)) Interaction->RequestDropLoot(GetLootChest(), Expected);
@@ -227,7 +261,7 @@ void UASInventoryViewModel::DropLootItem(FGuid Expected)
 void UASInventoryViewModel::CloseInventory() { if (Interaction.IsValid()) Interaction->CloseInventory(); }
 void UASInventoryViewModel::OpenCrafting()
 {
-	if (AASPlayerController* PC = Cast<AASPlayerController>(Player.Get())) { CloseInventory(); PC->ToggleCrafting(); }
+	if (AASPlayerController* PC = Cast<AASPlayerController>(Player.Get())) { if (Interaction.IsValid()) Interaction->CloseInventoryQuietly(); PC->ToggleCrafting(); }
 }
 void UASInventoryViewModel::HandleActionFailed(FText Message)
 {

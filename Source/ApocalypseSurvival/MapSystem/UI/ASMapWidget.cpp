@@ -23,6 +23,7 @@
 #include "MapSystem/Shared/ASMapAbilityUtils.h"
 #include "MapSystem/Shared/ASMapCoords.h"
 #include "MapSystem/Shared/ASMapShapeUtils.h"
+#include "MapSystem/Spawn/ASSpawnDefinition.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "MapSystem/UI/ASZoneHudViewModel.h"
@@ -62,6 +63,8 @@ namespace ASMapWidgetPrivate
 
 	constexpr int32 VisibilityMarkerLayersPerType = 2;
 	constexpr int32 VisibilityMarkerLayerCount = VisibilityMarkerLayersPerType * static_cast<int32>(EVisibilityMarkerRank::Count);
+	constexpr int32 DeathMarkerLayerOffset = 7;
+	constexpr int32 PlayerLayerCount = DeathMarkerLayerOffset + 2;
 
 	EVisibilityMarkerRank GetVisibilityMarkerRank(EASMapMarkerType MarkerType)
 	{
@@ -482,6 +485,12 @@ namespace ASMapWidgetPrivate
 
 UASMapWidget::UASMapWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, LootChestRarityColors{
+		{ EASLootRarity::Uncommon, FLinearColor::FromSRGBColor(FColor(0xE6, 0xE6, 0xE6)) },
+		{ EASLootRarity::Rare, FLinearColor::FromSRGBColor(FColor(0x4D, 0x8B, 0xFF)) },
+		{ EASLootRarity::Epic, FLinearColor::FromSRGBColor(FColor(0xB5, 0x66, 0xFF)) },
+		{ EASLootRarity::Legendary, FLinearColor::FromSRGBColor(FColor(0xFF, 0x4D, 0x6A)) }
+	}
 	, ZoneEventPatternMaterial(FSoftObjectPath(TEXT("/Game/ApocalypseSurvival/MapSystem/UI/MapEvent/M_MapZoneEventPattern.M_MapZoneEventPattern")))
 	, JamDropoutLabelText(LOCTEXT("JammedMapDropoutLabel", "신호 없음"))
 	, JamLabelText(LOCTEXT("JammedMapLabel", "전파 방해"))
@@ -586,7 +595,18 @@ TArray<FVector> UASMapWidget::GetMassEnemyMarkerLocations() const
 TArray<FVector> UASMapWidget::GetLootChestMarkerLocations() const
 {
 	UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
-	return Subsystem ? Subsystem->GetMarkerData().LootChestMarkerLocations : TArray<FVector>();
+	const UASMapViewModel* ViewModel = Subsystem ? Subsystem->GetMapViewModel() : nullptr;
+	TArray<FVector> Locations;
+	if (ViewModel)
+	{
+		const TArray<FASLootChestMapMarker>& Markers = ViewModel->GetLootChestMarkers();
+		Locations.Reserve(Markers.Num());
+		for (const FASLootChestMapMarker& Marker : Markers)
+		{
+			Locations.Add(Marker.Location);
+		}
+	}
+	return Locations;
 }
 
 TArray<FVector> UASMapWidget::GetQuestMarkerLocations() const
@@ -606,6 +626,19 @@ TArray<FVector> UASMapWidget::GetCampMarkerLocations() const
 		}
 	}
 	return Locations;
+}
+
+TArray<bool> UASMapWidget::GetCampMarkerAwakened() const
+{
+	TArray<bool> Awakened;
+	if (UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this))
+	{
+		for (const UASMapViewModelSubsystem::FCampMarker& Marker : Subsystem->GetMarkerData().CampMarkers)
+		{
+			Awakened.Add(Marker.bAwakened);
+		}
+	}
+	return Awakened;
 }
 
 TArray<float> UASMapWidget::GetCampMarkerRespawnSeconds() const
@@ -765,10 +798,15 @@ void UASMapWidget::NativeConstruct()
 	DrawnPingCount = 0;
 	bDraggingCamera = false;
 	SetClipping(EWidgetClipping::ClipToBounds);
+	if (!IsDesignTime() && Mode == EASMapWidgetMode::Expanded && !ZoneEventPatternMaterial.IsNull())
+	{
+		ZoneEventPatternLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(ZoneEventPatternMaterial.ToSoftObjectPath());
+	}
 }
 
 void UASMapWidget::NativeDestruct()
 {
+	BindMarkerViewModel(nullptr);
 	for (const auto& Entry : PlayerPortraitLoadHandles)
 	{
 		if (Entry.Value)
@@ -781,6 +819,8 @@ void UASMapWidget::NativeDestruct()
 	ZoneEventPatternBrushes.Reset();
 	ZoneEventPatternInstances.Reset();
 	CachedZoneEffects.Reset();
+	ZoneEventPatternLoad.Reset();
+	JamNoiseCache = FJamNoiseCache{};
 
 	Super::NativeDestruct();
 }
@@ -791,10 +831,10 @@ void UASMapWidget::RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effect
 	{
 		return;
 	}
-	CachedZoneEffects = Effects;
 	ZoneEventPatternBrushes.Reset();
 	ZoneEventPatternInstances.Reset();
-	UMaterialInterface* Material = Effects ? ZoneEventPatternMaterial.LoadSynchronous() : nullptr;
+	UMaterialInterface* Material = Effects ? ZoneEventPatternMaterial.Get() : nullptr;
+	CachedZoneEffects = Material ? Effects : nullptr;
 	if (!Material)
 	{
 		return;
@@ -809,8 +849,38 @@ void UASMapWidget::RefreshZoneEventBrushes(const UASZoneEffectDefinition* Effect
 		}
 		Instance->SetVectorParameterValue(TEXT("Scroll"),
 			FLinearColor(static_cast<float>(Event.MapPatternScroll.X), static_cast<float>(Event.MapPatternScroll.Y), 0.0f, 0.0f));
+		Instance->SetScalarParameterValue(TEXT("PulseAmplitude"), Event.MapPatternPulseAmplitude);
+		Instance->SetScalarParameterValue(TEXT("FlickerAmount"), Event.MapPatternFlickerAmount);
 		ZoneEventPatternInstances.Add(Instance);
 		ZoneEventPatternBrushes.Add(Event.EventId).SetResourceObject(Instance);
+	}
+}
+
+void UASMapWidget::BindMarkerViewModel(UASMapViewModel* ViewModel)
+{
+	if (MarkerViewModel.Get() == ViewModel)
+	{
+		return;
+	}
+	if (UASMapViewModel* Previous = MarkerViewModel.Get())
+	{
+		Previous->RemoveAllFieldValueChangedDelegates(this);
+	}
+	MarkerViewModel = ViewModel;
+	if (ViewModel)
+	{
+		ViewModel->AddFieldValueChangedDelegate(UASMapViewModel::FFieldNotificationClassDescriptor::LootChestMarkers,
+			INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateWeakLambda(this,
+				[this](UObject*, UE::FieldNotification::FFieldId) { InvalidateMarkerPaint(); }));
+	}
+	InvalidateMarkerPaint();
+}
+
+void UASMapWidget::InvalidateMarkerPaint()
+{
+	if (const TSharedPtr<SWidget> SlateWidget = GetCachedWidget())
+	{
+		SlateWidget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -820,9 +890,10 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	const UASMapViewModelSubsystem* ViewModelSubsystem = UASMapViewModelSubsystem::Get(this);
 	UASMapViewModel* ViewModel = ViewModelSubsystem ? ViewModelSubsystem->GetMapViewModel() : nullptr;
-	if (Mode == EASMapWidgetMode::Expanded && PaintedDefinition.IsValid() && ViewModel)
+	BindMarkerViewModel(ViewModel);
+	if (Mode == EASMapWidgetMode::Expanded && ViewModel)
 	{
-		ViewModel->SetExpandedMapContentWidth(static_cast<float>(PaintedView.Size.X));
+		ViewModel->SetExpandedMapContentSize(PaintedDefinition.IsValid() ? PaintedView.Size : FVector2D::ZeroVector);
 	}
 
 	// 이벤트가 움직이는 동안과 마지막 표시가 사라질 때도 다시 그린다.
@@ -830,8 +901,13 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	const UASPingSubsystem* PingSubsystem = UASPingSubsystem::Get(this);
 	const bool bHasJammedAllies = ViewModelSubsystem && !ViewModelSubsystem->GetJammedAllyGhosts().IsEmpty();
 	const bool bHasJamWarning = Mode == EASMapWidgetMode::Minimap && ViewModel && ViewModel->IsLocalJamWarning();
+	const UWorld* World = GetWorld();
+	const AASGameState* RingGameState = World && ViewModelSubsystem && ViewModelSubsystem->IsNightSpawnRingShown()
+		? World->GetGameState<AASGameState>() : nullptr;
+	const bool bShowNightSpawnRings = RingGameState && RingGameState->GetCurrentPhase() == EGamePhase::Night;
 	if ((ViewModel && ViewModel->IsLocalJammed()) || bPaintedLocalJammed || bHasJammedAllies || bPaintedJammedAllies
 		|| bHasZoneEvents || bPaintedZoneEvents || bHasJamWarning || bPaintedJamWarning
+		|| bShowNightSpawnRings || bPaintedNightSpawnRings
 		|| DrawnPingCount > 0 || (PingSubsystem && !PingSubsystem->GetActivePings().IsEmpty()))
 	{
 		if (const TSharedPtr<SWidget> SlateWidget = GetCachedWidget())
@@ -872,7 +948,6 @@ void UASMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 	}
 
-	const UWorld* World = GetWorld();
 	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
 	if (!GameState)
 	{
@@ -1145,7 +1220,7 @@ struct UASMapWidget::FPaintContext
 };
 
 bool UASMapWidget::DrawIcon(const FPaintContext& Context, EASMapIconType Type, const FVector2D& Center, float DefaultSize,
-	const FLinearColor& Color, int32 Layer) const
+	const FLinearColor& Color, int32 Layer, bool bForceTint) const
 {
 	if (!Context.bCanDrawCustomVerts)
 	{
@@ -1166,12 +1241,13 @@ bool UASMapWidget::DrawIcon(const FPaintContext& Context, EASMapIconType Type, c
 	}
 
 	const FPaintGeometry Geometry = ASMapWidgetPrivate::MakeGeometry(Context.Geometry, Center - FVector2D(Size) * 0.5, FVector2D(Size));
-	const FLinearColor Tint = (Style->bTintIcon ? Color : FLinearColor::White) * Context.ColorAndOpacityTint;
+	const bool bTintIcon = bForceTint || Style->bTintIcon;
+	const FLinearColor Tint = (bTintIcon ? Color : FLinearColor::White) * Context.ColorAndOpacityTint;
 	const auto DrawBrush = [&](const FPaintGeometry& DrawGeometry, int32 DrawLayer, const FLinearColor& DrawTint)
 	{
 		FSlateDrawElement::MakeBox(Context.Out, DrawLayer, DrawGeometry, &Style->Icon, ESlateDrawEffect::None, DrawTint);
 	};
-	if (Style->bTintIcon && MarkerOutlineThickness > 0.0f)
+	if (bTintIcon && MarkerOutlineThickness > 0.0f)
 	{
 		// 흰 실루엣 아이콘은 조금 크게 어둡게 한 번 더 그려 테두리로 쓴다(밝은 지도 위 가독성).
 		const float OutlineSize = Size + 2.0f * MarkerOutlineThickness;
@@ -1187,6 +1263,7 @@ void UASMapWidget::DrawMarker(const FPaintContext& Context, EASMapIconType Type,
 {
 	using namespace ASMapWidgetPrivate;
 
+	const bool bIsLootChest = Type == EASMapIconType::LootChest || Type == EASMapIconType::LootChestOpened;
 	if (DrawIcon(Context, Type, Center, Size, Color, Layer + 1) || Size <= 0.0f)
 	{
 		return;
@@ -1197,8 +1274,10 @@ void UASMapWidget::DrawMarker(const FPaintContext& Context, EASMapIconType Type,
 	if (MarkerOutlineThickness > 0.0f)
 	{
 		const FVector2D OutlineSize(Size + 2.0f * MarkerOutlineThickness);
+		FLinearColor OutlineColor = MarkerOutlineColor;
+		OutlineColor.A *= bIsLootChest ? Color.A : 1.0f;
 		DrawRect(Context.Out, Layer, Context.Geometry, MarkerBrush, Center - OutlineSize * 0.5, OutlineSize,
-			MarkerOutlineColor * Context.ColorAndOpacityTint);
+			OutlineColor * Context.ColorAndOpacityTint);
 	}
 	const FVector2D FillSize(Size);
 	DrawRect(Context.Out, Layer + 1, Context.Geometry, MarkerBrush, Center - FillSize * 0.5, FillSize,
@@ -1315,6 +1394,7 @@ int32 UASMapWidget::NativePaint(
 {
 	using namespace ASMapWidgetPrivate;
 	TRACE_CPUPROFILER_EVENT_SCOPE(ASMapWidget_Paint);
+	bPaintedNightSpawnRings = false;
 
 	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	const FLinearColor ColorAndOpacityTint = InWidgetStyle.GetColorAndOpacityTint() * GetColorAndOpacity();
@@ -1458,7 +1538,20 @@ int32 UASMapWidget::NativePaint(
 	{
 		DrawCampMarkers(Context, Layer);
 		Layer += 3;
-		DrawLocationMarkers(Context, MarkerData.LootChestMarkerLocations, EASMapIconType::LootChest, InteractableColor, Layer);
+		if (ViewModel)
+		{
+			for (const FASLootChestMapMarker& Chest : ViewModel->GetLootChestMarkers())
+			{
+				const EASMapIconType Type = Chest.bOpened ? EASMapIconType::LootChestOpened : EASMapIconType::LootChest;
+				const FLinearColor* RarityColor = LootChestRarityColors.Find(Chest.Rarity);
+				FLinearColor Color = RarityColor ? *RarityColor : InteractableColor;
+				if (Chest.bOpened)
+				{
+					Color.A *= OpenedLootChestOpacity;
+				}
+				DrawMarker(Context, Type, Context.WorldToLocal(Chest.Location), MarkerSize, Color, Layer);
+			}
+		}
 		Layer += 2;
 		DrawLocationMarkers(Context, MarkerData.MassEnemyMarkerLocations, EASMapIconType::MassEnemy, EnemyColor, Layer);
 		Layer += 2;
@@ -1471,9 +1564,8 @@ int32 UASMapWidget::NativePaint(
 		Layer += 2;
 	}
 	DrawQuestMarkers(Context, Layer);
-	Layer += 2;
+	Layer += 3; // 플레이어 마커 바로 아래 레이어는 밤 스폰 링에 쓴다.
 
-	constexpr int32 PlayerLayerCount = 7;
 	constexpr int32 JammingLayerCount = 3;
 	const int32 JammingLayer = Layer + PlayerLayerCount;
 	const int32 LocalPlayerBaseLayer = bLocalJammed ? JammingLayer + JammingLayerCount : Layer;
@@ -1535,11 +1627,6 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMap
 	{
 		OverlayColor.A *= 0.5f;
 	}
-	struct FLocalZoneTriangle
-	{
-		FVector2D Points[3];
-		FBox2D Bounds{ForceInit};
-	};
 	TArray<FLocalZoneTriangle> LocalZoneTriangles;
 	FBox2D ZoneBounds(ForceInit);
 	if (bExpanded)
@@ -1738,24 +1825,47 @@ void UASMapWidget::DrawJammingOverlay(const FPaintContext& Context, const UASMap
 		const double NoiseCountForArea = NoiseSize.X * NoiseSize.Y * JamNoiseDensity / 10000.0;
 		const int32 NoiseCount = FMath::FloorToInt32(FMath::Clamp(NoiseCountForArea, 0.0, static_cast<double>(MaxNoiseCount)));
 		const int32 FrameIndex = FMath::FloorToInt32(RealTime / FMath::Max(0.01f, JamNoiseFrameSeconds));
-		FRandomStream Random(FrameIndex);
-		const FLinearColor NoiseColor = JamNoiseColor * Context.ColorAndOpacityTint;
-		for (int32 Index = 0; Index < NoiseCount; ++Index)
+		const FMapView& View = Context.View;
+		FJamNoiseCache& Cache = JamNoiseCache;
+		const bool bViewChanged = bExpanded && (Cache.View.Position != View.Position || Cache.View.Size != View.Size
+			|| Cache.View.UVMin != View.UVMin || Cache.View.UVMax != View.UVMax || Cache.View.Pivot != View.Pivot
+			|| Cache.View.RotationCos != View.RotationCos || Cache.View.RotationSin != View.RotationSin);
+		if (Cache.FrameIndex != FrameIndex || Cache.Count != NoiseCount || Cache.Origin != NoiseOrigin
+			|| Cache.Size != NoiseSize || bViewChanged || Cache.ZoneTriangles != LocalZoneTriangles)
 		{
-			const double X = Random.FRand() * NoiseSize.X;
-			const double Y = Random.FRand() * NoiseSize.Y;
-			const double Width = FMath::Min<double>(Random.FRandRange(2.0f, 16.0f), NoiseSize.X - X);
-			const double Height = FMath::Min<double>(Random.FRandRange(1.0f, 3.0f), NoiseSize.Y - Y);
-			const FVector2D StreakPosition = NoiseOrigin + FVector2D(X, Y);
-			const FVector2D StreakSize(Width, Height);
-			FLinearColor StreakColor = NoiseColor;
-			StreakColor.A *= Random.FRandRange(0.4f, 1.0f);
-			// 줄무늬 중심이 구역과 지도 표시 범위 안에 있는지 확인한다.
-			const FVector2D StreakCenter = StreakPosition + StreakSize * 0.5;
-			if (!bExpanded || (IsInsideZone(StreakCenter) && IsInsideExpandedMapContent(StreakCenter)))
+			Cache.FrameIndex = FrameIndex;
+			Cache.Count = NoiseCount;
+			Cache.Origin = NoiseOrigin;
+			Cache.Size = NoiseSize;
+			Cache.View = View;
+			Cache.ZoneTriangles = LocalZoneTriangles;
+			Cache.Streaks.Reset(NoiseCount);
+
+			FRandomStream Random(FrameIndex);
+			for (int32 Index = 0; Index < NoiseCount; ++Index)
 			{
-				DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, StreakPosition, StreakSize, StreakColor);
+				const double X = Random.FRand() * NoiseSize.X;
+				const double Y = Random.FRand() * NoiseSize.Y;
+				const double Width = FMath::Min<double>(Random.FRandRange(2.0f, 16.0f), NoiseSize.X - X);
+				const double Height = FMath::Min<double>(Random.FRandRange(1.0f, 3.0f), NoiseSize.Y - Y);
+				const FVector2D StreakPosition = NoiseOrigin + FVector2D(X, Y);
+				const FVector2D StreakSize(Width, Height);
+				const float Opacity = Random.FRandRange(0.4f, 1.0f);
+				// 줄무늬 중심이 구역과 지도 표시 범위 안에 들어올 때만 저장한다.
+				const FVector2D StreakCenter = StreakPosition + StreakSize * 0.5;
+				if (!bExpanded || (IsInsideZone(StreakCenter) && IsInsideExpandedMapContent(StreakCenter)))
+				{
+					Cache.Streaks.Add({StreakPosition, StreakSize, Opacity});
+				}
 			}
+		}
+
+		const FLinearColor NoiseColor = JamNoiseColor * Context.ColorAndOpacityTint;
+		for (const FJamNoiseStreak& Streak : Cache.Streaks)
+		{
+			FLinearColor StreakColor = NoiseColor;
+			StreakColor.A *= Streak.Opacity;
+			DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, Streak.Position, Streak.Size, StreakColor);
 		}
 	}
 
@@ -2236,6 +2346,7 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 	using namespace ASMapWidgetPrivate;
 
 	const int32 LocalTeam = UASVisionFunctionLibrary::GetLocalTeamId(this);
+	const AASFogOfWarManager* FogManager = VisionSubsystem.GetFogOfWarManager();
 	for (const UASVisibilityComponent* Target : VisionSubsystem.GetVisibilityTargets())
 	{
 		const AActor* Owner = Target->GetOwner();
@@ -2244,7 +2355,7 @@ void UASMapWidget::DrawVisibilityMarkers(const FPaintContext& Context, const UAS
 		if (!Owner || !Target->ShouldShowOnMap() || MarkerType == EASMapMarkerType::Boss
 			|| (bLocalJammed && (MarkerType == EASMapMarkerType::Enemy || MarkerType == EASMapMarkerType::Elite
 				|| MarkerType == EASMapMarkerType::Interactable))
-			|| !Target->IsVisibleToTeam(LocalTeam))
+			|| (FogManager ? !FogManager->IsTargetVisibleOnLocalMap(Target) : !Target->IsVisibleToTeam(LocalTeam)))
 		{
 			continue;
 		}
@@ -2313,13 +2424,16 @@ void UASMapWidget::DrawCampMarkers(const FPaintContext& Context, int32 Layer) co
 	{
 		const FVector2D Position = Context.WorldToLocal(Marker.Location);
 		const bool bCleared = Marker.RespawnRemainingSeconds >= 0.0f;
-		const EASMapIconType IconType = bCleared ? EASMapIconType::ClearedCamp : EASMapIconType::Camp;
-		const FLinearColor& Color = bCleared ? ClearedCampColor : CampColor;
+		const bool bAwakened = !bCleared && Marker.bAwakened;
+		const EASMapIconType IconType = bAwakened ? EASMapIconType::AlertCamp
+			: (bCleared ? EASMapIconType::ClearedCamp : EASMapIconType::Camp);
+		const FLinearColor& Color = bAwakened ? AlertCampColor : (bCleared ? ClearedCampColor : CampColor);
 		if (!Context.bCanDrawCustomVerts)
 		{
 			DrawMarker(Context, IconType, Position, Half * 2.0f, Color, Layer);
 		}
-		else if (!DrawIcon(Context, IconType, Position, Half * 2.0f, Color, Layer + 1))
+		else if (!DrawIcon(Context, IconType, Position, Half * 2.0f, Color, Layer + 1)
+			&& !(bAwakened && DrawIcon(Context, EASMapIconType::Camp, Position, Half * 2.0f, Color, Layer + 1, true)))
 		{
 			// 상자·적 마커와 구분되도록 테두리가 있는 마름모로 그린다.
 			const auto DrawDiamond = [&Context, &Position](float Radius, const FLinearColor& DrawColor, int32 DrawLayer)
@@ -2375,30 +2489,60 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 		return;
 	}
 
+	const AASGameState* RingGameState = ViewModelSubsystem && ViewModelSubsystem->IsNightSpawnRingShown()
+		&& NightSpawnRingThickness > 0.0f ? Cast<AASGameState>(GameState) : nullptr;
+	const UASSpawnDefinition* SpawnDefinition = RingGameState && RingGameState->GetCurrentPhase() == EGamePhase::Night
+		? Context.Definition.SpawnDefinition.Get() : nullptr;
+	const float NightSpawnRadius = SpawnDefinition ? SpawnDefinition->NightCircleRadius : 0.0f;
+	const int32 NightSpawnRingLayer = Layer - 1;
+
 	const int32 ConeLayer = LocalPlayerBaseLayer + 2;
 	const int32 AllyLayer = Layer + 3;
 	const int32 LocalLayer = LocalPlayerBaseLayer + 5;
 	const APawn* LocalPawn = UASMapFunctionLibrary::GetLocalPlayerPawn(this);
 	const double Now = World.GetTimeSeconds();
+	const UASMapStateComponent* MapState = GameState->FindComponentByClass<UASMapStateComponent>();
 	for (const APlayerState* PlayerState : GameState->PlayerArray)
 	{
-		const APawn* Pawn = PlayerState ? PlayerState->GetPawn() : nullptr;
+		if (!IsValid(PlayerState))
+		{
+			continue;
+		}
+
+		const AASPlayerState* ASPlayerState = Cast<AASPlayerState>(PlayerState);
+		const APawn* Pawn = PlayerState->GetPawn();
+		FVector DeathLocation = FVector::ZeroVector;
+		const bool bHasDeathLocation = MapState && MapState->GetDeathLocation(PlayerState, DeathLocation);
+		if (bHasDeathLocation || (IsValid(Pawn) && ASMapAbilityUtils::HasDeadTag(Pawn)))
+		{
+			if (DeadPlayerColor.A > 0.0f)
+			{
+				const FVector Location = bHasDeathLocation ? DeathLocation : Pawn->GetActorLocation();
+				// 겹친 초상화 위에 사망 아이콘을 그리되 전파 방해 레이어 아래로 둔다.
+				DrawMarker(Context, EASMapIconType::DeadPlayer, Context.WorldToLocal(Location),
+					MarkerSize, DeadPlayerColor, Layer + DeathMarkerLayerOffset);
+			}
+			continue;
+		}
 		if (!IsValid(Pawn))
 		{
 			continue;
 		}
 
-		if (ASMapAbilityUtils::HasDeadTag(Pawn))
+		const bool bLocal = Pawn == LocalPawn;
+		const FVector Location = Pawn->GetActorLocation();
+		const FVector2D Position = Context.WorldToLocal(Location);
+		// 서버 스폰·캠프 깨우기와 같게 죽지 않은 플레이어마다 그린다(위에서 사망은 걸렀다).
+		if (NightSpawnRadius > 0.0f)
 		{
-			if (DeadPlayerColor.A > 0.0f)
-			{
-				DrawMarker(Context, EASMapIconType::DeadPlayer, Context.WorldToLocal(Pawn->GetActorLocation()),
-					MarkerSize, DeadPlayerColor, Layer);
-			}
-			continue;
+			const FVector2D Edge = Context.WorldToLocal(Location + FVector(NightSpawnRadius, 0.0, 0.0));
+			const float Radius = static_cast<float>(FVector2D::Distance(Position, Edge));
+			const FLinearColor& Color = bLocal ? NightSpawnRingColor : NightSpawnRingAllyColor;
+			DrawRing(Context.Out, NightSpawnRingLayer, Context.Geometry, Position, Radius, 1.0f,
+				NightSpawnRingThickness, Color * Context.ColorAndOpacityTint);
+			bPaintedNightSpawnRings = true;
 		}
 
-		const bool bLocal = Pawn == LocalPawn;
 		if (!bLocal && ASMapAbilityUtils::HasJammedTag(Pawn))
 		{
 			const UASMapViewModelSubsystem::FJammedAllyGhost* Ghost = ViewModelSubsystem
@@ -2417,14 +2561,13 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 			continue;
 		}
 
-		const FVector2D Position = Context.WorldToLocal(Pawn->GetActorLocation());
 		const int32 MarkerLayer = bLocal ? LocalLayer : AllyLayer;
 		if (bLocal && Context.bCanDrawCustomVerts
 			&& LocalFacingConeLength > 0.0f && LocalFacingConeAngle > 0.0f && LocalFacingConeColor.A > 0.0f)
 		{
 			FVector Forward = Pawn->GetActorForwardVector();
 			Forward.Z = 0.0;
-			FVector2D Direction = Context.WorldToLocal(Pawn->GetActorLocation() + Forward * 100.0) - Position;
+			FVector2D Direction = Context.WorldToLocal(Location + Forward * 100.0) - Position;
 			if (!Direction.Normalize())
 			{
 				Direction = FVector2D(0.0, -1.0);
@@ -2434,7 +2577,6 @@ void UASMapWidget::DrawPlayers(const FPaintContext& Context, const UWorld& World
 				HalfAngle, LocalFacingConeLength, LocalFacingConeColor * Context.ColorAndOpacityTint);
 		}
 
-		const AASPlayerState* ASPlayerState = Pawn->GetPlayerState<AASPlayerState>();
 		const UASCharacterDefinition* CharacterDefinition = ASPlayerState ? ASPlayerState->GetCharacterDefinition() : nullptr;
 		UTexture2D* Portrait = CharacterDefinition ? CharacterDefinition->Icon.Get() : nullptr;
 		const FSlateBrush* PortraitBrush = Context.bCanDrawCustomVerts && Portrait ? PlayerPortraitBrushes.Find(Portrait) : nullptr;

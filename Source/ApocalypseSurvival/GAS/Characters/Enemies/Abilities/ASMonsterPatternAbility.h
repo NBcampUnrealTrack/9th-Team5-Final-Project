@@ -6,6 +6,7 @@
 
 struct FGameplayCueParameters;
 class UAnimMontage;
+enum class EASMonsterAudioCueKind : uint8;
 
 /** 몬스터 패턴 단계에서 재생할 Montage와 시작 Section을 Blueprint가 지정하는 공통 설정이다. */
 USTRUCT(BlueprintType)
@@ -89,13 +90,26 @@ protected:
 	void StopPresentationMontage(float OverrideBlendOutTime = -1.0f);
 
 	/** 서버 ASC를 통해 일회성 GameplayCue를 실행한다. */
-	void ExecutePresentationCue(const FGameplayTag& CueTag, const FGameplayCueParameters& CueParameters);
+	void ExecutePresentationCue(const FGameplayTag& CueTag, const FGameplayCueParameters& CueParameters,
+		TOptional<double> EndServerTime = {});
 
 	/** 서버 ASC에 지속 GameplayCue를 추가하고 종료 시 정리할 수 있도록 추적한다. */
 	void AddPresentationCue(const FGameplayTag& CueTag, const FGameplayCueParameters& CueParameters);
 
 	/** 이 Monster Ability가 추가한 지속 GameplayCue 하나를 제거한다. */
 	void RemovePresentationCue(const FGameplayTag& CueTag);
+
+	/**
+	 * 서버 전용. GameplayCue가 없는 순간(예고 목소리 등)의 소리 태그를 모든 머신에 보낸다.
+	 * Location이 0이면 몬스터 위치. 몬스터 오디오 프로필에 태그 소리가 없으면 아무것도 보내지 않는다.
+	 * Presentation Cue(Execute/Add/Remove)는 같은 태그로 자동으로 소리가 나므로 따로 부르지 않는다.
+	 */
+	void PlayPresentationAudio(const FGameplayTag& AudioTag, const FVector& Location = FVector::ZeroVector,
+		float Magnitude = 0.0f, int32 Index = 0);
+
+	/** 서버 전용. 지속 소리(Sustain 층)를 시작 · 정지한다. 패턴이 끝나면 자동으로 정지한다. */
+	void StartPresentationAudioLoop(const FGameplayTag& AudioTag);
+	void StopPresentationAudioLoop(const FGameplayTag& AudioTag);
 
 	/** 이 Monster Ability가 시작한 Montage와 지속 Cue를 모두 정리한다. */
 	void CleanupPresentation();
@@ -105,9 +119,13 @@ protected:
 private:
 	void BeginPatternEffect();
 	void InitializePresentationCueParameters(FGameplayCueParameters& CueParameters) const;
+	/** Presentation Cue와 같은 태그의 소리를 모든 머신에 보낸다. */
+	void SendPresentationAudio(const FGameplayTag& Tag, EASMonsterAudioCueKind Kind, const FVector& Location,
+		float Magnitude, int32 Index) const;
 
 	FTimerHandle WindupTimerHandle;
 	TSet<FGameplayTag> ActivePresentationCueTags;
+	TSet<FGameplayTag> ActivePresentationAudioLoops;
 	TWeakObjectPtr<UAnimMontage> ActivePresentationMontage;
 	bool bPresentationMontageStarted = false;
 };

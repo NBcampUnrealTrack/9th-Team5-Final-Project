@@ -55,6 +55,9 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Enemy|Indicator")
     void InitializeRectangleIndicator(float InLength, float InWidth, float InDuration);
 
+    void UpdateRectangleBounds(const FVector& Center, float InLength);
+    void UpdateRectangleBounds(const FVector& Center, float InLength, float InWidth);
+
     // --- [추가 완료] 패턴 기반 장판 초기화 및 데미지 실행 함수 ---
     void InitializeTelegraph(const FASMonsterAttackPattern& Pattern, AActor* MonsterOwner);
     void ApplyDamageAndExecute(const FASMonsterAttackPattern& Pattern, AActor* MonsterOwner);

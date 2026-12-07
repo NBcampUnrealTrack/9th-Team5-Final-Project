@@ -3,6 +3,9 @@
 #include <Core/Input/ASInputTags.h>
 
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayEffect.h"
 #include "ApocalypseSurvival.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -14,6 +17,7 @@
 #include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Combat/ASElementTags.h"
+#include "Engine/StreamableManager.h"
 #include "Core/Framework/ASPlayerCameraManager.h"
 #include "Core/Framework/ASClickMoveGoal.h"
 #include "Core/Framework/ASClickMovePathFollowingComponent.h"
@@ -49,6 +53,7 @@
 #include "Items/ASItemInstance.h"
 #include "Items/Data/ASItemDefinition.h"
 #include "Items/Inventory/ASInventoryComponent.h"
+#include "Items/Data/ASAmmoCatalog.h"
 #include "Items/Crafting/ASCraftingComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -57,6 +62,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
+#include "MapSystem/Debug/ASZoneEventDebug.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
 #include "NavigationSystem.h"
@@ -76,6 +82,9 @@ namespace
 
 void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (AmmoImpactVisualLoad) AmmoImpactVisualLoad->CancelHandle();
+	AmmoImpactVisualLoad.Reset();
+	ResetAmmoShortcut();
 	ResetDamageNumberBatch();
 	if (UASLocalSettingsSubsystem* Settings = DamageNumberSettings.Get())
 	{
@@ -105,6 +114,7 @@ void AASPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AASPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
 {
+	ResetAmmoShortcut();
 	ResetDamageNumberBatch();
 	ReleaseInGameMenuPause();
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && Local->GetPlayerController(GetWorld()) == this)
@@ -150,7 +160,7 @@ void AASPlayerController::ToggleCrafting()
 		OnMoveCompleted();
 		ItemInteractionComponent->CloseLoot();
 	}
-	ItemInteractionComponent->CloseInventory();
+	ItemInteractionComponent->CloseInventoryQuietly();
 	CraftingComponent->ToggleCrafting();
 }
 
@@ -209,6 +219,7 @@ void AASPlayerController::PostInitializeComponents()
 
 void AASPlayerController::HandlePossessedPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
 {
+	ResetAmmoShortcut();
 	OnMoveCompleted();
 	PathFollowingComponent->AbortClickMove();
 	ItemInteractionComponent->CloseInventory();
@@ -313,7 +324,30 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		UpdateHumanoidDistance(true);
 	}
 #endif
-	if (bBossIntroInputBlocked) return true;
+	if (bBossIntroInputBlocked)
+	{
+		ResetAmmoShortcut();
+		return true;
+	}
+	const UASAmmoCatalog* AmmoSettings = InventoryComponent ? InventoryComponent->GetAmmoCatalog() : nullptr;
+	if (IsLocalController() && AmmoSettings && AmmoSettings->ShortcutKey.IsValid()
+		&& Params.Key == AmmoSettings->ShortcutKey && (AmmoKeyPressedAt >= 0 || CanUseAmmoShortcut()))
+	{
+		if (Params.Event == IE_Pressed && AmmoKeyPressedAt < 0) AmmoKeyPressedAt = FPlatformTime::Seconds();
+		if (Params.Event == IE_Released && AmmoKeyPressedAt >= 0)
+		{
+			const bool bCycle = !bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt < AmmoSettings->HoldSeconds && CanUseAmmoShortcut();
+			if (bAmmoHoldProcessed && CanUseAmmoShortcut()) ItemInteractionComponent->ConfirmAmmoWheel();
+			ResetAmmoShortcut();
+			if (bCycle) ItemInteractionComponent->RequestCycleAmmo();
+		}
+		return true;
+	}
+	if (ItemInteractionComponent && ItemInteractionComponent->IsAmmoWheelOpen())
+	{
+		if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed) ItemInteractionComponent->CloseAmmoWheel();
+		return true;
+	}
 	if (ULocalPlayer* Local = GetLocalPlayer(); Local && IsLocalController() && IsMenuShortcutKey(EASMenuShortcut::ToggleEncyclopedia, Params.Key))
 	{
 		if (Params.Event == IE_Pressed && !IsResultPhase())
@@ -344,6 +378,11 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 	if (IsLocalController() && Params.Key == EKeys::Escape && Params.Event == IE_Pressed && !IsResultPhase())
 	{
+		if (ItemInteractionComponent->IsLootOpen())
+		{
+			ItemInteractionComponent->CloseLoot();
+			return true;
+		}
 		if (ItemInteractionComponent->IsInventoryOpen())
 		{
 			ItemInteractionComponent->CloseInventory();
@@ -358,6 +397,44 @@ bool AASPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		return true;
 	}
 	return Super::InputKey(Params);
+}
+
+bool AASPlayerController::CanUseAmmoShortcut() const
+{
+	if (!ItemInteractionComponent || !CraftingComponent || bBossIntroInputBlocked || IsResultPhase()
+		|| IsInGameMenuOpen() || IsPawnCombatControlBlocked() || ItemInteractionComponent->IsInventoryOpen()
+		|| ItemInteractionComponent->IsLootOpen() || CraftingComponent->IsCraftingOpen()
+		|| !ItemInteractionComponent->HasSelectableRangedWeapon()) return false;
+	const ULocalPlayer* Local = GetLocalPlayer();
+	const auto* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
+	return Local && (!UI || !UI->HasOpenScreens());
+}
+
+void AASPlayerController::ResetAmmoShortcut()
+{
+	AmmoKeyPressedAt = -1;
+	bAmmoHoldProcessed = false;
+	if (ItemInteractionComponent) ItemInteractionComponent->CloseAmmoWheel();
+}
+
+void AASPlayerController::UpdateAmmoShortcut()
+{
+	if (AmmoKeyPressedAt < 0) return;
+	const UASAmmoCatalog* AmmoSettings = InventoryComponent ? InventoryComponent->GetAmmoCatalog() : nullptr;
+	if (!AmmoSettings || !CanUseAmmoShortcut() || (FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsActive()))
+	{
+		ResetAmmoShortcut();
+		return;
+	}
+	if (!bAmmoHoldProcessed && FPlatformTime::Seconds() - AmmoKeyPressedAt >= AmmoSettings->HoldSeconds)
+	{
+		bAmmoHoldProcessed = true;
+		if (ItemInteractionComponent->OpenAmmoWheel())
+		{
+			bHasBufferedPrimaryAttack = false;
+			ResetGameplayInputForMenu();
+		}
+	}
 }
 
 TArray<FKey> AASPlayerController::GetMappedActionKeys(const UInputAction* Action) const
@@ -574,8 +651,11 @@ bool AASPlayerController::IsPawnCombatControlBlocked() const
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Downed)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Staggered)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_KnockedDown)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Grabbed)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_GrabThrown)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_WebBound)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_ItemUseLocked)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_HitLocked)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::Debuff_Element_Frozen));
 }
 
@@ -849,6 +929,7 @@ void AASPlayerController::ReceivedPlayer()
 		return;
 	}
 
+	PreloadAmmoImpactVisuals();
 	if (UASLocalSettingsSubsystem* PreviousSettings = DamageNumberSettings.Get())
 	{
 		PreviousSettings->OnDamageNumberModeChanged.RemoveAll(this);
@@ -891,14 +972,14 @@ void AASPlayerController::ServerSetDamageNumberMode_Implementation(EASDamageNumb
 	DamageNumberModeForDelivery = Mode;
 	PendingDamageNumbers.RemoveAll([Mode](const FASDamageNumberEntry& Entry)
 	{
-		return !ShouldShowDamageNumber(Mode, Entry.bOwnDamage);
+		return !ShouldShowDamageNumber(Mode, Entry.bOwnDamage, Entry.bEnvironmental);
 	});
 }
 
 void AASPlayerController::QueueDamageNumber(const FASDamageNumberEntry& Entry)
 {
 	UWorld* World = GetWorld();
-	if (!HasAuthority() || !World || !ShouldShowDamageNumber(DamageNumberModeForDelivery, Entry.bOwnDamage))
+	if (!HasAuthority() || !World || !ShouldShowDamageNumber(DamageNumberModeForDelivery, Entry.bOwnDamage, Entry.bEnvironmental))
 	{
 		return;
 	}
@@ -980,7 +1061,7 @@ void AASPlayerController::ClientReceiveDamageNumbers_Implementation(const TArray
 	const EASDamageNumberMode Mode = Settings ? Settings->GetDamageNumberMode() : EASDamageNumberMode::OwnOnly;
 	const TArray<FASDamageNumberEntry> VisibleEntries = Entries.FilterByPredicate([Mode](const FASDamageNumberEntry& Entry)
 	{
-		return ShouldShowDamageNumber(Mode, Entry.bOwnDamage);
+		return ShouldShowDamageNumber(Mode, Entry.bOwnDamage, Entry.bEnvironmental);
 	});
 	if (!VisibleEntries.IsEmpty())
 	{
@@ -1040,6 +1121,38 @@ void AASPlayerController::ServerDebugKillBoss_Implementation()
 	}
 }
 
+void AASPlayerController::ServerDebugStartZoneEvent_Implementation(FName EventId)
+{
+#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
+	ClientDebugZoneEventResult(ASZoneEventDebug::StartInPlayerZone(*this, EventId));
+#endif
+}
+
+void AASPlayerController::ServerDebugStopZoneEvents_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
+	ClientDebugZoneEventResult(ASZoneEventDebug::StopInPlayerZone(*this));
+#endif
+}
+
+void AASPlayerController::ServerDebugSetZoneDanger_Implementation(int32 DangerLevel)
+{
+#if !UE_BUILD_SHIPPING
+	if (!ASDeveloperAccess::CanUseGameplayCommands(this)) return;
+	ClientDebugZoneEventResult(ASZoneEventDebug::SetDangerInPlayerZone(*this, DangerLevel));
+#endif
+}
+
+void AASPlayerController::ClientDebugZoneEventResult_Implementation(const FText& Message)
+{
+#if !UE_BUILD_SHIPPING
+	OnDebugZoneEventResult.Broadcast(Message);
+	ClientMessage(Message.ToString());
+#endif
+}
+
 void AASPlayerController::ServerDebugDayNightTimer_Implementation(FName Mode)
 {
 	UASCheatManager::HandleDayNightTimerCommand(this, Mode);
@@ -1060,9 +1173,16 @@ void AASPlayerController::ServerDebugRelic_Implementation(FName Action, FName Re
 	UASCheatManager::HandleRelicCommand(this, Action, RelicId, Value);
 }
 
+void AASPlayerController::ServerDebugSkill_Implementation(FName Action, int32 Value)
+{
+	UASCheatManager::HandleSkillCommand(this, Action, Value);
+}
+
 void AASPlayerController::PlayerTick(const float DeltaTime)
 {
+	UpdateAmmoShortcut();
 	UpdateOverheadActivity();
+	UpdateLocalViewTarget();
 	if (const ULocalPlayer* Local = GetLocalPlayer(); Local && IsValid(GetPawn()) && !IsInState(NAME_Spectating))
 	{
 		if (auto* Discoveries = Local->GetSubsystem<UASEncyclopediaDiscoverySubsystem>())
@@ -1070,6 +1190,7 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	}
 	if (bBossIntroInputBlocked) return;
 	Super::PlayerTick(DeltaTime);
+	if (ItemInteractionComponent && ItemInteractionComponent->IsAmmoWheelOpen()) return;
 
 	// 공격 간격 중에 저장해 둔 공격을 가능해지는 순간 실행한다.
 	if (bHasBufferedPrimaryAttack && IsPrimaryAttackReady())
@@ -1097,6 +1218,125 @@ void AASPlayerController::PlayerTick(const float DeltaTime)
 	}
 
 	if (!CraftingComponent->IsCraftingOpen() && !ItemInteractionComponent->IsInventoryOpen()) UpdateCameraEdgeScroll(DeltaTime);
+}
+
+void AASPlayerController::ServerRequestSpectatePlayer_Implementation(APlayerState* Target)
+{
+	if (AASGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AASGameMode>() : nullptr)
+	{
+		GameMode->SpectatePlayer(this, Target);
+	}
+}
+
+void AASPlayerController::WatchSpectateTargetCooldowns(AActor* Target)
+{
+	if (!HasAuthority()) return;
+	StopWatchingSpectateCooldowns();
+	ClientClearSpectateCooldowns();
+
+	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Target);
+	if (!TargetASC) return;
+
+	// 관전 대상이 가진 어빌리티들의 쿨타임 태그만 모은다. 서버에는 스펙이 모두 있다.
+	for (const FGameplayAbilitySpec& Spec : TargetASC->GetActivatableAbilities())
+	{
+		if (const FGameplayTagContainer* AbilityCooldownTags = Spec.Ability ? Spec.Ability->GetCooldownTags() : nullptr)
+		{
+			WatchedCooldownTags.AppendTags(*AbilityCooldownTags);
+		}
+	}
+	if (WatchedCooldownTags.IsEmpty()) return;
+
+	WatchedCooldownASC = TargetASC;
+	WatchedEffectAddedHandle = TargetASC->OnActiveGameplayEffectAddedDelegateToSelf.AddUObject(this, &ThisClass::HandleWatchedEffectAdded);
+	WatchedEffectRemovedHandle = TargetASC->OnAnyGameplayEffectRemovedDelegate().AddUObject(this, &ThisClass::HandleWatchedEffectRemoved);
+
+	// 이미 돌고 있는 쿨타임을 한 번에 보낸다
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FGameplayEffectQuery Query = FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(WatchedCooldownTags);
+	for (const FActiveGameplayEffectHandle& Handle : TargetASC->GetActiveEffects(Query))
+	{
+		const FActiveGameplayEffect* Effect = TargetASC->GetActiveGameplayEffect(Handle);
+		if (!Effect || Effect->GetDuration() <= 0.0f) continue;
+		FGameplayTagContainer Granted;
+		Effect->Spec.GetAllGrantedTags(Granted);
+		const float Elapsed = Effect->GetDuration() - Effect->GetTimeRemaining(Now);
+		ClientSetSpectateCooldown(Granted.Filter(WatchedCooldownTags), Now - Elapsed, Effect->GetDuration());
+	}
+}
+
+void AASPlayerController::StopWatchingSpectateCooldowns()
+{
+	if (UAbilitySystemComponent* ASC = WatchedCooldownASC.Get())
+	{
+		ASC->OnActiveGameplayEffectAddedDelegateToSelf.Remove(WatchedEffectAddedHandle);
+		ASC->OnAnyGameplayEffectRemovedDelegate().Remove(WatchedEffectRemovedHandle);
+	}
+	WatchedCooldownASC.Reset();
+	WatchedCooldownTags.Reset();
+	WatchedEffectAddedHandle.Reset();
+	WatchedEffectRemovedHandle.Reset();
+}
+
+void AASPlayerController::HandleWatchedEffectAdded(UAbilitySystemComponent* TargetASC, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle)
+{
+	FGameplayTagContainer Granted;
+	Spec.GetAllGrantedTags(Granted);
+	const FGameplayTagContainer CooldownTags = Granted.Filter(WatchedCooldownTags);
+	// 쿨감은 GE 를 만들 때 지속시간에 이미 반영되어 있다
+	if (CooldownTags.IsEmpty() || Spec.GetDuration() <= 0.0f) return;
+	ClientSetSpectateCooldown(CooldownTags, GetWorld()->GetTimeSeconds(), Spec.GetDuration());
+}
+
+void AASPlayerController::HandleWatchedEffectRemoved(const FActiveGameplayEffect& Effect)
+{
+	FGameplayTagContainer Granted;
+	Effect.Spec.GetAllGrantedTags(Granted);
+	const FGameplayTagContainer CooldownTags = Granted.Filter(WatchedCooldownTags);
+	if (!CooldownTags.IsEmpty()) ClientSetSpectateCooldown(CooldownTags, 0.0, 0.0f);
+}
+
+void AASPlayerController::ClientSetSpectateCooldown_Implementation(const FGameplayTagContainer& CooldownTags, double StartServerTime, float CooldownDuration)
+{
+	SpectateCooldowns.RemoveAll([&CooldownTags](const FASSpectateCooldown& Entry)
+	{
+		return Entry.CooldownTags.HasAny(CooldownTags);
+	});
+	if (CooldownDuration > 0.0f)
+	{
+		SpectateCooldowns.Add({CooldownTags, StartServerTime, CooldownDuration});
+	}
+}
+
+void AASPlayerController::ClientClearSpectateCooldowns_Implementation()
+{
+	SpectateCooldowns.Reset();
+}
+
+float AASPlayerController::GetSpectateCooldownPercent(const FGameplayTagContainer& CooldownTags) const
+{
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	if (!GameState) return 0.0f;
+	// 서버와 같은 시계로 계산해야 본인 HUD 와 같은 진행률이 나온다
+	const double Now = GameState->GetServerWorldTimeSeconds();
+	float Percent = 0.0f;
+	for (const FASSpectateCooldown& Entry : SpectateCooldowns)
+	{
+		if (!Entry.CooldownTags.HasAny(CooldownTags)) continue;
+		const double Remaining = Entry.StartServerTime + Entry.Duration - Now;
+		Percent = FMath::Max(Percent, static_cast<float>(FMath::Clamp(Remaining / Entry.Duration, 0.0, 1.0)));
+	}
+	return Percent;
+}
+
+void AASPlayerController::UpdateLocalViewTarget()
+{
+	if (!IsLocalController()) return;
+	// 빙의 전에는 뷰 타깃이 컨트롤러 자신이라 알리지 않는다.
+	AActor* ViewTarget = GetViewTarget();
+	if (!IsValid(ViewTarget) || ViewTarget == this || ViewTarget == LastLocalViewTarget.Get()) return;
+	LastLocalViewTarget = ViewTarget;
+	OnLocalViewTargetChanged.Broadcast(ViewTarget);
 }
 
 void AASPlayerController::UpdateOverheadActivity()
@@ -1882,6 +2122,20 @@ void AASPlayerController::OnTeamViewPressed(int32 Index)
 
 	const APlayerState* LocalPlayerState = GetPlayerState<APlayerState>();
 	if (!IsValid(LocalPlayerState)) return;
+	// 사망(관전) 중이면 카메라 이동 대신 관전 대상을 바꾼다. 0 = 내 시체, 1부터 팀 HUD 순서의 팀원
+	if (IsPawnDead())
+	{
+		APlayerState* SpectateTarget = const_cast<APlayerState*>(LocalPlayerState);
+		if (Index > 0)
+		{
+			const AASGameState* TeamState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+			TArray<AASPlayerState*> HudTeammates;
+			if (TeamState) TeamState->GetTeammatesInHudOrder(LocalPlayerState, HudTeammates);
+			SpectateTarget = HudTeammates.IsValidIndex(Index - 1) ? HudTeammates[Index - 1] : nullptr;
+		}
+		if (SpectateTarget) ServerRequestSpectatePlayer(SpectateTarget);
+		return;
+	}
 	if (Index == 0)
 	{
 		if (const AASPlayerCameraManager* CameraManager = GetASPlayerCameraManager();

@@ -8,6 +8,8 @@
 #include "Items/UI/ViewModels/ASInventoryViewModel.h"
 #include "Items/Inventory/ASInventoryComponent.h"
 #include "Items/UI/ASInventoryBarWidget.h"
+#include "Items/UI/ASLootEntryWidget.h"
+#include "Items/UI/ASLootWidget.h"
 #include "Items/UI/ASItemRarityBackground.h"
 #include "Items/UI/ASItemViewBinding.h"
 #include "Items/UI/ASMenuStyle.h"
@@ -97,10 +99,24 @@ FReply UASInventorySlotWidget::NativeOnMouseButtonUp(const FGeometry& Geometry, 
 {
 	if (Event.GetEffectingButton() == EKeys::RightMouseButton) return FReply::Handled();
 	if (Event.GetEffectingButton() != EKeys::LeftMouseButton) return Super::NativeOnMouseButtonUp(Geometry, Event);
-	if (bPressed && Bar && PressedItem.IsValid() && Geometry.IsUnderLocation(Event.GetScreenSpacePosition()))
+	if (bPressed && Bar && PressedItem.IsValid() && Geometry.IsUnderLocation(Event.GetScreenSpacePosition())
+		&& (!ViewModel || ViewModel->Presentation.ItemType != EASItemType::Ammo))
 		Bar->ActivateSlot(SlotIndex, PressedItem);
 	bPressed = false;
 	return FReply::Handled().ReleaseMouseCapture();
+}
+
+FReply UASInventorySlotWidget::NativeOnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && ViewModel && ViewModel->Presentation.bHasItem
+		&& ViewModel->Presentation.ItemType == EASItemType::Ammo)
+	{
+		bPressed = false;
+		if (UASInventoryViewModel* InventoryModel = ViewModel->GetInventoryViewModel())
+			InventoryModel->SelectAmmoFromSlot(SlotIndex, ViewModel->Presentation.ItemId);
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	return Super::NativeOnMouseButtonDoubleClick(Geometry, Event);
 }
 
 void UASInventorySlotWidget::NativeOnDragDetected(const FGeometry& Geometry, const FPointerEvent& Event, UDragDropOperation*& Operation)
@@ -131,6 +147,14 @@ void UASInventorySlotWidget::NativeOnDragCancelled(const FDragDropEvent& Event, 
 
 bool UASInventorySlotWidget::NativeOnDrop(const FGeometry& Geometry, const FDragDropEvent& Event, UDragDropOperation* Operation)
 {
+	if (const auto* LootDrag = Cast<UASLootItemDragDrop>(Operation))
+	{
+		const UASLootWidget* Source = LootDrag->SourceLoot.Get();
+		if (Bar && ViewModel && Source && Source->IsInViewport() && Source->GetOwningPlayer() == GetOwningPlayer())
+			if (UASInventoryViewModel* LootModel = LootDrag->ViewModel.Get())
+				LootModel->LootItemToQuickSlot(LootDrag->ItemId, SlotIndex, ViewModel->Presentation.ItemId);
+		return true;
+	}
 	UASInventorySlotDragDrop* Drag = Cast<UASInventorySlotDragDrop>(Operation);
 	if (!Drag || !Bar || !ViewModel || Drag->ViewModel != Bar->GetViewModel() || Drag->FromSlot == SlotIndex) return false;
 	Bar->SwapSlots(Drag->FromSlot, SlotIndex, Drag->ItemId, ViewModel->Presentation.ItemId);
@@ -156,5 +180,4 @@ void UASInventorySlotWidget::ApplyPresentation()
 		if (!bCapturedSlotColor) { DefaultSlotColor = SlotBorder->GetBrushColor(); bCapturedSlotColor = true; }
 		SlotBorder->SetBrushColor(P.bEquipped ? EquippedSlotColor : DefaultSlotColor);
 	}
-	SetToolTipText(P.Tooltip);
 }

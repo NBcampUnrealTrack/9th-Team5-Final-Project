@@ -22,6 +22,7 @@ public class ApocalypseSurvival : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"DeveloperSettings",
+			"ApplicationCore",
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils",
 			"InputCore",
@@ -70,6 +71,7 @@ public class ApocalypseSurvival : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"AnimationCore",
 			"AnimToTexture",
 			"AssetRegistry",
 			"MoviePlayer",
@@ -79,6 +81,7 @@ public class ApocalypseSurvival : ModuleRules
 			"Landscape",
 			"Json",
 			"CoreOnline",
+			"EngineCameras",
 			"EngineSettings",
 			"SlateCore",
 			"NavCorridor"

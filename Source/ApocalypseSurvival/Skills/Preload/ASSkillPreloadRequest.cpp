@@ -136,7 +136,8 @@ void FASSkillPreloadRequest::RegisterLoadingTask()
 	UASLoadingFlowSubsystem* Flow = LoadingFlow.Get();
 	if (!Flow || !Flow->IsPreparingInLoadingLevel()) return;
 
-	const FGuid TaskId = Flow->BeginTask(NSLOCTEXT("ASSkillPreload", "LoadingTask", "Preparing skills..."), Owner.Get());
+	//로딩 화면 문구는 통일된 메시지를 쓰므로 스킬 전용 문구는 넣지 않음
+	const FGuid TaskId = Flow->BeginTask(FText::GetEmpty(), Owner.Get());
 	if (!TaskId.IsValid()) return;
 
 	if (LoadingTaskIds.IsEmpty()) LoadingTaskStartTime = FPlatformTime::Seconds();

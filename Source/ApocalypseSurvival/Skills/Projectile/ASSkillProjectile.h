@@ -20,6 +20,9 @@ protected:
 	virtual void ApplySkillStats(const FASSkillStatsRow& Stats) override;
 	virtual FASSkillIndicatorSettings GetIndicatorSettings_Implementation() const override;
 
+	//툴팁 자리표시: {PierceText} (무제한 또는 N회), 퍼지는 구체면 {SpreadCount} {SpreadDamage} {SpreadDamageScale}
+	virtual void AddTooltipArguments(FFormatNamedArguments& Args, const FASSkillStatsRow& Stats, float TotalDamage) const override;
+
 	//발사할 투사체 (메시·이펙트를 넣은 BP 자식 지정)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Projectile")
 	TSubclassOf<AASSkillProjectileActor> ProjectileClass;

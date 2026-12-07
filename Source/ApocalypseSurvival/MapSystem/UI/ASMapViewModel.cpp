@@ -1,4 +1,4 @@
-#include "MapSystem/UI/ASMapViewModel.h"
+﻿#include "MapSystem/UI/ASMapViewModel.h"
 
 #include "Algo/Compare.h"
 #include "Engine/Texture2D.h"
@@ -24,13 +24,29 @@ ESlateVisibility UASMapViewModel::GetExpandedMapVisibility() const
 
 ESlateVisibility UASMapViewModel::GetMapSidePanelVisibility() const
 {
-	return bExpandedMapOpen && ExpandedMapContentWidth > 0.0f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	return bExpandedMapOpen && ExpandedMapContentWidth > 0.0f && ExpandedMapContentHeight > 0.0f
+		? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 }
 
-void UASMapViewModel::SetExpandedMapContentWidth(float InWidth)
+void UASMapViewModel::SetExpandedMapContentSize(const FVector2D& InSize)
 {
-	if (FMath::Abs(ExpandedMapContentWidth - InWidth) >= 0.5f
-		&& UE_MVVM_SET_PROPERTY_VALUE(ExpandedMapContentWidth, InWidth))
+	const ESlateVisibility PreviousVisibility = GetMapSidePanelVisibility();
+	const float Width = static_cast<float>(InSize.X);
+	const float Height = static_cast<float>(InSize.Y);
+	const bool bWidthChanged = ExpandedMapContentWidth != Width;
+	const bool bHeightChanged = ExpandedMapContentHeight != Height;
+	ExpandedMapContentWidth = Width;
+	ExpandedMapContentHeight = Height;
+
+	if (bWidthChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ExpandedMapContentWidth);
+	}
+	if (bHeightChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ExpandedMapContentHeight);
+	}
+	if (GetMapSidePanelVisibility() != PreviousVisibility)
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetMapSidePanelVisibility);
 	}
@@ -55,10 +71,11 @@ void UASMapViewModel::SetLocalJamWarning(bool bWarning)
 	UE_MVVM_SET_PROPERTY_VALUE(bLocalJamWarning, bWarning);
 }
 
-void UASMapViewModel::SetNightWave(bool bActive, int32 Spawned, int32 Killed)
+void UASMapViewModel::SetNightWave(bool bActive, int32 Spawned, int32 Killed, int32 Camp)
 {
 	const bool bSpawnedChanged = UE_MVVM_SET_PROPERTY_VALUE(NightWaveSpawned, Spawned);
 	const bool bKilledChanged = UE_MVVM_SET_PROPERTY_VALUE(NightWaveKilled, Killed);
+	UE_MVVM_SET_PROPERTY_VALUE(NightWaveCamp, Camp);
 	if (bSpawnedChanged || bKilledChanged)
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetNightWaveRemaining);
@@ -85,6 +102,11 @@ void UASMapViewModel::SetMapStatus(int32 TeamRevives, int32 DiscoveredCamps, int
 	UE_MVVM_SET_PROPERTY_VALUE(DiscoveredCampCount, DiscoveredCamps);
 	UE_MVVM_SET_PROPERTY_VALUE(RespawningCampCount, RespawningCamps);
 	UE_MVVM_SET_PROPERTY_VALUE(KnownChestCount, KnownChests);
+}
+
+void UASMapViewModel::SetLootChestMarkers(TArray<FASLootChestMapMarker> InMarkers)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(LootChestMarkers, MoveTemp(InMarkers));
 }
 
 TArray<FASZoneEventMapEntry> UASMapViewModel::BuildZoneEventMapEntries(const UASMapStateComponent& MapState, double ServerTime)

@@ -74,7 +74,7 @@ void UASMassMonsterAttackStartProcessor::Execute(FMassEntityManager& EntityManag
 		{
 			FASMassMonsterAttackTimingFragment& Timing = Timings[It];
 			if (!Timing.bRequested || Combats[It].AttackState != EASMassMonsterAttackState::Ready
-				|| Healths[It].CurrentHealth <= 0.0f || HitReactions[It].IsControlActive(Now)
+				|| Healths[It].CurrentHealth <= 0.0f || Healths[It].bIncapacitated || HitReactions[It].IsControlActive(Now)
 				|| Timing.Target != ActiveTargets[It].GetActiveTarget())
 			{
 				Timing.ClearRequest();

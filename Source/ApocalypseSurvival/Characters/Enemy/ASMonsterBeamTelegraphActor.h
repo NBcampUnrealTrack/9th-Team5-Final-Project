@@ -105,6 +105,7 @@ private:
 
 	bool bInitialized = false;
 	bool bFiredFeedbackPlayed = false;
+	bool bChargeSoundPlayed = false;
 	bool bKeepCompletedWarning = false;
 	TWeakObjectPtr<UDecalComponent> GroundDecal;
 	TWeakObjectPtr<UMaterialInterface> LastGroundDecalMaterial;

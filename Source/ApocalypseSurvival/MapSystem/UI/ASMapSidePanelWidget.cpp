@@ -1,8 +1,11 @@
 ﻿#include "MapSystem/UI/ASMapSidePanelWidget.h"
 
 #include "Components/CanvasPanelSlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "MapSystem/UI/ASMapEventLegendRowWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
@@ -10,7 +13,7 @@
 
 UASMapSidePanelWidget::UASMapSidePanelWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, CountFormat(NSLOCTEXT("ASMapSidePanelWidget", "CountFormat", "남은 적 {Remaining}\n처치 {Killed} / 등장 {Spawned}"))
+	, CountFormat(NSLOCTEXT("ASMapSidePanelWidget", "CountFormat", "남은 적 : {Remaining} / 등장한 적 : {Spawned}({Camp})"))
 	, ReviveFormat(NSLOCTEXT("ASMapSidePanelWidget", "ReviveFormat", "팀 부활 {Revives}회 남음"))
 	, CampFormat(NSLOCTEXT("ASMapSidePanelWidget", "CampFormat", "발견한 캠프 {Camps}곳 · 재생성 대기 {Respawning}"))
 	, ChestFormat(NSLOCTEXT("ASMapSidePanelWidget", "ChestFormat", "남은 상자 {Chests}개"))
@@ -41,6 +44,7 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 		const FDelegate CountsChanged = FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderCounts(); });
 		ViewModel->AddFieldValueChangedDelegate(FFields::GetNightWaveRemaining, CountsChanged);
+		ViewModel->AddFieldValueChangedDelegate(FFields::NightWaveCamp, CountsChanged);
 		const FDelegate MapStatusChanged = FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderMapStatus(); });
 		ViewModel->AddFieldValueChangedDelegate(FFields::TeamRevivesRemaining, MapStatusChanged);
@@ -68,6 +72,15 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 void UASMapSidePanelWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (const UASMapEventLegendRowWidget* RowDefaults = EventLegendRowClass.GetDefaultObject(); !IsDesignTime() && RowDefaults)
+	{
+		const FSoftObjectPath MaterialPath = RowDefaults->GetPatternMaterialPath();
+		if (!MaterialPath.IsNull())
+		{
+			LegendPatternLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MaterialPath,
+				FStreamableDelegate::CreateUObject(this, &UASMapSidePanelWidget::RenderEventLegend));
+		}
+	}
 	if (!ViewModel)
 	{
 		const UASMapViewModelSubsystem* Subsystem = UASMapViewModelSubsystem::Get(this);
@@ -88,13 +101,27 @@ void UASMapSidePanelWidget::NativeConstruct()
 
 void UASMapSidePanelWidget::NativeDestruct()
 {
+	if (LegendPatternLoad)
+	{
+		LegendPatternLoad->CancelHandle();
+		LegendPatternLoad.Reset();
+	}
 	SetViewModel(nullptr);
 	Super::NativeDestruct();
 }
 
+void UASMapSidePanelWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (IsVisible())
+	{
+		RenderPanelPosition(MyGeometry.GetLocalSize().Y);
+		RenderPanelWidth();
+	}
+}
+
 void UASMapSidePanelWidget::RenderVisibility()
 {
-	RenderPanelPosition();
 	SetVisibility(ViewModel ? ViewModel->GetMapSidePanelVisibility() : ESlateVisibility::Collapsed);
 	if (NightWaveBox)
 	{
@@ -113,7 +140,8 @@ void UASMapSidePanelWidget::RenderCounts()
 		CountText->SetText(FText::FormatNamed(CountFormat,
 			TEXT("Remaining"), ViewModel->GetNightWaveRemaining(),
 			TEXT("Killed"), ViewModel->GetNightWaveKilled(),
-			TEXT("Spawned"), ViewModel->GetNightWaveSpawned()));
+			TEXT("Spawned"), ViewModel->GetNightWaveSpawned(),
+			TEXT("Camp"), ViewModel->GetNightWaveCamp()));
 	}
 }
 
@@ -236,18 +264,46 @@ void UASMapSidePanelWidget::RenderEventLegend()
 	}
 }
 
-void UASMapSidePanelWidget::RenderPanelPosition()
+void UASMapSidePanelWidget::RenderPanelPosition(double CanvasHeight)
 {
-	const float ContentWidth = ViewModel ? ViewModel->GetExpandedMapContentWidth() : 0.0f;
-	if (ContentWidth <= 0.0f || !Panel)
+	if (!ViewModel || ViewModel->GetExpandedMapContentWidth() <= 0.0f || ViewModel->GetExpandedMapContentHeight() <= 0.0f)
 	{
 		return;
 	}
 
-	if (UCanvasPanelSlot* PanelSlot = Cast<UCanvasPanelSlot>(Panel->Slot))
+	// 맵이 세로로 덜 채워지면 위아래 패널을 각각 맵 가장자리까지 옮긴다.
+	const double InsetY = FMath::Max(0.0, CanvasHeight - ViewModel->GetExpandedMapContentHeight()) * 0.5;
+	const double PanelX = -(ViewModel->GetExpandedMapContentWidth() * 0.5 + MapGap);
+	UWidget* const Panels[] = { Panel, StatusPanel.Get() };
+	for (UWidget* SidePanel : Panels)
 	{
-		FVector2D Position = PanelSlot->GetPosition();
-		Position.X = -(ContentWidth * 0.5f + MapGap);
-		PanelSlot->SetPosition(Position);
+		if (UCanvasPanelSlot* PanelSlot = SidePanel ? Cast<UCanvasPanelSlot>(SidePanel->Slot) : nullptr)
+		{
+			const FVector2D Position(PanelX, SidePanel == Panel ? InsetY : -InsetY);
+			if (PanelSlot->GetPosition() != Position)
+			{
+				PanelSlot->SetPosition(Position);
+			}
+		}
+	}
+}
+
+void UASMapSidePanelWidget::RenderPanelWidth()
+{
+	if (!PanelWidthBox || !StatusWidthBox || !Body || !StatusBody)
+	{
+		return;
+	}
+
+	// 폭이 줄어들 때도 반영되도록 SizeBox 안쪽의 콘텐츠를 잰다.
+	const float ContentWidth = FMath::Max3(MinPanelContentWidth,
+		static_cast<float>(Body->GetDesiredSize().X), static_cast<float>(StatusBody->GetDesiredSize().X));
+	USizeBox* const WidthBoxes[] = { PanelWidthBox.Get(), StatusWidthBox.Get() };
+	for (USizeBox* WidthBox : WidthBoxes)
+	{
+		if (!WidthBox->IsMinDesiredWidthOverride() || WidthBox->GetMinDesiredWidth() != ContentWidth)
+		{
+			WidthBox->SetMinDesiredWidth(ContentWidth);
+		}
 	}
 }

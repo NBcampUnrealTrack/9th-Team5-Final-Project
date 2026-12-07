@@ -1,12 +1,15 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Performance/ASActorMonsterTickSubsystem.h"
 
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
+#include "Characters/Enemy/Data/ASArmoredSpiderPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterPatternSet.h"
 #include "Characters/Enemy/Data/ASMonsterStatDefinition.h"
+#include "Characters/Enemy/Data/ASVenomSpiderPatternSet.h"
 #include "Core/Combat/ASCombatImpactSettings.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Framework/ASGameState.h"
@@ -25,6 +28,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StateTreeAIComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
@@ -38,7 +42,10 @@
 #include "Core/Combat/ASCombatEvents.h"
 #include "Core/Combat/ASElementStatusEffects.h"
 #include "Kismet/GameplayStatics.h"
+#include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
+#include "Mass/Monster/Audio/ASMonsterCameraShakeLibrary.h"
 #include "MapSystem/Vision/ASVisibilityComponent.h"
+#include "MapSystem/Vision/ASVisionFunctionLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NavMesh/RecastNavMesh.h"
@@ -90,6 +97,40 @@ void AASMonsterCharacter::MulticastSetMonsterMeshShadowEnabled_Implementation(co
     if (USkeletalMeshComponent* MeshComponent = GetMesh())
     {
         MeshComponent->SetCastShadow(bEnabled);
+    }
+}
+
+void AASMonsterCharacter::SendMonsterAudioCue(const FGameplayTag& Tag, const EASMonsterAudioCueKind Kind,
+    const FVector& Location, const float Magnitude, const int32 Index)
+{
+    if (HasAuthority() && (UASMonsterAudioDirector::HasActorCue(this, Tag)
+        || UASMonsterCameraShakeLibrary::HasActorCameraShake(this, Tag)))
+    {
+        MulticastPlayMonsterAudioCue(Tag, Kind, Location, Magnitude, Index);
+    }
+}
+
+void AASMonsterCharacter::MulticastPlayMonsterAudioCue_Implementation(const FGameplayTag Tag,
+    const EASMonsterAudioCueKind Kind, const FVector_NetQuantize Location, const float Magnitude, const int32 Index)
+{
+    UASMonsterCameraShakeLibrary::TryPlay(this, Tag, Location, Index, ASMonsterCameraShake::IsStartCue(Tag, Kind));
+    UASMonsterAudioDirector::HandleActorCue(this, Tag, Kind, Location, Magnitude, Index);
+}
+
+void AASMonsterCharacter::MulticastExecuteMonsterCueUntil_Implementation(const FGameplayTag Tag,
+    const FGameplayCueParameters& Parameters, const double EndServerTime)
+{
+    if (GetNetMode() == NM_DedicatedServer || !OwnedAbilitySystemComponent)
+    {
+        return;
+    }
+
+    const double Remaining = EndServerTime - UASVisionFunctionLibrary::GetServerTimeSeconds(this);
+    if (Remaining > 0.0 && Parameters.RawMagnitude > 0.0f)
+    {
+        FGameplayCueParameters TimedParameters = Parameters;
+        TimedParameters.RawMagnitude = FMath::Min(static_cast<float>(Remaining), Parameters.RawMagnitude);
+        OwnedAbilitySystemComponent->InvokeGameplayCueEvent(Tag, EGameplayCueEvent::Executed, TimedParameters);
     }
 }
 
@@ -153,12 +194,24 @@ void AASMonsterCharacter::BeginPlay()
     bHealthBarEnabled = MonsterDefinition && MonsterDefinition->bUseWorldHealthBar;
     bHealthBarVisibleRequested = MonsterDefinition && MonsterDefinition->bHealthBarInitiallyVisible;
     ApplyHealthBarState();
+    if (HasAuthority())
+    {
+       if (UASActorMonsterTickSubsystem* DistanceTicks = GetWorld()->GetSubsystem<UASActorMonsterTickSubsystem>())
+       {
+          DistanceTicks->RegisterMonster(*this);
+       }
+    }
 }
 
 void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (UWorld* World = GetWorld())
     {
+       if (UASActorMonsterTickSubsystem* DistanceTicks = World->GetSubsystem<UASActorMonsterTickSubsystem>())
+       {
+          DistanceTicks->UnregisterMonster(*this);
+       }
+
        if (UASCombatTargetSubsystem* CombatTargets = World->GetSubsystem<UASCombatTargetSubsystem>())
        {
           CombatTargets->UnregisterPhysicsAssetTarget(*this);
@@ -171,6 +224,7 @@ void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
     }
 
     ReleaseHealthBar();
+    UnbindEliteAttackAnimationTagDelegate();
     UnbindTargetedAttackTagDelegate();
     SetTargetedAttackMaterialTint(false);
     UnbindHealthDelegate();
@@ -387,6 +441,64 @@ void AASMonsterCharacter::OnAbilitySystemInitialized()
        .AddUObject(this, &AASMonsterCharacter::HandleTargetedAttackTagChanged);
     SetTargetedAttackMaterialTint(OwnedAbilitySystemComponent
        ->HasMatchingGameplayTag(ASGameplayTags::State_Monster_TargetedAttacking));
+
+    UnbindEliteAttackAnimationTagDelegate();
+    if (HasAuthority() && IsEliteSpider())
+    {
+       EliteAttackAnimationTagChangedHandle = OwnedAbilitySystemComponent
+          ->RegisterGameplayTagEvent(ASGameplayTags::State_Monster_Attacking, EGameplayTagEventType::NewOrRemoved)
+          .AddUObject(this, &AASMonsterCharacter::HandleEliteAttackTagChanged);
+       SetEliteAttackAnimationPolicy(OwnedAbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Monster_Attacking));
+    }
+}
+
+void AASMonsterCharacter::UnbindEliteAttackAnimationTagDelegate()
+{
+    if (EliteAttackAnimationTagChangedHandle.IsValid())
+    {
+       if (IsValid(OwnedAbilitySystemComponent))
+       {
+          OwnedAbilitySystemComponent
+             ->RegisterGameplayTagEvent(ASGameplayTags::State_Monster_Attacking, EGameplayTagEventType::NewOrRemoved)
+             .Remove(EliteAttackAnimationTagChangedHandle);
+       }
+       EliteAttackAnimationTagChangedHandle.Reset();
+    }
+    SetEliteAttackAnimationPolicy(false);
+}
+
+void AASMonsterCharacter::HandleEliteAttackTagChanged(const FGameplayTag, const int32 NewCount)
+{
+    SetEliteAttackAnimationPolicy(NewCount > 0);
+}
+
+void AASMonsterCharacter::SetEliteAttackAnimationPolicy(const bool bAttacking)
+{
+    if (bAttacking == EliteIdleAnimationTickOption.IsSet())
+    {
+       return;
+    }
+
+    USkeletalMeshComponent* MeshComponent = GetMesh();
+    if (bAttacking)
+    {
+       if (IsValid(MeshComponent))
+       {
+          EliteIdleAnimationTickOption = MeshComponent->VisibilityBasedAnimTickOption;
+          bEliteIdleUpdateRateOptimizations = MeshComponent->bEnableUpdateRateOptimizations;
+          // 서버 공격 노티파이와 소켓 판정에는 시야와 관계없이 현재 포즈가 필요하다.
+          MeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+          MeshComponent->bEnableUpdateRateOptimizations = false;
+       }
+       return;
+    }
+
+    if (IsValid(MeshComponent))
+    {
+       MeshComponent->VisibilityBasedAnimTickOption = EliteIdleAnimationTickOption.GetValue();
+       MeshComponent->bEnableUpdateRateOptimizations = bEliteIdleUpdateRateOptimizations;
+    }
+    EliteIdleAnimationTickOption.Reset();
 }
 
 void AASMonsterCharacter::UnbindTargetedAttackTagDelegate()
@@ -488,6 +600,12 @@ bool AASMonsterCharacter::IsDead() const
     return IsValid(OwnedAbilitySystemComponent) && OwnedAbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Monster_Dead);
 }
 
+bool AASMonsterCharacter::IsEliteSpider() const
+{
+    const UASMonsterPatternSet* PatternSet = MonsterDefinition ? MonsterDefinition->PatternSet.Get() : nullptr;
+    return PatternSet && (PatternSet->IsA<UASArmoredSpiderPatternSet>() || PatternSet->IsA<UASVenomSpiderPatternSet>());
+}
+
 bool AASMonsterCharacter::IsHitReacting() const
 {
     return IsValid(OwnedAbilitySystemComponent) && OwnedAbilitySystemComponent->HasMatchingGameplayTag(ASGameplayTags::State_Monster_HitReact);
@@ -511,6 +629,18 @@ bool AASMonsterCharacter::IsOutsideSpawnLeash() const
 {
     return bHasSpawnHome && SpawnLeashRadius > 0.0f
        && FVector::Dist2D(GetActorLocation(), SpawnHomeLocation) > SpawnLeashRadius;
+}
+
+void AASMonsterCharacter::TrackCampInteraction()
+{
+    bTrackCampInteraction = true;
+    TargetingComponent->OnTargetChangedNative.AddWeakLambda(this, [this](AActor*, AActor* Target)
+    {
+       if (IsValid(Target))
+       {
+          bHasCampInteraction = true;
+       }
+    });
 }
 
 void AASMonsterCharacter::SetFaceControllerFocus(bool bFaceControllerFocus)
@@ -801,9 +931,30 @@ void AASMonsterCharacter::OnRep_MonsterDisplayName()
 
 void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 {
+    if (bTrackCampInteraction && bMonsterInitialized && Data.NewValue < Data.OldValue)
+    {
+       bHasCampInteraction = true;
+    }
+
     if (Data.NewValue < Data.OldValue && HitPresentationComponent)
     {
        HitPresentationComponent->PlayDamageFlash();
+    }
+
+    // Runs on every machine from the replicated health, so no extra RPC. Plays only if the profile has the tag.
+    if (Data.NewValue < Data.OldValue && Data.OldValue > 0.0f)
+    {
+       const FVector AudioLocation = GetActorLocation();
+       if (Data.NewValue <= 0.0f)
+       {
+          UASMonsterCameraShakeLibrary::TryPlay(this, ASMonsterAudioTags::Body_Death, AudioLocation, 0, true);
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_Death, AudioLocation);
+       }
+       else
+       {
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_Hit, AudioLocation);
+          UASMonsterAudioDirector::PlayActorCue(this, ASMonsterAudioTags::Body_HurtVoice, AudioLocation);
+       }
     }
 
     const FGameplayEffectModCallbackData* EffectData = Data.GEModData;
@@ -812,8 +963,11 @@ void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data
        && !EffectData->EffectSpec.Def->IsA<UASElementBurnEffect>())
     {
        const FGameplayEffectContextHandle& EffectContext = EffectData->EffectSpec.GetContext();
+       // 낙뢰처럼 표시를 요청한 환경 피해도 실제로 체력이 감소했을 때만 숫자를 띄운다.
+       const bool bEnvironmentalDamageNumber = EffectData->EffectSpec.GetDynamicAssetTags()
+          .HasTagExact(ASCombatEvents::EnvironmentalDamageNumber);
        ASCombatEvents::ReportMonsterDamageNumber(EffectContext.GetOriginalInstigator(), *this,
-          -EffectData->EvaluatedData.Magnitude);
+          -EffectData->EvaluatedData.Magnitude, bEnvironmentalDamageNumber);
     }
 
 #if !UE_BUILD_SHIPPING
@@ -909,15 +1063,28 @@ void AASMonsterCharacter::HandleDeath()
 
 void AASMonsterCharacter::StopMovementAndAI()
 {
+    const bool bDisableDeadSpiderTicks = HasAuthority() && IsDead() && IsEliteSpider();
     if (AASMonsterAIController* AIController = Cast<AASMonsterAIController>(GetController()))
     {
        AIController->StopAI(TEXT("Dead"));
+       if (bDisableDeadSpiderTicks)
+       {
+          if (UStateTreeAIComponent* StateTree = AIController->GetStateTreeAIComponent())
+          {
+             StateTree->SetComponentTickEnabled(false);
+          }
+          AIController->SetActorTickEnabled(false);
+       }
     }
 
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
     MovementComponent->StopMovementImmediately();
     MovementComponent->SetAvoidanceEnabled(false);
     MovementComponent->DisableMovement();
+    if (bDisableDeadSpiderTicks)
+    {
+       MovementComponent->SetComponentTickEnabled(false);
+    }
 }
 
 void AASMonsterCharacter::ReportDeathToGameMode_Implementation()
@@ -949,7 +1116,8 @@ void AASMonsterCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impa
    }
 
    const double CurrentTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-   if (ImpactContext.Preset == EASImpactPreset::Rapid && CurrentTime < NextRapidImpactReactionTime)
+   if (CurrentTime < AmmoStunEndTimeSeconds
+      || (ImpactContext.Preset == EASImpactPreset::Rapid && CurrentTime < NextRapidImpactReactionTime))
    {
      return;
    }
@@ -958,6 +1126,34 @@ void AASMonsterCharacter::ApplyImpactReaction(const FASCombatImpactContext& Impa
    {
      NextRapidImpactReactionTime = CurrentTime + FMath::Max(0.0f, ImpactSettings->RapidReapplyInterval);
    }
+}
+
+bool AASMonsterCharacter::TryApplyAmmoStun(const FASCombatImpactContext& ImpactContext)
+{
+   if (ImpactContext.AmmoControl.Kind != EASAmmoControlKind::Stun || !HasAuthority() || IsDead()
+      || !MonsterDefinition || MonsterDefinition->StaggerResistance != EASStaggerResistance::Normal || !GetWorld())
+   {
+      return false;
+   }
+
+   const auto* ImpactSettings = GetDefault<UASCombatImpactSettings>();
+   const double Now = GetWorld()->GetTimeSeconds();
+   if (!ImpactSettings || !ImpactContext.AmmoControl.RollStun(Now, NextAmmoStunTimeSeconds))
+   {
+      return false;
+   }
+
+   const EASResolvedHitReaction Reaction = ImpactSettings->ResolveMonsterReaction(
+      ImpactContext.Preset, MonsterDefinition->StaggerResistance);
+   const float Duration = FMath::Max(ImpactContext.AmmoControl.Duration, ImpactSettings->GetMonsterReactionDuration(Reaction));
+   if (!ApplyHitReactForDuration(Duration))
+   {
+      return false;
+   }
+
+   AmmoStunEndTimeSeconds = Now + Duration;
+   NextAmmoStunTimeSeconds = AmmoStunEndTimeSeconds + FMath::Max(0.0f, ImpactContext.AmmoControl.StunReapplyCooldown);
+   return true;
 }
 
 void AASMonsterCharacter::ApplyImpactKnockback(const FASCombatImpactContext& ImpactContext)
@@ -987,13 +1183,17 @@ void AASMonsterCharacter::ApplyImpactKnockback(const FASCombatImpactContext& Imp
 
 bool AASMonsterCharacter::ApplyHitReact(const EASResolvedHitReaction Reaction)
 {
+   const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
+   return ApplyHitReactForDuration(ImpactSettings ? ImpactSettings->GetMonsterReactionDuration(Reaction) : 0.0f);
+}
+
+bool AASMonsterCharacter::ApplyHitReactForDuration(const float Duration)
+{
    if (!HasAuthority() || IsDead() || !MonsterDefinition || !MonsterDefinition->HitReactEffect)
    {
      return false;
    }
 
-   const UASCombatImpactSettings* ImpactSettings = GetDefault<UASCombatImpactSettings>();
-   const float Duration = ImpactSettings ? ImpactSettings->GetMonsterReactionDuration(Reaction) : 0.0f;
    if (Duration <= 0.0f)
    {
      return false;

@@ -8,6 +8,7 @@
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
 #include "Mass/Monster/Data/ASMassMonsterTags.h"
+#include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Processors/ASMassMonsterBehaviorProcessor.h"
 #include "Mass/Monster/Processors/ASMassMonsterNavigationProcessor.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
@@ -22,6 +23,14 @@
 
 namespace ASMassMonsterCharge
 {
+	static void SetSlowSchedule(FASMassMonsterChargeTrajectory& Trajectory, const FASMassElementStatusFragment& Status)
+	{
+		Trajectory.SlowDuration = static_cast<float>(FMath::Clamp(
+			Status.AmmoSlowEndTimeSeconds - Trajectory.LaunchServerTime,
+			0.0, static_cast<double>(Trajectory.Duration)));
+		Trajectory.SlowMultiplier = Status.GetMoveSpeedMultiplier(Trajectory.LaunchServerTime);
+	}
+
 	static bool IsPointWithinSegmentRadius(const FVector& Point, const FVector& Start, const FVector& End, const float Radius)
 	{
 		const FVector Point2D(Point.X, Point.Y, 0.0f);
@@ -30,28 +39,31 @@ namespace ASMassMonsterCharge
 		return FMath::PointDistToSegmentSquared(Point2D, Start2D, End2D) <= FMath::Square(Radius);
 	}
 
-	static void SpawnIndicator(UWorld& World, const FASMassMonsterConfigFragment& Config,
-		const FVector& Origin, const FVector& Direction)
+	static AASMonsterAttackIndicatorActor* SpawnIndicator(UWorld& World, const FASMassMonsterConfigFragment& Config,
+		const FASMassMonsterChargeTrajectory& Trajectory, const FVector& Direction)
 	{
 		if (!Config.ChargeIndicatorClass || Config.ChargeWindupDuration <= 0.0f)
 		{
-			return;
+			return nullptr;
 		}
 
-		const FVector IndicatorLocation = Origin + Direction * (Config.ChargeDistance * 0.5f);
+		const FVector End = Trajectory.GetEndLocation();
+		const float Distance = FVector::Dist2D(Trajectory.Origin, End);
+		const FVector IndicatorLocation = (Trajectory.Origin + End) * 0.5;
 		const FTransform SpawnTransform(Direction.Rotation(), IndicatorLocation);
 		AASMonsterAttackIndicatorActor* Indicator = World.SpawnActorDeferred<AASMonsterAttackIndicatorActor>(
 			Config.ChargeIndicatorClass, SpawnTransform, nullptr, nullptr,
 			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Indicator)
 		{
-			return;
+			return nullptr;
 		}
 
 		Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Rectangle, 0.0f,
-			Config.ChargeDistance, Config.ChargeHitRadius * 2.0f, Config.ChargeWindupDuration);
+			Distance, Config.ChargeHitRadius * 2.0f, Config.ChargeWindupDuration);
 		Indicator->FinishSpawning(SpawnTransform);
 		Indicator->SetLifeSpan(Config.ChargeWindupDuration);
+		return Indicator;
 	}
 }
 
@@ -75,6 +87,7 @@ void UASMassMonsterChargeAttackProcessor::ConfigureQueries(const TSharedRef<FMas
 	EntityQuery.AddRequirement<FASMassMonsterCombatFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterChargeRuntimeFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FASMassMonsterHitReactionFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FASMassElementStatusFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FASMassMonsterRuntimeStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FASMassMonsterConfigFragment>(EMassFragmentPresence::All);
 	EntityQuery.AddTagRequirement<FASMassMonsterDeadTag>(EMassFragmentPresence::None);
@@ -93,7 +106,6 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 	}
 
 	const double CurrentTime = World->GetTimeSeconds();
-	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	TArray<FASTargetSnapshot> TargetSnapshots;
 	TargetSubsystem->FindTargetsInRange(FVector::ZeroVector, TNumericLimits<float>::Max(),
 		EASMonsterTargetCapability::PrimaryTarget, TargetSnapshots);
@@ -108,7 +120,7 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 			TargetSnapshots.Add(Snapshot);
 		}
 	}
-	EntityQuery.ForEachEntityChunk(Context, [this, World, TargetSubsystem, CurrentTime, DeltaTime, TargetSnapshots](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this, World, TargetSubsystem, CurrentTime, &TargetSnapshots](FMassExecutionContext& Context)
 	{
 		const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FASMassMonsterBehaviorFragment> Behaviors = Context.GetFragmentView<FASMassMonsterBehaviorFragment>();
@@ -117,6 +129,7 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 		const TArrayView<FASMassMonsterChargeRuntimeFragment> ChargeRuntimes =
 			Context.GetMutableFragmentView<FASMassMonsterChargeRuntimeFragment>();
 		const TConstArrayView<FASMassMonsterHitReactionFragment> HitReactions = Context.GetFragmentView<FASMassMonsterHitReactionFragment>();
+		const auto ElementStatuses = Context.GetFragmentView<FASMassElementStatusFragment>();
 		const TConstArrayView<FASMassMonsterRuntimeStatsFragment> RuntimeStats = Context.GetFragmentView<FASMassMonsterRuntimeStatsFragment>();
 		const FASMassMonsterConfigFragment& Config = Context.GetConstSharedFragment<FASMassMonsterConfigFragment>();
 
@@ -127,12 +140,20 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FASMassMonsterCombatFragment& Combat = Combats[EntityIt];
-			FASMassMonsterChargeRuntimeFragment& ChargeRuntime = ChargeRuntimes[EntityIt];
+			FASMassMonsterChargeRuntimeFragment& Runtime = ChargeRuntimes[EntityIt];
+			FASMassMonsterChargeTrajectory& Trajectory = Runtime.Trajectory;
+			const FASMassElementStatusFragment* ElementStatus = ElementStatuses.IsEmpty()
+				? nullptr : &ElementStatuses[EntityIt];
 			FTransform& Transform = Transforms[EntityIt].GetMutableTransform();
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			if (HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				Combat.AttackState = EASMassMonsterAttackState::Ready;
+				if (AASMonsterAttackIndicatorActor* Indicator = Runtime.Indicator.Get())
+				{
+					Indicator->Destroy();
+					Runtime.Indicator.Reset();
+				}
 				HitTargetsByEntity.Remove(Entity);
 				continue;
 			}
@@ -174,39 +195,87 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					break;
 				}
 
-				ChargeRuntime.LockedDirection = Direction;
-				ChargeRuntime.DistanceTraveled = 0.0f;
+				Trajectory = {};
+				Trajectory.Origin = Transform.GetLocation();
+				Trajectory.Velocity = Direction * (Config.ChargeDistance / Config.ChargeDuration);
+				Trajectory.LaunchServerTime = CurrentTime + Config.ChargeWindupDuration;
+				Trajectory.Duration = Config.ChargeDuration;
+				Trajectory.MaxDistance = Config.ChargeDistance;
+				if (ElementStatus)
+				{
+					ASMassMonsterCharge::SetSlowSchedule(Trajectory, *ElementStatus);
+				}
+				Runtime.LaneOrigin = Trajectory.Origin;
+				Runtime.LaneEnd = Trajectory.GetEndLocation();
+				Runtime.LastMovementSampleTime = Trajectory.LaunchServerTime;
 				Combat.BeginAttack(
 					EASMassMonsterAttackState::Windup,
 					CurrentTime,
-					CurrentTime + Config.ChargeWindupDuration);
+					Trajectory.LaunchServerTime);
 				HitTargetsByEntity.Remove(Entity);
 				Transform.SetRotation(Direction.Rotation().Quaternion());
-				ASMassMonsterCharge::SpawnIndicator(*World, Config, Transform.GetLocation(), Direction);
+				Runtime.Indicator = ASMassMonsterCharge::SpawnIndicator(*World, Config, Trajectory, Direction);
 				break;
 			}
 			case EASMassMonsterAttackState::Windup:
-				if (CurrentTime >= Combat.PhaseEndTimeSeconds)
+				if (CurrentTime < Trajectory.LaunchServerTime)
 				{
-					Combat.PhaseEndTimeSeconds = CurrentTime + Config.ChargeDuration;
-					Combat.AttackState = EASMassMonsterAttackState::Executing;
+					if (ElementStatus)
+					{
+						ASMassMonsterCharge::SetSlowSchedule(Trajectory, *ElementStatus);
+						const FVector NewEnd = Trajectory.GetEndLocation();
+						if (NewEnd != Runtime.LaneEnd)
+						{
+							Runtime.LaneEnd = NewEnd;
+							if (AASMonsterAttackIndicatorActor* Indicator = Runtime.Indicator.Get())
+							{
+								Indicator->UpdateRectangleBounds((Runtime.LaneOrigin + NewEnd) * 0.5,
+									FVector::Dist2D(Runtime.LaneOrigin, NewEnd));
+							}
+						}
+					}
+					break;
 				}
-				break;
+				Combat.PhaseEndTimeSeconds = Trajectory.LaunchServerTime + Trajectory.Duration;
+				Combat.AttackState = EASMassMonsterAttackState::Executing;
+				[[fallthrough]];
 
 			case EASMassMonsterAttackState::Executing:
 			{
-				const float SafeDuration = FMath::Max(0.01f, Config.ChargeDuration);
-				const float RemainingDistance = FMath::Max(0.0f, Config.ChargeDistance - ChargeRuntime.DistanceTraveled);
-				const float StepDistance = FMath::Min(Config.ChargeDistance / SafeDuration * DeltaTime, RemainingDistance);
 				const FVector Start = Transform.GetLocation();
-				const FVector End = Start + ChargeRuntime.LockedDirection * StepDistance;
+				const FVector ChargeDirection = Trajectory.Velocity.GetSafeNormal2D();
+				if (ElementStatus)
+				{
+					const double SampleTime = Runtime.LastMovementSampleTime;
+					const double RemainingTime = Combat.PhaseEndTimeSeconds - SampleTime;
+					const double PlannedSlowRemaining = FMath::Max(0.0,
+						Trajectory.LaunchServerTime + Trajectory.SlowDuration - SampleTime);
+					const double ActualSlowRemaining = FMath::Clamp(ElementStatus->AmmoSlowEndTimeSeconds - SampleTime,
+						0.0, RemainingTime);
+					if (!FMath::IsNearlyEqual(ActualSlowRemaining, PlannedSlowRemaining, UE_KINDA_SMALL_NUMBER)
+						|| (ActualSlowRemaining > 0.0 && Trajectory.SlowMultiplier != ElementStatus->AmmoSlowMultiplier))
+					{
+						// Restart the trajectory at the last simulated point when a new slow changes the plan.
+						Trajectory.Origin = Start;
+						Trajectory.LaunchServerTime = SampleTime;
+						Trajectory.Duration = static_cast<float>(RemainingTime);
+						Trajectory.MaxDistance = static_cast<float>(FMath::Max(0.0,
+							FVector::DotProduct(Runtime.LaneEnd - Start, ChargeDirection)));
+						ASMassMonsterCharge::SetSlowSchedule(Trajectory, *ElementStatus);
+					}
+				}
+				FVector End = Trajectory.GetLocationAtTime(CurrentTime);
+				End.Z = Start.Z;
 				Transform.SetLocation(End);
-				ChargeRuntime.DistanceTraveled += FVector::Dist2D(Start, End);
+				Runtime.LastMovementSampleTime = FMath::Min(CurrentTime, Combat.PhaseEndTimeSeconds);
 
 				TSet<FASTargetHandle>& HitTargets = HitTargetsByEntity.FindOrAdd(Entity);
 				for (const FASTargetSnapshot& Snapshot : TargetSnapshots)
 				{
+					// Clip the rounded ends of the sweep to the rectangle shown by the windup.
 					if (!Snapshot.bAlive || !Snapshot.bAttackable || !Snapshot.Actor.IsValid() || HitTargets.Contains(Snapshot.Handle)
+						|| FVector::DotProduct(Snapshot.Location - Runtime.LaneOrigin, ChargeDirection) < 0.0
+						|| FVector::DotProduct(Snapshot.Location - Runtime.LaneEnd, ChargeDirection) > 0.0
 						|| !ASMassMonsterCharge::IsPointWithinSegmentRadius(
 							Snapshot.Location, Start, End, Config.ChargeHitRadius))
 					{
@@ -216,7 +285,7 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					FASCombatImpactContext ImpactContext;
 					ImpactContext.Preset = Config.AttackImpactPreset;
 					ImpactContext.HitLocation = Snapshot.Location;
-					ImpactContext.HitDirection = ChargeRuntime.LockedDirection;
+					ImpactContext.HitDirection = ChargeDirection;
 					ImpactContext.Element = Config.Element;
 					const float DealtMultiplier = UASElementStatusLibrary::GetMassDamageDealtMultiplier(
 						Context, Entity, CurrentTime);
@@ -224,15 +293,16 @@ void UASMassMonsterChargeAttackProcessor::Execute(FMassEntityManager& EntityMana
 					const ASMassMonsterDamage::EApplyResult DamageResult = ASMassMonsterDamage::ApplyToActor(
 						Target, RuntimeStats[EntityIt].AttackPower * DealtMultiplier, Start, Snapshot.Location, nullptr, ImpactContext);
 					if (AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(Target);
-						IsValid(Player) && DamageResult != ASMassMonsterDamage::EApplyResult::InvalidTarget)
+						IsValid(Player) && DamageResult != ASMassMonsterDamage::EApplyResult::InvalidTarget
+						&& !Player->ShouldBlockZombieGrabDamage(nullptr))
 					{
-						Player->ApplyChargeKnockback(ChargeRuntime.LockedDirection, DamageResult == ASMassMonsterDamage::EApplyResult::Applied);
+						Player->ApplyChargeKnockback(ChargeDirection, DamageResult == ASMassMonsterDamage::EApplyResult::Applied);
 					}
 					HitTargets.Add(Snapshot.Handle);
 				}
 
-				if (ChargeRuntime.DistanceTraveled >= Config.ChargeDistance
-					|| CurrentTime >= Combat.PhaseEndTimeSeconds)
+				if (CurrentTime >= Combat.PhaseEndTimeSeconds
+					|| FVector::DistSquared2D(End, Runtime.LaneEnd) <= UE_KINDA_SMALL_NUMBER)
 				{
 					Combat.NextAttackTimeSeconds = CurrentTime + Config.AttackCooldown;
 					Combat.AttackState = EASMassMonsterAttackState::Recovering;

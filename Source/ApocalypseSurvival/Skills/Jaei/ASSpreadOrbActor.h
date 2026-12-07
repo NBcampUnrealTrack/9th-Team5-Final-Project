@@ -9,6 +9,8 @@
  * - 일자로 날아가다 첫 적(Actor/Mass)에 맞으면, 주변 SeekRadius 안의 다른 적 최대 SpreadCount명에게 작은 구체가 튕겨 감
  * - 작은 구체는 유도: 매 프레임 대상의 최신 위치로 방향을 꺾고, 닿으면 그 대상에게만 피해 (가는 길의 다른 적은 통과)
  * - 대상이 도중에 죽으면 작은 구체는 사라짐, 작은 구체는 다시 튕기지 않음 (1단계)
+ * - 관통 강화(PierceCount)가 있으면 처음 구체가 적을 맞힐 때마다 다시 퍼짐 (최대 PierceCount + 1번, 같은 피해)
+ *   이미 구체를 보낸 적과 앞에서 퍼진 지점 바로 옆의 적은 다음 확산 대상에서 뺌
  * - 스킬은 기존 UASSkillProjectile 사용 (Projectile Class에 이 클래스의 BP 지정)
  */
 UCLASS(Blueprintable)
@@ -18,6 +20,10 @@ class APOCALYPSESURVIVAL_API AASSpreadOrbActor : public AASSkillProjectileActor
 
 public:
 	virtual void Tick(float DeltaSeconds) override;
+
+	//툴팁 표시용
+	int32 GetSpreadCount() const { return SpreadCount; }
+	float GetSpreadDamageScale() const { return SpreadDamageScale; }
 
 protected:
 	virtual void OnTargetsHit(const FASCombatApplyResult& Result, const FVector& HitLocation) override;
@@ -64,7 +70,7 @@ protected:
 private:
 	void Spread(const FVector& Origin);
 
-	//Origin 주변에서 튕길 적 찾기 (처음 맞은 적 제외, 가까운 순)
+	//Origin 주변에서 튕길 적 찾기 (맞은 적, 이미 구체를 보낸 적 제외, 가까운 순)
 	TArray<FASCombatTargetRef> FindSpreadTargets(const FVector& Origin) const;
 
 	//작은 구체 생성. HomingTarget이 있으면 유도, 없으면 직선
@@ -79,7 +85,15 @@ private:
 
 	//튕겨서 생긴 구체 (다시 튕기지 않음)
 	bool bIsSpreadChild = false;
-	bool bHasSpread = false;
+
+	//지금까지 퍼진 횟수 (관통할 때마다 1씩 늘어남)
+	int32 SpreadTimes = 0;
+
+	//앞에서 퍼진 지점 (그 자리에서 맞은 Mass 적을 다음 확산에서 빼는 용도)
+	TArray<FVector> SpreadOrigins;
+
+	//이미 작은 구체를 보낸 적 (다음 확산은 다른 적에게)
+	TArray<FASCombatTargetRef> SpreadTargetHistory;
 
 	//유도 대상 (비어 있으면 직선)
 	FASCombatTargetRef HomingTarget;

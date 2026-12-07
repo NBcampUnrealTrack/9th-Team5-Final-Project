@@ -9,6 +9,8 @@
 #include "ASInventoryComponent.generated.h"
 
 class UASItemDefinition;
+class UASRangedAttackProfile;
+class UASAmmoCatalog;
 class UASItemInstance;
 class APawn;
 class UASItemUseComponent;
@@ -145,11 +147,24 @@ public:
 		UASItemInstance* ItemInstance,
 		int32 RequestedQuantity);
 
+	/** Transfers into the selected slot if it still contains the expected item or is still empty. */
+	int32 TransferItemToSlot(UASInventoryComponent* TargetInventory, UASItemInstance* ItemInstance,
+		int32 RequestedQuantity, int32 TargetSlot, FGuid ExpectedTarget);
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetItemCount(const UASItemDefinition* ItemDefinition) const;
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool HasItem(const UASItemDefinition* ItemDefinition, int32 RequiredQuantity = 1) const;
+
+	const UASAmmoCatalog* GetAmmoCatalog() const { return AmmoCatalog; }
+	const TArray<TObjectPtr<UASItemDefinition>>& GetAmmoChoices() const;
+	UASItemDefinition* GetSelectedAmmo() const;
+	const UASRangedAttackProfile* GetEquippedRangedProfile() const;
+	bool SupportsAmmoSelection(const UASRangedAttackProfile& Profile) const;
+	UASItemDefinition* ResolveWeaponAmmo(const UASRangedAttackProfile& Profile) const;
+	bool TrySelectAmmo(UASItemDefinition* Definition);
+	void CycleAmmo();
 
 	/** Read-only preview using backpack contents, including slots freed by consuming the inputs. */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Exchange")
@@ -180,6 +195,7 @@ public:
 	FASInventoryChangedSignature OnInventoryChanged;
 
 protected:
+	virtual void OnRegister() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -201,6 +217,8 @@ private:
 	UFUNCTION()
 	void OnRep_Items();
 	UFUNCTION()
+	void OnRep_SelectedAmmo();
+	UFUNCTION()
 	void HandleLoadingStarted();
 
 	bool HasFreeSlot() const;
@@ -219,6 +237,11 @@ private:
 	/** All owned instances. InventorySlot identifies a backpack position or WeaponSlotIndex. */
 	UPROPERTY(ReplicatedUsing = OnRep_Items, VisibleInstanceOnly, BlueprintReadOnly, Category = "Inventory", meta = (AllowPrivateAccess = "true"))
 	TArray<TObjectPtr<UASItemInstance>> Items;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UASAmmoCatalog> AmmoCatalog;
+	UPROPERTY(ReplicatedUsing = OnRep_SelectedAmmo)
+	TObjectPtr<UASItemDefinition> SelectedAmmo;
 
 	// Strong references keep removed subobjects alive until they are unregistered.
 	UPROPERTY(Transient)

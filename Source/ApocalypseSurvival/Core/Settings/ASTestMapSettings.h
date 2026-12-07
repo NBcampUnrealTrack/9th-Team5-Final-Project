@@ -20,6 +20,10 @@ public:
 	/** 맵 이름에 해당하는 체력 보정값을 찾는다. 없으면 false. */
 	bool FindPlayerMaxHealth(const FName MapName, float& OutMaxHealth) const;
 
+	/** 테스트 보호 액터가 피격을 처리하고 체력 감소만 막도록 설정하는 맵 이름 목록이다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Player")
+	TArray<FName> PlayerNoDamageMaps;
+
 	/**
 	 * 맵 이름(PIE 접두사 제외) → 시작할 보스 날짜. 해당 맵에서는 준비 시간이 끝나면 1일차 낮 대신
 	 * 이 날짜의 밤으로 바로 들어가, 일반 게임과 같은 밤 보스 스폰·등장 연출·체력바 경로를 탄다.

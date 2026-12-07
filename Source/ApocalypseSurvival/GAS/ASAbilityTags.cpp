@@ -8,12 +8,17 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Downed, "State.Downed");
 	UE_DEFINE_GAMEPLAY_TAG(State_Invulnerable, "State.Invulnerable");
 	UE_DEFINE_GAMEPLAY_TAG(State_Invulnerable_Debug, "State.Invulnerable.Debug");
+	UE_DEFINE_GAMEPLAY_TAG(State_Debug_NoDamage, "State.Debug.NoDamage");
 	UE_DEFINE_GAMEPLAY_TAG(State_Invulnerable_Dodge, "State.Invulnerable.Dodge");
 	UE_DEFINE_GAMEPLAY_TAG(State_Attacking, "State.Attacking");
 	UE_DEFINE_GAMEPLAY_TAG(State_AttackCancelable, "State.AttackCancelable");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Attack_CancelWindow, "Event.Attack.CancelWindow");
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(State_WebBound, "State.WebBound");
+	UE_DEFINE_GAMEPLAY_TAG(State_Grabbed, "State.Grabbed");
+	UE_DEFINE_GAMEPLAY_TAG(State_GrabRecovery, "State.GrabRecovery");
+	UE_DEFINE_GAMEPLAY_TAG(State_GrabThrown, "State.GrabThrown");
+	UE_DEFINE_GAMEPLAY_TAG(State_GrabImmunity, "State.GrabImmunity");
 	UE_DEFINE_GAMEPLAY_TAG(State_BossSpider_Capture_Active, "State.BossSpider.Capture.Active");
 	UE_DEFINE_GAMEPLAY_TAG(State_BossSpider_Egg_Active, "State.BossSpider.Egg.Active");
 	UE_DEFINE_GAMEPLAY_TAG(StateTreeEvent_BossSpider_CaptureReady, "StateTreeEvent.BossSpider.CaptureReady");
@@ -27,6 +32,8 @@ namespace ASGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_StaggerProtected, "State.StaggerProtected");
 	UE_DEFINE_GAMEPLAY_TAG(State_UsingItem, "State.UsingItem");
 	UE_DEFINE_GAMEPLAY_TAG(State_WeaponSwapping, "State.WeaponSwapping");
+	UE_DEFINE_GAMEPLAY_TAG(State_HitLocked, "State.HitLocked");
+	UE_DEFINE_GAMEPLAY_TAG(State_AttackLocked, "State.AttackLocked");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Player_Pickup, "GameplayCue.Player.Pickup");
 	UE_DEFINE_GAMEPLAY_TAG(State_ItemUseLocked, "State.ItemUseLocked");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayEvent_Death, "GameplayEvent.Death");

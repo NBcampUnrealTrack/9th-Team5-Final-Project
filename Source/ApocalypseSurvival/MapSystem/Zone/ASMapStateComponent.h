@@ -2,10 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
+#include "GameplayTagContainer.h"
 #include "MapSystem/Ping/ASPingTypes.h"
 #include "MapSystem/Zone/ASMapTypes.h"
 #include "ASMapStateComponent.generated.h"
 
+class APlayerState;
+class UAbilitySystemComponent;
 class UASMapDefinition;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FASOnMapStateEventSignature);
@@ -28,6 +32,8 @@ class APOCALYPSESURVIVAL_API UASMapStateComponent : public UActorComponent
 public:
 	UASMapStateComponent();
 
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	const FASMapStateSnapshot& GetSnapshot() const { return Snapshot; }
@@ -47,6 +53,8 @@ public:
 	/** 모든 캠프의 위치와 재등장 예상 시각. UI가 주기적으로 읽으므로 이벤트는 없다. */
 	const TArray<FASCampMarkerState>& GetCampMarkers() const { return CampMarkers; }
 
+	int32 GetNightCampSpawnedCount() const { return NightCampSpawnedCount; }
+
 	/** 월드에 남아 있는 모든 상자의 위치. UI가 주기적으로 읽는다. */
 	const TArray<FASLootChestMarkerState>& GetLootChestMarkers() const { return LootChestMarkers; }
 
@@ -55,6 +63,9 @@ public:
 
 	/** 모든 플레이어에게 공유하는 핑 목록. UI는 핑 서브시스템에서 만료를 걸러 읽는다. */
 	const TArray<FASPingState>& GetPings() const { return Pings; }
+
+	/** 죽은 플레이어의 사망 위치. 리스폰해 사망 태그가 빠지면 없어진다. */
+	bool GetDeathLocation(const APlayerState* PlayerState, FVector& OutLocation) const;
 
 	// 서버 측 기록.
 
@@ -65,6 +76,9 @@ public:
 
 	/** 캠프 상태를 교체한다. 서버 전용(구역 스폰이 기록). */
 	void ServerWriteCampMarkers(const TArray<FASCampMarkerState>& NewCampMarkers);
+
+	void ServerWriteNightCampSpawnedCount(int32 NewCount);
+
 	/** 상자 상태를 교체한다. 서버 전용(구역 상자 스폰이 기록). */
 	void ServerWriteLootChestMarkers(const TArray<FASLootChestMarkerState>& NewLootChestMarkers);
 
@@ -83,13 +97,29 @@ public:
 	FASOnMapStateEventSignature OnMatchReset;
 
 private:
+	friend class UASPingSubsystem;
+
 	UFUNCTION()
 	void OnRep_Snapshot(const FASMapStateSnapshot& OldSnapshot);
 
-	UFUNCTION()
-	void OnRep_Pings(const TArray<FASPingState>& OldPings);
+	/** 목록 복제 사이에 밀려난 핑도 모든 참가자에게 알려 준다. */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPingAdded(const FASPingState& Ping);
 
 	void BroadcastDifference(const FASMapStateSnapshot& OldSnapshot, const FASMapStateSnapshot& NewSnapshot);
+
+	/** 서버: 새 플레이어의 사망 태그를 구독하고, 떠난 플레이어의 구독과 마커를 정리한다. */
+	void RefreshDeathWatches();
+	void HandleDeadTagChanged(FGameplayTag Tag, int32 NewCount, TWeakObjectPtr<APlayerState> WeakPlayerState);
+	void SetDeathMarker(APlayerState* PlayerState, bool bDead);
+
+	struct FDeathWatch
+	{
+		TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
+		FDelegateHandle Handle;
+	};
+	TMap<TWeakObjectPtr<APlayerState>, FDeathWatch> DeathWatches;
+	FTimerHandle DeathWatchTimer;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Snapshot)
 	FASMapStateSnapshot Snapshot;
@@ -101,11 +131,17 @@ private:
 	TArray<FASCampMarkerState> CampMarkers;
 
 	UPROPERTY(Replicated)
+	int32 NightCampSpawnedCount = 0;
+
+	UPROPERTY(Replicated)
 	TArray<FASLootChestMarkerState> LootChestMarkers;
 
 	UPROPERTY(Replicated)
 	TArray<FASZoneEventState> ZoneEvents;
 
-	UPROPERTY(ReplicatedUsing = OnRep_Pings)
+	UPROPERTY(Replicated)
 	TArray<FASPingState> Pings;
+
+	UPROPERTY(Replicated)
+	TArray<FASDeathMarkerState> DeathMarkers;
 };

@@ -130,6 +130,24 @@ bool FASLootChestPresetRow::Validate(FString& OutError) const
 		OutError = TEXT("Roll counts must satisfy 0 <= MinRollCount <= MaxRollCount <= 10000.");
 		return false;
 	}
+	if (Contents > EASLootChestContents::Weapon || !FMath::IsFinite(WeaponUpgradeChance)
+		|| WeaponUpgradeChance < 0.0f || WeaponUpgradeChance > 1.0f
+		|| (WeaponUpgradeChance > 0.0f && (Contents != EASLootChestContents::Weapon || Rarity > EASLootRarity::Rare)))
+	{
+		OutError = TEXT("Only white and blue weapon chests may have a finite upgrade chance between zero and one.");
+		return false;
+	}
+	if (Contents != EASLootChestContents::Mixed && (RelicChance != 0.0f || MinRollCount < 1 || !FixedItems.IsEmpty()))
+	{
+		OutError = TEXT("Specialized chests require at least one random roll and cannot grant fixed items or relics.");
+		return false;
+	}
+	if (Contents == EASLootChestContents::Weapon && (MinRollCount != 1 || MaxRollCount != 1
+		|| !CategoryWeights.IsEmpty() || !TagWeights.IsEmpty()))
+	{
+		OutError = TEXT("A weapon chest draws exactly one weapon with no category or tag modifiers.");
+		return false;
+	}
 	TMap<FName, const UASItemDefinition*> Ids;
 	if (!FASLootValidation::ValidateGrants(FixedItems, OutError)) return false;
 	for (const FASItemGrant& Grant : FixedItems)
@@ -157,8 +175,20 @@ bool FASLootChestPresetRow::Validate(FString& OutError) const
 	}
 	TArray<FASLootPoolEntry> Entries;
 	if (!ResolveRandomEntries(Entries, OutError)) return false;
+	bool bHasWeaponAtRarity = false;
+	bool bHasUpgradedWeapon = false;
 	for (const FASLootPoolEntry& Entry : Entries)
 	{
+		const UASItemDefinition& Item = *Entry.ItemDefinition;
+		if ((Contents == EASLootChestContents::Ammo && Item.ItemType != EASItemType::Ammo)
+			|| (Contents == EASLootChestContents::Medical && (Item.ItemType != EASItemType::Consumable || Item.RecoveryResources.IsEmpty()))
+			|| (Contents == EASLootChestContents::Weapon && (Item.ItemType != EASItemType::Weapon || Entry.MaxQuantity != 1)))
+		{
+			OutError = FString::Printf(TEXT("Item '%s' does not belong in this specialized chest."), *Item.ItemId.ToString());
+			return false;
+		}
+		bHasWeaponAtRarity |= Entry.Weight > 0.0f && Item.Rarity == Rarity;
+		bHasUpgradedWeapon |= Entry.Weight > 0.0f && Item.Rarity == GetWeaponUpgradeRarity();
 		const UASItemDefinition* const* Existing = Ids.Find(Entry.ItemDefinition->ItemId);
 		if (Existing && *Existing != Entry.ItemDefinition)
 		{
@@ -166,7 +196,17 @@ bool FASLootChestPresetRow::Validate(FString& OutError) const
 			return false;
 		}
 	}
+	if (Contents == EASLootChestContents::Weapon && (!bHasWeaponAtRarity || (WeaponUpgradeChance > 0.0f && !bHasUpgradedWeapon)))
+	{
+		OutError = TEXT("The weapon pool must include a positive-weight weapon for each rarity the chest can roll.");
+		return false;
+	}
 	return true;
+}
+
+EASLootRarity FASLootChestPresetRow::GetWeaponUpgradeRarity() const
+{
+	return Rarity == EASLootRarity::Uncommon ? EASLootRarity::Rare : EASLootRarity::Epic;
 }
 
 #if WITH_EDITOR

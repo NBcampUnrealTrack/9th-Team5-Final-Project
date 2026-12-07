@@ -83,6 +83,7 @@ void AASRifleBurstDirectionalProjectile::ResolveBurstHit(const FVector& CurrentL
 
 	FASCombatImpactContext ResolvedImpact = ImpactContext;
 	ResolvedImpact.HitLocation = CurrentLocation;
+	ResolvedImpact.SetAmmoVisualTrace(Query.SearchOrigin, Query.EndLocation);
 	if (AASRifleBurstSequence* Burst = Sequence.Get())
 	{
 		ResolvedImpact = Burst->BuildImpactContextForPotentialHit(Target, ResolvedImpact, ShotIndex);
@@ -172,6 +173,7 @@ void AASRifleBurstSequence::InitBurst(
 	Inventory = Context.Inventory;
 	Weapon = Context.Weapon;
 	Profile = const_cast<UASRifleBurstAttackProfile*>(InProfile);
+	BaseImpact = Context.MakeBaseImpactContext();
 	RequestedTarget = Context.RequestedTarget;
 	RequestedMassTargetNetworkId = Context.RequestedMassTargetNetworkId;
 	AimDirection = Context.AimDirection;
@@ -212,7 +214,8 @@ bool AASRifleBurstSequence::IsBurstStillValid() const
 	}
 	if (const AASPlayerCharacter* Character = Cast<AASPlayerCharacter>(CurrentAvatar))
 	{
-		return !Character->IsDead() && !Character->IsDowned() && !Character->IsWebBound();
+		return !Character->IsDead() && !Character->IsDowned() && !Character->IsWebBound()
+			&& !Character->IsZombieGrabControlLocked();
 	}
 	return true;
 }
@@ -256,14 +259,18 @@ FVector AASRifleBurstSequence::ResolveSpawnLocation(const FVector& Direction) co
 FASCombatImpactContext AASRifleBurstSequence::MakeBaseImpactContext(
 	const FVector& SpawnLocation, const FVector& Direction, const int32 ShotIndex) const
 {
-	FASCombatImpactContext Result;
+	FASCombatImpactContext Result = BaseImpact;
 	Result.Preset = Profile.IsValid() ? Profile->ImpactPreset : EASImpactPreset::Rapid;
-	const UASItemInstance* ElementWeapon = Weapon.Get();
-	const UASItemDefinition* ElementDefinition = ElementWeapon ? ElementWeapon->GetItemDefinition() : nullptr;
-	Result.Element = ElementDefinition ? ElementDefinition->Element : EASElement::None;
 	Result.AttackInstanceId = static_cast<int32>((GetUniqueID() & 0x0fffffff) * 4 + ShotIndex);
 	Result.HitLocation = SpawnLocation;
 	Result.HitDirection = Direction;
+	if (const UASRifleBurstAttackProfile* CurrentProfile = Profile.Get(); CurrentProfile && Result.RequestsAmmoVisual())
+	{
+		// Three distinct points on the face of the hit volume, in firing order.
+		const double Spread = CurrentProfile->BurstImpactVisualSpread;
+		const FVector2D Pattern[] = { FVector2D(0.0, -0.45), FVector2D(-1.0, 0.35), FVector2D(1.0, 0.65) };
+		Result.AmmoVisualOffset = Pattern[ShotIndex % UE_ARRAY_COUNT(Pattern)] * Spread;
+	}
 	return Result;
 }
 

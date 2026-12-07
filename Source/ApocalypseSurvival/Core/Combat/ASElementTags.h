@@ -18,8 +18,12 @@ namespace ASGameplayTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Debuff_Element_Weakened);
 	
 	
+	/** 독. 원거리 몬스터 투사체 등이 거는 지속 체력 피해 상태. 기존 GE_SpiderPoison에 에디터 커맨드렛으로 부여한다. */
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Debuff_Poison);
+
 	/** 빙결이 끝난 뒤 다시 빙결되지 않는 대기 상태. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Element_Freeze);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_AmmoSlowMultiplier);
 
 	/** 상태이상 이펙트용 GameplayCue. GCN 에셋은 에디터 작업 때 만든다. */
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Element_Burn);

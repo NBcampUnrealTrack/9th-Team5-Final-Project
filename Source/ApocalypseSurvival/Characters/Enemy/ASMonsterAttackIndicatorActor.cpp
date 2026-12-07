@@ -4,6 +4,7 @@
 #include "Components/DecalComponent.h"
 #include "Characters/Enemy/ASMonsterTelegraphMeshComponent.h"
 #include "Characters/Enemy/Data/ASMonsterAttackIndicatorSettings.h"
+#include "Characters/Player/ASPlayerCharacter.h"
 #include "Engine/World.h"
 #include "MapSystem/Vision/ASFogMaterialBinding.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -17,6 +18,9 @@
 #include "AbilitySystemComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/DamageType.h"
+#include "UObject/ObjectKey.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogASMonsterAttackIndicator, Log, All);
 
 AASMonsterAttackIndicatorActor::AASMonsterAttackIndicatorActor()
 {
@@ -161,6 +165,25 @@ void AASMonsterAttackIndicatorActor::InitializeRectangleIndicator(float InLength
     InitializeIndicator(EASMonsterAttackIndicatorShape::Rectangle, 0.0f, InLength, InWidth, InDuration);
 }
 
+void AASMonsterAttackIndicatorActor::UpdateRectangleBounds(const FVector& Center, const float InLength)
+{
+    UpdateRectangleBounds(Center, InLength, Width);
+}
+
+void AASMonsterAttackIndicatorActor::UpdateRectangleBounds(const FVector& Center, const float InLength, const float InWidth)
+{
+    if (!HasAuthority() || Shape != EASMonsterAttackIndicatorShape::Rectangle || bImpactFinished)
+    {
+        return;
+    }
+
+    SetActorLocation(Center);
+    Length = FMath::Max(0.0f, InLength);
+    Width = FMath::Max(0.0f, InWidth);
+    NotifyIndicatorInitialized();
+    ForceNetUpdate();
+}
+
 void AASMonsterAttackIndicatorActor::InitializeTelegraph(const FASMonsterAttackPattern& Pattern, AActor* MonsterOwner)
 {
     if (!HasAuthority())
@@ -230,6 +253,11 @@ void AASMonsterAttackIndicatorActor::ApplyDamageAndExecute(const FASMonsterAttac
        {
           AActor* HitActor = Result.GetActor();
           if (!IsValid(HitActor) || HitActor == MonsterOwner)
+          {
+             continue;
+          }
+          if (const AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(HitActor);
+              Player && Player->ShouldBlockZombieGrabDamage(MonsterOwner))
           {
              continue;
           }
@@ -326,7 +354,7 @@ UMaterialInterface* AASMonsterAttackIndicatorActor::GetShapeMaterial(EASMonsterA
 UMaterialInterface* AASMonsterAttackIndicatorActor::GetDefaultShapeMaterial(EASMonsterAttackIndicatorShape InShape)
 {
     const UASMonsterAttackIndicatorSettings* Settings = GetDefault<UASMonsterAttackIndicatorSettings>();
-    const UClass* DefaultClass = Settings->DefaultIndicatorClass.LoadSynchronous();
+    const UClass* DefaultClass = Settings->DefaultIndicatorClass.Get();
     return DefaultClass ? DefaultClass->GetDefaultObject<AASMonsterAttackIndicatorActor>()->GetShapeMaterial(InShape) : nullptr;
 }
 
@@ -338,11 +366,25 @@ void AASMonsterAttackIndicatorActor::ConfigureCommonIndicatorVisual()
     }
 
     HideIndicatorVisual();
-    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(GetShapeMaterial(Shape));
+    UMaterialInterface* ShapeMaterial = GetShapeMaterial(Shape);
+    IndicatorMID = TelegraphMesh->SetTelegraphMaterial(ShapeMaterial);
     if (!IndicatorMID)
     {
         // A projected decal would also paint props. Use the configured ground overlay for this shape.
         IndicatorMID = TelegraphMesh->SetTelegraphMaterial(GetDefaultShapeMaterial(Shape));
+    }
+    if (!IndicatorMID)
+    {
+        static TSet<TPair<FObjectKey, EASMonsterAttackIndicatorShape>> ReportedMissingOverlays;
+        const TPair<FObjectKey, EASMonsterAttackIndicatorShape> WarningKey(FObjectKey(GetClass()), Shape);
+        bool bAlreadyReported = false;
+        ReportedMissingOverlays.Add(WarningKey, &bAlreadyReported);
+        if (!bAlreadyReported)
+        {
+            UE_LOG(LogASMonsterAttackIndicator, Warning,
+                TEXT("No resident ground telegraph overlay for %s (shape %d, material %s)"),
+                *GetNameSafe(GetClass()), static_cast<int32>(Shape), *GetNameSafe(ShapeMaterial));
+        }
     }
 
     FVector DecalSize = FVector::OneVector;

@@ -1,12 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mass/EntityHandle.h"
 #include "Mass/Monster/Combat/ASMassMonsterBodyCollision.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASMassMonsterTargetQuerySubsystem.generated.h"
 
 class UMassEntitySubsystem;
 class UDataAsset;
+struct FASMassMonsterProneTraversalConfigFragment;
 
 /**
  * 일반 공격과 공격 이동이 사용할 Mass 몬스터의 읽기 전용 타겟 조회 계층.
@@ -28,11 +30,32 @@ public:
 		bool bVisibleToLocalTeam = false;
 		FVector3f SteeringVelocity = FVector3f::ZeroVector;
 		float SteeringSeconds = 0.0f;
+		FMassEntityHandle Entity;
+	};
+
+	struct FProneBody
+	{
+		FVector Base;
+		FQuat Rotation;
+		FVector2D FootprintMin;
+		FVector2D FootprintMax;
+		float Height = 0.0f;
+		FMassEntityHandle Entity;
+		double DownedStartTimeSeconds = 0.0;
+
+		double DistanceToFootprint(const FVector& Position) const;
 	};
 
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	void SetBodySnapshot(TArray<FBodySnapshotEntry>&& Bodies);
+	void SetBodySnapshot(TArray<FBodySnapshotEntry>&& Bodies, TArray<FProneBody>&& Prone);
+
+	/** Ground clearance for a mover's rendered mesh. Does not move its gameplay body. */
+	float GetProneTraversalLift(const ASMassMonsterBodyCollision::FBody& Mover) const;
+
+	/** Immediately publishes a free get-up area so the next request and player move see it. */
+	bool TryReserveStandingSpace(FMassEntityHandle Entity, const ASMassMonsterBodyCollision::FBody& Standing,
+		const FTransform& Transform, const FASMassMonsterProneTraversalConfigFragment* Profile, double DownedStartTimeSeconds);
 
 	/** Finds the first living Mass body touched by ordinary player movement. */
 	bool FindBodyContact(const ASMassMonsterBodyCollision::FBody& Mover, const FVector& Delta,
@@ -72,6 +95,10 @@ public:
 		FVector& OutLocation, float& OutHitRadius) const;
 
 private:
+	FIntPoint BodyCell(const FVector& Position) const;
+	bool IsStandingBodyOccupied(const ASMassMonsterBodyCollision::FBody& Standing, FMassEntityHandle Entity) const;
+	bool HasHigherProneBodyOverlap(const ASMassMonsterBodyCollision::FBody& Standing, FMassEntityHandle Entity,
+		double DownedStartTimeSeconds) const;
 	bool CanReadVisibleBodies(bool& bFilterByTeamVisibility) const;
 	bool FindBestClientReplicaTarget(const FVector& SearchOrigin, float SearchRadius,
 		const FVector& PreferredLocation, bool bRequireVisibleToLocalTeam,
@@ -83,4 +110,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMassEntitySubsystem> EntitySubsystem;
 	TArray<FBodySnapshotEntry> BodySnapshot;
+	TArray<FProneBody> ProneBodies;
+	TMultiMap<FIntPoint, int32> UprightBodyCells;
+	TMultiMap<FIntPoint, int32> ProneBodyCells;
+	float BodyCellSize = 0.0f;
+	float MaxUprightRadius = 0.0f;
+	double MaxProneReach = 0.0;
 };

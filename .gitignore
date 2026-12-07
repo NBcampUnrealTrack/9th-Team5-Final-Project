@@ -189,6 +189,9 @@ Plugins/**/Intermediate/*
 
 /Content/FAB/
 
+Content/Resources/Items/Relic/
+Content/Resources/Items/Relic/*
+
 # Local module authoring tools, design references and source artwork.
 # Runtime DataTables and imported icon assets remain versioned.
 /Tools/Modules/

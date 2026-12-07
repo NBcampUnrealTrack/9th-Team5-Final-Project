@@ -13,9 +13,12 @@
 #include "MassSpawnLocationProcessor.h"
 #include "MassSpawnerSubsystem.h"
 #include "MassSpawnerTypes.h"
+#include "Mass/Monster/Data/ASMassMonsterAudioProfile.h"
 #include "Mass/Monster/Data/ASMassMonsterFragments.h"
+#include "Mass/Monster/Element/ASMassElementStatusFragment.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterMeleeFragments.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterReviveTypes.h"
 #include "Mass/Monster/Data/Combat/ASMassMonsterSummonFragments.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "Core/Framework/ASGameMode.h"
@@ -45,18 +48,31 @@ namespace
 		});
 	}
 
-	void ReportMassDamageNumber(const AActor* Instigator, FMassEntityManager& EntityManager,
+	void ReportMassDamageNumber(UWorld* World, const AActor* Instigator, FMassEntityManager& EntityManager,
 		const FMassEntityHandle Target, const FVector& Position, const float HitRadius, const float Damage,
-		const bool bPlayerDamageRevealed)
+		const bool bPlayerDamageRevealed, const bool bEnvironmentalDamageNumber)
 	{
-		if (!Instigator)
+		// 낙뢰 피해는 공격자가 없어도 기존 Mass 가시성 규칙으로 숫자를 표시한다.
+		if (!Instigator && !bEnvironmentalDamageNumber)
 		{
 			return;
 		}
 		const FASMassMonsterCombatFragment* Combat = EntityManager.GetFragmentDataPtr<FASMassMonsterCombatFragment>(Target);
 		const bool bCombatRevealed = bPlayerDamageRevealed
 			|| (Combat && Combat->AttackState != EASMassMonsterAttackState::Ready);
-		ASCombatEvents::ReportMonsterDamageNumber(Instigator, Target, Position, HitRadius * 2.0f, Damage, bCombatRevealed);
+		ASCombatEvents::ReportMonsterDamageNumber(World, Instigator, Target, Position, HitRadius * 2.0f, Damage,
+			bCombatRevealed, bEnvironmentalDamageNumber);
+	}
+
+	void PlayNonlethalDamageAudio(UWorld* World, FASMassMonsterHealthFragment& Health,
+		const FASMassMonsterConfigFragment& Config, const FVector& Location)
+	{
+		const UASMassMonsterAudioProfile* Profile = Config.AudioProfile.Get();
+		if (Health.CurrentHealth > 0.0f && Profile && !(Health.bIncapacitated && Profile->DownedSound))
+		{
+			++Health.AudioHitSequence;
+			Profile->PlayEventAtLocation(World, EASMassMonsterAudioEvent::Hit, Location);
+		}
 	}
 
 	float GetPlayerDamageRevealSeconds(UWorld* World)
@@ -165,11 +181,18 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 	UMassEntityConfigAsset& EntityConfig,
 	const TConstArrayView<FTransform> SpawnTransforms,
 	const EASMassMonsterWorldBehavior WorldBehavior,
-	TArray<FMassEntityHandle>& OutEntities)
+	TArray<FMassEntityHandle>& OutEntities,
+	const TConstArrayView<uint32> AudioSpawnGroupIds)
 {
 	FASMassMonsterSpawnResult Result;
 	Result.RequestedCount = SpawnTransforms.Num();
 	OutEntities.Reset();
+	if (!AudioSpawnGroupIds.IsEmpty() && AudioSpawnGroupIds.Num() != SpawnTransforms.Num())
+	{
+		Result.Status = EASMassMonsterSpawnStatus::InvalidRequest;
+		Result.ErrorMessage = TEXT("Each spawn transform needs a matching audio spawn group entry.");
+		return Result;
+	}
 	const AASGameState* State = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
 	if (State && State->IsGameEnded())
 	{
@@ -251,6 +274,9 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 	}
 
 	FMassEntityManager& EntityManager = SpawnerSubsystem->GetEntityManagerChecked();
+	const auto* Config = EntityManager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(SpawnedEntities[0]);
+	const bool bGroupMovement = Config && Config->AudioProfile && Config->AudioProfile->bOneMovementSoundPerSpawnGroup;
+	const uint32 BatchGroupId = bGroupMovement && AudioSpawnGroupIds.IsEmpty() ? ReserveAudioSpawnGroupId() : 0;
 	for (int32 Index = 0; Index < SpawnedEntities.Num(); ++Index)
 	{
 		const FMassEntityHandle Entity = SpawnedEntities[Index];
@@ -261,7 +287,10 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 			EntityManager.GetFragmentDataChecked<FASMassMonsterBehaviorFragment>(Entity);
 		Behavior.State = EASMassMonsterState::Idle;
 		Behavior.WorldBehavior = WorldBehavior;
-
+		if (FASMassMonsterMovementAudioFragment* Audio = EntityManager.GetFragmentDataPtr<FASMassMonsterMovementAudioFragment>(Entity))
+		{
+			Audio->SpawnGroupId = bGroupMovement && !AudioSpawnGroupIds.IsEmpty() ? AudioSpawnGroupIds[Index] : BatchGroupId;
+		}
 	}
 
 	ManagedEntities.Append(SpawnedEntities);
@@ -270,6 +299,12 @@ FASMassMonsterSpawnResult UASMassMonsterSubsystem::SpawnMonsters(
 	Result.SpawnedCount = SpawnedEntities.Num();
 	CreationContext.Reset();
 	return Result;
+}
+
+uint32 UASMassMonsterSubsystem::ReserveAudioSpawnGroupId()
+{
+	LastAudioSpawnGroupId = LastAudioSpawnGroupId % MAX_uint32 + 1;
+	return LastAudioSpawnGroupId;
 }
 
 void UASMassMonsterSubsystem::ScheduleQueuedMonsterSpawnFlush()
@@ -354,6 +389,7 @@ void UASMassMonsterSubsystem::ConfigureInitialTargets(const TConstArrayView<FMas
 		if (FASMassMonsterTargetFragment* Target = EntityManager.GetFragmentDataPtr<FASMassMonsterTargetFragment>(Entity))
 		{
 			Target->PrimaryTarget = PrimaryTarget;
+			Target->bHasAcquiredTarget = true;
 			Target->CachedPrimaryTargetLocation = TargetLocation;
 			if (const FASMassMonsterConfigFragment* Config =
 				EntityManager.GetConstSharedFragmentDataPtr<FASMassMonsterConfigFragment>(Entity))
@@ -430,6 +466,46 @@ int32 UASMassMonsterSubsystem::SetManagedMonsterWorldBehavior(
 		}
 
 		FASMassMonsterHealthFragment* Health = EntityManager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Entity);
+		FASMassMonsterBehaviorFragment* Behavior = EntityManager.GetFragmentDataPtr<FASMassMonsterBehaviorFragment>(Entity);
+		if (!Health || Health->CurrentHealth <= 0.0f || !Behavior)
+		{
+			continue;
+		}
+
+		Behavior->WorldBehavior = WorldBehavior;
+		++UpdatedCount;
+	}
+	return UpdatedCount;
+}
+
+int32 UASMassMonsterSubsystem::SetMonstersWorldBehavior(
+	const TConstArrayView<FMassEntityHandle> Entities,
+	const EASMassMonsterWorldBehavior WorldBehavior)
+{
+	FString MutationError;
+	if (!CanMutateEntities(MutationError) || bMutationInProgress || Entities.IsEmpty())
+	{
+		return 0;
+	}
+
+	TGuardValue<bool> MutationGuard(bMutationInProgress, true);
+	CompactManagedEntities();
+	TSet<FMassEntityHandle> RequestedEntities;
+	RequestedEntities.Reserve(Entities.Num());
+	for (const FMassEntityHandle Entity : Entities)
+	{
+		RequestedEntities.Add(Entity);
+	}
+	FMassEntityManager& EntityManager = SpawnerSubsystem->GetEntityManagerChecked();
+	int32 UpdatedCount = 0;
+	for (const FMassEntityHandle Entity : ManagedEntities)
+	{
+		if (!RequestedEntities.Contains(Entity) || !EntityManager.IsEntityValid(Entity))
+		{
+			continue;
+		}
+
+		const FASMassMonsterHealthFragment* Health = EntityManager.GetFragmentDataPtr<FASMassMonsterHealthFragment>(Entity);
 		FASMassMonsterBehaviorFragment* Behavior = EntityManager.GetFragmentDataPtr<FASMassMonsterBehaviorFragment>(Entity);
 		if (!Health || Health->CurrentHealth <= 0.0f || !Behavior)
 		{
@@ -654,6 +730,7 @@ void UASMassMonsterSubsystem::FindAliveMonsterTargetsAlongSegment(
 		Snapshot.TargetId = Entity.AsNumber();
 		Snapshot.Location = Location;
 		Snapshot.HitRadius = HitRadius;
+		Snapshot.AudioProfile = Config->AudioProfile.Get();
 		Snapshot.SortKey = SegmentLengthSquared > SMALL_NUMBER
 			? FMath::Clamp(FVector::DotProduct(Location2D - Start2D, Segment) / SegmentLengthSquared, 0.0f, 1.0f)
 			: 0.0f;
@@ -771,8 +848,19 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 		return;
 	}
 
-	const EASResolvedHitReaction Reaction = ImpactSettings->ResolveMonsterReaction(
+	EASResolvedHitReaction Reaction = ImpactSettings->ResolveMonsterReaction(
 		ImpactContext.Preset, Config.StaggerResistance);
+	float Duration = ImpactSettings->GetMonsterReactionDuration(Reaction);
+	FASMassElementStatusFragment* Status = Config.StaggerResistance == EASStaggerResistance::Normal
+		&& ImpactContext.AmmoControl.Kind == EASAmmoControlKind::Stun
+		? EntityManager.GetFragmentDataPtr<FASMassElementStatusFragment>(Entity) : nullptr;
+	const bool bAmmoStun = Status && ImpactContext.AmmoControl.RollStun(
+		CurrentTimeSeconds, Status->NextAmmoStunTimeSeconds);
+	if (bAmmoStun)
+	{
+		if (Reaction != EASResolvedHitReaction::Knockdown) Reaction = EASResolvedHitReaction::StrongStagger;
+		Duration = FMath::Max(Duration, ImpactContext.AmmoControl.Duration);
+	}
 	if (Reaction != EASResolvedHitReaction::WeakStagger
 		&& Reaction != EASResolvedHitReaction::StrongStagger
 		&& Reaction != EASResolvedHitReaction::Knockdown)
@@ -780,7 +868,7 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 		return;
 	}
 
-	if (ImpactContext.Preset == EASImpactPreset::Rapid)
+	if (!bAmmoStun && ImpactContext.Preset == EASImpactPreset::Rapid)
 	{
 		if (CurrentTimeSeconds < HitReaction->NextRapidReactionTimeSeconds)
 		{
@@ -790,8 +878,7 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 			+ ImpactSettings->RapidReapplyInterval;
 	}
 
-	const double ReactionEndTime = CurrentTimeSeconds
-		+ ImpactSettings->GetMonsterReactionDuration(Reaction);
+	const double ReactionEndTime = CurrentTimeSeconds + Duration;
 	if (ReactionEndTime <= CurrentTimeSeconds)
 	{
 		return;
@@ -799,6 +886,11 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 
 	const bool bWasControlActive = HitReaction->IsControlActive(CurrentTimeSeconds);
 	HitReaction->ReactionEndTimeSeconds = FMath::Max(HitReaction->ReactionEndTimeSeconds, ReactionEndTime);
+	if (bAmmoStun)
+	{
+		Status->NextAmmoStunTimeSeconds = HitReaction->ReactionEndTimeSeconds
+			+ FMath::Max(0.0f, ImpactContext.AmmoControl.StunReapplyCooldown);
+	}
 	if (!bWasControlActive
 		|| static_cast<uint8>(Reaction) >= static_cast<uint8>(HitReaction->Reaction))
 	{
@@ -817,7 +909,7 @@ void UASMassMonsterSubsystem::ApplyImpactReactionToMonster(
 	if (FASMassMonsterChargeRuntimeFragment* ChargeRuntime =
 		EntityManager.GetFragmentDataPtr<FASMassMonsterChargeRuntimeFragment>(Entity))
 	{
-		ChargeRuntime->DistanceTraveled = 0.0f;
+		ChargeRuntime->Trajectory = {};
 	}
 	if (FASMassMonsterSummonRuntimeFragment* SummonRuntime =
 		EntityManager.GetFragmentDataPtr<FASMassMonsterSummonRuntimeFragment>(Entity))
@@ -843,14 +935,16 @@ int32 UASMassMonsterSubsystem::ApplyDamageInRadiusWithImpact(
 	const float Damage,
 	AActor* DamageInstigator,
 	const int32 MaxTargets,
-	const FASCombatImpactContext& ImpactContext)
+	const FASCombatImpactContext& ImpactContext,
+	const uint64 ExcludedTargetId)
 {
 	const float SafeRadius = FMath::Max(0.0f, Radius);
 	return ApplyDamageToMatchingMonsters(Damage, DamageInstigator, MaxTargets, ImpactContext,
-		[Center, SafeRadius](FMassEntityHandle, const FVector& Location,
+		[Center, SafeRadius, ExcludedTargetId](FMassEntityHandle Entity, const FVector& Location,
 			const FASMassMonsterConfigFragment& Config)
 		{
-			return FVector::DistSquared2D(Center, Location) <= FMath::Square(SafeRadius + Config.HitRadius);
+			return Entity.AsNumber() != ExcludedTargetId
+				&& FVector::DistSquared2D(Center, Location) <= FMath::Square(SafeRadius + Config.HitRadius);
 		});
 }
 
@@ -1132,13 +1226,16 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Candidate.Entity, CurrentTime);
 		const float HealthBeforeDamage = Health->CurrentHealth;
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
+		ASMassMonsterRevive::ApplyDamage(EntityManager, Candidate.Entity, *Health, FinalDamage, CurrentTime);
+		const FASMassMonsterReviveFragment* Revive =
+			EntityManager.GetFragmentDataPtr<FASMassMonsterReviveFragment>(Candidate.Entity);
+		const bool bIncapacitated = Revive && Revive->IsIncapacitated();
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (Health->CurrentHealth > 0.0f)
+		if (Health->CurrentHealth > 0.0f && !bIncapacitated)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Candidate.Entity, *Config,
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
-			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Candidate.Entity, ImpactContext.Element,
+			UASElementStatusLibrary::ApplyHitStatusToMass(EntityManager, Candidate.Entity, ImpactContext,
 				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
@@ -1165,10 +1262,14 @@ int32 UASMassMonsterSubsystem::ApplyDamageAlongSegmentUnique(
 			}
 		}
 
-		if (Health->CurrentHealth < HealthBeforeDamage)
+		// 쓰러짐으로 체력이 1에 머물러도 치명타의 피드백은 필요하다.
+		if (Health->CurrentHealth < HealthBeforeDamage || (bIncapacitated && FinalDamage >= HealthBeforeDamage))
 		{
-			ReportMassDamageNumber(DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
-				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, Candidate.Location);
+			ReportMassDamageNumber(GetWorld(), DamageInstigator, EntityManager, Candidate.Entity, Candidate.Location,
+				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds,
+				ImpactContext.bEnvironmentalDamageNumber);
+			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Candidate.Entity, Candidate.Location, Config->HitRadius * 2.0f);
 		}
 		InOutHitEntityIndices.Add(Candidate.Entity.Index);
 		++DamagedCount;
@@ -1259,13 +1360,15 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 		const float FinalDamage = Damage * RelicDistanceMultiplier * WeaknessMultiplier
 			* UASElementStatusLibrary::GetMassDamageTakenMultiplier(EntityManager, Entity, CurrentTime);
 		const float HealthBeforeDamage = Health->CurrentHealth;
-		Health->CurrentHealth = FMath::Max(0.0f, Health->CurrentHealth - FinalDamage);
+		ASMassMonsterRevive::ApplyDamage(EntityManager, Entity, *Health, FinalDamage, CurrentTime);
+		const FASMassMonsterReviveFragment* Revive = EntityManager.GetFragmentDataPtr<FASMassMonsterReviveFragment>(Entity);
+		const bool bIncapacitated = Revive && Revive->IsIncapacitated();
 		Health->LastDamageInstigator = bHasInstigatorSnapshot ? InstigatorSnapshot.Handle : FASTargetHandle();
-		if (Health->CurrentHealth > 0.0f)
+		if (Health->CurrentHealth > 0.0f && !bIncapacitated)
 		{
 			ApplyImpactReactionToMonster(EntityManager, Entity, *Config,
 				UASElementStatusLibrary::ResolveElementImpact(ImpactContext, Config->StaggerResistance, false), CurrentTime);
-			UASElementStatusLibrary::ApplyElementStatusToMass(EntityManager, Entity, ImpactContext.Element,
+			UASElementStatusLibrary::ApplyHitStatusToMass(EntityManager, Entity, ImpactContext,
 				Config->StaggerResistance, CurrentTime);
 		}
 		if (bHasInstigatorSnapshot)
@@ -1297,10 +1400,14 @@ int32 UASMassMonsterSubsystem::ApplyDamageToMatchingMonsters(
 			}
 		}
 
-		if (Health->CurrentHealth < HealthBeforeDamage)
+		// 쓰러짐으로 체력이 1에 머물러도 치명타의 피드백은 필요하다.
+		if (Health->CurrentHealth < HealthBeforeDamage || (bIncapacitated && FinalDamage >= HealthBeforeDamage))
 		{
-			ReportMassDamageNumber(DamageInstigator, EntityManager, Entity, RelicTargetLocation,
-				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds);
+			PlayNonlethalDamageAudio(GetWorld(), *Health, *Config, RelicTargetLocation);
+			ReportMassDamageNumber(GetWorld(), DamageInstigator, EntityManager, Entity, RelicTargetLocation,
+				Config->HitRadius, FinalDamage, CurrentTime < Health->PlayerDamageRevealEndTimeSeconds,
+				ImpactContext.bEnvironmentalDamageNumber);
+			ASCombatEvents::ReportAmmoImpact(ImpactContext, GetWorld(), Entity, RelicTargetLocation, Config->HitRadius * 2.0f);
 		}
 		++DamagedCount;
 		if (MaxTargets > 0 && DamagedCount >= MaxTargets)

@@ -59,12 +59,29 @@ void AASPrivateLobbyGameMode::RestartPlayer(AController* NewPlayer)
 	Super::RestartPlayer(NewPlayer);
 	APawn* Pawn = NewPlayer ? NewPlayer->GetPawn() : nullptr;
 	if (!Pawn) return;
-	// Session membership is shared, but every player sees their own personal space.
-	Pawn->bOnlyRelevantToOwner = true;
+	ApplyPawnVisibility(Pawn);
+}
+
+void AASPrivateLobbyGameMode::ApplyPawnVisibility(APawn* Pawn)
+{
+	if (!Pawn) return;
 	if (auto* Character = Cast<AASPlayerCharacter>(Pawn))
 		Character->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	if (APlayerController* Local = GetWorld()->GetFirstPlayerController(); Local && Local != NewPlayer && Local->IsLocalController())
-		Local->HiddenActors.AddUnique(Pawn);
+	APlayerController* Local = GetWorld()->GetFirstPlayerController();
+	const bool bOtherPlayersPawn = Local && Local->IsLocalController() && Pawn->GetController() != Local;
+	// In an open room everyone shares one space. Alone, each player sees only their personal hub.
+	const auto* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
+	const bool bShared = Sessions && Sessions->HasActiveRoom();
+	Pawn->bOnlyRelevantToOwner = !bShared;
+	if (!bOtherPlayersPawn) return;
+	if (bShared) Local->HiddenActors.Remove(Pawn);
+	else Local->HiddenActors.AddUnique(Pawn);
+}
+
+void AASPrivateLobbyGameMode::RefreshPawnVisibility()
+{
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		if (const APlayerController* Player = It->Get()) ApplyPawnVisibility(Player->GetPawn());
 }
 
 UClass* AASPrivateLobbyGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
@@ -72,7 +89,9 @@ UClass* AASPrivateLobbyGameMode::GetDefaultPawnClassForController_Implementation
 	UASCharacterSelectSubsystem* Selection = GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>();
 	AASPlayerState* State = InController ? InController->GetPlayerState<AASPlayerState>() : nullptr;
 	const UASCharacterDefinition* Definition = State ? State->GetCharacterDefinition() : nullptr;
+	if (Definition && !Definition->IsSelectable()) Definition = nullptr;
 	if (!Definition && InController && InController->IsLocalController()) Definition = Selection->GetSelectedCharacter();
+	if (Definition && !Definition->IsSelectable()) Definition = nullptr;
 	if (!Definition && InController && InController->IsLocalController())
 	{
 		const APlayerController* LocalController = Cast<APlayerController>(InController);
@@ -80,19 +99,13 @@ UClass* AASPrivateLobbyGameMode::GetDefaultPawnClassForController_Implementation
 		const UASLocalSettingsSubsystem* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
 		const int32 PreferredIndex = AASLobbyGameMode::FindCharacterIndexByPath(CharacterRoster,
 			Settings ? Settings->GetLastSelectedCharacter() : FSoftObjectPath());
-		const UASCharacterDefinition* Preferred = CharacterRoster ? CharacterRoster->GetCharacterAt(PreferredIndex) : nullptr;
-		if (Preferred && Preferred->CharacterClass) Definition = Preferred;
+		if (CharacterRoster) Definition = CharacterRoster->GetSelectableCharacterAt(PreferredIndex);
 	}
-	if (!Definition || !Definition->CharacterClass)
+	if (!Definition && CharacterRoster)
 	{
-		if (CharacterRoster)
-			for (int32 Index = 0; Index < CharacterRoster->Characters.Num(); ++Index)
-			{
-				const UASCharacterDefinition* Candidate = CharacterRoster->GetCharacterAt(Index);
-				if (Candidate && Candidate->CharacterClass) { Definition = Candidate; break; }
-			}
+		Definition = CharacterRoster->GetSelectableCharacterAt(ResolveCharacterIndex(CharacterRoster, INDEX_NONE));
 	}
-	if (Definition && Definition->CharacterClass)
+	if (Definition)
 	{
 		if (InController && InController->IsLocalController()) Selection->SetSelectedCharacter(Definition);
 		if (State) State->SetCharacterDefinition(Definition);
@@ -106,10 +119,10 @@ bool AASPrivateLobbyGameMode::ChangeCharacter(APlayerController* Player, const i
 {
 	if (!HasAuthority() || !Player) return false;
 	if (const auto* State = GetGameState<AASLobbyGameState>(); State && State->bGameStarting) return false;
-	const UASCharacterDefinition* Definition = CharacterRoster ? CharacterRoster->GetCharacterAt(CharacterIndex) : nullptr;
+	const UASCharacterDefinition* Definition = CharacterRoster ? CharacterRoster->GetSelectableCharacterAt(CharacterIndex) : nullptr;
 	AASPlayerState* State = Player->GetPlayerState<AASPlayerState>();
 	APawn* OldPawn = Player->GetPawn();
-	if (!Definition || !Definition->CharacterClass || !State || !OldPawn) return false;
+	if (!Definition || !State || !OldPawn) return false;
 	if (State->GetCharacterDefinition() == Definition) return true;
 	// Spawn first, so a failed class spawn leaves the current character intact.
 	FActorSpawnParameters Params;
@@ -128,11 +141,7 @@ bool AASPrivateLobbyGameMode::ChangeCharacter(APlayerController* Player, const i
 	if (!Modules->ConfigureLoadout(Loadout, Error)) UE_LOG(LogTemp, Error, TEXT("[PrivateLobby] %s"), *Error);
 	if (Player->IsLocalController()) GetGameInstance()->GetSubsystem<UASCharacterSelectSubsystem>()->SetSelectedCharacter(Definition);
 	Player->Possess(NewPawn);
-	NewPawn->bOnlyRelevantToOwner = true;
-	if (auto* Character = Cast<AASPlayerCharacter>(NewPawn))
-		Character->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	if (APlayerController* Local = GetWorld()->GetFirstPlayerController(); Local && Local != Player && Local->IsLocalController())
-		Local->HiddenActors.AddUnique(NewPawn);
+	ApplyPawnVisibility(NewPawn);
 	if (auto* LobbyPlayer = Cast<AASLobbyPlayerController>(Player)) LobbyPlayer->InvalidateReadyForModuleChange();
 	return true;
 }

@@ -9,8 +9,10 @@
 #include "Components/StateTreeAIComponent.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
+#include "Core/Loading/ASMonsterAssetPreloadSubsystem.h"
 #include "Engine/World.h"
 #include "GAS/ASAbilitySystemComponent.h"
+#include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -109,6 +111,16 @@ void AASMonsterAIController::TryStartAI()
        return;
     }
 
+    if (UASMonsterAssetPreloadSubsystem* Preload = GetWorld()->GetSubsystem<UASMonsterAssetPreloadSubsystem>();
+        Preload && Preload->IsPreparingInitialAssets())
+    {
+       if (!MonsterPreloadFinishedHandle.IsValid())
+       {
+          MonsterPreloadFinishedHandle = Preload->OnInitialPreloadFinished.AddUObject(this, &ThisClass::TryStartAI);
+       }
+       return;
+    }
+
     StopWaitingForMonster();
     if (Monster->HasSpawnHome())
     {
@@ -165,6 +177,14 @@ void AASMonsterAIController::StopStateTree(const FString& Reason)
 
 void AASMonsterAIController::StopWaitingForMonster()
 {
+    if (MonsterPreloadFinishedHandle.IsValid())
+    {
+       if (UASMonsterAssetPreloadSubsystem* Preload = UWorld::GetSubsystem<UASMonsterAssetPreloadSubsystem>(GetWorld()))
+       {
+          Preload->OnInitialPreloadFinished.Remove(MonsterPreloadFinishedHandle);
+       }
+       MonsterPreloadFinishedHandle.Reset();
+    }
     if (MonsterInitializedHandle.IsValid())
     {
        if (AASMonsterCharacter* Monster = ControlledMonster.Get())
@@ -232,7 +252,9 @@ void AASMonsterAIController::StartAggroLoop()
 
     if (AASGameState* GameState = GetWorld()->GetGameState<AASGameState>())
     {
-       bNightAggressive = GameState->GetCurrentPhase() == EGamePhase::Night;
+       const AASMonsterCharacter* Monster = ControlledMonster.Get();
+       bNightAggressive = GameState->GetCurrentPhase() == EGamePhase::Night
+          && Monster && !Monster->DefersNightAggression();
     }
 
     if (AASGameMode* GameMode = GetWorld()->GetAuthGameMode<AASGameMode>())
@@ -453,6 +475,27 @@ bool AASMonsterAIController::IsStateTreeDrivenPatternMonster(const AASMonsterCha
 
 void AASMonsterAIController::HandleNightStarted(int32 Day, bool bBossNight)
 {
+    if (const AASMonsterCharacter* Monster = ControlledMonster.Get(); Monster && Monster->DefersNightAggression())
+    {
+       return;
+    }
+    StartNightAggression();
+}
+
+void AASMonsterAIController::WakeForNight()
+{
+    const AASGameState* GameState = GetWorld() ? GetWorld()->GetGameState<AASGameState>() : nullptr;
+    if (!HasAuthority() || !GameState || GameState->GetCurrentPhase() != EGamePhase::Night)
+    {
+       return;
+    }
+    // 깨어난 캠프는 아직 타깃이 없어도 낮에 계속 추적한다.
+    bContinueTrackingNightTarget = true;
+    StartNightAggression();
+}
+
+void AASMonsterAIController::StartNightAggression()
+{
     RestoreMoveSpeed();
     bNightAggressive = true;
     bReturningToSpawn = false;
@@ -462,6 +505,10 @@ void AASMonsterAIController::HandleNightStarted(int32 Day, bool bBossNight)
 
 void AASMonsterAIController::HandleNightEnded(int32 Day)
 {
+    if (const AASMonsterCharacter* Monster = ControlledMonster.Get(); Monster && Monster->DefersNightAggression())
+    {
+       return;
+    }
     RestoreMoveSpeed();
     bNightAggressive = false;
     bReturningToSpawn = false;
@@ -558,7 +605,10 @@ void AASMonsterAIController::RestoreMoveSpeed()
     {
        if (UCharacterMovementComponent* Movement = Monster->GetCharacterMovement())
        {
-          Movement->MaxWalkSpeed = CachedMoveSpeedForReturn;
+          const UAbilitySystemComponent* ASC = Monster->GetAbilitySystemComponent();
+          const FGameplayAttribute MoveSpeed = UASCombatAttributeSet::GetMoveSpeedAttribute();
+          Movement->MaxWalkSpeed = ASC && ASC->HasAttributeSetForAttribute(MoveSpeed)
+             ? ASC->GetNumericAttribute(MoveSpeed) : CachedMoveSpeedForReturn;
        }
     }
 

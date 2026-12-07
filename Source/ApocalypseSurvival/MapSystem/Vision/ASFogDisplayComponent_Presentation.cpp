@@ -21,9 +21,8 @@
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
+#include "MapSystem/Zone/Effects/ASZoneEventWind.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Math/RandomStream.h"
-#include "Misc/Crc.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TextureResource.h"
 
@@ -48,26 +47,12 @@ namespace
 	constexpr float EventGlitchSoftInterpSpeed = 4.0f;
 	// 비·먼지는 1초쯤에 걸쳐 나타나고 사라진다.
 	constexpr float EventWeatherInterpSpeed = 1.0f;
-	// 먼지 속도는 0.78~0.936 사이에서 느린 노이즈로 부드럽게 바뀐다.
-	constexpr float EventDustMinSpeed = 0.78f;
-	constexpr float EventDustMaxSpeed = 0.936f;
-	constexpr float EventDustSpeedNoiseFrequency = 0.15f;
-	// 바람 방향은 기본 방향에서 ±50도 안에서 천천히 돈다.
-	constexpr float EventDustWindDriftDegrees = 50.0f;
-	constexpr float EventDustWindDriftFrequency = 0.04f;
 	constexpr float RadiationAmountInterpSpeed = 1.5f;
 	constexpr float RadiationPulseHz = 1.2f;
 
 	float ClampUnit(float Value)
 	{
 		return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.0f, 1.0f) : 0.0f;
-	}
-
-	uint32 HashNameText(FName Name)
-	{
-		TCHAR NameText[FName::StringBufferSize];
-		Name.ToString(NameText);
-		return FCrc::StrCrc32(FCString::Strupr(NameText));
 	}
 
 	struct FFlickerWindow
@@ -567,21 +552,10 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 				TargetVignette = Vignette * NightAdjustedFactor;
 				TargetRain = Rain * ScreenFactor;
 				TargetDust = Dust * NightAdjustedFactor;
-				if (Dust > 0.0f)
+				if (TargetDust > 0.0f)
 				{
-					// 모래폭풍마다 바람 방향을 무작위로 정한다.
-					// 시작 시각으로 시드를 만들어 모든 클라이언트가 같은 방향을 본다.
-					const uint32 Seed = HashCombine(HashNameText(Status.EventId),
-						HashCombine(HashNameText(Status.ZoneId), GetTypeHash(Status.StartServerTime)));
-					if (!bHasEventDustWind || Seed != EventDustWindSeed)
-					{
-						const FRandomStream Random(static_cast<int32>(Seed));
-						EventDustBaseAngle = static_cast<float>(Random.FRandRange(0.0, UE_DOUBLE_TWO_PI));
-						EventDustDriftOffset = static_cast<float>(Random.FRandRange(0.0, 1000.0));
-						EventDustStartServerTime = Status.StartServerTime;
-						EventDustWindSeed = Seed;
-						bHasEventDustWind = true;
-					}
+					EventDustStatus = Status;
+					EventDustWindSettings = Event->Wind;
 				}
 				bEventScreenFlicker = Event->bScreenFlicker;
 				break;
@@ -631,32 +605,20 @@ void UASFogDisplayComponent::UpdateEventScreen(float DeltaTime)
 
 	if (EventDust > 0.0f)
 	{
-		const float Noise = FMath::PerlinNoise1D(
-			static_cast<float>(GetWorld()->GetRealTimeSeconds() * EventDustSpeedNoiseFrequency));
-		const float Speed = FMath::Lerp(EventDustMinSpeed, EventDustMaxSpeed,
-			FMath::Clamp(0.5f + 0.5f * Noise, 0.0f, 1.0f));
-		EventDustTime += DeltaTime * Speed;
+		// 먼지가 사라질 때까지 마지막 이벤트의 바람을 갱신한다.
+		const AGameStateBase* GameState = GetWorld()->GetGameState();
+		const double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : EventDustStatus.StartServerTime;
+		const ASZoneEventWind::FSample Wind = EventDustWindSettings.bEnabled
+			? ASZoneEventWind::Sample(EventDustWindSettings, EventDustStatus, ServerTime)
+			: ASZoneEventWind::SampleLegacyDust(EventDustStatus, GetWorld()->GetRealTimeSeconds());
+		EventDustSpeed = Wind.Speed;
+		FMath::SinCos(&EventDustWind.Y, &EventDustWind.X, FMath::DegreesToRadians(Wind.AngleDegrees));
+		EventDustTime += DeltaTime * EventDustSpeed;
 		if (EventScreenMID)
 		{
 			EventScreenMID->SetScalarParameterValue(EventDustTimeParameterName, static_cast<float>(EventDustTime));
-		}
-
-		if (bHasEventDustWind)
-		{
-			// 시작 후 경과 시간(서버 시각)으로 방향이 천천히 바뀌어 클라이언트끼리 같다.
-			const AGameStateBase* GameState = GetWorld()->GetGameState();
-			const double Elapsed = GameState
-				? FMath::Max(0.0, GameState->GetServerWorldTimeSeconds() - EventDustStartServerTime)
-				: 0.0;
-			const float DriftNoise = FMath::PerlinNoise1D(
-				EventDustDriftOffset + static_cast<float>(Elapsed * EventDustWindDriftFrequency));
-			const float Angle = EventDustBaseAngle + FMath::DegreesToRadians(EventDustWindDriftDegrees) * DriftNoise;
-			FMath::SinCos(&EventDustWind.Y, &EventDustWind.X, Angle);
-			if (EventScreenMID)
-			{
-				EventScreenMID->SetVectorParameterValue(EventDustWindParameterName,
-					FLinearColor(EventDustWind.X, EventDustWind.Y, 0.0f, 0.0f));
-			}
+			EventScreenMID->SetVectorParameterValue(EventDustWindParameterName,
+				FLinearColor(EventDustWind.X, EventDustWind.Y, 0.0f, 0.0f));
 		}
 	}
 }
@@ -688,10 +650,12 @@ void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 	{
 		const APawn* Pawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
 		float Radiation = 0.0f;
-		const bool bHasRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation);
-		const float TargetAmount = bHasRadiation ? Radiation / UASRadiationAttributeSet::MaxRadiation : 0.0f;
+		// 방사능 누출이 진행 중인 구역 안에서만 화면에 피폭 연출을 보인다.
+		const bool bShowRadiation = ASMapAbilityUtils::GetRadiation(Pawn, Radiation) && IsInActiveRadiationEvent(Pawn);
+		const float TargetAmount = bShowRadiation
+			? FMath::Min(Radiation / UASRadiationAttributeSet::FullGlowRadiation, 1.0f) : 0.0f;
 		NewAmount = FMath::FInterpConstantTo(RadiationAmount, TargetAmount, DeltaTime, RadiationAmountInterpSpeed);
-		NewPulse = ASMapAbilityUtils::HasIrradiatedTag(Pawn)
+		NewPulse = bShowRadiation && ASMapAbilityUtils::HasIrradiatedTag(Pawn)
 			? static_cast<float>(0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * UE_DOUBLE_TWO_PI * RadiationPulseHz))
 			: 0.0f;
 	}
@@ -702,6 +666,40 @@ void UASFogDisplayComponent::UpdateRadiationScreen(float DeltaTime)
 		RadiationPulse = NewPulse;
 		ApplyRadiationScreenParameters();
 	}
+}
+
+bool UASFogDisplayComponent::IsInActiveRadiationEvent(const APawn* Pawn) const
+{
+	TArray<FASZoneEventStatus> Statuses;
+	const UASZoneEffectDefinition* Definition = Pawn ? GetZoneEventStatusesAt(Pawn->GetActorLocation(), Statuses) : nullptr;
+	if (!Definition)
+	{
+		return false;
+	}
+	// 진행 중인 이벤트가 이 구역에서 방사능을 쌓는 행을 켜는지 본다.
+	TArray<FASZoneEffectGroup> Groups;
+	for (const FASZoneEventStatus& Status : Statuses)
+	{
+		if (!Status.bActive)
+		{
+			continue;
+		}
+		for (const FName GroupZoneId : { FName(NAME_None), Status.ZoneId })
+		{
+			Definition->FindRows(GroupZoneId, EASZoneEffectTarget::Players, Groups);
+			for (const FASZoneEffectGroup& Group : Groups)
+			{
+				for (const FASZoneEffectRow* Row : Group)
+				{
+					if (Row->RequiredEvent == Status.EventId && Row->DataTag == ASZoneEffectTags::RadiationGainTag)
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
 }
 
 void UASFogDisplayComponent::ApplyRadiationScreenParameters()

@@ -9,6 +9,7 @@
 
 class AActor;
 class ACharacter;
+class AASPlayerCharacter;
 
 /** 타겟 검색에 포함할 전투 백엔드 범위. */
 enum class EASCombatTargetDomain : uint8
@@ -56,6 +57,8 @@ struct APOCALYPSESURVIVAL_API FASCombatTargetQuery
 	const AActor* Instigator = nullptr;
 	/** 지정 공격에서만 사용하는 Actor 고정 대상. 설정 시 Mass는 검색하지 않는다. */
 	const AActor* ExplicitActor = nullptr;
+	/** A confirmed direct target to skip when resolving secondary radius damage. */
+	uint64 ExcludedMassTargetId = 0;
 	EASCombatTargetDomain Domain = EASCombatTargetDomain::All;
 	EASCombatTargetSortPolicy SortPolicy = EASCombatTargetSortPolicy::NearestToSearchOrigin;
 	EASCombatTargetShape Shape = EASCombatTargetShape::Radius;
@@ -145,6 +148,8 @@ public:
 	void AddMassTickPrerequisites(FTickFunction& TickFunction);
 
 	static bool IsValidActorTarget(const AActor* Target, const AActor* Instigator, bool bCanHitPlayers);
+	static bool BlocksZombieGrabEffectApplication(const AASPlayerCharacter& Player, const FGameplayEffectSpec& Spec);
+	static bool BlocksZombieGrabDamage(const AASPlayerCharacter& Player, const FGameplayEffectSpec& Spec);
 	static int32 ApplyEffectSpecsToActor(TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, AActor* Target);
 	static int32 ApplyEffectSpecsToActor(TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, AActor* Target,
 		const FASCombatImpactContext& ImpactContext);
@@ -233,6 +238,11 @@ public:
 		FASCombatTargetHitSet& InOutHitTargets, int32 MaxTargets = 1);
 
 private:
+	void ApplyAmmoSplash(const FASCombatTargetRef& DirectTarget, TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs,
+		AActor* Instigator, const FASCombatImpactContext& ImpactContext);
+	FASCombatApplyResult ResolveAndApplyAmmoHits(const FASCombatTargetQuery& Query,
+		TConstArrayView<FGameplayEffectSpecHandle> EffectSpecs, const FASCombatImpactContext& ImpactContext,
+		FASCombatTargetHitSet* InOutHitTargets);
 	TArray<AActor*> FindActorTargetsInternal(const FASCombatTargetQuery& Query,
 		const FASCombatTargetQuery* HitZoneQuery, TMap<AActor*, FVector>& OutHitZones) const;
 	void FindPhysicsAssetHits(const FASCombatTargetQuery& Query, TMap<AActor*, FVector>& OutHits) const;

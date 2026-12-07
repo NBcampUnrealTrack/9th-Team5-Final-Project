@@ -22,6 +22,9 @@ public:
 	virtual void HandleSeamlessTravelPlayer(AController*& Player) override;
 	const UASCharacterRoster* GetCharacterRoster() const { return CharacterRoster.Get(); }
 
+	/** 방 상태에 맞춰 모든 플레이어 폰의 공개 범위를 갱신한다. 방이 열린 뒤에는 모두에게 보이고, 아니면 소유자에게만 보인다. */
+	void RefreshPawnVisibility();
+
 	UFUNCTION(BlueprintCallable, Category = "PrivateLobby")
 	bool ChangeCharacter(APlayerController* Player, int32 CharacterIndex);
 
@@ -30,4 +33,7 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PrivateLobby|UI")
 	TSubclassOf<UUserWidget> CharacterWidgetClass;
+
+private:
+	void ApplyPawnVisibility(APawn* Pawn);
 };

@@ -9,9 +9,25 @@
 class UAbilitySystemComponent;
 class UASMonsterGroundFieldMeshComponent;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UPrimitiveComponent;
 class USceneComponent;
 class USphereComponent;
+
+USTRUCT()
+struct FASSlowFieldProjectedPresentation
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> Material = nullptr;
+
+	UPROPERTY()
+	float SpreadDuration = 0.0f;
+
+	UPROPERTY()
+	float FadeDuration = 0.0f;
+};
 
 /**
  * 고정형 둔화 장판. Actor별 진입/이탈 Handle을 직접 관리한다.
@@ -32,7 +48,10 @@ public:
 
 	/** Deferred Spawn의 FinishSpawning 전에 서버가 호출한다. */
 	void InitializeField(const FGameplayEffectSpecHandle& InSlowEffectSpec, AActor* InInstigatorAvatar,
-		float InRadius, float InDuration);
+		float InRadius, float InDuration, const FASSlowFieldProjectedPresentation& InProjectedPresentation = {});
+
+	/** Overrides using a projected material end when the caller schedules their fade. */
+	void ScheduleProjectedFade(float InFadeStartServerTime);
 
 	UFUNCTION(BlueprintPure, Category = "Enemy|SlowField")
 	float GetRadius() const { return Radius; }
@@ -65,6 +84,7 @@ private:
 
 	void ConfigureCollision();
 	void SetupGroundFieldPresentation();
+	void StartGroundFieldPresentationUpdates();
 	void UpdateGroundFieldPresentation();
 	void ApplySlowToActor(AActor* Actor);
 	void RemoveSlowFromActor(AActor* Actor);
@@ -93,6 +113,12 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_FieldConfig)
 	float StartServerTime = 0.0f;
 
+	UPROPERTY(ReplicatedUsing = OnRep_FieldConfig)
+	FASSlowFieldProjectedPresentation ProjectedPresentation;
+
+	UPROPERTY(Replicated)
+	float FadeStartServerTime = -1.0f;
+
 	FGameplayEffectSpecHandle SlowEffectSpec;
 	TWeakObjectPtr<AActor> InstigatorAvatar;
 	TSet<TWeakObjectPtr<UAbilitySystemComponent>> AffectedAbilitySystems;
@@ -100,6 +126,7 @@ private:
 	float VisualSpreadDuration = 0.0f;
 	float VisualShrinkDuration = 0.0f;
 	float LastVisualScale = -1.0f;
+	bool bUsesProjectedPresentation = false;
 
 	static TMap<TWeakObjectPtr<UAbilitySystemComponent>, FSharedSlowState> SharedSlowEffects;
 

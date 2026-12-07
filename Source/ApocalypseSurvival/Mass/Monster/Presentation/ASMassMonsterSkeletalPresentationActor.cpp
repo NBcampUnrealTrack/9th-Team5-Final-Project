@@ -5,12 +5,9 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Mass/Monster/Data/Combat/ASMassMonsterRangedFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationAnimInstance.h"
 #include "Mass/Monster/Subsystems/ASMassMonsterPresentationSettingsSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "NiagaraComponent.h"
-#include "NiagaraFunctionLibrary.h"
-#include "NiagaraSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterSkeletalPresentationActor)
 
@@ -50,11 +47,6 @@ void AASMassMonsterSkeletalPresentationActor::PostInitializeComponents()
 
 void AASMassMonsterSkeletalPresentationActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsValid(RangedCharge))
-	{
-		RangedCharge->DestroyComponent();
-		RangedCharge = nullptr;
-	}
 	if (UASMassMonsterPresentationSettingsSubsystem* Settings =
 		UASMassMonsterPresentationSettingsSubsystem::GetForWorld(GetWorld()))
 	{
@@ -77,6 +69,22 @@ void AASMassMonsterSkeletalPresentationActor::ApplyConfiguration(
 	{
 		Mesh->SetSkeletalMesh(Config.SkeletalMesh);
 	}
+	const bool bUseBlendedAnimation = Config.bUseExtendedVATCustomData && Config.VertexAnimation != nullptr;
+	const bool bAnimationModeChanged = bUseBlendedAnimation
+		? Mesh->GetAnimationMode() != EAnimationMode::AnimationBlueprint
+		: Mesh->GetAnimationMode() != EAnimationMode::AnimationSingleNode;
+	if (bAnimationModeChanged)
+	{
+		if (bUseBlendedAnimation)
+		{
+			Mesh->SetAnimInstanceClass(UASMassMonsterPresentationAnimInstance::StaticClass());
+		}
+		else
+		{
+			Mesh->SetAnimInstanceClass(nullptr);
+			Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		}
+	}
 	Mesh->SetRelativeTransform(Config.MeshRelativeTransform);
 
 	IdleAnimation = Config.IdleAnimation;
@@ -90,14 +98,33 @@ void AASMassMonsterSkeletalPresentationActor::ApplyConfiguration(
 	HitFlashDuration = FMath::Max(0.0f, Config.HitFlashDuration);
 
 	bool bMaterialRecreated = false;
-	if (bMeshChanged || !DynamicMaterial
-		|| (Config.OverrideMaterial && DynamicMaterial->Parent != Config.OverrideMaterial))
+	if (bMeshChanged || MaterialOverride != Config.OverrideMaterial || EnrageParameter != Config.EnrageParameter
+		|| (Config.OverrideMaterial && !DynamicMaterial))
 	{
+		Mesh->EmptyOverrideMaterials();
 		DynamicMaterial = nullptr;
-		if (Config.OverrideMaterial && Mesh->GetNumMaterials() > 0)
+		EnrageMaterials.Reset();
+		MaterialOverride = Config.OverrideMaterial;
+		EnrageParameter = Config.EnrageParameter;
+		const int32 NumMaterials = Mesh->GetNumMaterials();
+		if (NumMaterials > 0 && (MaterialOverride || !EnrageParameter.IsNone()))
 		{
-			DynamicMaterial = Mesh->CreateDynamicMaterialInstance(0, Config.OverrideMaterial);
+			DynamicMaterial = Mesh->CreateDynamicMaterialInstance(0, MaterialOverride);
 			bMaterialRecreated = DynamicMaterial != nullptr;
+		}
+		if (!EnrageParameter.IsNone())
+		{
+			if (DynamicMaterial)
+			{
+				EnrageMaterials.Add(DynamicMaterial);
+			}
+			for (int32 Index = 1; Index < NumMaterials; ++Index)
+			{
+				if (UMaterialInstanceDynamic* Material = Mesh->CreateDynamicMaterialInstance(Index))
+				{
+					EnrageMaterials.Add(Material);
+				}
+			}
 		}
 	}
 	if (DynamicMaterial && Config.DiffuseTexture && !Config.DiffuseTextureParameter.IsNone())
@@ -109,17 +136,20 @@ void AASMassMonsterSkeletalPresentationActor::ApplyConfiguration(
 		DynamicMaterial->SetVectorParameterValue(ColorParameter, BaseColor);
 	}
 
-	if (bMeshChanged || bAnimationsChanged)
+	if (bMeshChanged || bAnimationsChanged || bAnimationModeChanged)
 	{
 		ResetPresentationState();
 	}
 	const bool bMaterialReady = Config.OverrideMaterial == nullptr || DynamicMaterial != nullptr;
 	const bool bDiffuseReady = Config.DiffuseTexture == nullptr
 		|| (DynamicMaterial != nullptr && !Config.DiffuseTextureParameter.IsNone());
-	bVisualConfigured = Config.SkeletalMesh != nullptr && bMaterialReady && bDiffuseReady;
+	const bool bAnimationReady = !bUseBlendedAnimation
+		|| Cast<UASMassMonsterPresentationAnimInstance>(Mesh->GetAnimInstance()) != nullptr;
+	bVisualConfigured = Config.SkeletalMesh != nullptr && bMaterialReady && bDiffuseReady && bAnimationReady;
 }
 
 void AASMassMonsterSkeletalPresentationActor::UpdatePresentation(
+	const FASMassMonsterPresentationConfigFragment& Config,
 	const EASMassMonsterState BehaviorState,
 	const EASMassMonsterAttackState AttackState,
 	const uint8 AttackSequence,
@@ -161,30 +191,11 @@ void AASMassMonsterSkeletalPresentationActor::UpdatePresentation(
 			ColorParameter,
 			HitFlashTimeRemaining > 0.0f ? HitFlashColor : BaseColor);
 	}
+	SetEnrageAmount(VATPlayback ? VATPlayback->EnrageAmount : 0.0f);
 
 	if (VATPlayback)
 	{
-		EAnimationState State = EAnimationState::Idle;
-		switch (VATPlayback->Clip)
-		{
-		case EASMassMonsterVATClip::Walk:
-			State = EAnimationState::Walk;
-			break;
-		case EASMassMonsterVATClip::Attack:
-			State = EAnimationState::Attack;
-			break;
-		case EASMassMonsterVATClip::Death:
-			State = EAnimationState::Dead;
-			break;
-		case EASMassMonsterVATClip::Idle:
-			break;
-		}
-		PlayState(State);
-		if (UAnimSingleNodeInstance* Player = Mesh->GetSingleNodeInstance())
-		{
-			Player->SetPlaying(false);
-			Mesh->SetPosition(VATPlayback->PlaybackTime, false);
-		}
+		ApplyVATPlayback(Config, *VATPlayback);
 		return;
 	}
 
@@ -245,6 +256,61 @@ void AASMassMonsterSkeletalPresentationActor::UpdatePresentation(
 		: EAnimationState::Idle);
 }
 
+void AASMassMonsterSkeletalPresentationActor::ApplyVATPlayback(
+	const FASMassMonsterPresentationConfigFragment& Config, const FASMassMonsterVATPlaybackFragment& Playback)
+{
+	if (auto* Instance = Cast<UASMassMonsterPresentationAnimInstance>(Mesh->GetAnimInstance()))
+	{
+		Instance->SetPose(Config.GetAnimation(Playback.Clip), Playback.PlaybackTime,
+			Playback.PreviousWeight > 0.0f ? Config.GetAnimation(Playback.PreviousClip) : nullptr,
+			Playback.PreviousPlaybackTime, Playback.PreviousWeight);
+		return;
+	}
+
+	switch (Playback.Clip)
+	{
+	case EASMassMonsterVATClip::Idle:
+		PlayState(EAnimationState::Idle);
+		break;
+	case EASMassMonsterVATClip::Walk:
+		PlayState(EAnimationState::Walk);
+		break;
+	case EASMassMonsterVATClip::Attack:
+		PlayState(EAnimationState::Attack);
+		break;
+	case EASMassMonsterVATClip::Death:
+		PlayState(EAnimationState::Dead);
+		break;
+	default:
+		if (UAnimSequence* Animation = Config.GetAnimation(Playback.Clip))
+		{
+			CurrentAnimationState = EAnimationState::None;
+			const UAnimSingleNodeInstance* Player = Mesh->GetSingleNodeInstance();
+			if (!Player || Player->GetAnimationAsset() != Animation)
+			{
+				const bool bLoop = Playback.Clip == EASMassMonsterVATClip::Run
+					|| Playback.Clip == EASMassMonsterVATClip::DownedLoop;
+				Mesh->PlayAnimation(Animation, bLoop);
+			}
+		}
+		break;
+	}
+
+	if (UAnimSingleNodeInstance* Player = Mesh->GetSingleNodeInstance())
+	{
+		Player->SetPlaying(false);
+		Mesh->SetPosition(Playback.PlaybackTime, false);
+	}
+}
+
+void AASMassMonsterSkeletalPresentationActor::SetEnrageAmount(const float Amount)
+{
+	for (UMaterialInstanceDynamic* Material : EnrageMaterials)
+	{
+		Material->SetScalarParameterValue(EnrageParameter, Amount);
+	}
+}
+
 void AASMassMonsterSkeletalPresentationActor::PreparePresentationPose()
 {
 	const USkeletalMesh* Asset = Mesh->GetSkeletalMeshAsset();
@@ -271,61 +337,6 @@ void AASMassMonsterSkeletalPresentationActor::SetPresentationVisible(const bool 
 		EvaluatePresentationPose();
 	}
 	Mesh->SetHiddenInGame(!bVisible);
-	if (!bVisible && IsValid(RangedCharge) && RangedCharge->IsActive())
-	{
-		RangedCharge->DeactivateImmediate();
-	}
-}
-
-void AASMassMonsterSkeletalPresentationActor::UpdateRangedCharge(
-	const FASMassMonsterRangedConfigFragment* Config, const uint8 AttackSequence, const float ElapsedSeconds,
-	const bool bCharging)
-{
-	if (!bCharging || !Config || !Config->ProjectileVFX || ElapsedSeconds >= Config->Windup)
-	{
-		if (IsValid(RangedCharge) && RangedCharge->IsActive())
-		{
-			RangedCharge->DeactivateImmediate();
-		}
-		return;
-	}
-
-	const FVector MuzzleLocation = Config->GetMuzzleLocation(GetActorTransform());
-	if (!IsValid(RangedCharge))
-	{
-		// The component belongs to the world so a projectile can take it from a pooled presentation actor.
-		RangedCharge = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Config->ProjectileVFX,
-			MuzzleLocation, GetActorRotation(), FVector::OneVector, false, false);
-		if (!RangedCharge)
-		{
-			return;
-		}
-	}
-	if (RangedCharge->GetAsset() != Config->ProjectileVFX)
-	{
-		RangedCharge->SetAsset(Config->ProjectileVFX);
-	}
-	RangedChargeAttackSequence = AttackSequence;
-	RangedCharge->SetWorldLocationAndRotation(MuzzleLocation, GetActorRotation());
-	const float Progress = FMath::Clamp(ElapsedSeconds / Config->Windup, 0.0f, 1.0f);
-	const float Scale = Config->ProjectileScale * FMath::Lerp(0.35f, 1.0f, FMath::SmoothStep(0.0f, 0.75f, Progress));
-	RangedCharge->SetWorldScale3D(FVector(Scale));
-	if (!RangedCharge->IsActive())
-	{
-		RangedCharge->Activate(true);
-	}
-}
-
-UNiagaraComponent* AASMassMonsterSkeletalPresentationActor::TakeRangedCharge(const uint8 AttackSequence)
-{
-	if (RangedChargeAttackSequence != AttackSequence || !IsValid(RangedCharge) || !RangedCharge->IsActive())
-	{
-		return nullptr;
-	}
-
-	UNiagaraComponent* Charge = RangedCharge.Get();
-	RangedCharge = nullptr;
-	return Charge;
 }
 
 bool AASMassMonsterSkeletalPresentationActor::CanBePooled_Implementation()
@@ -402,7 +413,14 @@ void AASMassMonsterSkeletalPresentationActor::EvaluatePresentationPose()
 
 void AASMassMonsterSkeletalPresentationActor::ResetPresentationState()
 {
-	Mesh->Stop();
+	if (auto* Instance = Cast<UASMassMonsterPresentationAnimInstance>(Mesh->GetAnimInstance()))
+	{
+		Instance->SetPose(nullptr, 0.0f, nullptr, 0.0f, 0.0f);
+	}
+	else
+	{
+		Mesh->Stop();
+	}
 	bHasPreparedPose = false;
 	CurrentAnimationState = EAnimationState::None;
 	PreviousAttackSequence = 0;
@@ -419,4 +437,5 @@ void AASMassMonsterSkeletalPresentationActor::ResetPresentationState()
 	{
 		DynamicMaterial->SetVectorParameterValue(ColorParameter, BaseColor);
 	}
+	SetEnrageAmount(0.0f);
 }

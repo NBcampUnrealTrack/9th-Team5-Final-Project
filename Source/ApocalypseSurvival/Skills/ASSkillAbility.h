@@ -17,8 +17,40 @@ class UPathFollowingComponent;
 class UAnimMontage;
 class UGameplayEffect;
 class UTexture2D;
+class USoundBase;
+class UFXSystemAsset;
 class UASSkillData;
 class UASSkillUpgradeComponent;
+class UAbilitySystemComponent;
+
+//스킬바 툴팁에 보여줄 내용 (마우스를 올린 순간의 공격력·강화 반영)
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASSkillTooltipData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText Name;
+
+	//DA Description의 {Damage} 같은 자리표시를 현재 값으로 바꾼 설명
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText Description;
+
+	//예: "쿨타임 8초" (없으면 빈 칸)
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText CooldownText;
+
+	//예: "마나 10", "스태미나 20" (없으면 빈 칸)
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	FText CostText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	TObjectPtr<UTexture2D> Icon = nullptr;
+
+	//SkillData가 있는 스킬인가 (없으면 툴팁을 띄우지 않음)
+	UPROPERTY(BlueprintReadOnly, Category = "AS|Skill|Tooltip")
+	bool bValid = false;
+};
 
 /*
  * Base for Skills
@@ -81,8 +113,18 @@ public:
 
 	UASSkillData* GetSkillData() const { return SkillData; }
 
+	//적중 피드백 (ASSkillFX::PlayHitFeedback에서 피해 Spec의 스킬 인스턴스로 찾아 씀). 단계별로 바꾸려면 자식에서 오버라이드
+	virtual USoundBase* GetHitSound() const;
+	float GetHitSoundVolume() const { return HitSoundVolume; }
+	virtual UFXSystemAsset* GetHitFX() const;
+	float GetHitFXScale() const { return HitFXScale; }
+
 	//데미지 계산에 쓰는 공격력 속성 (강화 UI 미리보기에서 사용)
 	const FGameplayAttribute& GetAttackPowerAttribute() const { return AttackPowerAttribute; }
+
+	//스킬바 툴팁 내용. CDO에서도 호출 가능 (공격력·강화는 ASC에서 읽음)
+	//DA Description에 {Damage} {Cooldown} {AreaRadius} 같은 자리표시를 쓰면 현재 값으로 바뀜
+	FASSkillTooltipData BuildTooltipData(const UAbilitySystemComponent* ASC) const;
 
 	/** Allows other cursor-targeted abilities to share this character's configured indicator visuals. */
 	TSubclassOf<AASSkillRangeIndicatorActor> GetRangeIndicatorClass() const { return RangeIndicatorClass; }
@@ -111,6 +153,12 @@ public:
 	//쿨타임 태그: DA의 CooldownTag가 있으면 그것만 (재사용 막기·스킬바 표시가 이 태그를 봄)
 	virtual const FGameplayTagContainer* GetCooldownTags() const override;
 
+	//쿨타임 확인: 치트(Cheat.Skill.NoCooldown)가 켜져 있으면 항상 통과
+	virtual bool CheckCooldown(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 	//마나 확인: DT의 ManaCost가 있으면 현재 마나와 직접 비교
 	virtual bool CheckCost(
 		const FGameplayAbilitySpecHandle Handle,
@@ -126,6 +174,12 @@ public:
 protected:
 	//DT 행 값을 이 인스턴스의 수치에 덮어씀 (발동 시마다 호출, 자식은 자기 수치를 추가로 덮어씀)
 	virtual void ApplySkillStats(const FASSkillStatsRow& Stats);
+
+	//자식 스킬 전용 툴팁 자리표시 추가 (예: 쇼크타임 {Stage3Damage}). TotalDamage = 기본 피해 + 공격력 반영
+	virtual void AddTooltipArguments(FFormatNamedArguments& Args, const FASSkillStatsRow& Stats, float TotalDamage) const {}
+
+	//툴팁 숫자 표시 (소수 한 자리까지, 쉼표 없음)
+	static FText FormatTooltipNumber(float Value);
 
 	//스킬 효과. 타격 타이밍마다 호출
 	UFUNCTION(BlueprintNativeEvent, Category = "AS|Skill")
@@ -250,6 +304,21 @@ protected:
 	//스킬 아이콘 (SkillData에 아이콘이 있으면 그쪽 사용)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Icon")
 	TObjectPtr<UTexture2D> SkillIcon;
+
+	//적이 맞았을 때 모든 화면에서 재생할 타격음 (비우면 없음). 판정 1번당 1번, 위치는 판정 지점
+	//시전음·휘두름 소리는 몽타주에 AS Play Skill Sound 노티파이로 넣기
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Sound")
+	TObjectPtr<USoundBase> HitSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Sound", meta = (ClampMin = "0.01"))
+	float HitSoundVolume = 1.0f;
+
+	//적이 맞았을 때 모든 화면에서 터뜨릴 이펙트 (Niagara·Cascade, 비우면 없음). 판정 1번당 1번, 위치는 판정 지점
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|FX")
+	TObjectPtr<UFXSystemAsset> HitFX;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|FX", meta = (ClampMin = "0.01"))
+	float HitFXScale = 1.0f;
 
 	//스킬 데이터 (DA_Skill_*). 지정하면 수치는 DT 행 값이 BP 값보다 우선, 비우면 BP 값 그대로
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|Skill|Data")

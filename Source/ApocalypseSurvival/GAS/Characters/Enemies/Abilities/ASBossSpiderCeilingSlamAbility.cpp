@@ -23,16 +23,64 @@
 #include "GameFramework/Pawn.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
+#include "Mass/Monster/Targeting/ASMonsterTargetable.h"
 #include "TimerManager.h"
 #include "Skills/ASSkillTags.h"
 
 namespace
 {
+    FVector GetCeilingSlamGroundSample(const AActor& Target)
+    {
+        const APawn* Pawn = Cast<APawn>(&Target);
+        return Pawn ? Pawn->GetNavAgentLocation() : Target.GetActorLocation();
+    }
+
+    FVector GetCeilingSlamLandingCapsuleOffset(const UCapsuleComponent& Capsule)
+    {
+        return FVector::UpVector * (Capsule.GetScaledCapsuleHalfHeight() + UCharacterMovementComponent::MIN_FLOOR_DIST);
+    }
+
+    bool FindCeilingSlamFloor(const AASMonsterCharacter& Monster, const FVector& GroundSample,
+        const float TraceDepth, FHitResult& FloorHit)
+    {
+        const UWorld* World = Monster.GetWorld();
+        const UCapsuleComponent* Capsule = Monster.GetCapsuleComponent();
+        const UCharacterMovementComponent* Movement = Monster.GetCharacterMovement();
+        if (!World || !Capsule || !Movement)
+        {
+            return false;
+        }
+
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(BossSpiderCeilingLanding), false, &Monster);
+        FCollisionResponseParams Responses;
+        Capsule->InitSweepCollisionParams(Query, Responses);
+        Responses.CollisionResponse.SetResponse(ECC_Pawn, ECR_Ignore);
+        const float ProbeHeight = Movement->MaxStepHeight + UCharacterMovementComponent::MAX_FLOOR_DIST;
+        return World->LineTraceSingleByChannel(FloorHit, GroundSample + FVector::UpVector * ProbeHeight,
+            GroundSample - FVector::UpVector * FMath::Max(ProbeHeight, TraceDepth),
+            Capsule->GetCollisionObjectType(), Query, Responses)
+            && Movement->IsWalkable(FloorHit);
+    }
+
     float GetCeilingSlamActorCapsuleRadius(const AActor& Actor)
     {
         const ACharacter* Character = Cast<ACharacter>(&Actor);
         const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
         return Capsule ? Capsule->GetScaledCapsuleRadius() : 0.0f;
+    }
+
+    bool CanOverlapCeilingSlamLanding(const AASPlayerCharacter& Player, const UCapsuleComponent* PlayerCapsule,
+        const UCapsuleComponent& MonsterCapsule, const double GroundZ)
+    {
+        if (!Player.GetActorEnableCollision() || !PlayerCapsule || !PlayerCapsule->IsQueryCollisionEnabled())
+        {
+            return false;
+        }
+
+        const double PlayerCenterZ = PlayerCapsule->GetComponentLocation().Z;
+        const double PlayerHalfHeight = PlayerCapsule->GetScaledCapsuleHalfHeight();
+        const double MonsterTopZ = GroundZ + 2.0 * MonsterCapsule.GetScaledCapsuleHalfHeight();
+        return PlayerCenterZ + PlayerHalfHeight > GroundZ && PlayerCenterZ - PlayerHalfHeight < MonsterTopZ;
     }
 }
 
@@ -77,7 +125,8 @@ void UASBossSpiderCeilingSlamAbility::ActivateAbility(const FGameplayAbilitySpec
     ActivePattern = PatternSnapshot;
     LockedTarget = Target;
     RiseOrigin = Monster->GetActorLocation();
-    LockedLandingLocation = ResolveGroundLocation(Target->GetActorLocation());
+    LockedLandingLocation = ResolveGroundLocation(GetCeilingSlamGroundSample(*Target));
+    ActualLandingGroundLocation = FVector::ZeroVector;
     LockedFacing = InitialFacing;
     NextShockwaveIndex = 0;
     bHasActiveConfig = true;
@@ -104,6 +153,7 @@ void UASBossSpiderCeilingSlamAbility::EndAbility(const FGameplayAbilitySpecHandl
 void UASBossSpiderCeilingSlamAbility::StartWindupPresentation()
 {
     PlayPresentationMontage(RisePresentationMontage);
+    PlayPresentationAudio(ASBossSpiderAudioTags::CeilingSlam_WindupVoice);
 }
 
 void UASBossSpiderCeilingSlamAbility::StartActionPresentation()
@@ -205,6 +255,7 @@ void UASBossSpiderCeilingSlamAbility::AttachRiseWeb()
     }
 
     SpawnCeilingWebTether();
+    PlayPresentationAudio(ASBossSpiderAudioTags::CeilingSlam_WebShot);
 
     const float LeadTime = FMath::Max(0.0f, ActiveConfig.WebAttachLeadTime);
     if (LeadTime <= 0.0f)
@@ -228,6 +279,7 @@ void UASBossSpiderCeilingSlamAbility::BeginRiseMovement()
 
     PhaseStartTime = Monster->GetWorld()->GetTimeSeconds();
     DisableElevatedMeshShadow();
+    PlayPresentationAudio(ASBossSpiderPresentationTags::CeilingSlam_Rise);
     OnCeilingSlamRiseStarted();
 
     UpdateRise();
@@ -266,6 +318,7 @@ void UASBossSpiderCeilingSlamAbility::BeginTracking()
 
     PhaseStartTime = Monster->GetWorld()->GetTimeSeconds();
     SpawnIndicator(FMath::Max(0.05f, ActiveConfig.TargetTrackingDuration), false);
+    StartPresentationAudioLoop(ASBossSpiderAudioTags::CeilingSlam_Track);
     OnCeilingSlamTrackingStarted();
     UpdateTracking();
     if (ActiveConfig.TargetTrackingDuration > 0.0f)
@@ -285,7 +338,7 @@ void UASBossSpiderCeilingSlamAbility::UpdateTracking()
 
     if (const AActor* Target = LockedTarget.Get())
     {
-        LockedLandingLocation = ResolveGroundLocation(Target->GetActorLocation());
+        LockedLandingLocation = ResolveGroundLocation(GetCeilingSlamGroundSample(*Target));
         const FVector UpdatedFacing = (LockedLandingLocation - RiseOrigin).GetSafeNormal2D();
         if (!UpdatedFacing.IsNearlyZero())
         {
@@ -317,6 +370,7 @@ void UASBossSpiderCeilingSlamAbility::BeginLandingTelegraph()
     DestroyIndicator();
     DestroyCeilingWebTether();
     SpawnIndicator(ActiveConfig.LandingTelegraphDuration, true);
+    StopPresentationAudioLoop(ASBossSpiderAudioTags::CeilingSlam_Track);
     OnCeilingSlamLandingTelegraph(LockedLandingLocation);
 
     FGameplayCueParameters CueParameters;
@@ -339,21 +393,40 @@ void UASBossSpiderCeilingSlamAbility::LandAndApplyImpact()
     }
 
     DestroyIndicator();
-    // Indicator/damage/shockwave는 LockedLandingLocation을 고정 중심으로 유지한다. Capsule만 겹친
-    // 플레이어 바깥으로 분리해 기존 BP OverlapGuard가 Gameplay 이동을 소유하지 않도록 한다.
-    const FVector PhysicalLandingLocation = ResolvePhysicalLandingLocation(LockedLandingLocation);
-    Monster->SetActorLocation(PhysicalLandingLocation, false, nullptr, ETeleportType::TeleportPhysics);
+    // 원래 착지점에서 타격을 확정한 뒤 겹친 피격 플레이어를 먼저 이격한다.
+    const TArray<AActor*> HitActors = ApplyRadialDamage(LockedLandingLocation, ActiveConfig.LandingRadius, 1.0f, true);
+    if (!IsActive() || !IsValid(Monster))
+    {
+        return;
+    }
+    ApplyLandingKnockback(*Monster, HitActors);
+
+    const UCapsuleComponent* MonsterCapsule = Monster->GetCapsuleComponent();
+    const TOptional<FVector> PhysicalLandingGround = ResolvePhysicalLandingGround(LockedLandingLocation);
+    if (!MonsterCapsule || !PhysicalLandingGround.IsSet())
+    {
+        CancelCeilingSlam();
+        return;
+    }
+    const FVector CapsuleLocation = PhysicalLandingGround.GetValue() + GetCeilingSlamLandingCapsuleOffset(*MonsterCapsule);
+    if (!Monster->SetActorLocation(CapsuleLocation, false, nullptr, ETeleportType::TeleportPhysics)
+        && !Monster->GetActorLocation().Equals(CapsuleLocation))
+    {
+        CancelCeilingSlam();
+        return;
+    }
+    ActualLandingGroundLocation = PhysicalLandingGround.GetValue();
     bIsElevated = false;
     bHasLanded = true;
     RestoreElevatedMeshShadow();
     RemoveCeilingUntargetableEffect();
     StartActionPresentation();
+    PlayPresentationAudio(ASBossSpiderPresentationTags::CeilingSlam_Land, LockedLandingLocation);
     OnCeilingSlamLanded(LockedLandingLocation);
 
     AASBossSpiderStoneRupture::Spawn(ActiveConfig.StoneRuptureClass, *Monster, LockedLandingLocation,
         ActiveConfig.LandingRadius * 0.68f, ActiveConfig.LandingRadius * 0.33f, true);
 
-    ApplyRadialDamage(ActiveConfig.LandingRadius, 1.0f, true);
 	if (bFinishAfterLanding)
 	{
 		FinishCeilingSlam();
@@ -381,11 +454,11 @@ void UASBossSpiderCeilingSlamAbility::BeginNextShockwave()
     }
 
     ++NextShockwaveIndex;
-    ApplyRadialDamage(ActiveConfig.ShockwaveRadius, ActiveConfig.ShockwaveDamageMultiplier, false);
-    OnCeilingSlamShockwave(NextShockwaveIndex, LockedLandingLocation, ActiveConfig.ShockwaveRadius);
+    ApplyRadialDamage(ActualLandingGroundLocation, ActiveConfig.ShockwaveRadius, ActiveConfig.ShockwaveDamageMultiplier, false);
+    OnCeilingSlamShockwave(NextShockwaveIndex, ActualLandingGroundLocation, ActiveConfig.ShockwaveRadius);
 
     FGameplayCueParameters CueParameters;
-    CueParameters.Location = LockedLandingLocation;
+    CueParameters.Location = ActualLandingGroundLocation;
     CueParameters.Normal = FVector::UpVector;
     CueParameters.RawMagnitude = ActiveConfig.ShockwaveRadius;
     CueParameters.GameplayEffectLevel = NextShockwaveIndex;
@@ -459,7 +532,7 @@ FGameplayEventData UASBossSpiderCeilingSlamAbility::MakeLandingCompletionPayload
 	LocationData->SourceLocation.LocationType = EGameplayAbilityTargetingLocationType::LiteralTransform;
 	LocationData->SourceLocation.LiteralTransform = FTransform(RiseOrigin);
 	LocationData->TargetLocation.LocationType = EGameplayAbilityTargetingLocationType::LiteralTransform;
-	LocationData->TargetLocation.LiteralTransform = FTransform(LockedLandingLocation);
+	LocationData->TargetLocation.LiteralTransform = FTransform(ActualLandingGroundLocation);
 	CompletionPayload.TargetData.Add(LocationData);
 	CompletionPayload.Target = LockedTarget.Get();
 	return CompletionPayload;
@@ -495,7 +568,15 @@ void UASBossSpiderCeilingSlamAbility::CleanupCeilingSlam(const bool bWasCancelle
         }
         if (bWasCancelled && bIsElevated && !bHasLanded)
         {
-            Monster->SetActorLocation(RiseOrigin, false, nullptr, ETeleportType::TeleportPhysics);
+            if (UWorld* World = Monster->GetWorld();
+                World && !World->EncroachingBlockingGeometry(Monster, RiseOrigin, Monster->GetActorRotation()))
+            {
+                Monster->SetActorLocation(RiseOrigin, false, nullptr, ETeleportType::TeleportPhysics);
+            }
+            else
+            {
+                PreviousMovementMode = MOVE_Falling;
+            }
         }
     }
 
@@ -582,36 +663,65 @@ void UASBossSpiderCeilingSlamAbility::DestroyCeilingWebTether()
 FVector UASBossSpiderCeilingSlamAbility::ResolveGroundLocation(const FVector& CandidateLocation) const
 {
     const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
-    UWorld* World = Monster ? Monster->GetWorld() : nullptr;
-    if (!World)
+    if (!Monster)
     {
         return CandidateLocation;
     }
 
-    FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(BossSpiderCeilingLanding), false, Monster);
-    // Landing/indicator 중심은 Pawn Capsule 표면이 아니라 실제 월드 바닥이어야 한다.
-    for (TActorIterator<APawn> It(World); It; ++It)
-    {
-        QueryParams.AddIgnoredActor(*It);
-    }
+    // 표적 발 높이부터 바닥을 찾는다. 발보다 훨씬 높은 수평 벽 윗면은 착지점에서 제외한다.
     FHitResult FloorHit;
-    if (World->LineTraceSingleByChannel(FloorHit, CandidateLocation + FVector::UpVector * 1200.0f,
-        CandidateLocation - FVector::UpVector * 2400.0f, ECC_WorldStatic, QueryParams)
-        && FloorHit.ImpactNormal.Z >= 0.5f)
+    if (FindCeilingSlamFloor(*Monster, CandidateLocation, ActiveConfig.RiseHeight, FloorHit))
     {
         return FloorHit.ImpactPoint;
     }
     return CandidateLocation;
 }
 
-FVector UASBossSpiderCeilingSlamAbility::ResolvePhysicalLandingLocation(const FVector& ImpactLocation) const
+void UASBossSpiderCeilingSlamAbility::ApplyLandingKnockback(const AASMonsterCharacter& Monster,
+    const TConstArrayView<AActor*> HitActors)
+{
+    const UCapsuleComponent* MonsterCapsule = Monster.GetCapsuleComponent();
+    for (AActor* HitActor : HitActors)
+    {
+        AASPlayerCharacter* Player = Cast<AASPlayerCharacter>(HitActor);
+        if (!IsValid(Player))
+        {
+            continue;
+        }
+
+        const FVector FromImpact = Player->GetActorLocation() - LockedLandingLocation;
+        const FVector OutwardDirection = FromImpact.GetSafeNormal2D();
+        const FVector KnockbackDirection = OutwardDirection.IsNearlyZero() ? LockedFacing : OutwardDirection;
+        const double StartDistance = FVector::DotProduct(FromImpact, KnockbackDirection);
+        const float HitRadius = IASMonsterTargetable::Execute_GetMonsterTargetRadius(Player);
+        const float ExitRadius = FMath::Max(1.0f, ActiveConfig.LandingRadius)
+            + FMath::Max(0.0f, HitRadius) + FMath::Max(1.0f, ActiveConfig.LandingKnockbackClearance);
+
+        const UCapsuleComponent* PlayerCapsule = Player->GetCapsuleComponent();
+        double SeparationDistance = 0.0;
+        if (MonsterCapsule && CanOverlapCeilingSlamLanding(*Player, PlayerCapsule, *MonsterCapsule,
+            LockedLandingLocation.Z))
+        {
+            const double RequiredDistance = MonsterCapsule->GetScaledCapsuleRadius()
+                + PlayerCapsule->GetScaledCapsuleRadius() + FMath::Max(0.0f, ActiveConfig.LandingCapsuleClearance);
+            SeparationDistance = FMath::Max(0.0, RequiredDistance - StartDistance);
+        }
+
+        const float KnockbackDistance = static_cast<float>(ExitRadius - StartDistance);
+        Player->ApplyLandingKnockback(KnockbackDirection, KnockbackDistance, ActiveConfig.LandingKnockbackHeight,
+            ActiveConfig.LandingKnockbackDuration, static_cast<float>(SeparationDistance));
+    }
+}
+
+TOptional<FVector> UASBossSpiderCeilingSlamAbility::ResolvePhysicalLandingGround(const FVector& ImpactLocation) const
 {
     const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
     UWorld* World = Monster ? Monster->GetWorld() : nullptr;
     const UCapsuleComponent* MonsterCapsule = Monster ? Monster->GetCapsuleComponent() : nullptr;
-    if (!World || !MonsterCapsule)
+    const UCharacterMovementComponent* Movement = Monster ? Monster->GetCharacterMovement() : nullptr;
+    if (!World || !MonsterCapsule || !Movement)
     {
-        return ImpactLocation;
+        return {};
     }
 
     const float MonsterRadius = MonsterCapsule->GetScaledCapsuleRadius();
@@ -623,13 +733,14 @@ FVector UASBossSpiderCeilingSlamAbility::ResolvePhysicalLandingLocation(const FV
         for (TActorIterator<AASPlayerCharacter> It(World); It; ++It)
         {
             const AASPlayerCharacter* Player = *It;
-            if (!IsValid(Player) || Player->IsDead() || Player->IsDowned())
+            if (!IsValid(Player))
             {
                 continue;
             }
 
             const UCapsuleComponent* PlayerCapsule = Player->GetCapsuleComponent();
-            if (!PlayerCapsule)
+            // 착지 피해로 쓰러진 플레이어도 Capsule 충돌은 유지된다.
+            if (!CanOverlapCeilingSlamLanding(*Player, PlayerCapsule, *MonsterCapsule, ImpactLocation.Z))
             {
                 continue;
             }
@@ -659,9 +770,59 @@ FVector UASBossSpiderCeilingSlamAbility::ResolvePhysicalLandingLocation(const FV
             break;
         }
     }
-    // LockedLandingLocation은 바닥 Impact Point다. Character Root는 Capsule 중심이므로 실제 착지에만 Half Height를 더한다.
-    ResolvedLocation.Z = ImpactLocation.Z + MonsterCapsule->GetScaledCapsuleHalfHeight();
-    return ResolvedLocation;
+    const FVector CapsuleOffset = GetCeilingSlamLandingCapsuleOffset(*MonsterCapsule);
+    const FRotator Rotation = Monster->GetActorRotation();
+    const float FloorTolerance = Movement->MaxStepHeight + UCharacterMovementComponent::MAX_FLOOR_DIST;
+    const auto FindLandingOnGround = [&](const FVector& GroundSample, FVector& OutGroundLocation)
+    {
+        FHitResult FloorHit;
+        if (!FindCeilingSlamFloor(*Monster, GroundSample, FloorTolerance, FloorHit))
+        {
+            return false;
+        }
+
+        const FVector CapsuleLocation = FloorHit.ImpactPoint + CapsuleOffset;
+        if (World->EncroachingBlockingGeometry(Monster, CapsuleLocation, Rotation))
+        {
+            return false;
+        }
+
+        OutGroundLocation = FloorHit.ImpactPoint;
+        return true;
+    };
+
+    FVector LandingLocation;
+    // 월드 겹침의 수직 보정은 벽 위로 밀어 올릴 수 있다. 같은 층의 수평 위치를 먼저 찾는다.
+    for (const FVector& SearchOrigin : {ResolvedLocation, RiseOrigin - CapsuleOffset})
+    {
+        if (FindLandingOnGround(SearchOrigin, LandingLocation))
+        {
+            return LandingLocation;
+        }
+
+        FVector Adjustment = FVector::ZeroVector;
+        World->EncroachingBlockingGeometry(Monster, SearchOrigin + CapsuleOffset, Rotation, &Adjustment);
+        Adjustment.Z = 0.0f;
+        if (!Adjustment.IsNearlyZero() && FindLandingOnGround(SearchOrigin + Adjustment, LandingLocation))
+        {
+            return LandingLocation;
+        }
+
+        const FVector SearchDirection = Adjustment.IsNearlyZero() ? -LockedFacing : Adjustment.GetSafeNormal2D();
+        constexpr int32 DirectionCount = 8;
+        for (const float Distance : {MonsterRadius, MonsterRadius * 2.0f})
+        {
+            for (int32 Index = 0; Index < DirectionCount; ++Index)
+            {
+                const FVector Direction = SearchDirection.RotateAngleAxis(360.0f * Index / DirectionCount, FVector::UpVector);
+                if (FindLandingOnGround(SearchOrigin + Direction * Distance, LandingLocation))
+                {
+                    return LandingLocation;
+                }
+            }
+        }
+    }
+    return {};
 }
 
 void UASBossSpiderCeilingSlamAbility::SpawnIndicator(const float Duration, const bool bUseVisualProgress)
@@ -699,15 +860,15 @@ void UASBossSpiderCeilingSlamAbility::DestroyIndicator()
     ActiveIndicator.Reset();
 }
 
-void UASBossSpiderCeilingSlamAbility::ApplyRadialDamage(const float Radius, const float DamageMultiplier,
-    const bool bApplyStatus)
+TArray<AActor*> UASBossSpiderCeilingSlamAbility::ApplyRadialDamage(const FVector& Origin, const float Radius,
+    const float DamageMultiplier, const bool bApplyStatus)
 {
     AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
     UWorld* World = Monster ? Monster->GetWorld() : nullptr;
     UASCombatTargetSubsystem* CombatTargets = World ? World->GetSubsystem<UASCombatTargetSubsystem>() : nullptr;
     if (!CombatTargets || !IsValid(Monster))
     {
-        return;
+        return {};
     }
 
     TArray<FGameplayEffectSpecHandle> EffectSpecs;
@@ -724,12 +885,12 @@ void UASBossSpiderCeilingSlamAbility::ApplyRadialDamage(const float Radius, cons
     }
     if (EffectSpecs.IsEmpty())
     {
-        return;
+        return {};
     }
 
     FASCombatTargetQuery Query;
     Query.Shape = EASCombatTargetShape::Radius;
-    Query.SearchOrigin = LockedLandingLocation;
+    Query.SearchOrigin = Origin;
     Query.SearchRadius = FMath::Max(1.0f, Radius);
     Query.Instigator = Monster;
     Query.Domain = EASCombatTargetDomain::ActorOnly;
@@ -737,9 +898,9 @@ void UASBossSpiderCeilingSlamAbility::ApplyRadialDamage(const float Radius, cons
 
     FASCombatImpactContext ImpactContext;
     ImpactContext.Preset = ActiveConfig.ImpactPreset;
-    ImpactContext.HitLocation = LockedLandingLocation;
+    ImpactContext.HitLocation = Origin;
     ImpactContext.HitDirection = FVector::DownVector;
-    CombatTargets->ResolveAndApply(Query, MakeArrayView(EffectSpecs), ImpactContext);
+    return CombatTargets->ResolveAndApply(Query, MakeArrayView(EffectSpecs), ImpactContext).ActorTargets;
 }
 
 FGameplayEffectSpecHandle UASBossSpiderCeilingSlamAbility::MakeConfiguredDamageSpec(const float DamageMultiplier) const

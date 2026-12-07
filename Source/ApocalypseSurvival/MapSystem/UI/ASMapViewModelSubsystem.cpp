@@ -96,6 +96,23 @@ UASMapViewModelSubsystem* UASMapViewModelSubsystem::Get(const UObject* WorldCont
 	return World ? World->GetSubsystem<UASMapViewModelSubsystem>() : nullptr;
 }
 
+void UASMapViewModelSubsystem::SetShowNightSpawnRing(bool bShow)
+{
+	bShowNightSpawnRing = bShow;
+}
+
+void UASMapViewModelSubsystem::SetShowAllCampMarkers(bool bShow)
+{
+	bShowAllCampMarkers = bShow;
+	LastMarkerRefreshTime = -1.0;
+}
+
+void UASMapViewModelSubsystem::SetShowAllLootChestMarkers(bool bShow)
+{
+	bShowAllLootChestMarkers = bShow;
+	LastDiscoveryTime = -1.0;
+}
+
 const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarkerData()
 {
 	UWorld* World = GetWorld();
@@ -114,8 +131,12 @@ const UASMapViewModelSubsystem::FMarkerData& UASMapViewModelSubsystem::GetMarker
 		const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(this);
 		const AASFogOfWarManager* FogManager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
 		ASMapViewModelSubsystemPrivate::RefreshMassEnemyMarkerLocations(World, MarkerData.MassEnemyMarkerLocations);
-		RefreshLootChestMarkers(FogManager);
-		RefreshCampMarkers(FogManager);
+		const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
+		if (State)
+		{
+			ResetMarkerDiscoveryForMatch(State->GetSnapshot().MatchId);
+		}
+		RefreshCampMarkers(State, FogManager);
 		const UGameInstance* Instance = World->GetGameInstance();
 		const APlayerController* Player = Instance ? Instance->GetFirstLocalPlayerController(World) : nullptr;
 		const UASQuestComponent* Quests = Player && Player->PlayerState
@@ -130,16 +151,14 @@ void UASMapViewModelSubsystem::DiscoverMarkers()
 	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
 	const UASVisionWorldSubsystem* Vision = UASVisionWorldSubsystem::Get(this);
 	const AASFogOfWarManager* FogManager = Vision ? Vision->GetFogOfWarManager() : nullptr;
+	if (State)
+	{
+		ResetMarkerDiscoveryForMatch(State->GetSnapshot().MatchId);
+	}
+	RefreshLootChestMarkers(State, FogManager);
 	if (!State)
 	{
 		return;
-	}
-	if (State->GetSnapshot().MatchId != DiscoveredMatchId)
-	{
-		DiscoveredCamps.Reset();
-		DiscoveredLootChests.Reset();
-		CampRespawnTotals.Reset();
-		DiscoveredMatchId = State->GetSnapshot().MatchId;
 	}
 	// 디버그 맵 공개는 모든 위치를 보이게 하므로 발견으로 남기지 않는다.
 	if (!FogManager || !FogManager->HasLocalVisionMask() || FogManager->IsDebugMapRevealed())
@@ -154,48 +173,58 @@ void UASMapViewModelSubsystem::DiscoverMarkers()
 			DiscoveredCamps.Add(Key);
 		}
 	}
-	for (const FASLootChestMarkerState& Chest : State->GetLootChestMarkers())
+}
+
+void UASMapViewModelSubsystem::ResetMarkerDiscoveryForMatch(int32 MatchId)
+{
+	if (MatchId != DiscoveredMatchId)
 	{
-		if (!DiscoveredLootChests.Contains(Chest.ChestId) && FogManager->IsLocationVisibleLocally(Chest.Location))
+		DiscoveredCamps.Reset();
+		DiscoveredLootChests.Reset();
+		CampRespawnTotals.Reset();
+		DiscoveredMatchId = MatchId;
+		LastDiscoveryTime = -1.0;
+		if (MapViewModel)
 		{
-			DiscoveredLootChests.Add(Chest.ChestId);
+			MapViewModel->SetLootChestMarkers({});
 		}
 	}
 }
 
-void UASMapViewModelSubsystem::RefreshLootChestMarkers(const AASFogOfWarManager* FogManager)
+void UASMapViewModelSubsystem::RefreshLootChestMarkers(const UASMapStateComponent* State, const AASFogOfWarManager* FogManager)
 {
-	MarkerData.LootChestMarkerLocations.Reset();
-	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
-	if (!State)
+	if (!MapViewModel)
 	{
 		return;
 	}
+	if (!State)
+	{
+		MapViewModel->SetLootChestMarkers({});
+		return;
+	}
 
+	TArray<FASLootChestMapMarker> VisibleMarkers;
 	const bool bHasLocalVision = FogManager && FogManager->HasLocalVisionMask();
+	const bool bDebugRevealed = FogManager && FogManager->IsDebugMapRevealed();
 	for (const FASLootChestMarkerState& Chest : State->GetLootChestMarkers())
 	{
-		bool bShow = DiscoveredLootChests.Contains(Chest.ChestId);
-		if (!bShow && bHasLocalVision && FogManager->IsLocationVisibleLocally(Chest.Location))
+		const bool bDiscovered = DiscoveredLootChests.Contains(Chest.ChestId);
+		const bool bVisible = !bDiscovered && bHasLocalVision && FogManager->IsLocationVisibleLocally(Chest.Location);
+		if (bVisible && !bDebugRevealed)
 		{
-			bShow = true;
-			// 한 번 그린 상자가 다음 발견 틱 전에 사라지지 않게 바로 발견으로 남긴다. 디버그 맵 공개는 남기지 않는다.
-			if (!FogManager->IsDebugMapRevealed())
-			{
-				DiscoveredLootChests.Add(Chest.ChestId);
-			}
+			DiscoveredLootChests.Add(Chest.ChestId);
 		}
-		if (bShow)
+		if (bShowAllLootChestMarkers || bDiscovered || bVisible)
 		{
-			MarkerData.LootChestMarkerLocations.Add(Chest.Location);
+			VisibleMarkers.Add({ Chest.Location, Chest.bOpened, Chest.Rarity });
 		}
 	}
+	MapViewModel->SetLootChestMarkers(MoveTemp(VisibleMarkers));
 }
 
-void UASMapViewModelSubsystem::RefreshCampMarkers(const AASFogOfWarManager* FogManager)
+void UASMapViewModelSubsystem::RefreshCampMarkers(const UASMapStateComponent* State, const AASFogOfWarManager* FogManager)
 {
 	MarkerData.CampMarkers.Reset();
-	const UASMapStateComponent* State = UASMapFunctionLibrary::GetMapStateComponent(this);
 	const AGameStateBase* GameState = GetWorld()->GetGameState();
 	if (!State || !GameState)
 	{
@@ -206,18 +235,28 @@ void UASMapViewModelSubsystem::RefreshCampMarkers(const AASFogOfWarManager* FogM
 	for (const FASCampMarkerState& Camp : State->GetCampMarkers())
 	{
 		const TPair<FName, int32> Key(Camp.ZoneId, Camp.CampId);
-		if (!bDebugRevealed && !DiscoveredCamps.Contains(Key))
+		if (Camp.bAwakened)
+		{
+			DiscoveredCamps.Add(Key);
+		}
+		else if (!bShowAllCampMarkers && !bDebugRevealed && !DiscoveredCamps.Contains(Key))
 		{
 			continue;
 		}
 		FCampMarker& Marker = MarkerData.CampMarkers.AddDefaulted_GetRef();
 		Marker.Location = Camp.Location;
+		Marker.bAwakened = Camp.bAwakened;
 		if (Camp.RespawnServerTime > 0.0f)
 		{
 			Marker.RespawnRemainingSeconds = static_cast<float>(FMath::Max(0.0, Camp.RespawnServerTime - Now));
-			float& Total = CampRespawnTotals.FindOrAdd(Key, Marker.RespawnRemainingSeconds);
-			Total = FMath::Max(Total, Marker.RespawnRemainingSeconds);
-			Marker.RespawnTotalSeconds = Total;
+			FCampRespawnTotal& Total = CampRespawnTotals.FindOrAdd(Key);
+			if (!FMath::IsNearlyEqual(Total.ServerTime, Camp.RespawnServerTime, 0.01f))
+			{
+				Total.ServerTime = Camp.RespawnServerTime;
+				Total.TotalSeconds = Marker.RespawnRemainingSeconds;
+			}
+			Total.TotalSeconds = FMath::Max(Total.TotalSeconds, Marker.RespawnRemainingSeconds);
+			Marker.RespawnTotalSeconds = Total.TotalSeconds;
 		}
 		else
 		{
@@ -306,18 +345,29 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 	const APawn* ViewPawn = UASMapFunctionLibrary::GetLocalViewPawn(this);
 	RefreshRadiationGauge(ViewPawn);
 	RefreshJammedAllyGhosts(Pawn);
+
+	// 맵 위젯이 그려지지 않는 동안에도 시야에 들어온 캠프와 상자를 발견으로 남긴다.
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (LastDiscoveryTime < 0.0 || Now < LastDiscoveryTime
+		|| Now - LastDiscoveryTime >= ASMapViewModelSubsystemPrivate::MarkerRefreshInterval)
+	{
+		LastDiscoveryTime = Now;
+		DiscoverMarkers();
+	}
+
 	if (MapViewModel)
 	{
 		RefreshZoneEvents(ViewPawn);
 		const AASGameState* GameState = GetWorld()->GetGameState<AASGameState>();
+		const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 		MapViewModel->SetLocalJammed(ASMapAbilityUtils::HasJammedTag(ViewPawn));
 		MapViewModel->SetNightWave(GameState && GameState->GetCurrentPhase() == EGamePhase::Night,
 			GameState ? GameState->GetWaveSpawnedCount() : 0,
-			GameState ? GameState->GetWaveKilledCount() : 0);
+			GameState ? GameState->GetWaveKilledCount() : 0,
+			MapState ? MapState->GetNightCampSpawnedCount() : 0);
 
 		if (MapViewModel->IsExpandedMapOpen())
 		{
-			const UASMapStateComponent* MapState = UASMapFunctionLibrary::GetMapStateComponent(this);
 			const UASMapDefinition* Definition = MapState ? MapState->GetMapDefinition() : nullptr;
 			MapViewModel->SetZoneEventLegend(UASMapViewModel::BuildZoneEventLegend(
 				Definition ? Definition->ZoneEffectDefinition.Get() : nullptr));
@@ -336,22 +386,13 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 				}
 			}
 			MapViewModel->SetMapStatus(GameState ? GameState->GetTeamRevivesRemaining() : 0,
-				Markers.CampMarkers.Num(), RespawningCamps, Markers.LootChestMarkerLocations.Num());
+				Markers.CampMarkers.Num(), RespawningCamps, MapViewModel->GetLootChestMarkers().Num());
 		}
 		else
 		{
 			MapViewModel->SetZoneEventLegend({});
 			MapViewModel->SetZoneEventMapEntries({});
 		}
-	}
-
-	// 맵 위젯이 그려지지 않는 동안에도 시야에 들어온 캠프와 상자를 발견으로 남긴다.
-	const double Now = GetWorld()->GetRealTimeSeconds();
-	if (LastDiscoveryTime < 0.0 || Now < LastDiscoveryTime
-		|| Now - LastDiscoveryTime >= ASMapViewModelSubsystemPrivate::MarkerRefreshInterval)
-	{
-		LastDiscoveryTime = Now;
-		DiscoverMarkers();
 	}
 }
 

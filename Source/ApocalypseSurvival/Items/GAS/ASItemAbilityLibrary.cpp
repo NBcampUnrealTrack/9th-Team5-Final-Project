@@ -9,8 +9,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Skills/ASSkillTags.h"
-#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Relics/ASRelicComponent.h"
+#include "GAS/Attributes/ASCombatAttributeSet.h"
 
 UASItemInstance* UASItemAbilityLibrary::GetItemFromSourceObject(UObject* SourceObject)
 {
@@ -70,8 +70,21 @@ TArray<FGameplayEffectSpecHandle> UASItemAbilityLibrary::MakeWeaponHitEffectSpec
 	{
 		BasicAttackMultiplier = Relics->ConsumeBasicAttackMultiplier();
 	}
+	const float WeaponHitDamage = GetWeaponHitDamage(Definition, SourceASC);
 	Spec.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage,
-		-FMath::Max(0.0f, Definition->BaseDamage * (1.0f + UASModulePercentStatEffect::GetAttackBonusRatio(SourceASC)) + AdditionalDamage) * BasicAttackMultiplier);
+		-FMath::Max(0.0f, WeaponHitDamage + AdditionalDamage) * BasicAttackMultiplier);
 	Result.Add(Spec);
 	return Result;
+}
+
+float UASItemAbilityLibrary::GetWeaponHitDamage(const UASItemDefinition* Definition, const UAbilitySystemComponent* SourceASC)
+{
+	if (!Definition)
+	{
+		return 0.0f;
+	}
+	const float AttackPower = SourceASC
+		? SourceASC->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute())
+		: 0.0f;
+	return FMath::Max(0.0f, Definition->BaseDamage + AttackPower * Definition->AttackPowerScale);
 }

@@ -2,8 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "MapSystem/Zone/ASMapTypes.h"
+#include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "ASFogDisplayComponent.generated.h"
 
+class APawn;
 class APostProcessVolume;
 class UASVisionDefinition;
 class AASFogOfWarManager;
@@ -11,9 +14,6 @@ class UASVisionSourceComponent;
 class UASVisionWorldSubsystem;
 class UMaterialInstanceDynamic;
 class UTexture2D;
-class UASZoneEffectDefinition;
-struct FASZoneEventSettings;
-struct FASZoneEventStatus;
 
 /** FogTexture를 다른 렌더링 시스템에 바인딩할 때 필요한 월드별 상태다. */
 struct FASFogMaterialState
@@ -52,6 +52,7 @@ public:
 	void SetDebugMapRevealed(bool bEnabled);
 	bool IsLocationExplored(const FVector& Location) const;
 	bool IsLocationVisibleLocally(const FVector& Location) const;
+	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	/** 현재 로컬 팀 시야 주변의 Mass ISM 유지 Buffer에 위치하는지 반환한다. */
 	bool IsLocationInLocalVisionBuffer(const FVector& Location) const;
 	bool IsLocationSeenForSpawning(const FVector& Location) const;
@@ -86,7 +87,7 @@ private:
 	};
 	void AdvancePendingFade();
 	void ClearPreviousVisibleCells();
-	bool NeedsImmediateLocalMaskRefresh(const UASVisionSourceComponent* Source) const;
+	bool NeedsLocalMaskRefresh(const UASVisionSourceComponent* Source, bool bDisplayRefreshDue) const;
 	void TraceSource(const AASFogOfWarManager& Manager, const UASVisionSourceComponent* Source,
 		const FVector& Origin, float Radius, float DisplayRadius, const UASVisionSourceComponent* LocalSource);
 	FIntRect RasterizeTeamSources(const UASVisionWorldSubsystem& Subsystem,
@@ -107,7 +108,6 @@ private:
 	void RasterizeEllipse(TArray<uint8>& Cells, const FVector2D& Center, const FVector2D& Radii, bool bMarkTiles = true);
 	void RasterizeTriangle(TArray<uint8>& Cells, const FVector2D& A, const FVector2D& B, const FVector2D& C, bool bMarkTiles = true);
 	bool HasLocalPlayer() const;
-	const UASVisionSourceComponent* GetLocalVisionSource() const;
 	void UpdateLocalVisionParameters();
 	void RefreshWorldFogBlendables();
 	const UASZoneEffectDefinition* GetViewZoneEventStatuses(TArray<FASZoneEventStatus>& OutStatuses) const;
@@ -119,6 +119,8 @@ private:
 	void UpdateEventScreen(float DeltaTime);
 	void ApplyRadiationScreenParameters();
 	void UpdateRadiationScreen(float DeltaTime);
+	/** 폰이 방사능을 쌓는 구역 이벤트가 진행 중인 구역 안에 있으면 true. */
+	bool IsInActiveRadiationEvent(const APawn* Pawn) const;
 	void UpdateShownAlpha(float Fraction);
 	void RebuildMassVisibilityBuffer();
 	void UploadLogicalChanges();
@@ -197,6 +199,7 @@ private:
 	FVector2D FogWorldMin = FVector2D::ZeroVector;
 	FVector2D FogWorldMax = FVector2D::ZeroVector;
 	FVector2D LocalVisionCenter = FVector2D::ZeroVector;
+	FVector LastLocalTraceOrigin = FVector::ZeroVector;
 	float LocalVisionRadius = 0.0f;
 	float LocalVisionSoftness = 90.0f;
 	FName DisplayedFogEventId;
@@ -208,13 +211,11 @@ private:
 	float EventVignette = 0.0f;
 	float EventRain = 0.0f;
 	float EventDust = 0.0f;
+	FASZoneEventStatus EventDustStatus;
+	FASZoneEventWindSettings EventDustWindSettings;
 	double EventDustTime = 0.0;
 	FVector2f EventDustWind = FVector2f(1.0f, 0.3f);
-	uint32 EventDustWindSeed = 0;
-	float EventDustBaseAngle = 0.0f;
-	float EventDustDriftOffset = 0.0f;
-	double EventDustStartServerTime = 0.0;
-	bool bHasEventDustWind = false;
+	float EventDustSpeed = 1.0f;
 	float EventGlitch = 0.0f;
 	bool bEventScreenFlicker = false;
 	bool bGlitchFlicker = false;

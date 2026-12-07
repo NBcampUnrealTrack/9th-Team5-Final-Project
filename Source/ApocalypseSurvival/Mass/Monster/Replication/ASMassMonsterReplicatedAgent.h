@@ -2,7 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
+#include "Engine/NetSerialization.h"
 #include "Mass/Monster/Data/ASMassMonsterTypes.h"
+#include "Mass/Monster/Data/Combat/ASMassMonsterChargeFragments.h"
+#include "Mass/Monster/Presentation/ASMassMonsterPresentationTypes.h"
 #include "MassClientBubbleHandler.h"
 #include "MassReplicationTransformHandlers.h"
 #include "MassReplicationTypes.h"
@@ -36,6 +39,23 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	UPROPERTY(Transient)
 	float AttackStartServerTimeSeconds = 0.0f;
 
+	UPROPERTY(Transient)
+	FASMassMonsterChargeTrajectory Charge;
+
+	/** Includes temporary size changes such as the haste support cue. */
+	UPROPERTY(Transient)
+	FVector_NetQuantize100 VisualScale = FVector::OneVector;
+
+	/** 서버가 지정한 표현 상태와 재생 정보다. */
+	UPROPERTY(Transient)
+	EASMassMonsterVisualState AnimationState = EASMassMonsterVisualState::Automatic;
+
+	UPROPERTY(Transient)
+	double AnimationStartServerTimeSeconds = 0.0;
+
+	UPROPERTY(Transient)
+	float AnimationPlayRate = 1.0f;
+
 	/** 마지막으로 서버가 실제 제어 반응을 적용한 종류. 클라이언트 표현 전용이다. */
 	UPROPERTY(Transient)
 	EASResolvedHitReaction ImpactReaction = EASResolvedHitReaction::VisualOnly;
@@ -43,6 +63,29 @@ struct APOCALYPSESURVIVAL_API FASReplicatedMonsterVisualData
 	/** 실제 제어 반응마다 증가하는 1바이트 시퀀스. 동일 체력의 연속 경직도 표현할 수 있다. */
 	UPROPERTY(Transient)
 	uint8 ImpactReactionSequence = 0;
+
+	UPROPERTY(Transient)
+	uint8 DamageSequence = 0;
+
+	UPROPERTY(Transient)
+	uint16 AudioHitSequence = 0;
+
+	UPROPERTY(Transient)
+	uint16 AudioAttackSequence = 0;
+
+	UPROPERTY(Transient)
+	uint32 AudioSpawnGroupId = 0;
+
+	UPROPERTY(Transient)
+	FASMassMonsterReviveAudioState ReviveAudio;
+
+	/** Audio for a countdown already in progress can be synchronized against server time. */
+	UPROPERTY(Transient)
+	float SuicideWarningEndServerTimeSeconds = 0.0f;
+
+	/** 오디오 프로필이 있는 몬스터의 확정 사망. 양자화된 체력은 사망음 판정에 쓰지 않는다. */
+	UPROPERTY(Transient)
+	bool bAudioDead = false;
 };
 
 /** MassReplication Fast Array가 몬스터 한 개체에 대해 전송하는 데이터다. */

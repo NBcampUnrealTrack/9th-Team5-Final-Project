@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Characters/ASCharacterBase.h"
 #include "Core/Combat/ASCombatImpactTypes.h"
+#include "GameplayEffectTypes.h"
 #include "GameplayTagContainer.h"
 #include "Mass/Monster/Targeting/ASMonsterTargetable.h"
 #include "Engine/StreamableManager.h"
@@ -11,6 +12,7 @@
 class UASAbilitySet;
 class UASEquipmentComponent;
 class UASOverheadActivityComponent;
+class UASOverheadHealthBarComponent;
 class UASMonsterTargetableComponent;
 class UASCharacterDefinition;
 class UASCharacterRoster;
@@ -22,10 +24,14 @@ class UInputAction;
 class UInputMappingContext;
 class UGameplayAbility;
 class USkeletalMesh;
+class USkeletalMeshComponent;
 class UAnimInstance;
+class UDecalComponent;
+class UCameraShakeBase;
 class UAnimMontage;
 class UASItemDefinition;
 class AASBossSpiderWebTrap;
+class AASZombieBruteCharacter;
 struct FGameplayEventData;
 
 struct FASKnockdownTiming
@@ -76,6 +82,12 @@ public:
 	
 	/** 서버: 빙의되는 시점에는 PlayerState 가 이미 있다. 기본 어빌리티도 여기서 부여한다. */
 	virtual void PossessedBy(AController* NewController) override;
+	
+	/** 컨트롤러가 바뀔 때 (서버·클라이언트 모두). 발밑 원 표시를 갱신한다. */
+	virtual void NotifyControllerChanged() override;
+
+	/** 내 클라이언트에서 폰이 준비될 때. 발밑 원 표시를 갱신한다. */
+	virtual void PawnClientRestart() override;
 
 	/** 클라이언트: PlayerState 는 복제로 도착한다. */
 	virtual void OnRep_PlayerState() override;
@@ -117,6 +129,26 @@ public:
 	/** 거미줄 등 특수 기믹에 완전히 속박되어 있는가. */
 	UFUNCTION(BlueprintPure, Category = "Combat|Status")
 	bool IsWebBound() const;
+
+	bool CanBeZombieGrabbed() const;
+	bool IsZombieGrabControlLocked() const;
+	/** Pass nullptr for Mass attacks, and the resolved owning monster for actor attacks. */
+	bool ShouldBlockZombieGrabDamage(const AActor* MonsterSource) const;
+	bool BeginZombieGrab(AASZombieBruteCharacter& Grabber, const FVector& FeetOffset);
+	void BeginZombieGrabLift(const AActor& Grabber, float HeightDelta, float Duration);
+	void PlayZombieGrabHeldPose(UAnimMontage* Montage, float Duration);
+	void PlayZombieGrabStruggle(UAnimMontage* Montage);
+	void EndZombieGrab(const AActor& Grabber, float ImmunityDuration);
+	void BeginZombieThrow(const AActor& Grabber, float ImmunityDuration, const FVector& Direction, float Distance,
+		float Height, float FlightDuration, const FGameplayEffectSpecHandle& LandingEffect, float KnockdownDuration,
+		UAnimMontage* ThrownMontage, float VisualPitchDegrees, UAnimMontage* GetUpMontage = nullptr, float RecoveryTail = 0.0f);
+	bool BeginZombieGrabSlamDescent(const AASZombieBruteCharacter& Grabber, float Duration);
+	bool UpdateZombieGrabSlamDescent(const AASZombieBruteCharacter& Grabber, float Progress);
+	bool IsZombieGrabSlamDescending() const { return bLocalZombieSlamDescending; }
+	float GetZombieSlamPresentationOffset() const;
+	bool SlamZombieGrab(const AASZombieBruteCharacter& Grabber, float ImmunityDuration,
+		const FGameplayEffectSpecHandle& LandingEffect, float LyingDuration, float RecoveryTail, FVector& OutImpactLocation);
+	void ApplyZombieGrabKnockdown(float Duration, float RecoveryTail = 0.0f);
 	
 	/**
 	* 아이템 사용 연출. 몽타주를 재생하고, 끝날 때까지 무기를 숨기고 평타를 막는다. GameplayCue에서 모든 머신이 각자 부른다.
@@ -140,6 +172,11 @@ public:
 	/** 서버 전용. 돌진 피격 시 짧은 공중 넉백을 적용한다. */
 	bool ApplyChargeKnockback(const FVector& Direction, bool bEffectsApplied,
 		float Distance = 160.0f, float Height = 60.0f, float Duration = 0.35f);
+	/** 서버 전용. 착지 피격 시 초기 캡슐 이격을 포함해 지정된 수평 거리만큼 밀어낸다. */
+	bool ApplyLandingKnockback(const FVector& Direction, float Distance, float Height, float Duration,
+		float InitialSeparationDistance);
+	/** 서버 전용. 그로기 상태이면 남은 시간을 기다리지 않고 즉시 해제한다. 그로기가 아니면 아무것도 하지 않는다. */
+	void ReleaseGroggy();
 	/** 넉다운 단계 길이와 전체 조작 잠금 시간을 계산한다. */
 	static FASKnockdownTiming ComputeKnockdownTiming(float DownTime, float FallDuration, float GetUpDuration, bool bLockDuringGetUp);
 	/** 복제된 단계 태그에서 현재 넉다운 단계를 반환한다. */
@@ -182,14 +219,21 @@ public:
 	AASPlayerCharacter* GetCurrentReviveTarget() const;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void OnRep_AttachmentReplication() override;
 	
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	UFUNCTION(BlueprintPure, Category = "Equipment")
 	UASEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+	
+	/** 이 캐릭터가 처음부터 갖는 어빌리티 세트(회피 등). 관전 HUD가 아이콘을 찾을 때 쓴다. */
+	const UASAbilitySet* GetDefaultAbilitySet() const { return DefaultAbilitySet; }
 
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UASOverheadActivityComponent* GetOverheadActivityComponent() const { return OverheadActivityComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UASOverheadHealthBarComponent* GetOverheadHealthBarComponent() const { return OverheadHealthBarComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "Mass|Monster|Targeting")
 	UASMonsterTargetableComponent* GetMonsterTargetableComponent() const { return MonsterTargetableComponent; }
@@ -225,7 +269,7 @@ public:
 	void ToggleDebugInvulnerability();
 
 	bool ToggleDebugNoDamage();
-	bool IsDebugNoDamageEnabled() const { return bDebugNoDamageEnabled; }
+	bool IsDebugNoDamageEnabled() const;
 
 	/** 체력 변화 없이 적중했을 때 Blueprint 피격 애니메이션을 재생한다. */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -353,6 +397,10 @@ protected:
 	/** 부활을 시작하고 유지할 수 있는 거리 (임시값) */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed", meta = (ClampMin = "50.0", Units = "cm"))
 	float ReviveRange = 250.f;
+	
+	/** F 일괄 줍기 반경. 기본값은 회피 거리(400)의 2.5배를 지름으로 하는 원 */
+	UPROPERTY(EditDefaultsOnly, Category = "Item", meta = (ClampMin = "0.0", Units = "cm"))
+	float BulkPickupRadius = 500.f;
 
 	/** 부활이 시작되거나 끝날 때(완료/취소) 모든 머신에서 불린다. 진행 바 같은 UI는 BP에서 붙인다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Downed")
@@ -389,10 +437,62 @@ protected:
 	/** 맞은 본인 화면 가장자리에 띄우는 붉은 효과 위젯. 비워 두면 효과 없음 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
 	TSubclassOf<UUserWidget> HitVignetteWidgetClass;
+	
+	/** 맞았을 때 본인에게만 들리는 피격음. 비워 두면 소리 없음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TObjectPtr<USoundBase> HitSound;
+	
+	/** 도트 피해(화상 등 주기 피해)일 때 피격음. 비어 있으면 HitSound를 쓴다. 우선순위를 일반 피격음과 따로 조절하려고 분리 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TObjectPtr<USoundBase> DotHitSound;
+
+	/** 도트 피해(화상 등 주기 피해)일 때 피격음 볼륨 배율 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DotHitSoundVolume = 0.4f;
+	
+	/** 보스한테 맞았을 때 맞은 본인 화면에 재생할 카메라 쉐이크. 비워 두면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback")
+	TSubclassOf<UCameraShakeBase> BossHitCameraShake;
+	
+	/** 강경직 이상(Heavy, Knockdown)에 맞았을 때 입력을 전부 막는 시간 (임시값). 0이면 막지 않음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float BossHitLockDuration = 0.3f;
+	
+	/** 잡몹한테 맞았을 때 공격·스킬을 막는 시간 (임시값). 이동·회피는 막지 않는다. 0이면 막지 않음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float MobHitAttackLockDuration = 0.1f;
 
 	/** 붉은 효과가 완전히 사라질 때까지 걸리는 시간 */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.05", Units = "s"))
 	float HitVignetteDuration = 0.4f;
+	
+	/** 최대 체력 대비 이 비율 이하 피해는 가장 약한 효과 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitFeedbackSmallDamageRatio = 0.03f;
+
+	/** 최대 체력 대비 이 비율 이상 피해는 가장 강한 효과 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitFeedbackLargeDamageRatio = 0.3f;
+
+	/** 가장 약한 피해일 때 붉은 테두리 투명도 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitVignetteMinOpacity = 0.25f;
+
+	/** 도트 피해일 때 붉은 테두리 투명도. 0이면 띄우지 않는다 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DotHitVignetteOpacity = 0.0f;
+
+	/** 가장 약한 보스 피격일 때 흔들림 세기 배율. 가장 강하면 1 (임시값) */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float BossHitShakeMinScale = 0.4f;
+	
+	/** 보스 피격으로 화면이 흔들리는 동안 모션 블러를 끄는 시간 (임시값). 쉐이크 길이와 맞춘다 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float HitShakeBlurOffDuration = 0.25f;
+	
+	/** 강경직 이상(Heavy, Knockdown)에 맞았을 때 내 캐릭터 애니메이션을 멈추는 시간 (임시값). 0이면 멈추지 않음 */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|HitFeedback", meta = (ClampMin = "0.0", Units = "s"))
+	float ImpactHitStopDuration = 0.08f;
 	
 	// 레벨업 순간 호출 (서버, 클라 모두). 화면 문구 같은 보이는 것은 BP에서 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Progression")
@@ -435,14 +535,57 @@ private:
 	double LastHitReactTime = -1.0;
 	
 	/** 본인 화면에 피격 가장자리 효과를 켠다 (로컬 플레이어 전용) */
-	void PlayLocalHitVignette();
+	void PlayLocalHitVignette(float Opacity);
 	/** 피격 가장자리 효과를 서서히 투명하게 만든다 */
 	void TickHitVignetteFade();
+	
+	/** 피격음을 본인 화면에서만 재생한다. bPeriodic 이면 도트 피해라 작게 낸다. */
+	void PlayLocalHitSound(bool bPeriodic);
+
+	/** 맞은 본인 화면에서만 피격음·붉은 테두리·보스 흔들림을 낸다. Strength는 피해 크기(0~1) */
+	void PlayLocalHitFeedback(bool bPeriodic, float Strength, bool bBossHit);
+
+	/** 서버 → 맞은 본인 클라이언트. 도트 여부·피해 크기·보스 여부는 서버만 알 수 있어서 서버가 정해 보낸다. */
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayHitFeedback(bool bPeriodic, float Strength, bool bBossHit);
+
+	/** 서버 전용. 맞은 본인에게 피격 피드백을 보낸다. 본인이 서버(리슨 호스트)면 바로 재생한다. */
+	void SendHitFeedback(bool bPeriodic, float Strength, bool bBossHit);
+	
+	/** 서버 → 맞은 본인 클라이언트. 강경직 이상 피격일 때 내 캐릭터 애니메이션만 잠깐 멈춘다. */
+	UFUNCTION(Client, Unreliable)
+	void ClientPlayImpactHitStop(float Duration);
+
+	/** 서버 전용. 피해량을 최대 체력 대비 비율로 바꿔 0~1 강도로 만든다. */
+	float ComputeHitFeedbackStrength(float Damage) const;
+	
+	/** 서버 전용. 이번 체력 감소가 보스(StaggerResistance = Boss) 공격인지 */
+	bool IsHitFromBoss(const FOnAttributeChangeData& Data) const;
+	
+	/** 서버 전용. 보스 피격 입력 제한을 걸거나 시간을 다시 시작한다. */
+	void ApplyBossHitLock();
+
+	/** 서버 전용. 보스 피격 입력 제한을 푼다. */
+	void ClearBossHitLock();
+
+	FTimerHandle BossHitLockTimerHandle;
+	bool bBossHitLocked = false;
+	
+	/** 서버 전용. 잡몹 피격 공격 제한을 건다. 이미 걸려 있으면 시간을 늘리지 않는다. */
+	void ApplyMobHitAttackLock();
+
+	/** 서버 전용. 잡몹 피격 공격 제한을 푼다. */
+	void ClearMobHitAttackLock();
+
+	FTimerHandle MobHitAttackLockTimerHandle;
+	bool bMobHitAttackLocked = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> HitVignetteWidget;
 	FTimerHandle HitVignetteTimerHandle;
 	double HitVignetteStartTime = 0.0;
+	/** 이번 붉은 테두리가 시작한 투명도. 여기서 0까지 서서히 줄어든다 */
+	float HitVignetteStartOpacity = 1.0f;
 
 	/** 사망 태그가 붙거나 떨어졌을 때. 모든 머신에서 불린다. */
 	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
@@ -477,6 +620,94 @@ private:
 
 	/** 피격 경직 태그가 붙거나 떨어졌을 때. 모든 머신에서 이동과 연출을 맞춘다. */
 	void HandleStaggeredTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 보스 피격 입력 제한 태그가 붙거나 떨어졌을 때. 붙는 순간 진행 중인 이동을 멈춘다. */
+	void HandleHitLockedTagChanged(const FGameplayTag Tag, int32 NewCount);
+	
+	/** 진행 중인 이동만 멈추고, 우클릭 홀드는 살려 둔다. 막힘이 풀리면 홀드한 방향으로 다시 움직인다. */
+	void StopMovementKeepHeldMove();
+	bool StartKnockback(const FVector& Direction, float Distance, float Height, float Duration,
+		float InitialSeparationDistance, bool bReplaceActiveKnockback, FName ReplacementSourceName = NAME_None);
+
+	void ApplyImpactReactionInternal(const FASCombatImpactContext& ImpactContext, bool bForcedGrabKnockdown,
+		float ForcedLyingDuration = 0.0f);
+	void BindZombieGrabEvents(UAbilitySystemComponent& ASC);
+	void UnbindZombieGrabEvents(UAbilitySystemComponent& ASC);
+	void HandleZombieGrabbedChanged(FGameplayTag Tag, int32 Count);
+	void HandleZombieThrownChanged(FGameplayTag Tag, int32 Count);
+	void ClearZombieGrabImmunity();
+	void ClearZombieGrabState();
+	void FinishZombieGrab(float ImmunityDuration);
+	void StartZombieGrabRecovery(float RecoveryTail);
+	void FinishZombieGrabRecovery();
+	void ClearZombieGrabRecovery();
+	void TickZombieGrabLift();
+	void ClearZombieThrow();
+	void ResolveZombieThrowLanding();
+	void PlayZombieThrowGetUp();
+
+	void StopZombieGrabStruggle();
+	float PlaySynchronizedZombieMontage(UAnimMontage* Montage, float Rate, float StartServerTime);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieGrabStruggle(UAnimMontage* Montage, float StartServerTime);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieGrabHeldPose(UAnimMontage* Montage, float Rate, float StartServerTime);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieGrabSlamDescent(float Duration, float StartServerTime, FVector FloorPoint,
+		FVector FloorNormal, float TorsoDepth);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastReleaseZombieGrab(bool bThrown, UAnimMontage* Montage, float Rate, float StartServerTime,
+		float FacingYaw, float VisualPitchDegrees, bool bSlammed);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastClearZombieThrowPresentation();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayZombieThrowGetUp(UAnimMontage* Montage, float Duration, float StartServerTime);
+
+	void SetZombieThrowMeshRotation(const FRotator& Rotation);
+
+	FDelegateHandle ZombieGrabbedChangedHandle;
+	FDelegateHandle ZombieThrownChangedHandle;
+	FTimerHandle ZombieGrabImmunityTimer;
+	FTimerHandle ZombieGrabRecoveryTimer;
+	FTimerHandle ZombieGrabLiftTimer;
+	TWeakObjectPtr<AActor> ZombieGrabSource;
+	TWeakObjectPtr<UAnimMontage> LocalZombieGrabMontage;
+	FVector ZombieSlamStartOffset = FVector::ZeroVector;
+	FVector ZombieSlamLandingOffset = FVector::ZeroVector;
+	FVector ZombieSlamImpactPoint = FVector::ZeroVector;
+	FVector ZombieSlamSurfaceNormal = FVector::UpVector;
+	float ZombieSlamTorsoDepth = 0.0f;
+	float ZombieSlamStartServerTime = 0.0f;
+	float ZombieSlamDescentDuration = 0.0f;
+	double ZombieSlamStartPelvisHeight = 0.0;
+	bool bLocalZombieSlamDescending = false;
+	bool bApplyingZombieSlamDamage = false;
+	bool bZombieGrabReleaseGrounded = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> PendingZombieThrowGetUpMontage;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> LocalZombieThrowGetUpMontage;
+	TOptional<FRotator> SavedZombieThrowMeshRotation;
+	FGameplayEffectSpecHandle ZombieThrowLandingEffect;
+	FVector ZombieThrowOrigin = FVector::ZeroVector;
+	FVector ZombieThrowDirection = FVector::ZeroVector;
+	float ZombieThrowKnockdownDuration = 0.0f;
+	float PendingZombieThrowRecoveryTail = 0.0f;
+	float ZombieGrabRecoveryTail = 0.0f;
+	FVector ZombieGrabLiftStart = FVector::ZeroVector;
+	FVector ZombieGrabLiftOffset = FVector::ZeroVector;
+	double ZombieGrabLiftStartTime = 0.0;
+	float ZombieGrabLiftDuration = 0.0f;
+	TOptional<ECollisionEnabled::Type> SavedZombieGrabCollision;
+	bool bZombieGrabImmunityActive = false;
+	bool bZombieGrabRecoveryActive = false;
+	
 	void HandleKnockdownPhaseTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void HandleKnockdownPhaseTransition();
 	void ClearKnockdownPhase(bool bRemoveReactionTags, bool bStopMontage);
@@ -507,12 +738,16 @@ private:
 
 	/** 로컬 타격 정지 타이머가 끝나면 멈췄던 공격 몽타주만 다시 재생한다. */
 	void ResumeMeleeHitStop();
+	
+	/** 로컬 전용. 피격 히트스탑 타이머가 끝나면 멈췄던 메시 애니메이션을 다시 재생한다. */
+	void ResumeImpactHitStop();
 
 	/** 서버에서만 Monster Target Registry 등록 상태를 사망/쓰러짐 상태와 맞춘다. */
 	void RefreshMonsterTargetingRegistration();
 
 	FDelegateHandle DownedTagChangedHandle;
 	FDelegateHandle StaggeredTagChangedHandle;
+	FDelegateHandle HitLockedTagChangedHandle;
 	FDelegateHandle KnockdownFallingTagChangedHandle;
 	FDelegateHandle KnockdownLyingTagChangedHandle;
 	FDelegateHandle KnockdownGettingUpTagChangedHandle;
@@ -528,6 +763,9 @@ private:
 	FASKnockdownTiming ActiveKnockdownTiming;
 	FTimerHandle StaggerProtectionTimerHandle;
 	FTimerHandle MeleeHitStopTimerHandle;
+	FTimerHandle ImpactHitStopTimerHandle;
+	/** 로컬 전용. 피격 히트스탑으로 메시 애니메이션을 멈춰 둔 상태인지 */
+	bool bImpactHitStopActive = false;
 	TWeakObjectPtr<AASBossSpiderWebTrap> ActiveWebTrap;
 	TWeakObjectPtr<UAnimInstance> HitStopAnimInstance;
 	TWeakObjectPtr<UAnimMontage> HitStopMontage;
@@ -568,7 +806,6 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	TWeakObjectPtr<AASPlayerCharacter> ActiveReviver;
 
 	FTimerHandle ReviveTickTimerHandle;
-	float ReviveElapsed = 0.f;
 
 	/** 사망 예정 서버 시각. 쓰러질 때와 부활 취소로 타이머가 다시 돌 때 서버가 정한다 */
 	UPROPERTY(Replicated)
@@ -581,6 +818,9 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	/** 부활 시작 서버 시각 (진행률 계산용) */
 	UPROPERTY(Replicated)
 	float ReviveStartServerTime = 0.f;
+
+	UPROPERTY(Replicated)
+	float ActiveReviveDuration = 0.f;
 	
 	/** 지금 나를 부활시키는 파티원 (UI용으로 복제). 서버 판정은 ActiveReviver를 쓴다 */
 	UPROPERTY(Replicated)
@@ -617,6 +857,10 @@ void StartRevive(AASPlayerCharacter* Reviver);
 
 	UFUNCTION(Server, Reliable)
 	void ServerRequestRevive(AASPlayerCharacter* Target);
+	
+	/** F 키에서 부활 대상이 없을 때. 주변 일반(Uncommon) 등급 드롭 아이템을 한 번에 줍는다. 무기는 제외한다. */
+	UFUNCTION(Server, Reliable)
+	void ServerPickupNearbyUncommonItems();
 
 	/** 서버 전용. 부활시키는 사람이 어빌리티를 쓰면 부활 취소 */
 	void HandleReviverAbilityActivated(UGameplayAbility* Ability);
@@ -652,9 +896,19 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASEquipmentComponent> EquipmentComponent;
+	
+	/** 내 캐릭터 발밑 원. 내가 조종하는 캐릭터일 때만 보인다. 머티리얼·크기는 BP에서 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UDecalComponent> FootRingDecal;
+
+	/** 내가 조종하는 캐릭터면 발밑 원을 켜고, 아니면 끈다 */
+	void UpdateFootRingVisibility();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UASOverheadActivityComponent> OverheadActivityComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UASOverheadHealthBarComponent> OverheadHealthBarComponent;
 
 	/** 서버 Target Registry에 이 Pawn을 범용 몬스터 Primary 타깃으로 등록한다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mass|Monster|Targeting", meta = (AllowPrivateAccess = "true"))
@@ -685,9 +939,13 @@ void StartRevive(AASPlayerCharacter* Reviver);
 	UPROPERTY(EditDefaultsOnly, Category = "Progression|LevelUp")
 	TObjectPtr<USoundBase> LevelUpSound;
 	
-	// 부활해서 일어설 때 이펙트 (사운드 포함 NS). 비어 있으면 생략
+	// 부활해서 일어설 때 이펙트. 비어 있으면 생략
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")
 	TObjectPtr<UNiagaraSystem> ReviveEffect;
+	
+	/** 부활해서 일어설 때 소리. 비어 있으면 생략 */
+	UPROPERTY(EditDefaultsOnly, Category = "Downed")
+	TObjectPtr<USoundBase> ReviveSound;
 	
 	/** 부활시키는 쪽 동작 몽타주. 섹션 Kneel → Loop(반복) → Stand. 비어 있으면 생략 */
 	UPROPERTY(EditDefaultsOnly, Category = "Downed")

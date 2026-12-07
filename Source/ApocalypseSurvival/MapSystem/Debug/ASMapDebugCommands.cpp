@@ -2,26 +2,27 @@
 
 #include "ApocalypseSurvival.h"
 #include "Engine/World.h"
-#include "GameFramework/GameModeBase.h"
-#include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/DefaultValueHelper.h"
-#include "MapSystem/Ping/ASPingSubsystem.h"
-#include "MapSystem/Vision/ASFogOfWarManager.h"
-#include "MapSystem/Vision/ASVisionWorldSubsystem.h"
-#include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
+#include "MapSystem/Debug/ASZoneEventDebug.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectComponent.h"
 #include "MapSystem/Zone/ASMapFunctionLibrary.h"
 #include "MapSystem/Zone/ASMapGameFlowComponent.h"
-#include "UObject/Class.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/PlayerController.h"
+#include "MapSystem/Ping/ASPingInputSubsystem.h"
+#include "MapSystem/UI/ASMapViewModelSubsystem.h"
+
+#include <type_traits>
+
 namespace ASMapDebugCommandsPrivate
 {
 	UASMapGameFlowComponent* FindMapFlow(UWorld* World)
 	{
-		const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
-		UASMapGameFlowComponent* Flow = GameMode ? GameMode->FindComponentByClass<UASMapGameFlowComponent>() : nullptr;
+		UASMapGameFlowComponent* Flow = ASZoneEventDebug::FindMapFlow(World);
 		if (!Flow)
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Map: no map manager in this world (commands run on the server/host)."));
@@ -31,8 +32,7 @@ namespace ASMapDebugCommandsPrivate
 
 	UASZoneEffectComponent* FindZoneEffects(UWorld* World)
 	{
-		const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
-		UASZoneEffectComponent* Component = GameMode ? GameMode->FindComponentByClass<UASZoneEffectComponent>() : nullptr;
+		UASZoneEffectComponent* Component = ASZoneEventDebug::FindZoneEffects(World);
 		if (!Component)
 		{
 			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Zone: no zone effect component on the GameMode (server/host only)."));
@@ -40,112 +40,74 @@ namespace ASMapDebugCommandsPrivate
 		return Component;
 	}
 
-	AASFogOfWarManager* FindFogManager(UWorld* World)
-	{
-		const UASVisionWorldSubsystem* Subsystem = UASVisionWorldSubsystem::Get(World);
-		AASFogOfWarManager* Manager = Subsystem ? Subsystem->GetFogOfWarManager() : nullptr;
-		if (!Manager || !Manager->HasAuthority())
-		{
-			UE_LOG(LogApocalypseSurvival, Warning, TEXT("AS.Vision: no authoritative fog manager in this world (commands run on the server/host)."));
-			return nullptr;
-		}
-		return Manager;
-	}
-
-	static FAutoConsoleCommandWithWorldAndArgs PingCommand(
-		TEXT("DebugPing"),
-		TEXT("DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]: request a ping from the local player."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			const int64 Type = Args.IsEmpty() ? INDEX_NONE : StaticEnum<EASPingType>()->GetValueByNameString(Args[0]);
-			const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
-			FVector Location = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
-			if (Type < 0 || Type > static_cast<int64>(EASPingType::Enemy)
-				|| (Args.Num() != 1 && Args.Num() != 3)
-				|| (Args.Num() == 3 && (!FDefaultValueHelper::ParseDouble(Args[1], Location.X)
-					|| !FDefaultValueHelper::ParseDouble(Args[2], Location.Y) || Location.ContainsNaN())))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugPing <Default|Danger|OnMyWay|Help|Enemy> [X Y]"));
-				return;
-			}
-
-			if (!Pawn && Args.Num() == 1)
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: a local pawn or explicit X Y is required."));
-				return;
-			}
-
-			UASPingSubsystem* Subsystem = UASPingSubsystem::Get(World);
-			if (!Subsystem || !Subsystem->RequestPing(static_cast<EASPingType>(Type), Location))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugPing: ping requests are unavailable in this world."));
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs MapDumpCommand(
-		TEXT("DebugShowMap"),
-		TEXT("Log zone dangers and seed."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			if (const UASMapGameFlowComponent* Flow = FindMapFlow(World))
-			{
-				Flow->DumpState();
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs MapStepCommand(
-		TEXT("DebugSetMapPhase"),
-		TEXT("DebugSetMapPhase <Day> <Day|Night>: send a step directly (bypasses the GameMode clock)."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			FASMapPhaseContext Context;
-			if (Args.Num() != 2 || !FDefaultValueHelper::ParseInt(Args[0], Context.Day) || Context.Day < 1
-				|| (!Args[1].Equals(TEXT("Day"), ESearchCase::IgnoreCase) && !Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase)))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetMapPhase <Day >= 1> <Day|Night>"));
-				return;
-			}
-			if (UASMapGameFlowComponent* Flow = FindMapFlow(World))
-			{
-				Context.DayPhase = Args[1].Equals(TEXT("Night"), ESearchCase::IgnoreCase) ? EASDayPhase::Night : EASDayPhase::Day;
-				Flow->HandlePhaseChanged(Context);
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs ZoneEffectDumpCommand(
-		TEXT("DebugShowZoneEffects"),
-		TEXT("Log tracked zone effects on the server/host."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			if (const UASZoneEffectComponent* Component = FindZoneEffects(World))
-			{
-				Component->DumpState();
-			}
-		}));
-
-	static FAutoConsoleCommandWithWorldAndArgs ZoneRadiationCommand(
-		TEXT("DebugZoneRadiation"),
-		TEXT("DebugZoneRadiation <Value 0..100>: set radiation for all living players on the server/host."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			float Value = 0.0f;
-			if (Args.Num() != 1 || !FDefaultValueHelper::ParseFloat(Args[0], Value) || !FMath::IsFinite(Value)
-				|| Value < 0.0f || Value > UASRadiationAttributeSet::MaxRadiation)
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneRadiation <Value 0..100>"));
-				return;
-			}
-			if (UASZoneEffectComponent* Component = FindZoneEffects(World))
-			{
-				Component->SetDebugRadiation(Value);
-			}
-		}));
-
 	FName FindLocalPlayerZoneId(UWorld* World)
 	{
-		const APawn* Pawn = UASMapFunctionLibrary::GetLocalPlayerPawn(World);
-		return Pawn ? UASMapFunctionLibrary::FindZoneIdAtLocation(World, Pawn->GetActorLocation()) : NAME_None;
+		return ASZoneEventDebug::FindPawnZoneId(UASMapFunctionLibrary::GetLocalPlayerPawn(World));
 	}
+
+	template <typename SubsystemType>
+	void RunLocalToggle(const TArray<FString>& Args, UWorld* World, const TCHAR* CommandName,
+		bool (SubsystemType::*IsEnabled)() const, void (SubsystemType::*SetEnabled)(bool))
+	{
+		if (Args.Num() > 1 || (Args.Num() == 1 && Args[0] != TEXT("0") && Args[0] != TEXT("1")))
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: %s [0|1]"), CommandName);
+			return;
+		}
+
+		const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		const APlayerController* Player = GameInstance ? GameInstance->GetFirstLocalPlayerController(World) : nullptr;
+		const ULocalPlayer* LocalPlayer = Player && Player->GetWorld() == World ? Player->GetLocalPlayer() : nullptr;
+		if (!LocalPlayer)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s: no local player in this world."), CommandName);
+			return;
+		}
+
+		SubsystemType* Subsystem = nullptr;
+		if constexpr (std::is_base_of_v<ULocalPlayerSubsystem, SubsystemType>)
+		{
+			Subsystem = LocalPlayer->GetSubsystem<SubsystemType>();
+		}
+		else
+		{
+			Subsystem = World->GetSubsystem<SubsystemType>();
+		}
+
+		if (!Subsystem)
+		{
+			UE_LOG(LogApocalypseSurvival, Warning, TEXT("%s: required subsystem is unavailable."), CommandName);
+			return;
+		}
+
+		const bool bEnabled = Args.IsEmpty() ? !(Subsystem->*IsEnabled)() : Args[0] == TEXT("1");
+		(Subsystem->*SetEnabled)(bEnabled);
+		UE_LOG(LogApocalypseSurvival, Log, TEXT("%s: %s"), CommandName, (Subsystem->*IsEnabled)() ? TEXT("ON") : TEXT("OFF"));
+	}
+
+	static FAutoConsoleCommandWithWorldAndArgs ShowAllCampsCommand(
+		TEXT("DebugShowAllCamps"),
+		TEXT("DebugShowAllCamps [0|1]: toggle all camp markers for the local player, or set their visibility."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASMapViewModelSubsystem>, TEXT("DebugShowAllCamps"),
+			&UASMapViewModelSubsystem::AreAllCampMarkersShown, &UASMapViewModelSubsystem::SetShowAllCampMarkers));
+
+	static FAutoConsoleCommandWithWorldAndArgs ShowAllChestsCommand(
+		TEXT("DebugShowAllChests"),
+		TEXT("DebugShowAllChests [0|1]: toggle all loot chest markers for the local player, or set their visibility."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASMapViewModelSubsystem>, TEXT("DebugShowAllChests"),
+			&UASMapViewModelSubsystem::AreAllLootChestMarkersShown, &UASMapViewModelSubsystem::SetShowAllLootChestMarkers));
+
+	static FAutoConsoleCommandWithWorldAndArgs SpawnRingCommand(
+		TEXT("DebugSpawnRing"),
+		TEXT("DebugSpawnRing [0|1]: toggle the night spawn ring for the local player, or set its visibility."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASMapViewModelSubsystem>, TEXT("DebugSpawnRing"),
+			&UASMapViewModelSubsystem::IsNightSpawnRingShown, &UASMapViewModelSubsystem::SetShowNightSpawnRing));
+
+	static FAutoConsoleCommandWithWorldAndArgs PingTeleportCommand(
+		TEXT("DebugPingTeleport"),
+		TEXT("DebugPingTeleport [0|1]: toggle ping teleport for the local player, or set its enabled state."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunLocalToggle<UASPingInputSubsystem>, TEXT("DebugPingTeleport"),
+			&UASPingInputSubsystem::IsPingTeleportEnabled, &UASPingInputSubsystem::SetPingTeleportEnabled));
 
 	void RunZoneEventCommand(const TArray<FString>& Args, UWorld* World)
 	{
@@ -231,55 +193,38 @@ namespace ASMapDebugCommandsPrivate
 			UE_LOG(LogApocalypseSurvival, Log, TEXT("AS.Zone: stopped %d zone event(s) in %s"), Stopped, *ZoneName);
 		}));
 
-	static FAutoConsoleCommandWithWorldAndArgs VisionWallCommand(
-		TEXT("DebugSetWallOcclusion"),
-		TEXT("DebugSetWallOcclusion [0|1]: toggle wall occlusion for all players (default 1)."),
+	static FAutoConsoleCommandWithWorldAndArgs ZoneDangerCommand(
+		TEXT("DebugZoneDanger"),
+		TEXT("DebugZoneDanger <1..5> [ZoneId]: set danger on the server/host (default: the zone where the local player stands)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			AASFogOfWarManager* Manager = FindFogManager(World);
-			if (!Manager)
+			int32 DangerLevel = 0;
+			if (Args.IsEmpty() || Args.Num() > 2 || !FDefaultValueHelper::ParseInt(Args[0], DangerLevel)
+				|| DangerLevel < ASMap::MinDangerLevel || DangerLevel > ASMap::MaxDangerLevel)
 			{
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugZoneDanger <1..5> [ZoneId]"));
 				return;
 			}
-			if (Args.Num() > 1 || (Args.Num() == 1 && Args[0] != TEXT("0") && Args[0] != TEXT("1")))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetWallOcclusion [0|1]"));
-				return;
-			}
-			Manager->SetWallOcclusionEnabled(Args.Num() == 0 || Args[0] == TEXT("1"));
-		}));
 
-	static FAutoConsoleCommandWithWorldAndArgs RevealMapCommand(
-		TEXT("DebugRevealMap"),
-		TEXT("DebugRevealMap <0|1>: reveal the whole map for all players; 0 restores normal vision."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			AASFogOfWarManager* Manager = FindFogManager(World);
-			if (!Manager) return;
-			if (Args.Num() != 1 || (Args[0] != TEXT("0") && Args[0] != TEXT("1")))
+			const FName ZoneId = Args.Num() == 2 ? FName(*Args[1]) : FindLocalPlayerZoneId(World);
+			if (ZoneId.IsNone())
 			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugRevealMap <0|1>"));
+				UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneDanger: specify a ZoneId or stand in a zone."));
 				return;
 			}
-			Manager->SetDebugMapRevealed(Args[0] == TEXT("1"));
-		}));
 
-	static FAutoConsoleCommandWithWorldAndArgs VisionNightCommand(
-		TEXT("DebugSetNightVision"),
-		TEXT("DebugSetNightVision <0|1>: blend day/night vision on the server."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			AASFogOfWarManager* Manager = FindFogManager(World);
-			if (!Manager)
+			if (UASMapGameFlowComponent* Flow = FindMapFlow(World))
 			{
-				return;
+				if (Flow->DebugSetZoneDanger(ZoneId, DangerLevel))
+				{
+					UE_LOG(LogApocalypseSurvival, Log, TEXT("DebugZoneDanger: set %s danger to %d."), *ZoneId.ToString(), DangerLevel);
+				}
+				else
+				{
+					UE_LOG(LogApocalypseSurvival, Warning, TEXT("DebugZoneDanger: could not set danger in %s (requires an existing zone in a running match)."),
+						*ZoneId.ToString());
+				}
 			}
-			if (Args.Num() != 1 || (Args[0] != TEXT("0") && Args[0] != TEXT("1")))
-			{
-				UE_LOG(LogApocalypseSurvival, Warning, TEXT("Usage: DebugSetNightVision <0|1>"));
-				return;
-			}
-			Manager->SetNight(Args[0] == TEXT("1"));
 		}));
 }
 #endif

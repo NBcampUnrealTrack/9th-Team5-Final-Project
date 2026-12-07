@@ -16,6 +16,11 @@ void UASMassMonsterISMComponent::OnRegister()
 	if (UASMassMonsterPresentationSettingsSubsystem* Settings =
 		UASMassMonsterPresentationSettingsSubsystem::GetForWorld(GetWorld()))
 	{
+		if (const UStaticMesh* Mesh = GetStaticMesh(); Mesh && Settings->ExcludesFromDynamicIndirectLighting(*Mesh))
+		{
+			SetAffectDynamicIndirectLighting(false);
+		}
+
 		PresentationSettings = Settings;
 		Settings->RegisterShadowCaster(*this);
 	}

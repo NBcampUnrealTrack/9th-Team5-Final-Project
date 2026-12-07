@@ -20,6 +20,7 @@ public:
 	UASMapEventLegendRowWidget(const FObjectInitializer& ObjectInitializer);
 
 	void SetEntry(const FASZoneEventLegendEntry& Entry);
+	FSoftObjectPath GetPatternMaterialPath() const { return PatternMaterial.ToSoftObjectPath(); }
 
 protected:
 	UPROPERTY(meta = (BindWidget))

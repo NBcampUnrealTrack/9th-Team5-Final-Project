@@ -1,7 +1,6 @@
 ﻿#include "ASSkillAbility.h"
 
 #include "AbilitySystemComponent.h"
-#include "Modules/GAS/ASModuleStatEffect.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -9,6 +8,7 @@
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Core/Combat/ASCombatDiagnostics.h"
 #include "Core/Framework/ASPlayerController.h"
+#include "Core/Input/ASInputTags.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -28,6 +28,8 @@
 #include "TimerManager.h"
 #include "Characters/Player/Components/ASPlayerAttackMoveComponent.h"
 #include "Engine/Texture2D.h"
+#include "Sound/SoundBase.h"
+#include "Particles/ParticleSystem.h"
 
 UASSkillAbility::UASSkillAbility()
 {
@@ -37,6 +39,7 @@ UASSkillAbility::UASSkillAbility()
 	HitEventTag = ASGameplayTags::Event_Skill_Hit;
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_Staggered);
 	ActivationBlockedTags.AddTag(ASGameplayTags::State_WeaponSwapping);
+	ActivationBlockedTags.AddTag(ASGameplayTags::State_AttackLocked);
 }
 
 void UASSkillAbility::ActivateAbility(
@@ -315,8 +318,7 @@ float UASSkillAbility::CalculateDamage_Implementation() const
 		}
 	}
 
-	const float ModuleBonus = UASModulePercentStatEffect::GetAttackBonusRatio(GetAbilitySystemComponentFromActorInfo());
-	return FMath::Max(0.0f, BaseDamage * (1.0f + ModuleBonus) + AttackPower * AttackPowerScale);
+	return FMath::Max(0.0f, BaseDamage + AttackPower * AttackPowerScale);
 }
 
 FVector UASSkillAbility::GetAimDirection_Implementation() const
@@ -1398,16 +1400,40 @@ void UASSkillAbility::ApplySkillStats(const FASSkillStatsRow& Stats)
 	MaxCastRange = Stats.MaxCastRange;
 }
 
+namespace ASSkillAbilityCheat
+{
+	//치트 태그(DebugSkillNoCost / DebugSkillNoCooldown)가 시전자 ASC에 있는가
+	bool HasTag(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTag& Tag)
+	{
+		const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+		return ASC && ASC->HasMatchingGameplayTag(Tag);
+	}
+}
+
 void UASSkillAbility::ApplyCooldown(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo) const
 {
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCooldown))
+	{
+		return;
+	}
+
 	const UGameplayEffect* CooldownGE = GetCooldownGameplayEffect();
 	const FASSkillStatsRow* Stats = FindSkillStats();
 	const bool bOverrideDuration = Stats && Stats->Cooldown > 0.0f;
 	const bool bAddTag = SkillData && SkillData->CooldownTag.IsValid();
-	if (!CooldownGE || (!bOverrideDuration && !bAddTag))
+	const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	const FGameplayAbilitySpec* AbilitySpec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
+	const auto IsBasicSkillSlot = [&](FGameplayTag Tag)
+	{
+		return GetAssetTags().HasTagExact(Tag) || AbilitySpec->GetDynamicSpecSourceTags().HasTagExact(Tag);
+	};
+	const bool bBasicSkill = AbilitySpec && (IsBasicSkillSlot(ASGameplayTags::InputTag_Skill_Q)
+		|| IsBasicSkillSlot(ASGameplayTags::InputTag_Skill_W) || IsBasicSkillSlot(ASGameplayTags::InputTag_Skill_E));
+	const float Reduction = bBasicSkill ? ASC->GetNumericAttribute(UASPlayerAttributeSet::GetBasicSkillCooldownReductionAttribute()) : 0.0f;
+	if (!CooldownGE || (!bOverrideDuration && !bAddTag && Reduction <= 0.0f))
 	{
 		//몬스터 등 SkillData 없음: GE에 적힌 시간·태그 그대로
 		Super::ApplyCooldown(Handle, ActorInfo, ActivationInfo);
@@ -1424,7 +1450,13 @@ void UASSkillAbility::ApplyCooldown(
 	if (bOverrideDuration)
 	{
 		//true = 이후 재계산으로 덮어써지지 않게 고정
-		SpecHandle.Data->SetDuration(Stats->Cooldown, true);
+		SpecHandle.Data->SetDuration(Stats->Cooldown * (1.0f - Reduction), true);
+	}
+	else if (Reduction > 0.0f)
+	{
+		float Duration = 0.0f;
+		if (SpecHandle.Data->AttemptCalculateDurationFromDef(Duration) && Duration > 0.0f)
+			SpecHandle.Data->SetDuration(Duration * (1.0f - Reduction), true);
 	}
 
 	if (bAddTag)
@@ -1449,11 +1481,29 @@ const FGameplayTagContainer* UASSkillAbility::GetCooldownTags() const
 	return &CooldownTagsCache;
 }
 
+bool UASSkillAbility::CheckCooldown(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCooldown))
+	{
+		return true;
+	}
+
+	return Super::CheckCooldown(Handle, ActorInfo, OptionalRelevantTags);
+}
+
 bool UASSkillAbility::CheckCost(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	FGameplayTagContainer* OptionalRelevantTags) const
 {
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCost))
+	{
+		return true;
+	}
+
 	const FASSkillStatsRow* Stats = FindSkillStats();
 	if (!Stats)
 	{
@@ -1504,6 +1554,11 @@ void UASSkillAbility::ApplyCost(
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo) const
 {
+	if (ASSkillAbilityCheat::HasTag(ActorInfo, ASGameplayTags::Cheat_Skill_NoCost))
+	{
+		return;
+	}
+
 	const UGameplayEffect* CostGE = GetCostGameplayEffect();
 	const FASSkillStatsRow* Stats = FindSkillStats();
 	if (!Stats)
@@ -1542,6 +1597,16 @@ void UASSkillAbility::ApplyCost(
 	}
 }
 
+USoundBase* UASSkillAbility::GetHitSound() const
+{
+	return HitSound;
+}
+
+UFXSystemAsset* UASSkillAbility::GetHitFX() const
+{
+	return HitFX;
+}
+
 UTexture2D* UASSkillAbility::GetSkillIcon() const
 {
 	if (SkillData && SkillData->Icon)
@@ -1549,4 +1614,112 @@ UTexture2D* UASSkillAbility::GetSkillIcon() const
 		return SkillData->Icon;
 	}
 	return SkillIcon;
+}
+
+FText UASSkillAbility::FormatTooltipNumber(const float Value)
+{
+	FNumberFormattingOptions Options;
+	Options.SetUseGrouping(false);
+	Options.SetMinimumFractionalDigits(0);
+	Options.SetMaximumFractionalDigits(1);
+	return FText::AsNumber(Value, &Options);
+}
+
+FASSkillTooltipData UASSkillAbility::BuildTooltipData(const UAbilitySystemComponent* ASC) const
+{
+	FASSkillTooltipData Data;
+	Data.Icon = GetSkillIcon();
+	if (!SkillData)
+	{
+		return Data;
+	}
+	Data.bValid = true;
+	Data.Name = SkillData->DisplayName;
+
+	//수치: DT 행 + 이 플레이어가 고른 강화 (발동 때와 같은 계산, DT가 없으면 BP 값)
+	FASSkillStatsRow Stats;
+	if (const FASSkillStatsRow* BaseStats = SkillData->FindStats())
+	{
+		Stats = *BaseStats;
+		//ASC가 PlayerState에 있으므로 OwnerActor = PlayerState (강화 장부가 있는 곳)
+		const AActor* Owner = ASC ? ASC->GetOwnerActor() : nullptr;
+		if (const UASSkillUpgradeComponent* Upgrades = Owner ? Owner->FindComponentByClass<UASSkillUpgradeComponent>() : nullptr)
+		{
+			Upgrades->ApplyStatModifiers(SkillData, Stats);
+		}
+	}
+	else
+	{
+		Stats.BaseDamage = BaseDamage;
+		Stats.AttackPowerScale = AttackPowerScale;
+	}
+
+	//피해 = 기본 피해 + 공격력 × 계수 (CalculateDamage와 같은 식)
+	float AttackPower = 0.0f;
+	if (ASC && AttackPowerAttribute.IsValid())
+	{
+		bool bFound = false;
+		AttackPower = ASC->GetGameplayAttributeValue(AttackPowerAttribute, bFound);
+	}
+	const bool bScalesWithAttack = AttackPowerAttribute.IsValid() && Stats.AttackPowerScale > 0.0f;
+	const float TotalDamage = FMath::Max(0.0f, Stats.BaseDamage + (bScalesWithAttack ? AttackPower * Stats.AttackPowerScale : 0.0f));
+	const FText DamageText = bScalesWithAttack
+		? FText::Format(NSLOCTEXT("ASSkillTooltip", "DamageWithScale", "{0} ({1} + 공격력 {2}%)"),
+			FormatTooltipNumber(TotalDamage), FormatTooltipNumber(Stats.BaseDamage), FormatTooltipNumber(Stats.AttackPowerScale * 100.0f))
+		: FormatTooltipNumber(TotalDamage);
+
+	//쿨타임: DT 값, 없으면 쿨타임 GE의 고정 시간
+	float Cooldown = Stats.Cooldown;
+	if (Cooldown <= 0.0f)
+	{
+		if (const UGameplayEffect* CooldownEffect = GetCooldownGameplayEffect())
+		{
+			float Magnitude = 0.0f;
+			if (CooldownEffect->DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Magnitude))
+			{
+				Cooldown = Magnitude;
+			}
+		}
+	}
+	if (Cooldown > 0.0f)
+	{
+		Data.CooldownText = FText::Format(NSLOCTEXT("ASSkillTooltip", "Cooldown", "쿨타임 {0}초"), FormatTooltipNumber(Cooldown));
+	}
+
+	//소모: DT 값 (0이면 표시 안 함)
+	TArray<FText> Costs;
+	if (Stats.ManaCost > 0.0f)
+	{
+		Costs.Add(FText::Format(NSLOCTEXT("ASSkillTooltip", "ManaCost", "마나 {0}"), FormatTooltipNumber(Stats.ManaCost)));
+	}
+	if (Stats.StaminaCost > 0.0f)
+	{
+		Costs.Add(FText::Format(NSLOCTEXT("ASSkillTooltip", "StaminaCost", "스태미나 {0}"), FormatTooltipNumber(Stats.StaminaCost)));
+	}
+	Data.CostText = FText::Join(NSLOCTEXT("ASSkillTooltip", "CostSeparator", " · "), Costs);
+
+	//설명 자리표시 (DA Description에 {이름}으로 사용)
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("Damage"), DamageText);
+	Args.Add(TEXT("TotalDamage"), FormatTooltipNumber(TotalDamage));
+	Args.Add(TEXT("BaseDamage"), FormatTooltipNumber(Stats.BaseDamage));
+	Args.Add(TEXT("AttackPowerScale"), FormatTooltipNumber(Stats.AttackPowerScale * 100.0f));
+	Args.Add(TEXT("Cooldown"), FormatTooltipNumber(Cooldown));
+	Args.Add(TEXT("ManaCost"), FormatTooltipNumber(Stats.ManaCost));
+	Args.Add(TEXT("StaminaCost"), FormatTooltipNumber(Stats.StaminaCost));
+	Args.Add(TEXT("MaxCastRange"), FormatTooltipNumber(Stats.MaxCastRange));
+	Args.Add(TEXT("MeleeRadius"), FormatTooltipNumber(Stats.MeleeRadius));
+	Args.Add(TEXT("Angle"), FormatTooltipNumber(Stats.Angle));
+	Args.Add(TEXT("Speed"), FormatTooltipNumber(Stats.Speed));
+	Args.Add(TEXT("MaxRange"), FormatTooltipNumber(Stats.MaxRange));
+	Args.Add(TEXT("PierceCount"), FText::AsNumber(Stats.PierceCount));
+	Args.Add(TEXT("AreaRadius"), FormatTooltipNumber(Stats.AreaRadius));
+	Args.Add(TEXT("Duration"), FormatTooltipNumber(Stats.Duration));
+	Args.Add(TEXT("TickInterval"), FormatTooltipNumber(Stats.TickInterval));
+	Args.Add(TEXT("DashDistance"), FormatTooltipNumber(Stats.DashDistance));
+	Args.Add(TEXT("BuffDuration"), FormatTooltipNumber(Stats.BuffDuration));
+	AddTooltipArguments(Args, Stats, TotalDamage);
+
+	Data.Description = FText::Format(FTextFormat(SkillData->Description), Args);
+	return Data;
 }

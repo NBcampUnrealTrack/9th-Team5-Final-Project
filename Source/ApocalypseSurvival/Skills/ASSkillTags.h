@@ -33,6 +33,10 @@ namespace ASGameplayTags
 	//방향 일반 공격 조준 중. State.Targeting의 하위 태그라 좌클릭 확정 흐름은 공통으로 사용한다.
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Targeting_DirectionalAttack);
 	
+	//치트: 스킬 소모값 없음 / 쿨타임 없음 (DebugSkillNoCost / DebugSkillNoCooldown이 플레이어 ASC에 복제 루즈 태그로 붙임)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cheat_Skill_NoCost);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cheat_Skill_NoCooldown);
+
 	//스킬 쿨타임 태그
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Slash);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Throw);
@@ -45,6 +49,7 @@ namespace ASGameplayTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_BreakRush);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Overclock);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Redline);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_ShockTime);
 
 	//재이 스킬 쿨타임 태그
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_ForceRepulse);
@@ -58,6 +63,9 @@ namespace ASGameplayTags
 	//강태오 오버클록 버프 중 (GE_Taeo_Overclock이 붙임)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_Overclock);
 
+	//강태오 E 쇼크타임 다음 킥 입력 대기 중 (로컬 태그, 스킬바 표시 등에 사용)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_ShockTime);
+
 	//강태오 데드 앵글 발동 중 (GE_Taeo_DeadAngle이 붙임, 표시·조건용 - 감소량은 DamageReduction 어트리뷰트)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Taeo_DeadAngle);
 
@@ -70,4 +78,12 @@ namespace ASGameplayTags
 	//GameplayCue
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Overclock);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_Redline);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_ShockTime);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Taeo_BreakRush);
+
+	//스킬 공용 타격음 (Source Object = 재생할 사운드, Raw Magnitude = 볼륨)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Skill_HitSound);
+
+	//스킬 공용 적중 이펙트 (Source Object = 터뜨릴 이펙트, Raw Magnitude = 크기)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Skill_HitFX);
 }
