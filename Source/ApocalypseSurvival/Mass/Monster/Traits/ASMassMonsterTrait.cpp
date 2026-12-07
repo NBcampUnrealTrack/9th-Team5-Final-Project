@@ -95,6 +95,8 @@ void UASMassMonsterTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 			Config.AttackImpactPreset = Pattern->ImpactPreset;
 			RangedConfig.ProjectileVFX = Pattern->ProjectileVFX;
 			RangedConfig.OnHitStatusEffect = Pattern->OnHitStatusEffectClass;
+			RangedConfig.ImpactVFX = Pattern->ImpactVFX;
+			RangedConfig.ImpactVFXScale = FMath::Max(0.01f, Pattern->ImpactVFXScale);
 			RangedConfig.Windup = FMath::Max(0.0f, Pattern->WindupTime);
 			RangedConfig.Recovery = FMath::Max(0.0f, Pattern->RecoveryTime);
 			RangedConfig.ProjectileScale = FMath::Max(0.05f, RangedPatternProjectileScale);

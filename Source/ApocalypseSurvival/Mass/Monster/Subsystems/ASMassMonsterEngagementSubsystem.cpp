@@ -4,15 +4,27 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "HAL/IConsoleManager.h"
+#include "Mass/Monster/Crowd/ASMassCrowdNavMeshBaker.h"
 #include "Mass/Monster/Subsystems/ASMonsterTargetSubsystem.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavigationData.h"
 #include "NavigationSystem.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ASMassMonsterEngagementSubsystem)
 
+// Melee checks per frame: Checks, HeightOver60 (height gap over MaxGroundHeightDelta), SlopeReach (of those, allowed by the slope rule).
+CSV_DEFINE_CATEGORY(MassMonsterMelee, true);
+
 namespace
 {
+	TAutoConsoleVariable<int32> CVarMeleeSlopeReach(
+		TEXT("as.Mass.MeleeSlopeReach"),
+		1,
+		TEXT("1: 높이 차가 60 cm를 넘어도 몬스터 네비메시가 끊김 없이 이어진 비탈이면 근접 공격을 허용한다. 0: 높이 차 60 cm를 넘으면 항상 막는다(이전 규칙)."),
+		ECVF_Default);
+
 	constexpr float BodySpacing = 8.0f;
 	constexpr float ContactGap = 16.0f;
 	constexpr float MaxGroundHeightDelta = 60.0f;
@@ -54,6 +66,24 @@ namespace
 		FCollisionObjectQueryParams Objects(ECC_WorldStatic);
 		Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
 		return !World.LineTraceTestByObjectType(Origin + Height, TargetGround + Height, Objects, Params);
+	}
+
+	// 2026-12-06: on steep banks a monster 2 m away is often more than MaxGroundHeightDelta higher or lower than the player,
+	// so the height rule alone refused 37 % of close melee checks there. A larger gap is still a reach when the monster navmesh
+	// runs unbroken from the monster's feet to the target's feet (a slope). Another floor (bridge above or below, cliff, roof)
+	// blocks the ray or ends it on a different polygon (bIsRayEndInCorridor false).
+	bool IsConnectedSlope(UWorld& World, const FVector& Origin, const FVector& TargetGround)
+	{
+		const ARecastNavMesh* NavMesh = ASMassCrowdNavMeshBaker::FindNavMesh(World);
+		if (!NavMesh)
+		{
+			return false;
+		}
+		FVector Hit;
+		FNavigationRaycastAdditionalResults Results;
+		const bool bBlocked = ARecastNavMesh::NavMeshRaycast(NavMesh, Origin, TargetGround, Hit, &Results,
+			NavMesh->GetDefaultQueryFilter());
+		return !bBlocked && Results.bIsRayEndInCorridor;
 	}
 
 	float ArrivalDistance(const FASMassMonsterEngagementAgent& Agent)
@@ -395,7 +425,19 @@ bool UASMassMonsterEngagementSubsystem::IsAttackPathClear(const FMassEntityHandl
 	const FVector& Origin, const FASTargetSnapshot& Target) const
 {
 	const FVector Ground = GetGroundReference(Target);
-	if (FMath::Abs(Origin.Z - Ground.Z) > MaxGroundHeightDelta || !HasClearWorldPath(*GetWorld(), Origin, Target))
+	UWorld& World = *GetWorld();
+	CSV_CUSTOM_STAT(MassMonsterMelee, Checks, 1, ECsvCustomStatOp::Accumulate);
+	if (FMath::Abs(Origin.Z - Ground.Z) > MaxGroundHeightDelta)
+	{
+		const bool bSlopeReach = CVarMeleeSlopeReach.GetValueOnAnyThread() != 0 && IsConnectedSlope(World, Origin, Ground);
+		CSV_CUSTOM_STAT(MassMonsterMelee, HeightOver60, 1, ECsvCustomStatOp::Accumulate);
+		CSV_CUSTOM_STAT(MassMonsterMelee, SlopeReach, bSlopeReach ? 1 : 0, ECsvCustomStatOp::Accumulate);
+		if (!bSlopeReach)
+		{
+			return false;
+		}
+	}
+	if (!HasClearWorldPath(World, Origin, Target))
 	{
 		return false;
 	}

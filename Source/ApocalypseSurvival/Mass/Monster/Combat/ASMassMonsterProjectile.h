@@ -29,6 +29,10 @@ struct FASMassMonsterProjectileFlight
 
 	UPROPERTY()
 	float Duration = 0.0f;
+
+	/** 서버가 이 공을 땅을 따라 날린다(as.Mass.VenomGroundFollow). 클라이언트도 같은 출발점, 속도, 땅 측정으로 높이를 예측한다. */
+	UPROPERTY()
+	bool bFollowGround = false;
 };
 
 USTRUCT()
@@ -53,6 +57,13 @@ struct FASMassMonsterProjectileVisual
 
 	UPROPERTY()
 	uint8 AttackSequence = 0;
+
+	/** 공이 사라질 때(부딪힘, 맞힘, 사거리 끝) 그 자리에 한 번 터지는 작은 독 튐. */
+	UPROPERTY()
+	TObjectPtr<UNiagaraSystem> ImpactSystem;
+
+	UPROPERTY()
+	float ImpactScale = 1.0f;
 };
 
 /** ASC를 갖지 않는 Mass 원거리 몬스터가 발사하는 서버 권위 직선 투사체. */
@@ -82,6 +93,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UProjectileMovementComponent> ProjectileMovement;
 
+	/** 패턴에 ImpactVFX 가 없을 때 쓰는 독 튐 효과. 크기 = DefaultImpactVFXScale x 패턴의 공 크기. */
+	UPROPERTY(EditDefaultsOnly, Category = "VFX")
+	TObjectPtr<UNiagaraSystem> DefaultImpactVFX;
+
+	UPROPERTY(EditDefaultsOnly, Category = "VFX", meta = (ClampMin = "0.01"))
+	float DefaultImpactVFXScale = 1.15f;
+
 private:
 	UFUNCTION()
 	void OnRep_FlightVisual();
@@ -97,6 +115,7 @@ private:
 	void UpdateClientFlight();
 	bool TryHitTarget(AActor* Target, const FVector& HitLocation);
 	void EndProjectile();
+	void SpawnImpactVisual() const;
 
 	float Damage = 0.0f;
 
@@ -118,6 +137,8 @@ private:
 	float FlightTime = 1.0f;
 	bool bProjectileInitialized = false;
 	bool bFlightVisualStarted = false;
+	/** 클라이언트: 서버와 같은 땅 따라가기로 높이를 예측한다(Flight.bFollowGround 이고 발사 지점 땅을 찾음). */
+	bool bClientFollowGround = false;
 	bool bEnded = false;
 	FTimerHandle RangeTimerHandle;
 };
