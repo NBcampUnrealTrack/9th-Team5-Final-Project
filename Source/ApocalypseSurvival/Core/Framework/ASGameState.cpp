@@ -30,6 +30,7 @@ void AASGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	
 	DOREPLIFETIME(AASGameState, CurrentPhase);
 	DOREPLIFETIME(AASGameState, CurrentDay);
+	DOREPLIFETIME(AASGameState, DayNightCycle);
 	DOREPLIFETIME(AASGameState, MonsterStatDifficulty);
 	DOREPLIFETIME(AASGameState, PhaseEndServerTime);
 	DOREPLIFETIME(AASGameState, WaveSpawnedCount);
@@ -59,6 +60,12 @@ void AASGameState::SetCurrentDay(int32 NewDay)
 {
 	if (!HasAuthority()) return;
 	CurrentDay = NewDay;
+}
+
+void AASGameState::SetDayNightCycle(const FASDayNightCycleInfo& NewCycle)
+{
+	if (!HasAuthority()) return;
+	DayNightCycle = NewCycle;
 }
 
 void AASGameState::SetMonsterStatDifficulty(const float NewDifficulty)

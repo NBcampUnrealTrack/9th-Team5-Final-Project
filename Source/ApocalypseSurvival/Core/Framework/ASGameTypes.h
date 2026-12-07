@@ -17,6 +17,17 @@ struct FWaveResult
 	UPROPERTY(BlueprintReadOnly) bool bAllCleared = false;
 };
 
+/** 현재 일차의 낮밤 길이와 보스 밤 여부. 서버가 낮 시작 시 채우고 클라이언트 HUD가 읽는다. */
+USTRUCT(BlueprintType)
+struct FASDayNightCycleInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) float DayDuration = 0.f;
+	UPROPERTY(BlueprintReadOnly) float NightDuration = 0.f;
+	UPROPERTY(BlueprintReadOnly) bool bBossNight = false;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPhaseChanged, EGamePhase, NewPhase);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWaveEnded, const FWaveResult&, Result);
 
