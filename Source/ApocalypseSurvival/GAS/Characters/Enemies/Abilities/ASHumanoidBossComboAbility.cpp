@@ -193,6 +193,12 @@ bool UASHumanoidBossComboAbility::StartStep(int32 Index, bool bFirst)
 		if (Step.EnragedBoxWidth > 0) Step.BoxWidth = Step.EnragedBoxWidth;
 		StepDamageScale = Step.EnragedDamageMultiplier;
 	}
+	if (Step.bAimAtTargetOnStart)
+	{
+		// 단계마다 대상 방향으로 다시 조준해 시전한다.
+		const FVector ToTarget = (Target->GetActorLocation() - GetOwnerCharacter()->GetActorLocation()).GetSafeNormal2D();
+		if (!ToTarget.IsNearlyZero()) Facing = ToTarget;
+	}
 	LockedStepOrigin = GetOwnerCharacter()->GetActorLocation();
 	GetOwnerCharacter()->SetActorRotation(Facing.Rotation());
 	HitActors.Reset(); bStepHit = false; bPreviousHit = false; Execution = EExecution::Steps;
@@ -219,6 +225,11 @@ void UASHumanoidBossComboAbility::StartWindupPresentation()
 			// Root motion starts on the next movement tick; finish before the hit timer can remove it.
 			const float MoveTime = FMath::Max(0.005f, Step.Windup - GetWorld()->GetDeltaSeconds());
 			StartMove(Facing, Step.TravelDistance, MoveTime);
+		}
+		else if (Step.bStopMoveAtSecondHit && Step.bMovingDamage && Step.SecondHitDelay > 0 && Step.TravelDistance > 0)
+		{
+			// 애니메이션 시작부터 2타 판정 시점까지 끊기지 않고 계속 이동한다.
+			StartMove(Facing, Step.TravelDistance, Step.Windup + Step.SecondHitDelay);
 		}
 		GetWorld()->GetTimerManager().SetTimer(ExecutionTimer, this, &ThisClass::TickExecution, 0.03f, true);
 	}
@@ -257,7 +268,10 @@ bool UASHumanoidBossComboAbility::ExecuteTelegraphedPattern()
 
 void UASHumanoidBossComboAbility::HitStep()
 {
-	bStepHit = true; DestroyWindupIndicator(); StopMove();
+	// 이동을 애니메이션 전체에 걸쳐 이어 가는 단계는 1타에서 이동을 끊지 않는다.
+	const bool bContinuousMove = Step.bStopMoveAtSecondHit && Step.bMovingDamage && Step.SecondHitDelay > 0 && Step.TravelDistance > 0;
+	bStepHit = true; DestroyWindupIndicator();
+	if (!bContinuousMove) StopMove();
 	GetAbilitySystemComponentFromActorInfo()->CurrentMontageSetPlayRate(Step.Montage->GetPlayLength() / OriginalStepDuration / Step.RecoveryTimeScale);
 	PreviousLocation = GetOwnerCharacter()->GetActorLocation();
 	if (Step.bMovingDamage)
@@ -270,7 +284,7 @@ void UASHumanoidBossComboAbility::HitStep()
 			GetWorld()->GetTimerManager().SetTimer(SecondHitTimer, this, &ThisClass::HitSecondPulse, Step.SecondHitDelay, false);
 		}
 		else if (!ShowTelegraph(Area, Step.Duration - Step.Windup)) { FinishPattern(true); return; }
-		StartMove(Facing, Step.TravelDistance, Step.Duration - Step.Windup);
+		if (!bContinuousMove) StartMove(Facing, Step.TravelDistance, Step.Duration - Step.Windup);
 	}
 	else
 	{
@@ -478,7 +492,7 @@ void UASHumanoidBossComboAbility::TickExecution()
 	if (!IsActive()) return;
 	if (Step.bMovingDamage && Step.SecondHitDelay <= 0 && bStepHit) ApplyHit(PreviousLocation, Location, true);
 	PreviousLocation = Location;
-	const bool bChainToNext = Step.bChainWithoutIdle && bPreviousHit && Config.Steps.IsValidIndex(StepIndex + 1);
+	const bool bChainToNext = Step.bChainWithoutIdle && (bPreviousHit || Step.bChainOnMiss) && Config.Steps.IsValidIndex(StepIndex + 1);
 	const float ChainOverlap = bChainToNext
 		? FMath::Max(Step.Montage->BlendOut.GetBlendTime(), Config.Steps[StepIndex + 1].Montage->BlendIn.GetBlendTime())
 		: 0.0f;
@@ -509,7 +523,8 @@ FVector UASHumanoidBossComboAbility::GetGuardDestination(const FVector& BossLoca
 	FVector Away = (BossLocation - TargetLocation).GetSafeNormal2D();
 	if (Away.IsNearlyZero()) Away = -Facing.GetSafeNormal2D();
 	const float Distance = FVector::Dist2D(BossLocation, TargetLocation);
-	const float KeepDistance = (Config.GuardKeepMinDistance + Config.GuardKeepMaxDistance) * 0.5f;
+	// 항상 같은 거리로 다가가지 않고, 가드 중 뽑아 둔 무작위 목표 거리로 이동한다.
+	const float KeepDistance = GuardKeepGoal > 0.0f ? GuardKeepGoal : (Config.GuardKeepMinDistance + Config.GuardKeepMaxDistance) * 0.5f;
 	const FVector Ground(TargetLocation.X, TargetLocation.Y, BossLocation.Z);
 	// Straight in or straight back reads as the guard forward/backward walk; inside the band it sidesteps.
 	if (Distance > Config.GuardKeepMaxDistance || Distance < Config.GuardKeepMinDistance) return Ground + Away * KeepDistance;
@@ -526,7 +541,11 @@ void UASHumanoidBossComboAbility::UpdateGuardSpacing(AASMonsterCharacter* Monste
 	const float Distance = FVector::Dist2D(BossLocation, TargetLocation);
 	// Jog only to close a large gap; spacing inside or just outside the band uses the guard walk.
 	SetGuardSpeed(Distance > Config.GuardKeepMaxDistance && (bJogging ? Distance > Config.GuardJogExitDistance : Distance > Config.GuardJogEnterDistance));
-	if (Now() >= NextStrafeFlip) { StrafeSide = FMath::RandBool() ? 1 : -1; NextStrafeFlip = Now() + FMath::FRandRange(1.5f, 3.0f); }
+	if (Now() >= NextStrafeFlip)
+	{
+		StrafeSide = FMath::RandBool() ? 1 : -1; NextStrafeFlip = Now() + FMath::FRandRange(1.5f, 3.0f);
+		GuardKeepGoal = FMath::FRandRange(Config.GuardKeepMinDistance, Config.GuardKeepMaxDistance);
+	}
 	AI->SetFocus(Target.Get());
 	// bCanStrafe keeps the boss facing the target so the directional guard blend picks side/back walks.
 	// The giant's capsule center sits far above the navmesh, beyond the default projection extent; project with its height.
@@ -549,6 +568,7 @@ void UASHumanoidBossComboAbility::UpdateGuardSpacing(AASMonsterCharacter* Monste
 void UASHumanoidBossComboAbility::StartGuard()
 {
 	StrafeSide = FMath::RandBool() ? 1 : -1; NextStrafeFlip = Now() + FMath::FRandRange(1.5f, 3.0f);
+	GuardKeepGoal = FMath::FRandRange(Config.GuardKeepMinDistance, Config.GuardKeepMaxDistance);
 	Execution = EExecution::Guard; StartTime = Now(); LastPursuit = Now(); NextFlinch = Now(); ResumePursuit = Now() + Config.GuardBegin->GetPlayLength();
 	auto* ASC = GetAbilitySystemComponentFromActorInfo();
 	auto Spec = MakeOutgoingGameplayEffectSpec(UASHumanoidBossGuardEffect::StaticClass());

@@ -46,6 +46,12 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossComboStep
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bChainWithoutIdle = false;
 	/** bChainWithoutIdle 적중 시, 타격 후 이 시간(초)이 지나면 남은 후딜을 건너뛰고 다음 단계로 넘어간다. 0이면 몽타주 끝까지 기다린다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.0")) float ChainDelayAfterHit = 0.0f;
+	/** 이동하며 두 번 타격하는 단계에서, 이동을 2타 판정 시점에 끝내 후딜 동안 미끄러지지 않게 한다. TravelDistance는 1타~2타 사이에 이동한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bStopMoveAtSecondHit = false;
+	/** bChainWithoutIdle 단계가 빗나가도 다음 단계로 이어 붙인다. 꺼져 있으면 적중했을 때만 이어진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bChainOnMiss = false;
+	/** 이 단계를 시작할 때 대상 방향으로 몸을 다시 돌려 시전한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bAimAtTargetOnStart = false;
 	bool IsValid() const;
 };
 

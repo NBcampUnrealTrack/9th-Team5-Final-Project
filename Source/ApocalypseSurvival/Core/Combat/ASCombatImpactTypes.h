@@ -134,6 +134,18 @@ struct APOCALYPSESURVIVAL_API FASCombatImpactContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "s"))
 	float PlayerGroggyDuration = 0.0f;
 
+	/** 0보다 크면 플레이어 넉다운 쓰러짐 애니메이션을 이 시간(초) 동안 공중에서 반쯤 누운 자세로 멈췄다가, 시간이 지나면 이어서 재생한다. 공중에 띄우는 공격용. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "s"))
+	float PlayerAirHangTime = 0.0f;
+
+	/** PlayerAirHangTime과 함께 쓴다. 착지한 뒤 누운 채로 있다가 일어나기 시작하기까지의 시간(초). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact", meta = (ClampMin = "0.0", Units = "s"))
+	float PlayerLandingLieDuration = 0.0f;
+
+	/** true면 이미 넉다운 보호(State.StaggerProtected) 중인 플레이어에게도 넉다운을 다시 적용한다. 돌진 접촉 직후의 어퍼컷처럼 이어지는 연계기용. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact")
+	bool bIgnorePlayerStaggerProtection = false;
+
 	/** true면 플레이어 넉다운 시 공격자를 향해 돌려 세운 뒤 쓰러짐 애니메이션을 재생한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Impact")
 	bool bAlignPlayerFallToHitDirection = false;
