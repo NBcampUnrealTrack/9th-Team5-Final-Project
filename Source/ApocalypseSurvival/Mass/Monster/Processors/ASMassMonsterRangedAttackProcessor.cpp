@@ -158,7 +158,8 @@ void UASMassMonsterRangedAttackProcessor::Execute(FMassEntityManager& EntityMana
 				Runtime = {};
 				continue;
 			}
-			if (Healths[EntityIt].CurrentHealth <= 0.0f || HitReactions[EntityIt].IsControlActive(CurrentTime))
+			if (Healths[EntityIt].CurrentHealth <= 0.0f || Healths[EntityIt].bIncapacitated
+				|| HitReactions[EntityIt].IsControlActive(CurrentTime))
 			{
 				Combat.PhaseEndTimeSeconds = CurrentTime;
 				Combat.AttackState = EASMassMonsterAttackState::Ready;

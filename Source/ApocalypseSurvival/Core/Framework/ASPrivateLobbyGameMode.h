@@ -19,6 +19,7 @@ public:
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual void HandleSeamlessTravelPlayer(AController*& Player) override;
 	const UASCharacterRoster* GetCharacterRoster() const { return CharacterRoster.Get(); }
 
@@ -33,6 +34,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PrivateLobby|UI")
 	TSubclassOf<UUserWidget> CharacterWidgetClass;
+
+	/** 이미 다른 플레이어가 서 있다고 보는 PlayerStart 반경. 이 안에 폰이 있으면 다른 시작점을 고른다. */
+	UPROPERTY(EditDefaultsOnly, Category = "PrivateLobby", meta = (ClampMin = "0.0", Units = "cm"))
+	float SpawnSpacing = 100.0f;
 
 private:
 	void ApplyPawnVisibility(APawn* Pawn);

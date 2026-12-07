@@ -171,7 +171,7 @@ public:
 
 	/** 서버 전용. 돌진 피격 시 짧은 공중 넉백을 적용한다. */
 	bool ApplyChargeKnockback(const FVector& Direction, bool bEffectsApplied,
-		float Distance = 160.0f, float Height = 60.0f, float Duration = 0.35f);
+		float Distance = 160.0f, float Height = 60.0f, float Duration = 0.35f, bool bUncappedLaunch = false);
 	/** 서버 전용. 착지 피격 시 초기 캡슐 이격을 포함해 지정된 수평 거리만큼 밀어낸다. */
 	bool ApplyLandingKnockback(const FVector& Direction, float Distance, float Height, float Duration,
 		float InitialSeparationDistance);
@@ -353,6 +353,18 @@ protected:
 	float KnockdownFacingYaw = 0.0f;
 	UFUNCTION()
 	void OnRep_KnockdownFacingYaw();
+	/** 이번 넉다운에서 공중에 떠 있는 시간(초). 0이면 일반 쓰러짐. 서버가 정하고 복제한다. */
+	UPROPERTY(Replicated) float KnockdownAirHangTime = 0.0f;
+	/** 체공 뒤 착지해서 누워 있는 시간(초). 0보다 크면 누운 구간(Lie)을 이 시간에 맞춰 한 번 재생하고 일어나기로 자연스럽게 이어 간다. */
+	UPROPERTY(Replicated) float KnockdownLandingLie = 0.0f;
+	/** 넉다운이 새로 적용될 때마다 올라가는 번호. 이미 쓰러진 중에 다시 맞아도 모든 머신이 연출을 처음부터 다시 시작한다. */
+	UPROPERTY(ReplicatedUsing = OnRep_KnockdownSerial) uint8 KnockdownSerial = 0;
+	UFUNCTION()
+	void OnRep_KnockdownSerial();
+	/** 서버가 정한 쓰러지는 방향을 조종하는 클라이언트에 바로 적용한다. 멈춰 선 플레이어는 서버 회전이 복제되지 않아 방향이 안 바뀔 수 있다. */
+	UFUNCTION(Client, Reliable) void ClientSetKnockdownFacing(float Yaw);
+	/** 공중 체공 중 쓰러짐 몽타주를 멈추는 지점. Fall 섹션 길이의 비율(1이면 Fall 끝, 즉 완전히 누운 자세. 0.5면 반쯤 누운 자세). */
+	UPROPERTY(EditDefaultsOnly, Category = "Knockdown", meta = (ClampMin = "0.0", ClampMax = "1.0")) float KnockdownAirHoldFraction = 1.0f;
 	/** 넉다운 단계가 바뀔 때 모든 머신에서 호출한다. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Knockdown") void OnKnockdownPhaseChanged(EASKnockdownPhase Phase);
 
@@ -759,6 +771,8 @@ private:
 	FTimerHandle BleedOutTimerHandle;
 	FTimerHandle ImpactReactionTimerHandle;
 	FTimerHandle KnockdownPhaseTimerHandle;
+	FTimerHandle KnockdownAirHoldTimerHandle;
+	FTimerHandle KnockdownAirResumeTimerHandle;
 	EASKnockdownPhase LocalKnockdownPhase = EASKnockdownPhase::None;
 	FASKnockdownTiming ActiveKnockdownTiming;
 	FTimerHandle StaggerProtectionTimerHandle;

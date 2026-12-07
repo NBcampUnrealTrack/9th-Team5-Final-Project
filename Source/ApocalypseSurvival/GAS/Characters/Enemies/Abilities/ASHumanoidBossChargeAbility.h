@@ -23,6 +23,18 @@ struct APOCALYPSESURVIVAL_API FASHumanoidBossChargeConfig : public FASBossSpider
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutAngle = 360;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutDamage = 30;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float UppercutLaunchSpeed = 600;
+	/** 켜면 돌진에 맞은 플레이어에게 어퍼컷 피격과 같은 반응(쓰러짐, 그로기 없음, Player Reaction Duration)을 준다. 꺼져 있으면 Impact Preset과 Groggy Duration을 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit") bool bContactUsesUppercutReaction = false;
+	/** 돌진에 맞은 플레이어를 돌진 방향으로 밀어내는 거리(cm). 0이면 밀어내지 않는다. 약한 넉백용. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", Units = "cm")) float ContactKnockbackDistance = 0.0f;
+	/** 어퍼컷에 맞은 플레이어가 체공하면서 함께 밀려나는 수평 거리(cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", Units = "cm")) float UppercutKnockbackDistance = 140.0f;
+	/** 어퍼컷에 맞은 플레이어가 공중에 떠 있는 시간(초). 길수록 오래 체공한다. 기본 0.4는 기존 동작과 같다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.25", Units = "s")) float UppercutHangTime = 0.4f;
+	/** 어퍼컷에 맞은 플레이어가 착지한 뒤, 누운 채로 있다가 일어나기 시작하기까지의 시간(초). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", Units = "s")) float UppercutLandingLieTime = 0.1f;
+	/** 어퍼컷에 맞은 플레이어가 떠오르는 높이(cm). 기본 80은 기존 동작과 같다. 체공 시간을 늘리면 함께 키워야 자연스럽다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", Units = "cm")) float UppercutLaunchHeight = 80.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MissRecoveryTime = 0.3f;
 	/** 돌진이 지형지물(벽 등)에 부딪혔을 때 보스가 그로기로 멈춰 있는 시간. 0이면 그로기 없이 기존 후딜(Miss Recovery)을 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Impact", meta = (ClampMin = "0.0", Units = "s")) float WallStunDuration = 0.0f;

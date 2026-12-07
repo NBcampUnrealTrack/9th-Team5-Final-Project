@@ -5,6 +5,8 @@
 #include "Core/Framework/ASGameState.h"
 #include "Core/Framework/ASBossEncounter.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Characters/Enemy/Components/ASHumanoidBossPhaseComponent.h"
+#include "Mass/Monster/Subsystems/ASMassMonsterSubsystem.h"
 #include "Core/Spawn/ASSpawnSubsystem.h"
 #include "Core/Spawn/ASDaySpawnData.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
@@ -472,6 +474,10 @@ void AASGameMode::TryEndNightEarly()
 void AASGameMode::EndGame(bool bVictory)
 {
 	if (!HasAuthority() || IsGameEnded()) return;
+	// 최종 보스가 이미 죽어 클리어 대기 중이면 승리가 확정된 것이므로 패배 판정은 무시한다.
+	if (!bVictory && bFinalBossClearPending) return;
+	bFinalBossClearPending = false;
+	GetWorldTimerManager().ClearTimer(FinalBossClearHandle);
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		APlayerController* PC = It->Get();
@@ -621,9 +627,21 @@ void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer, bool b
 	TryEndNightEarly();
 }
 
+float AASGameMode::ComputeFinalBossClearDelay(const float DeathMontageLength, const float Padding, const float MaxDelay)
+{
+	if (!FMath::IsFinite(DeathMontageLength) || DeathMontageLength <= 0.0f) return 0.0f;
+	return FMath::Clamp(DeathMontageLength + FMath::Max(0.0f, Padding), 0.0f, FMath::Max(0.0f, MaxDelay));
+}
+
+float AASGameMode::ComputePurgeDeathDelay(const float Random01, const float MaxDelay)
+{
+	if (!FMath::IsFinite(Random01) || !FMath::IsFinite(MaxDelay)) return 0.0f;
+	return FMath::Clamp(Random01, 0.0f, 1.0f) * FMath::Max(MaxDelay, 0.0f);
+}
+
 void AASGameMode::OnBossDefeated()
 {
-	if (IsGameEnded()) return;
+	if (!HasAuthority() || IsGameEnded() || bFinalBossClearPending) return;
 	// Elite blueprints also call this event. Only the scheduled boss ends a boss night.
 	if (bBossDefeatedThisNight || !IsValid(ActiveBoss) || !ActiveBoss->IsDead()) return;
 	
@@ -648,7 +666,49 @@ void AASGameMode::OnBossDefeated()
 			}
 		}
 		UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 최종 보스 처치"), Day);
-		EndGame(true);
+		const UASHumanoidBossPhaseComponent* Phase = ActiveBoss->FindComponentByClass<UASHumanoidBossPhaseComponent>();
+		const float ClearDelay = bDelayClearForFinalBossDeath
+			? ComputeFinalBossClearDelay(Phase ? Phase->GetDeathMontageDuration() : 0.0f, FinalBossClearPadding, FinalBossClearMaxDelay)
+			: 0.0f;
+		if (ClearDelay <= 0.0f)
+		{
+			EndGame(true);
+			return;
+		}
+		// 사망 애니메이션이 끝난 뒤 클리어한다. 타이머는 GameMode 소유라 보스가 먼저 사라져도 반드시 발동한다.
+		bFinalBossClearPending = true;
+		if (bPurgeMonstersOnFinalBossDeath)
+		{
+			if (UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>())
+			{
+				SpawnSubsystem->StopAllSpawning();
+			}
+			if (UASZoneSpawnSubsystem* ZoneSpawn = GetWorld()->GetSubsystem<UASZoneSpawnSubsystem>())
+			{
+				ZoneSpawn->StopAll();
+			}
+			for (TActorIterator<AASMonsterCharacter> It(GetWorld()); It; ++It)
+			{
+				AASMonsterCharacter* Monster = *It;
+				if (!IsValid(Monster) || IsActiveBoss(Monster))
+				{
+					continue;
+				}
+				UAbilitySystemComponent* MonsterASC = Monster->GetAbilitySystemComponent();
+				if (Monster->IsDead() || !MonsterASC
+					|| MonsterASC->GetNumericAttribute(UASHealthAttributeSet::GetHealthAttribute()) <= 0.0f)
+				{
+					continue;
+				}
+				Monster->BeginFinalBossPurge(ComputePurgeDeathDelay(FMath::FRand(), FinalBossPurgeMaxDelay));
+			}
+			if (UASMassMonsterSubsystem* MassMonsters = GetWorld()->GetSubsystem<UASMassMonsterSubsystem>())
+			{
+				MassMonsters->BeginFinalBossPurge(FinalBossPurgeMaxDelay);
+			}
+		}
+		GetWorldTimerManager().SetTimer(FinalBossClearHandle, FTimerDelegate::CreateWeakLambda(this, [this]() { EndGame(true); }), ClearDelay, false);
+		UE_LOG(LogTemp, Log, TEXT("[GameMode] 최종 보스 사망 연출 후 %.2f초 뒤 클리어"), ClearDelay);
 		return;
 	}
 	

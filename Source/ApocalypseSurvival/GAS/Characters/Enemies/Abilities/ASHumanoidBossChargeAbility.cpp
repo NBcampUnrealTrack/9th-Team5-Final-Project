@@ -162,9 +162,20 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 		Impact.bAlignPlayerFallToHitDirection = true;
 		Impact.PlayerGroggyDuration = ChargeConfig.GroggyDuration;
 		if (Impact.PlayerGroggyDuration <= 0.0f) Impact.PlayerReactionDurationOverride = ChargeConfig.PlayerReactionDuration;
+		if (ChargeConfig.bContactUsesUppercutReaction)
+		{
+			// 어퍼컷 피격(HitUppercut)과 같은 반응: 그로기 없이 쓰러진다.
+			Impact.Preset = EASImpactPreset::Knockdown;
+			Impact.PlayerGroggyDuration = 0.0f;
+			Impact.PlayerReactionDurationOverride = ChargeConfig.PlayerReactionDuration;
+		}
 		Impact.HitLocation = Hit.ImpactPoint; Impact.HitDirection = (End - Hit.TraceStart).GetSafeNormal2D();
 		Monster.SetActorLocation(Hit.Location, false, nullptr, ETeleportType::TeleportPhysics);
-		UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Player, Impact);
+		const bool bContactEffectsApplied = UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Player, Impact) > 0;
+		if (ChargeConfig.ContactKnockbackDistance > 0.0f)
+		{
+			Player->ApplyChargeKnockback(Impact.HitDirection, bContactEffectsApplied, ChargeConfig.ContactKnockbackDistance, 55.0f, 0.3f);
+		}
 		// Shows whether the charge hit put the player into knockdown (Phase 1 = Falling) and whether it is held.
 		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] ContactReaction Player=%s Preset=%d Override=%.2f Phase=%d KnockedDown=%d Staggered=%d Protected=%d"),
 			*Player->GetName(), static_cast<int32>(Impact.Preset), Impact.PlayerReactionDurationOverride, static_cast<int32>(Player->GetKnockdownPhase()),
@@ -264,6 +275,10 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	Query.bCanHitPlayers = true;
 	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Knockdown;
 	Impact.PlayerReactionDurationOverride = Config.PlayerReactionDuration;
+	// 돌진 접촉 직후라 이미 넉다운 보호 중이어도 체공 연출과 함께 다시 쓰러뜨린다.
+	Impact.PlayerAirHangTime = Config.UppercutHangTime;
+	Impact.PlayerLandingLieDuration = Config.UppercutLandingLieTime;
+	Impact.bIgnorePlayerStaggerProtection = true;
 	Impact.HitDirection = UppercutFacing; Impact.HitLocation = UppercutOrigin;
 	for (AActor* Target : Targets->FindActorTargets(Query))
 	{
@@ -278,9 +293,7 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 		bool bKnockbackApplied = false;
 		if (auto* Player = Cast<AASPlayerCharacter>(Target); Player && Player->GetCharacterMovement())
 		{
-			const float Gravity = FMath::Max(1.0f, -Player->GetCharacterMovement()->GetGravityZ());
-			const float Height = FMath::Square(Config.UppercutLaunchSpeed) / (2.0f * Gravity);
-			bKnockbackApplied = Player->ApplyChargeKnockback(UppercutFacing, bEffectsApplied, 140.0f, Height, 0.40f);
+			bKnockbackApplied = Player->ApplyChargeKnockback(UppercutFacing, bEffectsApplied, Config.UppercutKnockbackDistance, Config.UppercutLaunchHeight, Config.UppercutHangTime, true);
 		}
 		else if (auto* Character = Cast<ACharacter>(Target); Character && bEffectsApplied && !bInvulnerable)
 		{

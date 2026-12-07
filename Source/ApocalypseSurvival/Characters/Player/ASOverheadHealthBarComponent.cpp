@@ -204,8 +204,11 @@ void UASOverheadHealthBarComponent::UpdateVisibilityAndAnchor()
 		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 		{
 			const APlayerController* Controller = It->Get();
-			if (Controller && Controller->IsLocalController() && Controller->GetPawn()
-				&& FVector::DistSquared(Controller->GetPawn()->GetActorLocation(), GetOwner()->GetActorLocation()) <= MaxDistanceSq)
+			// 관전 중에는 Pawn이 없거나 죽어 있으므로 현재 보고 있는 대상(ViewTarget)을 기준으로 거리를 잰다.
+				const AActor* Reference = Controller ? Controller->GetViewTarget() : nullptr;
+				if (Controller && !Reference) Reference = Controller->GetPawn();
+				if (Controller && Controller->IsLocalController() && Reference
+				&& FVector::DistSquared(Reference->GetActorLocation(), GetOwner()->GetActorLocation()) <= MaxDistanceSq)
 			{
 				bShouldShow = true;
 				break;

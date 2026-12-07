@@ -77,6 +77,8 @@ private:
 	float NextStrafeFlip = 0;
 	float WindupScale = 1, OriginalStepDuration = 1, StepDamageScale = 1;
 	float StartTime = 0, LastPursuit = 0, GuardDamage = 0, NextFlinch = 0, ResumePursuit = 0;
+	/** 가드 중 유지할 목표 거리. 유지 최소~최대 사이에서 무작위로 뽑고 주기적으로 다시 뽑는다. */
+	float GuardKeepGoal = 0;
 	bool bStepHit = false, bPreviousHit = false, bJogging = false, bJumpLoop = false, bLandingLocked = false, bInitialEffectStarted = false;
 	FTimerHandle ExecutionTimer, SecondHitTimer;
 	FDelegateHandle DamageDelegate;

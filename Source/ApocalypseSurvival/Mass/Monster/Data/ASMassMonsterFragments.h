@@ -30,6 +30,7 @@ struct APOCALYPSESURVIVAL_API FASMassMonsterHealthFragment : public FMassFragmen
 	float DeathTimeRemaining = 0.0f;
 	bool bDeathTimerStarted = false;
 	bool bIncapacitated = false;
+	bool bFinalBossPurgePending = false;
 	uint16 AudioHitSequence = 0;
 	FASMassMonsterReviveAudioState ReviveAudio;
 	/** 가장 최근에 피해를 준 등록 타깃. 경험치 수령자 판정에만 쓴다. */

@@ -16,6 +16,9 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerStart.h"
+#include "Engine/PlayerStartPIE.h"
 
 AASPrivateLobbyGameMode::AASPrivateLobbyGameMode()
 {
@@ -60,6 +63,29 @@ void AASPrivateLobbyGameMode::RestartPlayer(AController* NewPlayer)
 	APawn* Pawn = NewPlayer ? NewPlayer->GetPawn() : nullptr;
 	if (!Pawn) return;
 	ApplyPawnVisibility(Pawn);
+}
+
+AActor* AASPrivateLobbyGameMode::ChoosePlayerStart_Implementation(AController* Player)
+{
+	// Pawns ignore each other's collision, so the engine would stack everyone on one start. Give each player their own.
+	TArray<APlayerStart*> Starts;
+	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+		if (!It->IsA<APlayerStartPIE>()) Starts.Add(*It);
+	if (Starts.IsEmpty()) return Super::ChoosePlayerStart_Implementation(Player);
+	Starts.Sort([](const APlayerStart& A, const APlayerStart& B) { return A.GetName() < B.GetName(); });
+	const int32 FirstIndex = Player && Player->PlayerState ? FMath::Max(0, Player->PlayerState->GetPlayerId()) % Starts.Num() : 0;
+	for (int32 Offset = 0; Offset < Starts.Num(); ++Offset)
+	{
+		APlayerStart* Start = Starts[(FirstIndex + Offset) % Starts.Num()];
+		bool bTaken = false;
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && !bTaken; ++It)
+		{
+			const APawn* Other = It->Get() != Player ? It->Get()->GetPawn() : nullptr;
+			bTaken = Other && FVector::DistSquared2D(Other->GetActorLocation(), Start->GetActorLocation()) < FMath::Square(SpawnSpacing);
+		}
+		if (!bTaken) return Start;
+	}
+	return Starts[FirstIndex];
 }
 
 void AASPrivateLobbyGameMode::ApplyPawnVisibility(APawn* Pawn)

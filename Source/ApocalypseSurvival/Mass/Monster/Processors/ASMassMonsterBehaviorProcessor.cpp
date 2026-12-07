@@ -380,6 +380,13 @@ void UASMassMonsterBehaviorProcessor::Execute(FMassEntityManager& EntityManager,
 				Threat.Reset();
 				continue;
 			}
+			if (Healths[EntityIt].bFinalBossPurgePending)
+			{
+				Behavior.State = EASMassMonsterState::Idle;
+				Target.Reset();
+				Threat.Reset();
+				continue;
+			}
 			if (Healths[EntityIt].bIncapacitated)
 			{
 				if (ReviveConfig && !Revives.IsEmpty() && !RuntimeStats.IsEmpty() && !VisualStates.IsEmpty())

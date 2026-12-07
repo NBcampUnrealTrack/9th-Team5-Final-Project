@@ -1337,6 +1337,8 @@ void AASPlayerCharacter::UpdateKnockdownPresentation()
 		ZombieSlamTorsoDepth = 0.0f;
 	}
 	LocalKnockdownPhase = Phase;
+	GetWorldTimerManager().ClearTimer(KnockdownAirHoldTimerHandle);
+	GetWorldTimerManager().ClearTimer(KnockdownAirResumeTimerHandle);
 	if (Phase == EASKnockdownPhase::Falling || Phase == EASKnockdownPhase::Lying || Phase == EASKnockdownPhase::Groggy)
 	{
 		SetActorRotation(FRotator(0.0f, KnockdownFacingYaw, 0.0f));
@@ -1393,26 +1395,68 @@ void AASPlayerCharacter::UpdateKnockdownPresentation()
 			// The Lying signal arrives after the fall ends; keep the clip on the lie section so it cannot run on into get-up early.
 			AnimInstance->Montage_SetNextSection(KnockdownFallSection, KnockdownLieSection, KnockdownMontage);
 			AnimInstance->Montage_SetNextSection(KnockdownLieSection, KnockdownLieSection, KnockdownMontage);
+			if (KnockdownAirHangTime > 0.0f)
+			{
+				// 맞자마자 쓰러지기 시작해 반쯤 누운 자세에서 멈추고, 체공이 끝나는 시점에 이어서 재생한다.
+				const float HoldDelay = KnockdownAirHoldFraction * GetKnockdownFallDuration();
+				if (KnockdownAirHangTime > HoldDelay)
+				{
+					const TWeakObjectPtr<UAnimInstance> WeakAnim(AnimInstance);
+					// 재생 속도를 0으로 두면 재개하는 순간 몽타주가 Fall 끝으로 도약하는 것이 로그로 확인되어, 일시정지/재개 API를 쓴다.
+					GetWorldTimerManager().SetTimer(KnockdownAirHoldTimerHandle, FTimerDelegate::CreateLambda([WeakAnim, Montage = KnockdownMontage]()
+					{
+						if (WeakAnim.IsValid() && WeakAnim->Montage_IsPlaying(Montage)) WeakAnim->Montage_Pause(Montage);
+					}),
+						FMath::Max(KINDA_SMALL_NUMBER, HoldDelay), false);
+					// 재개할 때 남은 Fall 구간을 쓰러짐 단계가 끝나기까지 남은 시간에 딱 맞춰 재생한다. 히트스톱 등으로 멈춘 위치가 밀려도
+					// Fall이 일찍 끝나 Lie 구간이 반복 재생되지 않는다.
+					const float RemainingPhaseTime = FMath::Max(0.05f, GetKnockdownFallDuration() - HoldDelay);
+					GetWorldTimerManager().SetTimer(KnockdownAirResumeTimerHandle, FTimerDelegate::CreateLambda(
+						[WeakAnim, Montage = KnockdownMontage, RemainingPhaseTime]()
+					{
+						if (!WeakAnim.IsValid() || !Montage || !WeakAnim->Montage_IsActive(Montage)) return;
+						const float SectionLeft = Montage->GetSectionTimeLeftFromPos(WeakAnim->Montage_GetPosition(Montage));
+						WeakAnim->Montage_Resume(Montage);
+						WeakAnim->Montage_SetPlayRate(Montage, FMath::Max(0.05f, SectionLeft / RemainingPhaseTime));
+					}), KnockdownAirHangTime, false);
+				}
+			}
 			break;
 		case EASKnockdownPhase::Lying:
-			if (!AnimInstance->Montage_IsPlaying(KnockdownMontage))
+			if (!AnimInstance->Montage_IsActive(KnockdownMontage))
 			{
 				AnimInstance->Montage_Play(KnockdownMontage, KnockdownFallPlayRate);
 				AnimInstance->Montage_SetNextSection(KnockdownLieSection, KnockdownLieSection, KnockdownMontage);
 			}
 			AnimInstance->Montage_JumpToSection(KnockdownLieSection, KnockdownMontage);
-			AnimInstance->Montage_SetPlayRate(KnockdownMontage, 0.0f);
+			if (KnockdownLandingLie > 0.0f)
+			{
+				// 체공 뒤 착지: 누운 구간을 누워 있는 시간에 맞춰 한 번 재생하고 그대로 일어나기로 이어 가, 프레임이 건너뛰어지지 않게 한다.
+				const float LieLength = GetKnockdownSectionDuration(KnockdownLieSection, 1.0f);
+				AnimInstance->Montage_SetNextSection(KnockdownLieSection, KnockdownGetUpSection, KnockdownMontage);
+				AnimInstance->Montage_Resume(KnockdownMontage);
+				AnimInstance->Montage_SetPlayRate(KnockdownMontage, LieLength > 0.0f ? FMath::Max(0.05f, LieLength / KnockdownLandingLie) : KnockdownFallPlayRate);
+			}
+			else
+			{
+				AnimInstance->Montage_SetPlayRate(KnockdownMontage, 0.0f);
+			}
 			break;
 		case EASKnockdownPhase::GettingUp:
 			if (LocalZombieThrowGetUpMontage && AnimInstance->Montage_IsPlaying(LocalZombieThrowGetUpMontage))
 			{
 				break;
 			}
-			if (!AnimInstance->Montage_IsPlaying(KnockdownMontage))
+			if (!AnimInstance->Montage_IsActive(KnockdownMontage))
 			{
 				AnimInstance->Montage_Play(KnockdownMontage, KnockdownGetUpPlayRate);
 			}
-			AnimInstance->Montage_JumpToSection(KnockdownGetUpSection, KnockdownMontage);
+			// 누운 구간에서 이미 일어나기로 넘어왔다면 다시 점프하지 않고 그대로 이어 간다.
+			if (!(KnockdownLandingLie > 0.0f && AnimInstance->Montage_GetCurrentSection(KnockdownMontage) == KnockdownGetUpSection))
+			{
+				AnimInstance->Montage_JumpToSection(KnockdownGetUpSection, KnockdownMontage);
+			}
+			AnimInstance->Montage_Resume(KnockdownMontage);
 			AnimInstance->Montage_SetPlayRate(KnockdownMontage, KnockdownGetUpPlayRate);
 			break;
 		default:
@@ -1424,6 +1468,20 @@ void AASPlayerCharacter::UpdateKnockdownPresentation()
 			*AnimInstance->Montage_GetCurrentSection(KnockdownMontage).ToString(), AnimInstance->Montage_GetPosition(KnockdownMontage));
 	}
 	OnKnockdownPhaseChanged(Phase);
+}
+
+void AASPlayerCharacter::ClientSetKnockdownFacing_Implementation(const float Yaw)
+{
+	KnockdownFacingYaw = Yaw;
+	SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
+	UE_LOG(LogTemp, Display, TEXT("[Knockdown] Facing applied on owner Player=%s Yaw=%.1f"), *GetName(), Yaw);
+}
+
+void AASPlayerCharacter::OnRep_KnockdownSerial()
+{
+	// 같은 단계에서 다시 넉다운되면 단계 변화가 없으므로 연출을 강제로 처음부터 다시 시작한다.
+	LocalKnockdownPhase = EASKnockdownPhase::None;
+	UpdateKnockdownPresentation();
 }
 
 void AASPlayerCharacter::OnRep_KnockdownFacingYaw()
@@ -1562,7 +1620,8 @@ void AASPlayerCharacter::ApplyImpactReactionInternal(const FASCombatImpactContex
 	const EASResolvedHitReaction Reaction = ImpactSettings->ResolvePlayerReaction(
 		ImpactContext.Preset,
 		!bForcedGrabKnockdown && ASC->HasMatchingGameplayTag(ASGameplayTags::State_SuperArmor),
-		!bForcedGrabKnockdown && ASC->HasMatchingGameplayTag(ASGameplayTags::State_StaggerProtected));
+		!bForcedGrabKnockdown && ASC->HasMatchingGameplayTag(ASGameplayTags::State_StaggerProtected)
+			&& !ImpactContext.bIgnorePlayerStaggerProtection);
 	if (Reaction != EASResolvedHitReaction::StrongStagger
 		&& Reaction != EASResolvedHitReaction::Knockdown)
 	{
@@ -1615,22 +1674,32 @@ void AASPlayerCharacter::ApplyImpactReactionInternal(const FASCombatImpactContex
 		const float DownTime = ImpactContext.PlayerReactionDurationOverride > 0.0f
 			? ImpactContext.PlayerReactionDurationOverride
 			: ImpactSettings->GetPlayerReactionDuration(Reaction);
+		KnockdownAirHangTime = FMath::Max(0.0f, ImpactContext.PlayerAirHangTime);
+		KnockdownLandingLie = KnockdownAirHangTime > 0.0f ? FMath::Max(0.0f, ImpactContext.PlayerLandingLieDuration) : 0.0f;
+		// 체공 동안 쓰러짐 연출이 멈춰 있으므로, 멈춘 만큼 쓰러짐 단계를 늘려 착지 뒤에 나머지 연출이 끝나게 한다.
+		const float FallSectionDuration = GetKnockdownSectionDuration(KnockdownFallSection, KnockdownFallPlayRate);
+		const float AirHoldExtra = FMath::Max(0.0f, KnockdownAirHangTime - KnockdownAirHoldFraction * FallSectionDuration);
 		ActiveKnockdownTiming = ComputeKnockdownTiming(
 			bStartsLying ? ForcedLyingDuration : DownTime,
-			bStartsLying ? 0.0f : GetKnockdownSectionDuration(KnockdownFallSection, KnockdownFallPlayRate),
+			bStartsLying ? 0.0f : FallSectionDuration + AirHoldExtra,
 			GetKnockdownSectionDuration(KnockdownGetUpSection, KnockdownGetUpPlayRate),
 			bLockControlDuringGetUp);
+		if (KnockdownAirHangTime > 0.0f && ImpactContext.PlayerLandingLieDuration > ActiveKnockdownTiming.LyingDuration)
+		{
+			// 체공 뒤 착지해서 이 시간만큼은 누워 있다가 일어난다. 그만큼 조작 잠금도 늘린다.
+			ActiveKnockdownTiming.ControlLockDuration += ImpactContext.PlayerLandingLieDuration - ActiveKnockdownTiming.LyingDuration;
+			ActiveKnockdownTiming.LyingDuration = ImpactContext.PlayerLandingLieDuration;
+		}
 		UE_LOG(LogTemp, Display, TEXT("[Knockdown] Applied Player=%s Override=%.2f DownTime=%.2f Fall=%.2f Lying=%.2f GetUp=%.2f ControlLock=%.2f WasGroggy=%d Montage=%s"),
 			*GetName(), ImpactContext.PlayerReactionDurationOverride, DownTime, ActiveKnockdownTiming.FallDuration,
 			ActiveKnockdownTiming.LyingDuration, ActiveKnockdownTiming.GetUpDuration, ActiveKnockdownTiming.ControlLockDuration,
 			static_cast<int32>(bWasGroggy), *GetNameSafe(KnockdownMontage));
-		ASC->AddLooseGameplayTag(ASGameplayTags::State_KnockedDown, 1,
-			EGameplayTagReplicationState::TagAndCountToAll);
+		// 쓰러진 중에 다시 쓰러뜨려도(어퍼컷) 카운트가 쌓이지 않게 1로 맞춘다.
+		ASC->SetLooseGameplayTagCount(ASGameplayTags::State_KnockedDown, 1, EGameplayTagReplicationState::TagAndCountToAll);
 	}
-	ASC->AddLooseGameplayTag(ASGameplayTags::State_Staggered, 1,
-		EGameplayTagReplicationState::TagAndCountToAll);
-	ASC->AddLooseGameplayTag(ASGameplayTags::State_StaggerProtected, 1,
-		EGameplayTagReplicationState::TagAndCountToAll);
+	// 해제 타이머는 하나뿐이라 Add로 쌓으면 한 번만 빠져 보호 태그가 영구히 남는다. 항상 1로 맞춘다.
+	ASC->SetLooseGameplayTagCount(ASGameplayTags::State_Staggered, 1, EGameplayTagReplicationState::TagAndCountToAll);
+	ASC->SetLooseGameplayTagCount(ASGameplayTags::State_StaggerProtected, 1, EGameplayTagReplicationState::TagAndCountToAll);
 	
 	if (Reaction == EASResolvedHitReaction::Knockdown)
 	{
@@ -1640,6 +1709,15 @@ void AASPlayerCharacter::ApplyImpactReactionInternal(const FASCombatImpactContex
 		ASC->AddLooseGameplayTag(InitialPhase, 1, EGameplayTagReplicationState::TagAndCountToAll);
 		GetWorldTimerManager().SetTimer(KnockdownPhaseTimerHandle, this, &AASPlayerCharacter::HandleKnockdownPhaseTransition,
 			FMath::Max(KINDA_SMALL_NUMBER, InitialDuration), false);
+		++KnockdownSerial;
+		if (!IsLocallyControlled())
+		{
+			ClientSetKnockdownFacing(KnockdownFacingYaw);
+		}
+		if (GetNetMode() != NM_DedicatedServer)
+		{
+			OnRep_KnockdownSerial();
+		}
 	}
 	else
 	{
@@ -1654,7 +1732,7 @@ void AASPlayerCharacter::ApplyImpactReactionInternal(const FASCombatImpactContex
 }
 
 bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bool bEffectsApplied,
-	const float Distance, const float Height, const float Duration)
+	const float Distance, const float Height, const float Duration, const bool bUncappedLaunch)
 {
 	if (!bEffectsApplied)
 	{
@@ -1667,6 +1745,11 @@ bool AASPlayerCharacter::ApplyChargeKnockback(const FVector& Direction, const bo
 		}
 	}
 
+	// 일반 돌진 넉백은 짧게 제한하고, 어퍼컷처럼 띄우는 공격만 높이와 체공 시간을 제한 없이 쓴다.
+	if (bUncappedLaunch)
+	{
+		return StartKnockback(Direction, Distance, FMath::Max(Height, 55.0f), FMath::Max(Duration, 0.25f), 0.0f, false);
+	}
 	return StartKnockback(Direction, FMath::Min(Distance, 220.0f), FMath::Clamp(Height, 55.0f, 80.0f),
 		FMath::Clamp(Duration, 0.25f, 0.40f), 0.0f, false);
 }
@@ -2120,6 +2203,9 @@ void AASPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AASPlayerCharacter, ReplicatedReviver);
 	DOREPLIFETIME(AASPlayerCharacter, bLyingDown);
 	DOREPLIFETIME(AASPlayerCharacter, KnockdownFacingYaw);
+	DOREPLIFETIME(AASPlayerCharacter, KnockdownAirHangTime);
+	DOREPLIFETIME(AASPlayerCharacter, KnockdownLandingLie);
+	DOREPLIFETIME(AASPlayerCharacter, KnockdownSerial);
 }
 
 void AASPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

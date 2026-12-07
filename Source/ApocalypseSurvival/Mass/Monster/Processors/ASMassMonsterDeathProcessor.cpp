@@ -124,41 +124,44 @@ void UASMassMonsterDeathProcessor::Execute(FMassEntityManager& EntityManager, FM
 				Profile->PlayEventAtLocation(ScoreWorld, Profile->GetDeathEvent(Health.ReviveAudio.bFinishedWhileDowned),
 					Transforms[EntityIt].GetTransform().GetLocation());
 			}
-			FASPendingQuestKill& QuestKill = PendingQuestKills.AddDefaulted_GetRef();
-			QuestKill.Definition = Config.SourceMonsterDefinition.Get();
-			// Score changes no entities or delegates inside the Mass query.
-			UASRunRewardComponent::ReportMonsterDefeated(ScoreWorld, Config.SourceMonsterDefinition.Get());
-			if (MonsterTargets)
+			if (!Health.bFinalBossPurgePending)
 			{
-				FASTargetSnapshot KillerSnapshot;
-				if (MonsterTargets->ResolveTarget(Health.LastDamageInstigator, KillerSnapshot))
+				FASPendingQuestKill& QuestKill = PendingQuestKills.AddDefaulted_GetRef();
+				QuestKill.Definition = Config.SourceMonsterDefinition.Get();
+				// Score changes no entities or delegates inside the Mass query.
+				UASRunRewardComponent::ReportMonsterDefeated(ScoreWorld, Config.SourceMonsterDefinition.Get());
+				if (MonsterTargets)
 				{
-					APawn* KillerPawn = Cast<APawn>(KillerSnapshot.Actor.Get());
-					if (AController* KillerController = KillerPawn ? KillerPawn->GetController() : nullptr)
+					FASTargetSnapshot KillerSnapshot;
+					if (MonsterTargets->ResolveTarget(Health.LastDamageInstigator, KillerSnapshot))
 					{
-						QuestKill.Killer = KillerController;
-					const bool bAwardDropsAndExperience = Revives.IsEmpty() || !Revives[EntityIt].bRaisedByOther;
-					if (bAwardDropsAndExperience && Config.ExperienceReward > 0)
+						APawn* KillerPawn = Cast<APawn>(KillerSnapshot.Actor.Get());
+						if (AController* KillerController = KillerPawn ? KillerPawn->GetController() : nullptr)
 						{
-							FASPendingExperience& Experience = PendingExperience.AddDefaulted_GetRef();
-							Experience.BaseExperience = Config.ExperienceReward;
-							Experience.DeathLocation = Transforms[EntityIt].GetTransform().GetLocation();
-							Experience.Killer = KillerController;
-						}
-					if (bAwardDropsAndExperience && Config.DropGroup.DataTable && !Config.DropGroup.RowName.IsNone())
-						{
-							FASPendingMonsterDrop& PendingDrop = PendingDrops.AddDefaulted_GetRef();
-							PendingDrop.DropGroup = Config.DropGroup;
-							PendingDrop.Location = Transforms[EntityIt].GetTransform().GetLocation();
-							PendingDrop.KillerController = KillerController;
+							QuestKill.Killer = KillerController;
+							const bool bAwardDropsAndExperience = Revives.IsEmpty() || !Revives[EntityIt].bRaisedByOther;
+							if (bAwardDropsAndExperience && Config.ExperienceReward > 0)
+							{
+								FASPendingExperience& Experience = PendingExperience.AddDefaulted_GetRef();
+								Experience.BaseExperience = Config.ExperienceReward;
+								Experience.DeathLocation = Transforms[EntityIt].GetTransform().GetLocation();
+								Experience.Killer = KillerController;
+							}
+							if (bAwardDropsAndExperience && Config.DropGroup.DataTable && !Config.DropGroup.RowName.IsNone())
+							{
+								FASPendingMonsterDrop& PendingDrop = PendingDrops.AddDefaulted_GetRef();
+								PendingDrop.DropGroup = Config.DropGroup;
+								PendingDrop.Location = Transforms[EntityIt].GetTransform().GetLocation();
+								PendingDrop.KillerController = KillerController;
+							}
 						}
 					}
 				}
+				++NewlyDeadCount;
 			}
 			Behaviors[EntityIt].State = EASMassMonsterState::Dead;
 			Targets[EntityIt].Reset();
 			Context.Defer().AddTag<FASMassMonsterDeadTag>(Context.GetEntity(EntityIt));
-			++NewlyDeadCount;
 		}
 	});
 

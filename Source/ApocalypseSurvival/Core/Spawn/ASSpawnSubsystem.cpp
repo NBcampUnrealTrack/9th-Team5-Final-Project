@@ -197,6 +197,16 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 						UE_LOG(LogTemp, Warning, TEXT("[Boss] Ground fail: Hit=%d Penetrating=%d Walkable=%d Actor=%s Normal=%s Z=%.1f Center=%.1f"),
 							bGroundHit, bGroundHit && GroundHit.bStartPenetrating, bGroundHit && Movement->IsWalkable(GroundHit),
 							*GetNameSafe(GroundHit.GetActor()), *GroundHit.ImpactNormal.ToString(), GroundHit.Location.Z, CandidateCenter.Z);
+						FHitResult ProbeHit;
+						const FVector ProbeTop = Candidate.Location + FVector(0.0, 0.0, 1000.0);
+						const FVector ProbeBottom = Candidate.Location - FVector(0.0, 0.0, 1000.0);
+						const bool bVisHit = World->LineTraceSingleByChannel(ProbeHit, ProbeTop, ProbeBottom, ECC_Visibility);
+						FHitResult PawnHit;
+						const bool bPawnHit = World->LineTraceSingleByChannel(PawnHit, ProbeTop, ProbeBottom, ECC_Pawn);
+						UE_LOG(LogTemp, Warning, TEXT("[Boss] Probe at Nav Z=%.1f: Visibility=%d(%s Z=%.1f Comp=%s Profile=%s) Pawn=%d(%s Z=%.1f)"), Candidate.Location.Z,
+							bVisHit, *GetNameSafe(ProbeHit.GetActor()), ProbeHit.ImpactPoint.Z, *GetNameSafe(ProbeHit.GetComponent()),
+							ProbeHit.GetComponent() ? *ProbeHit.GetComponent()->GetCollisionProfileName().ToString() : TEXT("-"),
+							bPawnHit, *GetNameSafe(PawnHit.GetActor()), PawnHit.ImpactPoint.Z);
 					}
 					continue;
 				}

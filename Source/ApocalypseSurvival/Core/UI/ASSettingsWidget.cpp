@@ -8,6 +8,7 @@
 #include "Components/WidgetSwitcher.h"
 #include "Core/Settings/ASFrontendSettings.h"
 #include "Core/Settings/ASDisplayDefaultsSettings.h"
+#include "Core/Settings/ASGraphicsPresetSettings.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
@@ -25,17 +26,45 @@
 
 namespace
 {
-	void FillQualityOptions(UComboBoxString* Combo, const bool bAllowCustom)
+	/**
+	 * 품질 콤보박스 항목을 채운다. 인덱스는 엔진 스케일러빌리티 단계(0~4)와 같다.
+	 * bLowestIsOff 가 true 면 0단계 이름을 "끄기"로 한다(그림자·안티앨리어싱·전역 조명·반사: BaseScalability 0단계가 꺼짐).
+	 */
+	void FillQualityOptions(UComboBoxString* Combo, const bool bAllowCustom, const bool bLowestIsOff = false)
 	{
 		if (!Combo) return;
 		Combo->ClearOptions();
-		for (const TCHAR* Label : { TEXT("낮음"), TEXT("중간"), TEXT("높음"), TEXT("매우 높음"), TEXT("시네마틱") }) Combo->AddOption(Label);
+		Combo->AddOption(bLowestIsOff ? TEXT("끄기") : TEXT("낮음"));
+		for (const TCHAR* Label : { TEXT("중간"), TEXT("높음"), TEXT("매우 높음"), TEXT("시네마틱") }) Combo->AddOption(Label);
 		if (bAllowCustom) Combo->AddOption(TEXT("사용자 지정"));
 	}
 
 	int32 ReadQuality(const int32 Index, const int32 Current)
 	{
 		return Index >= 0 && Index <= 4 ? Index : Current;
+	}
+
+	FASGraphicsPreset MakePresetFromValues(const FASSettingsValues& Values)
+	{
+		FASGraphicsPreset Preset;
+		Preset.Shadow = Values.ShadowQualityIndex;
+		Preset.Texture = Values.TextureQualityIndex;
+		Preset.Effects = Values.EffectsQualityIndex;
+		Preset.AntiAliasing = Values.AntiAliasingQualityIndex;
+		Preset.GlobalIllumination = Values.GlobalIlluminationQualityIndex;
+		Preset.Reflection = Values.ReflectionQualityIndex;
+		return Preset;
+	}
+
+	void ApplyPresetToValues(const FASGraphicsPreset& Preset, FASSettingsValues& Values)
+	{
+		const FASGraphicsPreset Clamped = UASGraphicsPresetSettings::ClampPreset(Preset);
+		Values.ShadowQualityIndex = Clamped.Shadow;
+		Values.TextureQualityIndex = Clamped.Texture;
+		Values.EffectsQualityIndex = Clamped.Effects;
+		Values.AntiAliasingQualityIndex = Clamped.AntiAliasing;
+		Values.GlobalIlluminationQualityIndex = Clamped.GlobalIllumination;
+		Values.ReflectionQualityIndex = Clamped.Reflection;
 	}
 }
 
@@ -85,7 +114,7 @@ void UASSettingsWidget::NativeConstruct()
 	if (KeyBindingsButton) KeyBindingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenKeyBindings);
 	if (BackButton) BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleBackRequested);
 	if (QualityComboBox) QualityComboBox->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleOverallQualityChanged);
-	for (UComboBoxString* Combo : { ShadowQualityComboBox.Get(), TextureQualityComboBox.Get(), EffectsQualityComboBox.Get(), AntiAliasingQualityComboBox.Get() })
+	for (UComboBoxString* Combo : { ShadowQualityComboBox.Get(), TextureQualityComboBox.Get(), EffectsQualityComboBox.Get(), AntiAliasingQualityComboBox.Get(), GlobalIlluminationQualityComboBox.Get(), ReflectionQualityComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::HandleIndividualQualityChanged);
 	}
@@ -120,7 +149,7 @@ void UASSettingsWidget::NativeDestruct()
 	if (KeyBindingsButton) KeyBindingsButton->OnClicked.RemoveDynamic(this, &ThisClass::OpenKeyBindings);
 	if (BackButton) BackButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleBackRequested);
 	if (QualityComboBox) QualityComboBox->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleOverallQualityChanged);
-	for (UComboBoxString* Combo : { ShadowQualityComboBox.Get(), TextureQualityComboBox.Get(), EffectsQualityComboBox.Get(), AntiAliasingQualityComboBox.Get() })
+	for (UComboBoxString* Combo : { ShadowQualityComboBox.Get(), TextureQualityComboBox.Get(), EffectsQualityComboBox.Get(), AntiAliasingQualityComboBox.Get(), GlobalIlluminationQualityComboBox.Get(), ReflectionQualityComboBox.Get() })
 	{
 		if (Combo) Combo->OnSelectionChanged.RemoveDynamic(this, &ThisClass::HandleIndividualQualityChanged);
 	}
@@ -207,8 +236,19 @@ void UASSettingsWidget::PopulateOptions()
 		MaxFPSComboBox->ClearOptions();
 		for (const float Rate : FrameRates) MaxFPSComboBox->AddOption(Rate == 0.0f ? TEXT("제한 없음") : FString::Printf(TEXT("%g FPS"), Rate));
 	}
-	FillQualityOptions(QualityComboBox, true);
-	for (UComboBoxString* Combo : { ShadowQualityComboBox.Get(), TextureQualityComboBox.Get(), EffectsQualityComboBox.Get(), AntiAliasingQualityComboBox.Get() }) FillQualityOptions(Combo, false);
+	if (QualityComboBox)
+	{
+		QualityComboBox->ClearOptions();
+		for (const FASGraphicsPreset& Preset : GetDefault<UASGraphicsPresetSettings>()->Presets)
+			QualityComboBox->AddOption(Preset.DisplayName.ToString());
+		QualityComboBox->AddOption(TEXT("사용자 지정"));
+	}
+	FillQualityOptions(ShadowQualityComboBox, false, true);
+	FillQualityOptions(TextureQualityComboBox, false);
+	FillQualityOptions(EffectsQualityComboBox, false);
+	FillQualityOptions(AntiAliasingQualityComboBox, false, true);
+	FillQualityOptions(GlobalIlluminationQualityComboBox, false, true);
+	FillQualityOptions(ReflectionQualityComboBox, false, true);
 	if (SmartCastComboBox)
 	{
 		SmartCastComboBox->ClearOptions();
@@ -230,7 +270,6 @@ void UASSettingsWidget::RefreshSettings()
 	if (!Settings || !SettingsViewModel) return;
 	TGuardValue<bool> Updating(bUpdatingUI, true);
 	PopulateOptions();
-	PendingOverallQuality = INDEX_NONE;
 	FASSettingsValues Values;
 	Values.WindowModeIndex = static_cast<int32>(Settings->GetFullscreenMode());
 	Values.ResolutionIndex = Resolutions.IndexOfByKey(Settings->GetScreenResolution());
@@ -242,6 +281,11 @@ void UASSettingsWidget::RefreshSettings()
 	Values.TextureQualityIndex = Settings->GetTextureQuality();
 	Values.EffectsQualityIndex = Settings->GetVisualEffectQuality();
 	Values.AntiAliasingQualityIndex = Settings->GetAntiAliasingQuality();
+	Values.GlobalIlluminationQualityIndex = Settings->GetGlobalIlluminationQuality();
+	Values.ReflectionQualityIndex = Settings->GetReflectionQuality();
+	Values.OverallQualityIndex = UASGraphicsPresetSettings::FindMatchingPreset(
+		GetDefault<UASGraphicsPresetSettings>()->Presets, MakePresetFromValues(Values));
+	if (Values.OverallQualityIndex == INDEX_NONE) Values.OverallQualityIndex = GetDefault<UASGraphicsPresetSettings>()->Presets.Num();
 	Values.VSyncState = Settings->IsVSyncEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	if (const UASSkillSettingsSubsystem* Skills = UASSkillSettingsSubsystem::Get(GetOwningPlayer()))
 	{
@@ -298,6 +342,8 @@ void UASSettingsWidget::CaptureSettingsValues()
 	if (TextureQualityComboBox) Values.TextureQualityIndex = TextureQualityComboBox->GetSelectedIndex();
 	if (EffectsQualityComboBox) Values.EffectsQualityIndex = EffectsQualityComboBox->GetSelectedIndex();
 	if (AntiAliasingQualityComboBox) Values.AntiAliasingQualityIndex = AntiAliasingQualityComboBox->GetSelectedIndex();
+	if (GlobalIlluminationQualityComboBox) Values.GlobalIlluminationQualityIndex = GlobalIlluminationQualityComboBox->GetSelectedIndex();
+	if (ReflectionQualityComboBox) Values.ReflectionQualityIndex = ReflectionQualityComboBox->GetSelectedIndex();
 	if (SmartCastComboBox) Values.SmartCastIndex = SmartCastComboBox->GetSelectedIndex();
 	if (MonitorComboBox) Values.MonitorIndex = MonitorComboBox->GetSelectedIndex();
 	if (VSyncCheckBox) Values.VSyncState = VSyncCheckBox->GetCheckedState();
@@ -339,6 +385,8 @@ void UASSettingsWidget::RefreshLegacyDisplay()
 	if (TextureQualityComboBox) TextureQualityComboBox->SetSelectedIndex(Values.TextureQualityIndex);
 	if (EffectsQualityComboBox) EffectsQualityComboBox->SetSelectedIndex(Values.EffectsQualityIndex);
 	if (AntiAliasingQualityComboBox) AntiAliasingQualityComboBox->SetSelectedIndex(Values.AntiAliasingQualityIndex);
+	if (GlobalIlluminationQualityComboBox) GlobalIlluminationQualityComboBox->SetSelectedIndex(Values.GlobalIlluminationQualityIndex);
+	if (ReflectionQualityComboBox) ReflectionQualityComboBox->SetSelectedIndex(Values.ReflectionQualityIndex);
 	if (SmartCastComboBox) SmartCastComboBox->SetSelectedIndex(Values.SmartCastIndex);
 	if (VSyncCheckBox) VSyncCheckBox->SetCheckedState(Values.VSyncState);
 	if (RightClickAttackCheckBox) RightClickAttackCheckBox->SetCheckedState(Values.RightClickAttackState);
@@ -372,15 +420,13 @@ void UASSettingsWidget::HandleCheckStateChanged(bool bChecked)
 void UASSettingsWidget::HandleOverallQualityChanged(FString Item, ESelectInfo::Type SelectionType)
 {
 	if (bUpdatingUI || !QualityComboBox || !SettingsViewModel) return;
-	const int32 Quality = QualityComboBox->GetSelectedIndex();
-	if (Quality < 0 || Quality > 4) return;
+	const int32 PresetIndex = QualityComboBox->GetSelectedIndex();
+	const TArray<FASGraphicsPreset>& Presets = GetDefault<UASGraphicsPresetSettings>()->Presets;
+	if (!Presets.IsValidIndex(PresetIndex) && PresetIndex != Presets.Num()) return;
 	CaptureSettingsValues();
-	PendingOverallQuality = Quality;
 	FASSettingsValues Values = SettingsViewModel->GetSettingsValues();
-	Values.ShadowQualityIndex = Quality;
-	Values.TextureQualityIndex = Quality;
-	Values.EffectsQualityIndex = Quality;
-	Values.AntiAliasingQualityIndex = Quality;
+	Values.OverallQualityIndex = PresetIndex;
+	if (Presets.IsValidIndex(PresetIndex)) ApplyPresetToValues(Presets[PresetIndex], Values);
 	TGuardValue<bool> Updating(bUpdatingUI, true);
 	SettingsViewModel->RefreshValues(Values);
 	RefreshLegacyDisplay();
@@ -391,7 +437,9 @@ void UASSettingsWidget::HandleIndividualQualityChanged(FString Item, ESelectInfo
 	if (bUpdatingUI || !SettingsViewModel) return;
 	CaptureSettingsValues();
 	FASSettingsValues Values = SettingsViewModel->GetSettingsValues();
-	Values.OverallQualityIndex = 5;
+	const TArray<FASGraphicsPreset>& Presets = GetDefault<UASGraphicsPresetSettings>()->Presets;
+	Values.OverallQualityIndex = UASGraphicsPresetSettings::FindMatchingPreset(Presets, MakePresetFromValues(Values));
+	if (Values.OverallQualityIndex == INDEX_NONE) Values.OverallQualityIndex = Presets.Num();
 	TGuardValue<bool> Updating(bUpdatingUI, true);
 	SettingsViewModel->RefreshValues(Values);
 	RefreshLegacyDisplay();
@@ -471,11 +519,21 @@ void UASSettingsWidget::ApplyGameSettings()
 	}
 	if (ResolutionComboBox && Resolutions.IsValidIndex(Values.ResolutionIndex)) Settings->SetScreenResolution(Resolutions[Values.ResolutionIndex]);
 	if (MaxFPSComboBox && FrameRates.IsValidIndex(Values.MaxFPSIndex)) Settings->SetFrameRateLimit(FrameRates[Values.MaxFPSIndex]);
-	if (PendingOverallQuality >= 0) Settings->SetOverallScalabilityLevel(PendingOverallQuality);
+	// 프리셋을 골랐으면 설정 화면에 없는 그룹(뷰 거리·후처리·셰이딩·폴리지)도 프리셋의 평균 단계로 맞춘다.
+	// 아래 개별 항목이 그 위에 덮어써지므로 화면에 보이는 6개는 프리셋 값 그대로다. 사용자 지정이면 건드리지 않는다.
+	const TArray<FASGraphicsPreset>& Presets = GetDefault<UASGraphicsPresetSettings>()->Presets;
+	if (Presets.IsValidIndex(Values.OverallQualityIndex))
+	{
+		const FASGraphicsPreset Preset = UASGraphicsPresetSettings::ClampPreset(Presets[Values.OverallQualityIndex]);
+		const int32 Sum = Preset.Shadow + Preset.Texture + Preset.Effects + Preset.AntiAliasing + Preset.GlobalIllumination + Preset.Reflection;
+		Settings->SetOverallScalabilityLevel(FMath::Clamp(FMath::RoundToInt(Sum / 6.0f), 0, 4));
+	}
 	Settings->SetShadowQuality(ReadQuality(Values.ShadowQualityIndex, Settings->GetShadowQuality()));
 	Settings->SetTextureQuality(ReadQuality(Values.TextureQualityIndex, Settings->GetTextureQuality()));
 	Settings->SetVisualEffectQuality(ReadQuality(Values.EffectsQualityIndex, Settings->GetVisualEffectQuality()));
 	Settings->SetAntiAliasingQuality(ReadQuality(Values.AntiAliasingQualityIndex, Settings->GetAntiAliasingQuality()));
+	Settings->SetGlobalIlluminationQuality(ReadQuality(Values.GlobalIlluminationQualityIndex, Settings->GetGlobalIlluminationQuality()));
+	Settings->SetReflectionQuality(ReadQuality(Values.ReflectionQualityIndex, Settings->GetReflectionQuality()));
 	if (VSyncCheckBox) Settings->SetVSyncEnabled((Values.VSyncState == ECheckBoxState::Checked));
 	if (bMonitorChanged)
 	{

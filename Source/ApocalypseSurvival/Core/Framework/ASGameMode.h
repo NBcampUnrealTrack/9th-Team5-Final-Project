@@ -74,6 +74,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GameFlow")
 	void OnBossDefeated();
 	bool IsActiveBoss(const AASMonsterCharacter* Monster) const { return ActiveBoss == Monster; }
+
+	/**
+	 * 최종 보스 사망 후 클리어 판정까지의 지연 시간(초)을 계산한다.
+	 * 사망 몽타주가 없으면(길이 <= 0) 0, 있으면 길이 + 보정 시간을 최대 대기 시간으로 제한한다.
+	 */
+	static float ComputeFinalBossClearDelay(float DeathMontageLength, float Padding, float MaxDelay);
+	static float ComputePurgeDeathDelay(float Random01, float MaxDelay);
+	/** 최종 보스가 죽어 클리어 판정을 기다리는 중인가. 이 동안 패배 판정은 무시한다. */
+	bool IsFinalBossClearPending() const { return bFinalBossClearPending; }
 	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
 	TSoftClassPtr<AASMonsterCharacter> GetBossClassForDay(int32 Day) const;
 	const UASMapDefinition* GetConfiguredMapDefinition() const;
@@ -184,6 +193,29 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
 	TMap<int32, TSoftClassPtr<AASMonsterCharacter>> BossClassOverrides;
 	friend class FASHumanoidBossFoundationTest;
+
+	/** 최종 보스 사망 몽타주 길이에 더하는 클리어 지연 보정 시간. 몽타주가 끝난 뒤 잠깐 여운을 두고 싶을 때 올린다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss", meta = (ClampMin = "0.0", Units = "s", ToolTip = "Extra seconds added to the final boss death montage length before the clear result is decided."))
+	float FinalBossClearPadding = 0.5f;
+
+	/** 클리어 판정을 기다리는 최대 시간. 몽타주가 비정상적으로 길어도 이 시간 안에는 반드시 클리어된다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss", meta = (ClampMin = "0.0", Units = "s", ToolTip = "Upper bound on how long the clear result waits for the death montage."))
+	float FinalBossClearMaxDelay = 15.0f;
+
+	/** 최종 보스 사망 대기 중 살아 있는 일반 몬스터를 정지하고 보상 없이 제거한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss", meta = (ToolTip = "Stop living regular monsters and remove them without rewards while the final boss clear is pending."))
+	bool bPurgeMonstersOnFinalBossDeath = true;
+
+	/** 최종 보스 사망 후 일반 몬스터 제거까지의 최대 지연 시간(초). */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss", meta = (ClampMin = "0.0", Units = "s", ToolTip = "Each living regular monster dies after a random delay from zero to this many seconds."))
+	float FinalBossPurgeMaxDelay = 1.0f;
+
+	/** 끄면 사망 몽타주를 기다리지 않고 보스가 죽는 즉시 클리어한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
+	bool bDelayClearForFinalBossDeath = true;
+
+	FTimerHandle FinalBossClearHandle;
+	bool bFinalBossClearPending = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AASMonsterCharacter> ActiveBoss;
