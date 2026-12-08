@@ -16,8 +16,11 @@ class APOCALYPSESURVIVAL_API UASSettingsPageHost : public UObject
 	GENERATED_BODY()
 public:
 	void Initialize(UUserWidget* Owner, UWidgetSwitcher* Switcher, UWidget* ReturnFocus);
-	void Open(TSubclassOf<UASSettingsWidget> Class, bool bShowDeveloperMode = false);
-	void Close();
+	UASSettingsWidget* Open(TSubclassOf<UASSettingsWidget> Class, bool bInGame = false);
+	void SetOnClose(FSimpleDelegate Action);
+	void RestoreSettingsPage();
+	void FocusActivePanel();
+	bool Close();
 	bool IsOpen() const;
 	void Shutdown();
 private:
@@ -25,5 +28,6 @@ private:
 	TWeakObjectPtr<UUserWidget> OwnerMenu;
 	TWeakObjectPtr<UWidgetSwitcher> Pages;
 	TWeakObjectPtr<UWidget> ReturnFocusWidget;
+	FSimpleDelegate OnClose;
 	UPROPERTY(Transient) TObjectPtr<UASSettingsWidget> SettingsPanel;
 };

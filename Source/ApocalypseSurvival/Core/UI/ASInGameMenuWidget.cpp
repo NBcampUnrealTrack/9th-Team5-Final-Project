@@ -8,6 +8,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Containers/Ticker.h"
 #include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPrivateLobbyGameMode.h"
@@ -35,7 +36,7 @@ void UASInGameMenuWidget::NativeOnInitialized()
 	if (WidgetTree->RootWidget) return;
 
 	UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-	Background->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
+	Background->SetBrushColor(FLinearColor::Transparent);
 	WidgetTree->RootWidget = Background;
 	MenuScreenSwitcher = WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(), TEXT("MenuScreenSwitcher"));
 	Background->SetContent(MenuScreenSwitcher);
@@ -69,7 +70,7 @@ void UASInGameMenuWidget::NativeOnInitialized()
 	};
 	ResumeButton = AddButton(TEXT("ResumeButton"), TEXT("계속하기 (ESC)"));
 	SettingsButton = AddButton(TEXT("SettingsButton"), TEXT("환경설정"));
-	if (ASDeveloperAccess::IsEnabled())
+	if (ASDeveloperAccess::IsDeveloperUIEnabled())
 	{
 		DeveloperModeButton = AddButton(TEXT("DeveloperModeButton"), TEXT("개발자 모드"));
 		DeveloperModeButton->GetParent()->SetVisibility(ESlateVisibility::Collapsed);
@@ -80,20 +81,20 @@ void UASInGameMenuWidget::NativeOnInitialized()
 void UASInGameMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (UBorder* Background = Cast<UBorder>(WidgetTree->RootWidget)) Background->SetBrushColor(FLinearColor::Transparent);
+	// 기존 Blueprint 바인딩용 페이지를 남기고 설정을 바로 연다.
+	if (UWidget* LegacyPage = MenuScreenSwitcher ? MenuScreenSwitcher->GetChildAt(0) : nullptr)
+	{
+		LegacyPage->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	if (!SettingsHost) SettingsHost = NewObject<UASSettingsPageHost>(this);
-	SettingsHost->Initialize(this, MenuScreenSwitcher, SettingsButton);
+	SettingsHost->Initialize(this, MenuScreenSwitcher, nullptr);
+	SettingsHost->SetOnClose(FSimpleDelegate::CreateUObject(this, &ThisClass::ResumeGame));
 	if (ResumeButton) ResumeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ResumeGame);
 	if (SettingsButton) SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
 	if (DeveloperModeButton)
 	{
 		DeveloperModeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenDeveloperMenu);
-		if (const ULocalPlayer* Local = GetOwningLocalPlayer())
-		{
-			if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
-			{
-				Settings->OnDeveloperModeChanged.AddUObject(this, &ThisClass::RefreshDeveloperModeButton);
-			}
-		}
 		RefreshDeveloperModeButton();
 	}
 	if (LeaveRoomButton)
@@ -103,6 +104,7 @@ void UASInGameMenuWidget::NativeConstruct()
 			if (UTextBlock* Label = Cast<UTextBlock>(LeaveRoomButton->GetContent()))
 				Label->SetText(NSLOCTEXT("ASInGameMenu", "LeaveForMainMenu", "메인 메뉴로 나가기"));
 	}
+	OpenSettings();
 }
 
 void UASInGameMenuWidget::NativeDestruct()
@@ -114,13 +116,6 @@ void UASInGameMenuWidget::NativeDestruct()
 	if (DeveloperModeButton)
 	{
 		DeveloperModeButton->OnClicked.RemoveDynamic(this, &ThisClass::OpenDeveloperMenu);
-		if (const ULocalPlayer* Local = GetOwningLocalPlayer())
-		{
-			if (UASLocalSettingsSubsystem* Settings = Local->GetSubsystem<UASLocalSettingsSubsystem>())
-			{
-				Settings->OnDeveloperModeChanged.RemoveAll(this);
-			}
-		}
 	}
 	if (SettingsHost) SettingsHost->Shutdown();
 	Super::NativeDestruct();
@@ -128,23 +123,59 @@ void UASInGameMenuWidget::NativeDestruct()
 
 FReply UASInGameMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::Escape && UASLocalSettingsSubsystem::IsLocalPlayerCapturingKey(GetOwningLocalPlayer()))
+	if (InKeyEvent.GetKey() != EKeys::Escape || UASLocalSettingsSubsystem::IsLocalPlayerCapturingKey(GetOwningLocalPlayer()))
 	{
 		// 키 바인딩 입력 대기 중의 Esc 는 입력 취소에 쓰므로 메뉴가 가로채지 않는다.
 		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 	}
-	if (InKeyEvent.GetKey() == EKeys::Escape)
+	if (!InKeyEvent.IsRepeat()) HandleEscape();
+	return FReply::Handled();
+}
+
+void UASInGameMenuWidget::HandleEscape()
+{
+	if (bLeavingRoom || UASLocalSettingsSubsystem::IsLocalPlayerCapturingKey(GetOwningLocalPlayer())) return;
+	if (LeaveConfirmation && LeaveConfirmation->IsInViewport())
 	{
-		if (!InKeyEvent.IsRepeat() && !bLeavingRoom)
-		{
-			if (DeveloperMenu && MenuScreenSwitcher && MenuScreenSwitcher->GetActiveWidget() == DeveloperMenu)
-				DeveloperMenu->GoBack();
-			else if (SettingsHost && SettingsHost->IsOpen()) ShowMainMenu();
-			else ResumeGame();
-		}
-		return FReply::Handled();
+		LeaveConfirmation->Cancel();
 	}
-	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	else if (DeveloperMenu && MenuScreenSwitcher && MenuScreenSwitcher->GetActiveWidget() == DeveloperMenu)
+	{
+		DeveloperMenu->GoBack();
+	}
+	else if (SettingsHost && SettingsHost->IsOpen())
+	{
+		SettingsHost->Close();
+	}
+	else ResumeGame();
+}
+
+void UASInGameMenuWidget::FocusCurrentPage()
+{
+	if (DeveloperMenu && MenuScreenSwitcher && MenuScreenSwitcher->GetActiveWidget() == DeveloperMenu)
+	{
+		DeveloperMenu->SetFocus();
+	}
+	else if (SettingsHost && SettingsHost->IsOpen())
+	{
+		SettingsHost->FocusActivePanel();
+		// The viewport can still be applying its own focus reply during a screen transition.
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+		{
+			if (IsInViewport() && GetIsEnabled() && !bLeavingRoom && MenuScreenSwitcher && SettingsHost && SettingsHost->IsOpen() &&
+				(!LeaveConfirmation || !LeaveConfirmation->IsInViewport()))
+			{
+				const UWidget* Panel = MenuScreenSwitcher->GetActiveWidget();
+				APlayerController* Player = GetOwningPlayer();
+				if (Panel && !Panel->HasUserFocus(Player) && !Panel->HasUserFocusedDescendants(Player))
+				{
+					SettingsHost->FocusActivePanel();
+				}
+			}
+			return false;
+		}));
+	}
+	else SetKeyboardFocus();
 }
 
 void UASInGameMenuWidget::ResumeGame()
@@ -156,21 +187,25 @@ void UASInGameMenuWidget::ResumeGame()
 void UASInGameMenuWidget::OpenSettings()
 {
 	AASPlayerController* Player = GetOwningPlayer<AASPlayerController>();
-	if (!bLeavingRoom && Player && SettingsHost) SettingsHost->Open(Player->GetInGameSettingsWidgetClass(), true);
+	if (bLeavingRoom || !Player || !SettingsHost) return;
+	TSubclassOf<UASSettingsWidget> PanelClass = Player->GetInGameSettingsWidgetClass();
+	if (!PanelClass) PanelClass = GetDefault<UASFrontendSettings>()->SettingsWidgetClass.LoadSynchronous();
+	if (UASSettingsWidget* Panel = SettingsHost->Open(PanelClass, true))
+	{
+		Panel->OnLeaveRoomRequested.BindUObject(this, &ThisClass::LeaveRoom);
+		Panel->OnDeveloperMenuRequested.BindUObject(this, &ThisClass::OpenDeveloperMenu);
+	}
 }
 
 void UASInGameMenuWidget::RefreshDeveloperModeButton()
 {
-	const ULocalPlayer* Local = GetOwningLocalPlayer();
-	const UASLocalSettingsSubsystem* Settings = Local ? Local->GetSubsystem<UASLocalSettingsSubsystem>() : nullptr;
-	DeveloperModeButton->GetParent()->SetVisibility(Settings && Settings->IsDeveloperModeEnabled()
+	DeveloperModeButton->GetParent()->SetVisibility(ASDeveloperAccess::IsDeveloperUIEnabled()
 		? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 }
 
 void UASInGameMenuWidget::OpenDeveloperMenu()
 {
-	if (bLeavingRoom || !MenuScreenSwitcher || !DeveloperModeButton
-		|| DeveloperModeButton->GetParent()->GetVisibility() != ESlateVisibility::Visible) return;
+	if (bLeavingRoom || !MenuScreenSwitcher || !ASDeveloperAccess::IsDeveloperUIEnabled()) return;
 
 	if (!DeveloperMenu)
 	{
@@ -187,13 +222,12 @@ void UASInGameMenuWidget::OpenDeveloperMenu()
 
 void UASInGameMenuWidget::CloseDeveloperMenu()
 {
-	MenuScreenSwitcher->SetActiveWidgetIndex(0);
-	DeveloperModeButton->SetFocus();
+	if (SettingsHost) SettingsHost->RestoreSettingsPage();
 }
 
 void UASInGameMenuWidget::ShowMainMenu()
 {
-	if (SettingsHost) SettingsHost->Close();
+	HandleEscape();
 }
 
 void UASInGameMenuWidget::LeaveRoom()
@@ -209,8 +243,22 @@ void UASInGameMenuWidget::LeaveRoom()
 		LeaveConfirmation->SetMessage(NSLOCTEXT("ASInGameMenu", "LeaveForPrivateLobby", "개인 로비로 돌아가시겠습니까?"));
 	LeaveConfirmation->SetReturnFocusWidget(this);
 	LeaveConfirmation->OnConfirmed.BindUObject(this, &ThisClass::ConfirmLeaveRoom);
+	LeaveConfirmation->OnCancelled.BindUObject(this, &ThisClass::OnLeaveRoomCancelled);
 	SetIsEnabled(false);
 	LeaveConfirmation->SetKeyboardFocus();
+}
+
+void UASInGameMenuWidget::OnLeaveRoomCancelled()
+{
+	if (ULocalPlayer* Local = GetOwningLocalPlayer())
+	{
+		if (UASUIManagerSubsystem* UI = Local->GetSubsystem<UASUIManagerSubsystem>())
+		{
+			// Finish restoring the screen stack before moving focus to the settings panel.
+			UI->CloseScreen(TEXT("LeaveRoomConfirmation"));
+		}
+	}
+	FocusCurrentPage();
 }
 
 void UASInGameMenuWidget::ConfirmLeaveRoom()
@@ -219,6 +267,7 @@ void UASInGameMenuWidget::ConfirmLeaveRoom()
 	UASSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UASSessionSubsystem>();
 	if (!Sessions) return;
 	bLeavingRoom = true;
+	SetIsEnabled(false);
 	// 솔로 일시정지 중이면 세션 종료와 맵 이동이 월드 틱·타이머에 의존하므로 먼저 푼다.
 	if (AASPlayerController* Player = GetOwningPlayer<AASPlayerController>()) Player->ReleaseInGameMenuPause();
 	if (ResumeButton) ResumeButton->SetIsEnabled(false);

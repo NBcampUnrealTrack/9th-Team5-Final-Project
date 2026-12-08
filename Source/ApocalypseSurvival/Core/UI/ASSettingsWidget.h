@@ -4,6 +4,8 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/ComboBoxString.h"
 #include "GenericPlatform/GenericApplication.h"
+#include "InputCoreTypes.h"
+#include "Styling/SlateColor.h"
 #include "ASSettingsWidget.generated.h"
 
 class UButton;
@@ -13,9 +15,19 @@ class UTextBlock;
 class UWidgetSwitcher;
 class UInputMappingContext;
 class UASKeyBindingsWidget;
+class UASKeyBindingRowWidget;
 class UASVideoModeConfirmationWidget;
 class UASSettingsViewModel;
+class UASLocalSettingsSubsystem;
 class UGameUserSettings;
+class UASSettingRowWidget;
+class UASSettingChoiceRow;
+class UASSettingSliderRow;
+class UASSettingToggleRow;
+class UASSettingsTabButton;
+enum class EASSettingsTab : uint8;
+struct FASSettingsValues;
+namespace UE::FieldNotification { struct FFieldId; }
 
 UCLASS(Abstract)
 class APOCALYPSESURVIVAL_API UASSettingsWidget : public UUserWidget
@@ -31,7 +43,15 @@ public:
 	void OpenKeyBindings();
 	void CloseKeyBindings();
 	void AddDeveloperModeOption();
+	void SetGameActionsVisible(bool bInGame);
+	bool RequestClose();
+	bool FocusForShortcuts();
+	static FASSettingsValues GetDefaultValues(int32 MonitorIndex, int32 ResolutionIndex, int32 UnlimitedFPSIndex);
+	static int32 GetSteppedPresetIndex(const FASSettingsValues& Values, int32 Direction, int32 PresetCount);
+	static EASSettingsTab GetAdjacentTab(EASSettingsTab Tab, int32 Direction);
 	FSimpleDelegate OnBackRequested;
+	FSimpleDelegate OnLeaveRoomRequested;
+	FSimpleDelegate OnDeveloperMenuRequested;
 
 protected:
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Settings|MVVM")
@@ -39,8 +59,21 @@ protected:
 	// Enable after configuring the widget's View Bindings.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Settings|MVVM")
 	bool bUseViewModelBindings = false;
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Input")
+	bool bUseSettingsShortcuts = false;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Input")
+	FKey PrevTabKey = EKeys::Q;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Input")
+	FKey NextTabKey = EKeys::E;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Input")
+	FKey ResetTabKey = EKeys::R;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Input")
+	FKey ApplyKey = EKeys::Enter;
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Input")
 	TObjectPtr<UInputMappingContext> KeyMappingContext;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
@@ -110,7 +143,7 @@ protected:
 	/** 사거리 밖 지정 시 걸어가서 시전. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UCheckBox> WalkToCastCheckBox;
-	/** 탭 페이지 전환기. 페이지 순서는 화면, 사운드, 조작, 키 바인딩이다. */
+	/** 새 패널은 EASSettingsTab 순서로, 구 패널은 화면, 사운드, 조작, 키 바인딩 순서로 배치한다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings|Tabs", meta = (BindWidgetOptional))
 	TObjectPtr<UWidgetSwitcher> SettingsTabSwitcher;
 	/** 키 바인딩 탭 안에 배치한 목록. 없으면 키 바인딩 버튼이 별도 팝업을 연다. */
@@ -127,15 +160,165 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ApplyButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ApplyButtonText;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Appearance")
+	FSlateColor ApplyTextColor;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Appearance")
+	FSlateColor DisabledApplyTextColor;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> KeyBindingsButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> BackButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings|Game Actions", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> GameActionsPanel;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings|Game Actions", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> LeaveRoomButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings|Game Actions", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> LeaveRoomText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings|Game Actions", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> DeveloperMenuButton;
 	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SettingsStatusText;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingsTabButton> DisplayTab;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingsTabButton> GraphicsTab;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingsTabButton> AudioTab;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingsTabButton> GameplayTab;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingsTabButton> KeyBindingsTab;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingsTabButton> DeveloperTab;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> MonitorRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> WindowModeRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> ResolutionRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> MaxFPSRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingToggleRow> VSyncRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingSliderRow> BrightnessRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> QualityRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> TextureQualityRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> EffectsQualityRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> ShadowQualityRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> AntiAliasingQualityRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> GlobalIlluminationQualityRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> ReflectionQualityRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingSliderRow> MasterVolumeRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingSliderRow> BGMVolumeRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingSliderRow> SFXVolumeRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingSliderRow> AmbientVolumeRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingToggleRow> MuteWhenUnfocusedRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> SmartCastRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingToggleRow> WalkToCastRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingToggleRow> RightClickAttackRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingSliderRow> CameraScrollSpeedRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingChoiceRow> DamageNumberModeRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UASSettingToggleRow> DeveloperModeRow;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> CloseButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ResetTabButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> PendingIndicator;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FooterHintText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> InfoTitleText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> InfoDescriptionText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> InfoNoteText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> ConfirmPanel;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ConfirmTitleText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ConfirmBodyText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ConfirmPrimaryButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ConfirmSecondaryButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ConfirmCancelButton;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ConfirmPrimaryText;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ConfirmSecondaryText;
+
 private:
+	UASSettingsViewModel& GetOrCreateViewModel();
+	bool HasSettingRows() const;
+	bool IsConfirmActive() const;
+	void BindRows();
+	void UnbindRows();
+	void HandleViewModelChanged(UObject*, UE::FieldNotification::FFieldId);
+	void RefreshRows();
+	void RefreshRowResets();
+	bool HasInfoPanel() const;
+	void RefreshInfoPanel();
+	void FocusSettingRow(UASSettingRowWidget* Row);
+	void FocusKeyRow(UASKeyBindingRowWidget* Row);
+	bool CanHandleShortcuts() const;
+	int32 ResolveDefaultResolutionIndex(bool bAddOption);
+	FASSettingsValues GetAvailableDefaults(int32 DefaultResolutionIndex) const;
+	template <typename FVisitor>
+	void VisitSettingRows(const FVisitor& Visit) const;
+	void RefreshTabs();
+	void RefreshFooter();
+	void RefreshConfirmPanel();
+	void PopulateRowRanges();
+	void UpdateDraft(TFunctionRef<void(FASSettingsValues&)> Update);
+	void SelectOverallQuality(int32 PresetIndex);
+	void StepFromCustomQuality(int32 Direction);
+	void SelectIndividualQuality(int32 FASSettingsValues::* Field, int32 Index);
+	void BindImmediateSlider(UASSettingSliderRow* Row, float FASSettingsValues::* Field,
+		void (UASLocalSettingsSubsystem::* Setter)(float, bool));
+	void CommitImmediateSliders();
+	UASLocalSettingsSubsystem* GetLocalSettings() const;
+	void ResetActiveTab();
+	void CloseSettings();
+	void HandleVideoConfirmationClosed();
 	UFUNCTION()
-	void HandleDeveloperModeChanged(bool bChecked);
+	void HandleResetRequested();
+	UFUNCTION()
+	void HandleConfirmPrimary();
+	UFUNCTION()
+	void HandleConfirmSecondary();
+	UFUNCTION()
+	void HandleConfirmCancel();
+	UFUNCTION()
+	void HandleLeaveRoomRequested();
+	UFUNCTION()
+	void HandleDeveloperMenuRequested();
+
+	TArray<UASSettingsTabButton*, TInlineAllocator<5>> GetTabButtons() const;
+	TArray<UASSettingChoiceRow*, TInlineAllocator<6>> GetIndividualQualityRows() const;
 	void CaptureSettingsValues();
 	void RefreshLegacyDisplay();
 	void SetStatusText(const FText& Text);
@@ -171,15 +354,25 @@ private:
 	void HandleControlsTab();
 	UFUNCTION()
 	void HandleKeyBindingsTab();
-	void ShowTab(int32 TabIndex);
-	void PopulateOptions();
+	void ShowTab(EASSettingsTab Tab);
+	void PopulateOptions(FIntPoint CurrentResolution);
+	void PopulateResolutionOptions();
+	FIntPoint GetCurrentResolution(const UGameUserSettings& Settings) const;
 	TArray<FIntPoint> Resolutions;
+	FIntPoint DefaultResolution = FIntPoint::ZeroValue;
 	/** PopulateOptions 가 읽은 모니터 목록. MonitorComboBox 옵션 순서와 같다. */
 	TArray<FMonitorInfo> Monitors;
 	/** 게임 창이 놓인 모니터 번호. 알 수 없으면 INDEX_NONE. */
 	int32 FindCurrentMonitorIndex(UGameUserSettings* Settings) const;
 	TArray<float> FrameRates;
 	bool bUpdatingUI = false;
+	bool bCloseAfterApply = false;
+	bool bHasUnflushedSliderChanges = false;
+	bool bHasRowResets = false;
+	bool bGameActionsVisible = false;
+	TWeakObjectPtr<UASSettingRowWidget> InfoRow;
+	TWeakObjectPtr<UASKeyBindingRowWidget> InfoKeyRow;
+	TOptional<EASSettingsTab> InfoTab;
 	UPROPERTY(Transient)
 	TObjectPtr<UASKeyBindingsWidget> KeyBindingsWidget;
 	UPROPERTY(Transient)

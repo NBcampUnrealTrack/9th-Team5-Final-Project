@@ -4,6 +4,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "ASDisplayDefaultsSettings.generated.h"
 
+struct FMonitorInfo;
+
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Display Defaults"))
 class APOCALYPSESURVIVAL_API UASDisplayDefaultsSettings : public UDeveloperSettings
 {
@@ -29,6 +31,8 @@ public:
 	/** 설정 화면 해상도 드롭다운 후보(픽셀). */
 	UPROPERTY(Config, EditAnywhere, Category="Resolutions")
 	TArray<FIntPoint> ResolutionOptions = { FIntPoint(1280, 720), FIntPoint(1600, 900), FIntPoint(1920, 1080), FIntPoint(2560, 1440) };
+
+	FIntPoint ResolveDefaultResolution(const TArray<FMonitorInfo>& Monitors, FIntPoint DesktopResolution) const;
 
 	/** 지원 해상도 중 목표에 가장 가까운 해상도를 고른다. */
 	static FIntPoint PickSupportedResolution(FIntPoint Desired, const TArray<FIntPoint>& Supported);

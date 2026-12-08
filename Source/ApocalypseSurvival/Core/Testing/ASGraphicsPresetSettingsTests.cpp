@@ -9,8 +9,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASGraphicsPresetCodeDefaultsTest,
 
 bool FASGraphicsPresetCodeDefaultsTest::RunTest(const FString& Parameters)
 {
-	const TArray<FASGraphicsPreset>& Presets = GetDefault<UASGraphicsPresetSettings>()->Presets;
-	TestEqual(TEXT("Five built-in presets"), Presets.Num(), 5);
+	const UASGraphicsPresetSettings* Settings = GetDefault<UASGraphicsPresetSettings>();
+	const TArray<FASGraphicsPreset>& Presets = Settings->Presets;
+	TestEqual(TEXT("Four built-in presets"), Presets.Num(), 4);
+	TestTrue(TEXT("Default preset index is valid"), Presets.IsValidIndex(Settings->DefaultPresetIndex));
+	TestEqual(TEXT("Default preset is High"), Settings->DefaultPresetIndex, 2);
 	for (int32 Index = 0; Index < Presets.Num(); ++Index)
 	{
 		const FASGraphicsPreset& Preset = Presets[Index];
@@ -31,9 +34,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASGraphicsPresetFindMatchingTest,
 bool FASGraphicsPresetFindMatchingTest::RunTest(const FString& Parameters)
 {
 	const TArray<FASGraphicsPreset>& Presets = GetDefault<UASGraphicsPresetSettings>()->Presets;
+	if (!TestTrue(TEXT("High preset exists"), Presets.IsValidIndex(2))) return false;
 	FASGraphicsPreset Current = Presets[2];
 	TestEqual(TEXT("Matching values return the first preset index"), UASGraphicsPresetSettings::FindMatchingPreset(Presets, Current), 2);
-	Current.Reflection = 4;
+	Current.Reflection = 3;
 	TestEqual(TEXT("Different values have no matching preset"), UASGraphicsPresetSettings::FindMatchingPreset(Presets, Current), INDEX_NONE);
 	return true;
 }
@@ -53,11 +57,11 @@ bool FASGraphicsPresetClampTest::RunTest(const FString& Parameters)
 	Preset.Reflection = 4;
 	Preset = UASGraphicsPresetSettings::ClampPreset(Preset);
 	TestEqual(TEXT("Shadow clamps to zero"), Preset.Shadow, 0);
-	TestEqual(TEXT("Texture clamps to four"), Preset.Texture, 4);
+	TestEqual(TEXT("Texture clamps to three"), Preset.Texture, 3);
 	TestEqual(TEXT("Effects stays in range"), Preset.Effects, 1);
-	TestEqual(TEXT("Anti-aliasing clamps to four"), Preset.AntiAliasing, 4);
+	TestEqual(TEXT("Anti-aliasing clamps to three"), Preset.AntiAliasing, 3);
 	TestEqual(TEXT("Global illumination clamps to zero"), Preset.GlobalIllumination, 0);
-	TestEqual(TEXT("Reflection stays in range"), Preset.Reflection, 4);
+	TestEqual(TEXT("Legacy cinematic reflection clamps to three"), Preset.Reflection, 3);
 	return true;
 }
 
