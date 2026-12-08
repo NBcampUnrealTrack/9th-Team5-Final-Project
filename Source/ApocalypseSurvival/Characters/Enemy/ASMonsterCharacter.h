@@ -14,6 +14,7 @@ class UASMonsterCombatComponent;
 class UASMonsterDefinition;
 class UASMonsterHealthBarWidget;
 class UASMonsterHitPresentationComponent;
+class UASBossHitFeelComponent;
 class UASMonsterTargetingComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -286,6 +287,9 @@ protected:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Visual", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UASMonsterHitPresentationComponent> HitPresentationComponent;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Visual", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<UASBossHitFeelComponent> BossHitFeelComponent;
 
 private:
     UFUNCTION()

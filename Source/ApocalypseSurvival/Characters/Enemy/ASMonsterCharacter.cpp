@@ -3,6 +3,7 @@
 
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
+#include "Characters/Enemy/Components/ASBossHitFeelComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
@@ -70,6 +71,7 @@ AASMonsterCharacter::AASMonsterCharacter()
     TargetingComponent = CreateDefaultSubobject<UASMonsterTargetingComponent>(TEXT("TargetingComponent"));
     CombatComponent = CreateDefaultSubobject<UASMonsterCombatComponent>(TEXT("CombatComponent"));
     HitPresentationComponent = CreateDefaultSubobject<UASMonsterHitPresentationComponent>(TEXT("HitPresentationComponent"));
+    BossHitFeelComponent = CreateDefaultSubobject<UASBossHitFeelComponent>(TEXT("BossHitFeelComponent"));
 
     bUseControllerRotationYaw = false;
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
@@ -222,6 +224,11 @@ void AASMonsterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
     if (HitPresentationComponent)
     {
        HitPresentationComponent->ShutdownPresentation();
+    }
+
+    if (BossHitFeelComponent)
+    {
+       BossHitFeelComponent->ShutdownHitFeel();
     }
 
     ReleaseHealthBar();
@@ -942,6 +949,19 @@ void AASMonsterCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data
        HitPresentationComponent->PlayDamageFlash();
     }
 
+    if (Data.NewValue < Data.OldValue && MonsterDefinition
+       && MonsterDefinition->StaggerResistance == EASStaggerResistance::Boss && BossHitFeelComponent)
+    {
+       if (Data.NewValue > 0.0f && !IsDead())
+       {
+          BossHitFeelComponent->OnBossDamaged(Data.OldValue - Data.NewValue);
+       }
+       else
+       {
+          BossHitFeelComponent->ShutdownHitFeel();
+       }
+    }
+
     // Runs on every machine from the replicated health, so no extra RPC. Plays only if the profile has the tag.
     if (Data.NewValue < Data.OldValue && Data.OldValue > 0.0f)
     {
@@ -999,6 +1019,11 @@ void AASMonsterCharacter::HandleDeath()
     if (IsDead())
     {
        return;
+    }
+
+    if (BossHitFeelComponent)
+    {
+       BossHitFeelComponent->ShutdownHitFeel();
     }
 
     OwnedAbilitySystemComponent->AddMinimalReplicationGameplayTag(ASGameplayTags::State_Monster_Dead);

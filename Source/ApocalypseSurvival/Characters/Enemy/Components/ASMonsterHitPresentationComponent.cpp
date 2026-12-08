@@ -56,6 +56,11 @@ void UASMonsterHitPresentationComponent::Initialize(
 
 void UASMonsterHitPresentationComponent::PlayDamageFlash()
 {
+    PlayDamageFlash(Definition.FlashDuration, 1.0f);
+}
+
+void UASMonsterHitPresentationComponent::PlayDamageFlash(const float DurationOverride, const float IntensityScale)
+{
     if (!bInitialized || !Definition.bEnabled || GetNetMode() == NM_DedicatedServer
         || !IsValid(BodyMesh) || !IsValid(OutlineMesh)
         || !IsValid(HitFlashMaterialInstance) || !IsValid(OutlineMaterialInstance))
@@ -63,6 +68,9 @@ void UASMonsterHitPresentationComponent::PlayDamageFlash()
         return;
     }
 
+    ActiveFlashIntensityScale = bFlashActive
+        ? FMath::Max(ActiveFlashIntensityScale, FMath::Max(0.0f, IntensityScale))
+        : FMath::Max(0.0f, IntensityScale);
     ApplyHitVisualState();
 
     UWorld* World = GetWorld();
@@ -77,7 +85,7 @@ void UASMonsterHitPresentationComponent::PlayDamageFlash()
         HitFlashTimerHandle,
         this,
         &UASMonsterHitPresentationComponent::StopDamageFlash,
-        FMath::Max(0.01f, Definition.FlashDuration),
+        FMath::Max(0.01f, DurationOverride),
         false);
 }
 
@@ -95,6 +103,7 @@ void UASMonsterHitPresentationComponent::ShutdownPresentation()
     }
 
     bFlashActive = false;
+    ActiveFlashIntensityScale = 1.0f;
 
     if (IsValid(OutlineMesh))
     {
@@ -198,6 +207,7 @@ void UASMonsterHitPresentationComponent::ApplyNormalVisualState()
     }
 
     bFlashActive = false;
+    ActiveFlashIntensityScale = 1.0f;
 }
 
 void UASMonsterHitPresentationComponent::ApplyHitVisualState()
@@ -208,7 +218,7 @@ void UASMonsterHitPresentationComponent::ApplyHitVisualState()
         Definition.HitOutlineColor);
     OutlineMaterialInstance->SetScalarParameterValue(
         ASMonsterHitPresentationParameters::OutlineEmissiveStrength,
-        FMath::Max(0.0f, Definition.HitOutlineEmissiveStrength));
+        FMath::Max(0.0f, Definition.HitOutlineEmissiveStrength) * ActiveFlashIntensityScale);
     bFlashActive = true;
     RefreshOwnerVisibility();
 }
