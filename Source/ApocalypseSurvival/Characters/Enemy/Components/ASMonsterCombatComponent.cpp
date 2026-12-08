@@ -12,9 +12,13 @@
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ZombieElite/ASZombieRiotCharacter.h"
 #include "Abilities/GameplayAbilityTypes.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
 #include "GAS/ASAbilitySystemComponent.h"
+#include "GAS/Characters/Enemies/Abilities/ASMonsterChargeAbility.h"
+#include "GAS/Characters/Enemies/Abilities/ASZombieBruteGrabAbility.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
@@ -23,6 +27,17 @@ namespace
        const ACharacter* Character = Cast<ACharacter>(Actor);
        return Character ? Character->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.0f;
     }
+
+	TAutoConsoleVariable<int32> CVarChargeNeedsWalkableLine(
+		TEXT("as.Monster.ChargeNeedsWalkableLine"), 1,
+		TEXT("1 이면 직선 돌진 패턴(좀비 브루트의 잡기 돌진, 갑옷 거미·거미 보스·인간형 보스의 돌진)은 대상까지 걸을 수 있는 땅")
+		TEXT("(몬스터 내비메시)이 직선으로 이어질 때만 쓴다. 이어지지 않으면 그 패턴이 없는 것처럼 계속 걸어서 다가간다. ")
+		TEXT("돌진은 내비메시가 끝나는 곳에서 멈추므로, 걸을 수 없는 땅을 사이에 둔 대상에게는 닿지 못한다. 0 이면 거리만 본다. 기본 1."),
+		ECVF_Cheat);
+	// 같은 판정을 이 시간(초) 동안 다시 쓴다.
+	constexpr double ChargeLineCacheTime = 0.25;
+	// 내비메시가 끝나는 곳이 대상의 몸에서 이 거리(cm) 안이면 돌진이 닿는 것으로 본다.
+	constexpr double ChargeLineReachSlack = 30.0;
 }
 
 UASMonsterCombatComponent::UASMonsterCombatComponent()
@@ -270,6 +285,11 @@ bool UASMonsterCombatComponent::TryGetAutonomousPatternApproachRange(float& OutR
         {
             continue;
         }
+        // 지금 자리에서는 쓸 수 없는 직선 돌진(걸을 수 있는 땅이 대상까지 이어지지 않는다)의 사거리에서 멈춰 서지 않는다.
+        if (Target && IsChargeLineBlocked(Pattern, Target))
+        {
+            continue;
+        }
 
         const float MinRange = FMath::Max(0.0f, Pattern.MinRange);
         float EffectiveMaxRange = FMath::Max(MinRange, Pattern.MaxRange);
@@ -425,7 +445,8 @@ bool UASMonsterCombatComponent::ShouldApproachForElitePattern(const AActor* Targ
 		float MaxRange = 0.0f;
 		if (TryGetPatternRangeById(Pattern.PatternId, MinRange, MaxRange))
 		{
-			if (SurfaceDistance <= MaxRange)
+			// 사거리 안이어도 지금 자리에서는 쓸 수 없는 직선 돌진이면 더 다가가야 한다.
+			if (SurfaceDistance <= MaxRange && !IsChargeLineBlocked(Pattern, Target))
 			{
 				return false;
 			}
@@ -663,7 +684,38 @@ bool UASMonsterCombatComponent::IsPatternInRange(const FASMonsterPatternEntry& P
        MaxRange = FMath::Min(MaxRange, Pattern.MaxGuaranteedTargetSurfaceDistance);
     }
 
-    return SurfaceDistance >= MinRange && SurfaceDistance <= MaxRange;
+    return SurfaceDistance >= MinRange && SurfaceDistance <= MaxRange && !IsChargeLineBlocked(Pattern, Target);
+}
+
+bool UASMonsterCombatComponent::IsChargeLineBlocked(const FASMonsterPatternEntry& Pattern, const AActor* Target) const
+{
+	if (CVarChargeNeedsWalkableLine.GetValueOnGameThread() == 0 || !Pattern.AbilityClass
+		|| (!Pattern.AbilityClass->IsChildOf(UASMonsterChargeAbility::StaticClass())
+			&& !Pattern.AbilityClass->IsChildOf(UASZombieBruteGrabAbility::StaticClass())))
+	{
+		return false;
+	}
+	const ACharacter* Owner = Cast<ACharacter>(GetOwner());
+	if (!Owner || !IsValid(Target))
+	{
+		return false;
+	}
+
+	const double Now = GetWorldTimeSeconds();
+	if (ChargeLineTarget.Get() != Target || ChargeLineCheckTime < 0.0 || FMath::Abs(Now - ChargeLineCheckTime) > ChargeLineCacheTime)
+	{
+		// 돌진이 가는 길(지금 자리에서 대상까지의 수평선)이 내비메시 이탈 제한에 걸리지 않고 어디까지 가는지 잰다.
+		// 바닥 높이를 따라가지 않는 수평선으로 재므로 수직 범위는 거리만큼 넓게 준다(돌진이 시작할 때 재는 것과 같다).
+		const FVector From = Owner->GetActorLocation();
+		const FVector To(Target->GetActorLocation().X, Target->GetActorLocation().Y, From.Z);
+		const double Distance = FVector::Dist2D(From, To);
+		const double Reach = UASCharacterMovementComponent::GetNavigableMoveDistance(*Owner, From, To, Distance);
+		const bool bBlocked = Reach + GetCapsuleRadius(Owner) + GetCapsuleRadius(Target) + ChargeLineReachSlack < Distance;
+		ChargeLineTarget = Target;
+		ChargeLineCheckTime = Now;
+		bChargeLineBlocked = bBlocked;
+	}
+	return bChargeLineBlocked;
 }
 
 TArray<FGameplayTag> UASMonsterCombatComponent::GetDebugAvailablePatternIds() const
