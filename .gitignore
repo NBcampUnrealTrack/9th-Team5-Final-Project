@@ -192,6 +192,9 @@ Plugins/**/Intermediate/*
 Content/Resources/Items/Relic/
 Content/Resources/Items/Relic/*
 
+Content/GroundAttacks/
+Content/GroundAttacks/*
+
 # Local module authoring tools, design references and source artwork.
 # Runtime DataTables and imported icon assets remain versioned.
 /Tools/Modules/
