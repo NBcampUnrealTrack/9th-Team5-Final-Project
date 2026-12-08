@@ -82,7 +82,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Grenade|Audio")
 	TSoftObjectPtr<USoundBase> BounceSound;
 
-	/** Optional shared 3D attenuation override. Null uses the individual sound's attenuation. */
+	/** Optional shared distance attenuation override. Falls back to the sound's settings or the grenade defaults. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Grenade|Audio")
 	TSoftObjectPtr<USoundAttenuation> SoundAttenuation;
 
@@ -118,7 +118,11 @@ protected:
 private:
 	void ConfigureCollision();
 	void UpdateFlightFeedback();
+	void LoadResources();
 	void ApplyLoadedResources();
+
+	UFUNCTION()
+	void OnRepItemMesh();
 
 	UFUNCTION()
 	void OnRepFlightState();
@@ -144,8 +148,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> TrailComponent;
-	FASItemAssetRequest MeshAssetRequest;
 	FASItemAssetRequest ResourceRequest;
+
+	/** The mesh selected by the item definition at spawn, resolved locally by each peer. */
+	UPROPERTY(ReplicatedUsing = OnRepItemMesh)
+	TSoftObjectPtr<UStaticMesh> ItemMesh;
 
 	/** Snapshot of the item PDA at throw time. */
 	UPROPERTY(Replicated)
