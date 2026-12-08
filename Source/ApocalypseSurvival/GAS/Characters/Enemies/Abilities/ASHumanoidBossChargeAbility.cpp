@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimMontage.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
@@ -170,13 +171,28 @@ bool UASHumanoidBossChargeAbility::FindWorldWall(const AASMonsterCharacter& Mons
 	return false;
 }
 
-bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End)
+bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& RequestedEnd)
 {
 	if (ContactTarget.IsValid()) return false;
 	const auto& ChargeConfig = Config;
 	const auto* Capsule = Monster.GetCapsuleComponent();
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GiantChargeContact), false, &Monster);
 	FHitResult Wall;
+	// 내비메시(걸을 수 있는 땅)가 끝나는 곳에서 멈춘다. 내비메시는 벽에서 조금 물러나 있어서 벽에 닿기 전에 먼저 멈추므로,
+	// 멈춘 곳 바로 앞에 벽이 있으면 벽에 부딪힌 것으로 끝내고(벽 경직), 없으면 빗나간 돌진처럼 끝낸다.
+	bool bLeavesNavigation = false;
+	const FVector End = UASCharacterMovementComponent::LimitMoveToNavigation(Monster, Start, RequestedEnd, &bLeavesNavigation);
+	FHitResult WallAhead;
+	const bool bWallAhead = bLeavesNavigation && FindChargeBlocker(Monster, End, End + (RequestedEnd - Start).GetSafeNormal2D()
+		* UASCharacterMovementComponent::NavLimitWallLookAhead, WallAhead);
+	if (bLeavesNavigation && End.Equals(Start, 1.0))
+	{
+		// 이미 내비메시 끝에 서 있다. 출발 검사가 더 먼 벽을 보고 "벽에 막힌 돌진"으로 적어 둔 것도 여기서 다시 정한다.
+		bHitWall = bWallAhead;
+		SetChargeBlockedByWall(bWallAhead);
+		BeginRecovery();
+		return false;
+	}
 	const bool bStopsAtWall = FindChargeBlocker(Monster, Start, End, Wall);
 	const FVector WallStop = FMath::Lerp(Start, End, Wall.Time);
 	const FVector Direction = (End - Start).GetSafeNormal2D();
@@ -238,6 +254,19 @@ bool UASHumanoidBossChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, 
 		return false;
 	}
 	Monster.SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
+	if (bLeavesNavigation)
+	{
+		// 벽이 아니라 내비메시 끝에서 멈춘 돌진은 빗나간 돌진이다(출발 검사가 더 먼 벽을 봤더라도).
+		bHitWall = bWallAhead;
+		SetChargeBlockedByWall(bWallAhead);
+		if (bWallAhead)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 이동 중 벽 충돌(내비메시 끝, 벽 바로 앞): Boss=%s Wall=%s Location=%s"),
+				*Monster.GetName(), *GetNameSafe(WallAhead.GetComponent()), *End.ToString());
+		}
+		BeginRecovery();
+		return false;
+	}
 	return true;
 }
 

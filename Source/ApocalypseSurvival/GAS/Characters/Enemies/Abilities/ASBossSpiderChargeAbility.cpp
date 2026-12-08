@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
@@ -100,6 +101,26 @@ void UASBossSpiderChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandl
     {
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
         return;
+    }
+
+    // 돌진은 경로를 따르지 않는 직선 이동이라 내비메시(걸을 수 있는 땅) 밖까지 나갈 수 있고, 거기서는 길찾기가 시작되지 않는다.
+    // 내비메시가 끝나는 곳까지만 가도록 거리를 미리 줄여서 예고 표시의 길이도 맞춘다. 벽에 막힌 것이 아니므로 벽 충돌로 치지 않는다.
+    // 다만 내비메시는 벽에서 조금 물러나 있으므로, 벽 바로 앞에서 끊기는 경우는 벽에 막힌 돌진 그대로 둔다.
+    // 바닥 높이를 따라가지 않는 수평선으로 재므로 수직 범위는 거리만큼 넓게 준다. 실제 이동은 MoveChargeStep 이 걸음마다 다시 본다.
+    bool bLeavesNavigation = false;
+    const FVector NavigationEnd = UASCharacterMovementComponent::LimitMoveToNavigation(*Monster, ChargeStartLocation,
+        ChargeStartLocation + LockedChargeDirection * ResolvedTravelDistance, &bLeavesNavigation, ResolvedTravelDistance);
+    const float NavigationDistance = static_cast<float>(FVector::Dist2D(ChargeStartLocation, NavigationEnd));
+    if (bLeavesNavigation && (!bBlockedByWall
+        || ResolvedTravelDistance - NavigationDistance > UASCharacterMovementComponent::NavLimitWallLookAhead))
+    {
+        ResolvedTravelDistance = NavigationDistance;
+        bBlockedByWall = false;
+        if (ResolvedTravelDistance <= FMath::Max(0.0f, Config->CompletionTolerance))
+        {
+            EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+            return;
+        }
     }
 
     if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
@@ -333,8 +354,12 @@ void UASBossSpiderChargeAbility::TickChargeMovement()
     ApplyChargeDamage(*Config, *Monster);
 }
 
-bool UASBossSpiderChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& End)
+bool UASBossSpiderChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, const FVector& Start, const FVector& RequestedEnd)
 {
+    // 내비메시(걸을 수 있는 땅)가 끝나는 곳에서 멈춘다. 내비메시는 벽에서 조금 물러나 있어서 벽에 닿기 전에 먼저 멈추므로,
+    // 멈춘 곳 바로 앞에 벽이 있으면 벽에 부딪힌 것으로 끝내고, 없으면 보통 정지로 끝낸다.
+    bool bLeavesNavigation = false;
+    const FVector End = UASCharacterMovementComponent::LimitMoveToNavigation(Monster, Start, RequestedEnd, &bLeavesNavigation);
     FHitResult WallHit;
     if (FindChargeBlocker(Monster, Start, End, WallHit))
     {
@@ -346,6 +371,13 @@ bool UASBossSpiderChargeAbility::MoveChargeStep(AASMonsterCharacter& Monster, co
         return false;
     }
     Monster.SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
+    if (bLeavesNavigation)
+    {
+        bBlockedByWall = FindChargeBlocker(Monster, End,
+            End + LockedChargeDirection * UASCharacterMovementComponent::NavLimitWallLookAhead, WallHit);
+        BeginRecovery();
+        return false;
+    }
     return true;
 }
 
@@ -687,7 +719,9 @@ void UASBossSpiderChargeAbility::ResolveEndOverlap(const FASBossSpiderChargeConf
     }
 
     const FVector CandidateLocation = MonsterLocation + SeparationDirection * (RequiredDistance - CurrentDistance);
-    const FVector GroundedLocation = ProjectChargeLocationToGround(CandidateLocation, Config, Monster);
+    // 타깃에게서 떨어지는 이동도 내비메시(걸을 수 있는 땅) 안에서만 한다.
+    const FVector GroundedLocation = UASCharacterMovementComponent::LimitMoveToNavigation(Monster, MonsterLocation,
+        ProjectChargeLocationToGround(CandidateLocation, Config, Monster));
     FHitResult WallHit;
     if (FindChargeBlocker(Monster, MonsterLocation, GroundedLocation, WallHit)
         || IsChargeTerrainBlocked(Monster, MonsterLocation, GroundedLocation))

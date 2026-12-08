@@ -43,6 +43,8 @@ protected:
 	float GetResolvedChargeDistance() const { return ResolvedTravelDistance; }
 	/** 이번 돌진이 출발 검사나 이동 중 벽 검사로 막혔는지. */
 	bool IsChargeBlockedByWall() const { return bBlockedByWall; }
+	/** 이동 단계를 직접 처리하는 자식(인간형 보스)이 내비메시 끝에서 멈출 때 쓴다: 바로 앞에 벽이 있을 때만 벽에 막힌 돌진이다. */
+	void SetChargeBlockedByWall(bool bBlocked) { bBlockedByWall = bBlocked; }
 	bool IsBeyondBlockedCharge(const FVector& Point) const;
 	void BeginRecovery();
 	virtual void ApplyChargeDamage(const FASBossSpiderChargeConfig& Config, AASMonsterCharacter& Monster);

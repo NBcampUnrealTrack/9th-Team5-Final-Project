@@ -1,6 +1,7 @@
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Performance/ASActorMonsterTickSubsystem.h"
 
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/Components/ASMonsterHitPresentationComponent.h"
 #include "Characters/Enemy/Components/ASBossHitFeelComponent.h"
@@ -1240,9 +1241,13 @@ void AASMonsterCharacter::ApplyImpactKnockback(const FASCombatImpactContext& Imp
       MovementComponent->StopMovementImmediately();
    }
 
+   // 넉백은 경로를 따르지 않는 이동이다. 내비메시(걸을 수 있는 땅) 밖으로 밀려나면 거기서는 길찾기가 시작되지 않으므로
+   // 내비메시가 끝나는 곳에서 멈춘다.
+   const FVector Start = GetActorLocation();
+   const FVector Destination = UASCharacterMovementComponent::LimitMoveToNavigation(*this, Start,
+      Start + Direction * ImpactContext.KnockbackDistance);
    FHitResult BlockingHit;
-   SetActorLocation(GetActorLocation() + Direction * ImpactContext.KnockbackDistance,
-      true, &BlockingHit, ETeleportType::None);
+   SetActorLocation(Destination, true, &BlockingHit, ETeleportType::None);
 }
 
 bool AASMonsterCharacter::ApplyHitReact(const EASResolvedHitReaction Reaction)

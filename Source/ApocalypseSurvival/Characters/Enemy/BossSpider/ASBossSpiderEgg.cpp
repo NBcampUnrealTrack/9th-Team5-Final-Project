@@ -2,6 +2,7 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/World.h"
@@ -418,16 +419,58 @@ bool AASBossSpiderEgg::SpawnEliteMinion()
         return false;
     }
 
-    const FTransform SpawnTransform(GetActorRotation(), GetActorLocation());
-    AASMonsterCharacter* EliteMinion = World->SpawnActorDeferred<AASMonsterCharacter>(MinionClass,
-        SpawnTransform, Boss, Boss, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+    // 새끼는 알이 선 자리(알을 놓을 때 내비메시 위인지 확인한 자리)에 그대로 세운다: 알 밑의 바닥을 찾아 새끼의 캡슐을 그 위에 놓는다.
+    // 예전에는 엔진의 스폰 위치 보정(AdjustIfPossibleButAlwaysSpawn)에 맡겼는데, 보정이 새끼를 알의 몸 밖으로 1m 넘게
+    // 밀어내면서 내비메시 밖에 세우는 일이 있었다. 바닥을 못 찾으면 예전처럼 보정에 맡긴다.
+    FVector SpawnLocation = GetActorLocation();
+    UCapsuleComponent* EggCapsule = GetCapsuleComponent();
+    const ACharacter* MinionDefaults = MinionClass->GetDefaultObject<ACharacter>();
+    const UCapsuleComponent* MinionCapsule = MinionDefaults ? MinionDefaults->GetCapsuleComponent() : nullptr;
+    bool bPlacedOnFloor = false;
+    if (EggCapsule && MinionCapsule)
+    {
+        const float EggHalfHeight = EggCapsule->GetScaledCapsuleHalfHeight();
+        const float MinionHalfHeight = MinionCapsule->GetUnscaledCapsuleHalfHeight()
+            * static_cast<float>(MinionCapsule->GetRelativeScale3D().GetAbsMin());
+        FHitResult Floor;
+        FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(BossSpiderEggHatch), false, this);
+        // 보스는 알에 막히지 않아서 알 위에 서 있을 수 있다. 보스의 몸을 바닥으로 보지 않는다.
+        FloorQuery.AddIgnoredActor(Boss);
+        if (MinionHalfHeight > 0.0f && World->LineTraceSingleByChannel(Floor, SpawnLocation + FVector(0.0f, 0.0f, EggHalfHeight),
+            SpawnLocation - FVector(0.0f, 0.0f, EggHalfHeight + 50.0f), ECC_WorldStatic, FloorQuery) && Floor.ImpactNormal.Z >= 0.5f)
+        {
+            SpawnLocation.Z = Floor.ImpactPoint.Z + MinionHalfHeight + 2.0f;
+            bPlacedOnFloor = true;
+        }
+    }
+    const FTransform SpawnTransform(GetActorRotation(), SpawnLocation);
+    AASMonsterCharacter* EliteMinion = World->SpawnActorDeferred<AASMonsterCharacter>(MinionClass, SpawnTransform, Boss, Boss,
+        bPlacedOnFloor ? ESpawnActorCollisionHandlingMethod::AlwaysSpawn
+            : ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
     if (!EliteMinion)
     {
         return false;
     }
 
     EliteMinion->SetCountsTowardNightWave(false);
+    if (bPlacedOnFloor)
+    {
+        // 알은 부화한 뒤에도 잠깐 남는다(HatchDespawnDelay). 그동안 알의 몸이 그 안에 선 새끼를 막거나 밀어내지 않게 한다.
+        EggCapsule->IgnoreActorWhenMoving(EliteMinion, true);
+        if (UCapsuleComponent* NewCapsule = EliteMinion->GetCapsuleComponent())
+        {
+            NewCapsule->IgnoreActorWhenMoving(this, true);
+        }
+    }
     EliteMinion->FinishSpawning(SpawnTransform);
+    // 마지막 안전망: 그래도 내비메시 밖에 서 있으면(바닥을 못 찾아 보정에 맡긴 경우 등) 가장 가까운 내비메시 위 자리로 바로 옮긴다.
+    // 거기서는 길찾기가 시작되지 않는다.
+    if (UASCharacterMovementComponent* Movement = Cast<UASCharacterMovementComponent>(EliteMinion->GetCharacterMovement()))
+    {
+        // 내비메시 위에 서도 다른 몬스터의 몸과 겹쳐 태어났으면(알끼리 가깝거나 누가 그 자리에 서 있을 때) 가장 가까운 빈 자리로 옮긴다.
+        // 겹친 채 두면 벽 옆에서 서로 끼어 못 움직이는 일이 있었다.
+        Movement->SnapToNavigation(true);
+    }
     return true;
 }
 

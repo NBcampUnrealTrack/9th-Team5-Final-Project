@@ -50,8 +50,9 @@ private:
     bool IsTargetInActivationRange(const AASMonsterCharacter& Monster, const AActor& Target,
         const FASMonsterPatternEntry& Pattern) const;
     int32 CalculateEggCount() const;
+    /** bOutCapsuleCenter: OutLocation 이 알의 캡슐이 바닥 위에 선 중심이면 true, 예전처럼 바닥 점이면 false. */
     bool FindEggSpawnLocation(const FVector& AnchorLocation, const TArray<FVector>& ExistingLocations,
-        FVector& OutLocation) const;
+        FVector& OutLocation, bool& bOutCapsuleCenter) const;
     void BeginEggSummonAction();
     void SpawnEggs();
     void BeginRecovery();
