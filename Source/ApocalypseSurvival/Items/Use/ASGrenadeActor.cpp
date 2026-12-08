@@ -6,9 +6,9 @@
 #include "Core/Audio/ASSoundSubsystem.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "DrawDebugHelpers.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/AssetManager.h"
-#include "Engine/GameInstance.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameplayEffect.h"
@@ -20,7 +20,34 @@
 #include "NiagaraFunctionLibrary.h"
 #include "Net/UnrealNetwork.h"
 #include "Skills/ASSkillTags.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
+
+namespace
+{
+	void PlayGrenadeSound(const UObject* WorldContext, USoundBase* Sound, const FVector& Location,
+		USoundAttenuation* Attenuation, float Volume = 1.0f, float Pitch = 1.0f, bool bExplosion = false)
+	{
+		if (!Sound) return;
+		if (!Attenuation || !Attenuation->Attenuation.bAttenuate)
+		{
+			Attenuation = nullptr;
+			const FSoundAttenuationSettings* SoundSettings = Sound->GetAttenuationSettingsToApply();
+			if (!SoundSettings || !SoundSettings->bAttenuate)
+			{
+				Attenuation = NewObject<USoundAttenuation>();
+				FSoundAttenuationSettings& Settings = Attenuation->Attenuation;
+				Settings.bAttenuate = true;
+				Settings.bSpatialize = true;
+				Settings.AttenuationShapeExtents = FVector(bExplosion ? 500.0f : 200.0f, 0.0f, 0.0f);
+				Settings.FalloffDistance = bExplosion ? 3500.0f : 1000.0f;
+			}
+		}
+		UASSoundSubsystem::PlayManagedSoundAtLocation(WorldContext, Sound, Location, FRotator::ZeroRotator,
+			Volume, Pitch, 0.0f, Attenuation);
+	}
+}
 
 AASGrenadeActor::AASGrenadeActor()
 {
@@ -34,7 +61,6 @@ AASGrenadeActor::AASGrenadeActor()
 	RootComponent = CollisionComponent;
 	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	MeshComponent->SetupAttachment(CollisionComponent);
-	MeshComponent->SetIsReplicated(true);
 	MeshAsset = FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	MeshComponent->SetRelativeScale3D(FVector(0.12f));
 	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
@@ -105,22 +131,40 @@ void AASGrenadeActor::ConfigureCollision()
 void AASGrenadeActor::BeginPlay()
 {
 	Super::BeginPlay();
+	ConfigureCollision();
+	// Clients display replicated server movement instead of running a second projectile simulation.
+	ProjectileMovement->Deactivate();
+	LoadResources();
+}
+
+void AASGrenadeActor::LoadResources()
+{
 	ResourceRequest.Request(ASItemAssetLoading::GatherObject(*this),
 		FStreamableDelegate::CreateWeakLambda(this, [this]() { ApplyLoadedResources(); }));
 	ResourceRequest.TrackLoadingScreen(this, NSLOCTEXT("ASItemLoading", "GrenadeResources", "Preparing grenade resources..."));
 	ApplyLoadedResources();
-	ConfigureCollision();
-	// Clients display replicated server movement instead of running a second projectile simulation.
-	ProjectileMovement->Deactivate();
-	UpdateFlightFeedback();
+}
+
+void AASGrenadeActor::OnRepItemMesh()
+{
+	if (HasActorBegunPlay()) LoadResources();
 }
 
 void AASGrenadeActor::ApplyLoadedResources()
 {
 	if (IsActorBeingDestroyed()) return;
-	const UASItemDefinition* Definition = SourceItem ? SourceItem->GetItemDefinition() : nullptr;
-	UStaticMesh* Mesh = Definition && Definition->WorldMesh.Get() ? Definition->WorldMesh.Get() : MeshAsset.Get();
-	if (Mesh) MeshComponent->SetStaticMesh(Mesh);
+	if (!bExploded)
+	{
+		if (UStaticMesh* Mesh = ItemMesh.Get())
+		{
+			MeshComponent->SetStaticMesh(Mesh);
+			MeshComponent->SetRelativeScale3D(FVector::OneVector);
+		}
+		else if (UStaticMesh* DefaultMesh = MeshAsset.Get())
+		{
+			MeshComponent->SetStaticMesh(DefaultMesh);
+		}
+	}
 	UpdateFlightFeedback();
 }
 
@@ -151,26 +195,8 @@ bool AASGrenadeActor::InitializeGrenade(UAbilitySystemComponent* SourceASC, UASI
 	{
 		DamageSpec.Data->SetSetByCallerMagnitude(Magnitude.Key, Magnitude.Value);
 	}
-	if (UStaticMesh* ItemMesh = Definition->WorldMesh.Get())
-	{
-		MeshComponent->SetStaticMesh(ItemMesh);
-		MeshComponent->SetRelativeScale3D(FVector::OneVector);
-	}
-	else if (!Definition->WorldMesh.IsNull())
-	{
-		const TWeakObjectPtr<const UASItemDefinition> WeakDefinition(Definition);
-		MeshAssetRequest.Request(Definition->WorldMesh.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this,
-			[this, WeakDefinition]
-			{
-				if (bExploded || IsActorBeingDestroyed() || !WeakDefinition.IsValid()) return;
-				if (UStaticMesh* ItemMesh = WeakDefinition->WorldMesh.Get())
-				{
-					MeshComponent->SetStaticMesh(ItemMesh);
-					MeshComponent->SetRelativeScale3D(FVector::OneVector);
-				}
-			}));
-		MeshAssetRequest.TrackLoadingScreen(this, NSLOCTEXT("ASItemLoading", "Grenade", "Preparing grenade appearance..."));
-	}
+	ItemMesh = Definition->WorldMesh;
+	OnRepItemMesh();
 	SourceItem = InSourceItem;
 	InstigatorAvatar = SourceASC->GetAvatarActor();
 	InitialVelocity = Velocity;
@@ -183,6 +209,7 @@ bool AASGrenadeActor::InitializeGrenade(UAbilitySystemComponent* SourceASC, UASI
 void AASGrenadeActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AASGrenadeActor, ItemMesh, COND_InitialOnly);
 	DOREPLIFETIME(AASGrenadeActor, ExplosionRadius);
 	DOREPLIFETIME(AASGrenadeActor, bThrown);
 	DOREPLIFETIME(AASGrenadeActor, bInFlight);
@@ -244,26 +271,15 @@ void AASGrenadeActor::UpdateFlightFeedback()
 void AASGrenadeActor::MulticastThrowFeedback_Implementation(const FVector_NetQuantize Location)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
-	UASSoundSubsystem* Audio = GetGameInstance()->GetSubsystem<UASSoundSubsystem>();
-	if (!Audio) return;
-	if (PinPullSound.Get())
-	{
-		Audio->PlayWorldSound(PinPullSound.Get(), Location, 1.0f, 1.0f, SoundAttenuation.Get());
-	}
-	if (ThrowSound.Get())
-	{
-		Audio->PlayWorldSound(ThrowSound.Get(), Location, 1.0f, 1.0f, SoundAttenuation.Get());
-	}
+	PlayGrenadeSound(this, PinPullSound.Get(), Location, SoundAttenuation.Get());
+	PlayGrenadeSound(this, ThrowSound.Get(), Location, SoundAttenuation.Get());
 }
 
 void AASGrenadeActor::MulticastBounceFeedback_Implementation(const FVector_NetQuantize Location, const float Volume)
 {
-	if (GetNetMode() != NM_DedicatedServer && BounceSound.Get())
+	if (GetNetMode() != NM_DedicatedServer)
 	{
-		if (UASSoundSubsystem* Audio = GetGameInstance()->GetSubsystem<UASSoundSubsystem>())
-		{
-			Audio->PlayWorldSound(BounceSound.Get(), Location, Volume, FMath::FRandRange(0.95f, 1.05f), SoundAttenuation.Get());
-		}
+		PlayGrenadeSound(this, BounceSound.Get(), Location, SoundAttenuation.Get(), Volume, FMath::FRandRange(0.95f, 1.05f));
 	}
 }
 
@@ -330,16 +346,7 @@ void AASGrenadeActor::MulticastExplosion_Implementation(const FVector_NetQuantiz
 			if (UNiagaraSystem* Visual = Effect.Get())
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(CurrentWorld, Visual, Position + FVector(0.0, 0.0, EffectHeight),
 					FRotator::ZeroRotator, FVector(Scale));
-			if (Sound.Get())
-			{
-				if (UGameInstance* GameInstance = CurrentWorld->GetGameInstance())
-				{
-					if (UASSoundSubsystem* Audio = GameInstance->GetSubsystem<UASSoundSubsystem>())
-					{
-						Audio->PlayWorldSound(Sound.Get(), Position, 1.0f, 1.0f, Attenuation.Get());
-					}
-				}
-			}
+			PlayGrenadeSound(CurrentWorld, Sound.Get(), Position, Attenuation.Get(), 1.0f, 1.0f, /*bExplosion=*/ true);
 		});
 	if (ASItemAssetLoading::AreLoaded(FeedbackPaths)) Feedback.ExecuteIfBound();
 	else UAssetManager::GetStreamableManager().RequestAsyncLoad(FeedbackPaths, MoveTemp(Feedback));
@@ -351,7 +358,6 @@ void AASGrenadeActor::MulticastExplosion_Implementation(const FVector_NetQuantiz
 
 void AASGrenadeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	MeshAssetRequest.Reset();
 	ResourceRequest.Reset();
 	GetWorldTimerManager().ClearTimer(FuseTimerHandle);
 	if (IsValid(TrailComponent)) TrailComponent->DeactivateImmediate();
