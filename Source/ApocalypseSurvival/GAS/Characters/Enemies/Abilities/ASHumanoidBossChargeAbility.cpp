@@ -11,9 +11,11 @@
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "GAS/ASAbilityTags.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossAudioTags.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossPatternAbility.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayEffectTypes.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -76,19 +78,57 @@ AActor* UASHumanoidBossChargeAbility::ResolveChargeTarget() const { return Reque
 void UASHumanoidBossChargeAbility::StartWindupPresentation()
 {
 	GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()->StopForAttackWindup();
+	PlayVfxCues(WindupCues, GetOwnerCharacter()->GetActorLocation(), ChargeFacing, 0.0f);
 	PlayPresentationMontage(Config.WindupMontage, Config.WindupMontage->GetPlayLength() / Config.WindupTime);
+	PlayPresentationAudio(GetWindupAudioTag());
+}
+
+FGameplayTag UASHumanoidBossChargeAbility::GetWindupAudioTag() const
+{
+	return ASHumanoidBossAudioTags::Charge_WindupVoice;
 }
 
 void UASHumanoidBossChargeAbility::StartActionPresentation()
 {
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Charge_Launch);
+	if (HasSkillAuthority() && ChargeTrailCueTag.IsValid())
+	{
+		// One streak effect from the start point toward the destination. RawMagnitude is the distance in cm and
+		// NormalizedMagnitude is the run time in seconds, so the cue can stretch and pace the effect to the run.
+		FGameplayCueParameters Parameters;
+		Parameters.Location = GetOwnerCharacter()->GetActorLocation();
+		Parameters.Normal = ChargeFacing;
+		Parameters.RawMagnitude = GetResolvedChargeDistance();
+		Parameters.NormalizedMagnitude = GetResolvedChargeDistance() / Config.MoveSpeed + Config.MovementStartDelay;
+		ExecutePresentationCue(ChargeTrailCueTag, Parameters);
+	}
+	if (HasSkillAuthority() && ChargeDustCueTag.IsValid() && GetWorld())
+	{
+		const float Interval = ChargeDustSpacing / FMath::Max(1.0f, Config.MoveSpeed);
+		GetWorld()->GetTimerManager().SetTimer(ChargeDustTimer, this, &ThisClass::EmitChargeDust, Interval, true, Config.MovementStartDelay);
+	}
 	const float Duration = GetResolvedChargeDistance() / Config.MoveSpeed + Config.MovementStartDelay + Config.StepInterval * 2;
 	PlayPresentationMontage(Config.ActionMontage, Config.ActionMontage->GetPlayLength() / FMath::Max(0.05f, Duration));
+}
+
+void UASHumanoidBossChargeAbility::EmitChargeDust()
+{
+	const AASMonsterCharacter* Monster = Cast<AASMonsterCharacter>(GetOwnerCharacter());
+	if (!IsActive() || !Monster || !ChargeDustCueTag.IsValid()) return;
+	FVector Location = Monster->GetActorLocation() - ChargeFacing * ChargePuffRearOffset;
+	if (const UCapsuleComponent* Capsule = Monster->GetCapsuleComponent()) Location.Z -= Capsule->GetScaledCapsuleHalfHeight();
+	FGameplayCueParameters Parameters;
+	Parameters.Location = Location + FVector(0.0f, 0.0f, 3.0f);
+	Parameters.Normal = FVector::UpVector;
+	Parameters.RawMagnitude = ChargeDustMagnitude;
+	ExecutePresentationCue(ChargeDustCueTag, Parameters);
 }
 
 void UASHumanoidBossChargeAbility::OnChargeContact(AActor* Target)
 {
 	if (ContactTarget.IsValid()) return;
 	ContactTarget = Target;
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Charge_Contact, Target ? Target->GetActorLocation() : FVector::ZeroVector);
 	BeginRecovery();
 }
 
@@ -218,6 +258,11 @@ float UASHumanoidBossChargeAbility::GetChargeRecoveryDuration() const
 void UASHumanoidBossChargeAbility::StartRecoveryPresentation()
 {
 	StopPresentationMontage();
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(ChargeDustTimer);
+	const bool bWallStop = bHitWall || IsChargeBlockedByWall();
+	PlayPresentationAudio(bWallStop ? ASHumanoidBossAudioTags::Charge_Wall : ASHumanoidBossAudioTags::Charge_Stop);
+	if (auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>())
+		Phase->ReportChargeResult(!ContactTarget.IsValid() && (bHitWall || IsChargeBlockedByWall()));
 	if (!ContactTarget.IsValid())
 	{
 		const bool bWallStun = (bHitWall || IsChargeBlockedByWall()) && Config.WallStunDuration > 0;
@@ -247,6 +292,8 @@ void UASHumanoidBossChargeAbility::StartRecoveryPresentation()
 	Indicator->InitializeIndicator(EASMonsterAttackIndicatorShape::Circle, Config.UppercutRadius, 0, 0, Delay, Config.UppercutAngle);
 	Indicator->FinishSpawning(FTransform(UppercutFacing.Rotation(), UppercutOrigin)); UppercutIndicator = Indicator;
 	if (!PlayPresentationMontage(Config.UppercutMontage, Config.UppercutPlayRate / WindupScale)) { Indicator->Destroy(); UppercutIndicator.Reset(); return; }
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Uppercut_Swing, UppercutOrigin, Delay);
+	PlaySwingTrail(Delay);
 	bUppercutStarted = true; ApplyLockedFacing();
 	UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] UppercutStarted Boss=%s Player=%s Montage=%s"), *Monster->GetName(), *GetNameSafe(ContactTarget.Get()), *GetNameSafe(Config.UppercutMontage));
 	GetWorld()->GetTimerManager().SetTimer(UppercutTimer, this, &ThisClass::HitUppercut, Delay, false);
@@ -259,6 +306,7 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	auto* Monster = GetOwnerCharacter();
 	auto* Targets = GetWorld() ? GetWorld()->GetSubsystem<UASCombatTargetSubsystem>() : nullptr;
 	if (!IsActive() || !Monster || !Targets) return;
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Uppercut_Impact, UppercutOrigin);
 	auto Damage = MakeOutgoingGameplayEffectSpec(Config.DamageEffectClass, GetAbilityLevel());
 	if (!Damage.IsValid()) return;
 	const float Power = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASCombatAttributeSet::GetAttackPowerAttribute());
@@ -280,6 +328,7 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 	Impact.PlayerLandingLieDuration = Config.UppercutLandingLieTime;
 	Impact.bIgnorePlayerStaggerProtection = true;
 	Impact.HitDirection = UppercutFacing; Impact.HitLocation = UppercutOrigin;
+	PlayVfxCues(HitCues, UppercutOrigin, UppercutFacing, Config.UppercutRadius);
 	for (AActor* Target : Targets->FindActorTargets(Query))
 	{
 		const bool bEffectsApplied = UASCombatTargetSubsystem::ApplyEffectSpecToActor(Damage, Target, Impact) > 0;
@@ -310,8 +359,56 @@ void UASHumanoidBossChargeAbility::HitUppercut()
 void UASHumanoidBossChargeAbility::EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	FGameplayAbilityActivationInfo ActivationInfo, bool bReplicate, bool bCancelled)
 {
-	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(UppercutTimer);
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(UppercutTimer);
+		GetWorld()->GetTimerManager().ClearTimer(ChargeDustTimer);
+		GetWorld()->GetTimerManager().ClearTimer(SwingTrailStartTimer);
+		GetWorld()->GetTimerManager().ClearTimer(SwingTrailEndTimer);
+	}
 	if (auto* Indicator = UppercutIndicator.Get()) Indicator->Destroy(); UppercutIndicator.Reset();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicate, bCancelled);
 	RequestedTarget.Reset(); ContactTarget.Reset();
+}
+
+void UASHumanoidBossChargeAbility::PlayVfxCues(const TArray<FASHumanoidBossVfxCue>& Cues,
+	const FVector& BaseLocation, const FVector& Direction, float DefaultMagnitude)
+{
+	if (!HasSkillAuthority()) return;
+	const AActor* Owner = GetAvatarActorFromActorInfo();
+	const FRotator Rotation = Owner ? Owner->GetActorRotation() : FRotator::ZeroRotator;
+	for (const FASHumanoidBossVfxCue& Cue : Cues)
+	{
+		if (!Cue.CueTag.IsValid()) continue;
+		FGameplayCueParameters Parameters;
+		Parameters.Location = BaseLocation + Rotation.RotateVector(Cue.LocalOffset);
+		Parameters.Normal = Direction;
+		Parameters.RawMagnitude = Cue.Magnitude > 0.0f ? Cue.Magnitude : DefaultMagnitude;
+		ExecutePresentationCue(Cue.CueTag, Parameters);
+	}
+}
+
+void UASHumanoidBossChargeAbility::PlaySwingTrail(float TimeUntilHit)
+{
+	if (!HasSkillAuthority() || !SwingTrailCueTag.IsValid() || SwingTrailDuration <= 0.0f || !GetWorld()) return;
+	FTimerManager& Timers = GetWorld()->GetTimerManager();
+	Timers.ClearTimer(SwingTrailStartTimer);
+	Timers.ClearTimer(SwingTrailEndTimer);
+	RemovePresentationCue(SwingTrailCueTag);
+	const float StartDelay = FMath::Max(0.0f, TimeUntilHit - SwingTrailLeadTime);
+	if (StartDelay <= 0.0f) StartSwingTrail();
+	else Timers.SetTimer(SwingTrailStartTimer, this, &ThisClass::StartSwingTrail, StartDelay, false);
+}
+
+void UASHumanoidBossChargeAbility::StartSwingTrail()
+{
+	if (!IsActive() || !HasSkillAuthority() || !SwingTrailCueTag.IsValid() || SwingTrailDuration <= 0.0f) return;
+	FGameplayCueParameters Parameters;
+	AddPresentationCue(SwingTrailCueTag, Parameters);
+	if (GetWorld()) GetWorld()->GetTimerManager().SetTimer(SwingTrailEndTimer, this, &ThisClass::EndSwingTrail, SwingTrailDuration, false);
+}
+
+void UASHumanoidBossChargeAbility::EndSwingTrail()
+{
+	RemovePresentationCue(SwingTrailCueTag);
 }

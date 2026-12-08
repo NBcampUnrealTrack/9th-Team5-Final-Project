@@ -105,6 +105,11 @@ bool UASMassMonsterAudioProfile::GetProfileTagSound(const UASMassMonsterAudioPro
 	return Entry != nullptr;
 }
 
+FGameplayTag UASMassMonsterAudioProfile::MakeAudioTag(FName TagName)
+{
+	return FGameplayTag::RequestGameplayTag(TagName, false);
+}
+
 TArray<FName> UASMassMonsterAudioProfile::GetProfileTagNames(const UASMassMonsterAudioProfile* Profile)
 {
 	TArray<FName> Names;

@@ -27,6 +27,9 @@ public:
     /** 실제 Health가 감소했을 때 호출한다. 진행 중이면 마지막 피해 시점부터 지속 시간을 다시 센다. */
     void PlayDamageFlash();
 
+    /** Plays the flash for an explicit duration and intensity scale. */
+    void PlayDamageFlash(float DurationOverride, float IntensityScale);
+
     /** 타이머와 런타임 렌더링 객체를 안전하게 정리한다. 여러 번 호출해도 안전하다. */
     void ShutdownPresentation();
 
@@ -58,6 +61,7 @@ private:
     FASMonsterHitPresentationDefinition Definition;
 
     FTimerHandle HitFlashTimerHandle;
+    float ActiveFlashIntensityScale = 1.0f;
     bool bInitialized = false;
     bool bFlashActive = false;
 };

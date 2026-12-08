@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "GAS/Characters/Enemies/Abilities/ASMonsterPatternAbility.h"
+#include "GameplayTagContainer.h"
 #include "ASHumanoidBossPatternAbility.generated.h"
 
 class UAnimMontage;
@@ -20,6 +21,19 @@ struct FASHumanoidBossTelegraph
 	bool IsValid() const;
 };
 
+USTRUCT(BlueprintType)
+struct APOCALYPSESURVIVAL_API FASHumanoidBossVfxCue
+{
+	GENERATED_BODY()
+
+	/** GameplayCue to play. An empty tag is ignored. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (Categories = "GameplayCue")) FGameplayTag CueTag;
+	/** Offset from the boss-local origin, in centimeters. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (Units = "cm")) FVector LocalOffset = FVector::ZeroVector;
+	/** RawMagnitude in centimeters. Zero uses the attack's default radius. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (Units = "cm", ClampMin = "0.0")) float Magnitude = 0.0f;
+};
+
 /** All humanoid boss patterns must announce their hit area before executing. */
 UCLASS(Abstract, Blueprintable)
 class APOCALYPSESURVIVAL_API UASHumanoidBossPatternAbility : public UASMonsterPatternAbility
@@ -34,6 +48,20 @@ public:
 	static TArray<float> GetMontageHitTimes(const UAnimMontage* Montage);
 
 protected:
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ToolTip = "GameplayCues played once when this attack begins its windup."))
+	TArray<FASHumanoidBossVfxCue> WindupCues;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ToolTip = "GameplayCues played immediately before this attack applies damage."))
+	TArray<FASHumanoidBossVfxCue> HitCues;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ToolTip = "GameplayCues played when this attack action starts."))
+	TArray<FASHumanoidBossVfxCue> ActionStartCues;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (Categories = "GameplayCue", ToolTip = "Sustained GameplayCue for the weapon swing trail. Empty disables the trail."))
+	FGameplayTag SwingTrailCueTag;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "0.0", Units = "s", ToolTip = "How long before the hit the sword trail starts."))
+	float SwingTrailLeadTime = 0.0f;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "0.0", Units = "s", ToolTip = "How long the sword trail remains active. Zero disables it."))
+	float SwingTrailDuration = 0.0f;
+	void PlayVfxCues(const TArray<FASHumanoidBossVfxCue>& Cues, const FVector& BaseLocation, const FVector& Direction, float DefaultMagnitude);
+	void PlaySwingTrail(float TimeUntilHit);
 	virtual bool NeedsInitialDamageTelegraph() const { return true; }
 	bool ShowTelegraph(const FASHumanoidBossTelegraph& Telegraph, float Duration);
 	void DestroyWindupIndicator();
@@ -48,5 +76,9 @@ protected:
 	TSubclassOf<AASMonsterAttackIndicatorActor> AttackIndicatorClass;
 
 private:
+	void StartSwingTrail();
+	void EndSwingTrail();
 	TWeakObjectPtr<AASMonsterAttackIndicatorActor> WindupIndicator;
+	FTimerHandle SwingTrailStartTimer;
+	FTimerHandle SwingTrailEndTimer;
 };

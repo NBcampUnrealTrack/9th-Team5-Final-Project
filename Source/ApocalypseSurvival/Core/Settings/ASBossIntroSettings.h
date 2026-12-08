@@ -6,6 +6,7 @@
 
 class AASMonsterCharacter;
 class UAnimMontage;
+class UParticleSystem;
 class USoundBase;
 
 /** One boss's locally presented introduction settings. */
@@ -58,6 +59,10 @@ struct APOCALYPSESURVIVAL_API FASBossIntroProfile
 	float RoarSoundVolumeMultiplier = 1.0f;
 	UPROPERTY(EditAnywhere, Config, Category = "Sound", meta = (ToolTip = "Optional sound played at touchdown."))
 	TSoftObjectPtr<USoundBase> LandingSound;
+	UPROPERTY(EditAnywhere, Config, Category = "Landing", meta = (ToolTip = "Cascade effect spawned locally at touchdown. It keeps advancing while the world is paused. Empty disables it."))
+	TSoftObjectPtr<UParticleSystem> LandingEffect;
+	UPROPERTY(EditAnywhere, Config, Category = "Landing", meta = (ClampMin = "0.1", ToolTip = "Uniform scale of the landing effect."))
+	float LandingEffectScale = 2.2f;
 	UPROPERTY(EditAnywhere, Config, Category = "Shake", meta = (ClampMin = "0.0", Units = "cm", ToolTip = "Camera shake amplitude; zero disables shaking."))
 	float CameraShakeAmplitude = 14.0f;
 	UPROPERTY(EditAnywhere, Config, Category = "Shake", meta = (ClampMin = "0.1", Units = "Hz", ToolTip = "Camera shake frequency."))
@@ -79,6 +84,11 @@ public:
 	FASBossIntroProfile GetDefaultProfile() const;
 	FASBossIntroProfile GetStationaryProfile() const;
 	FASBossIntroProfile ResolveProfile(const AASMonsterCharacter* Boss) const;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Spider", meta = (ToolTip = "Boss class that uses SpiderProfile. Empty or unloadable falls back to the stationary profile."))
+	TSoftClassPtr<AASMonsterCharacter> SpiderBossClass;
+	UPROPERTY(Config, EditAnywhere, Category = "Spider", meta = (ToolTip = "Introduction settings for the spider boss. Temporary: reuses the giant's flight with the ceiling-slam landing montage."))
+	FASBossIntroProfile SpiderProfile;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Timing", meta = (ClampMin = "1.0", Units = "s", ToolTip = "Total introduction time and server timeout.")) float IntroDuration = 5.0f;
 	UPROPERTY(Config, EditAnywhere, Category = "Flight", meta = (ClampMin = "0.1", Units = "s", ToolTip = "Time from departure to landing.")) float FlightDuration = 1.4f;
@@ -102,6 +112,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Sound", meta = (ToolTip = "Optional follow-up sound.")) TSoftObjectPtr<USoundBase> RoarSound;
 	UPROPERTY(Config, EditAnywhere, Category = "Sound", meta = (ClampMin = "0.0", ClampMax = "2.0", ToolTip = "Follow-up sound volume.")) float RoarSoundVolumeMultiplier = 1.0f;
 	UPROPERTY(Config, EditAnywhere, Category = "Sound", meta = (ToolTip = "Optional landing sound.")) TSoftObjectPtr<USoundBase> LandingSound;
+	UPROPERTY(Config, EditAnywhere, Category = "Landing", meta = (ToolTip = "Cascade effect spawned locally at touchdown; keeps advancing while the world is paused. Empty disables it.")) TSoftObjectPtr<UParticleSystem> LandingEffect;
+	UPROPERTY(Config, EditAnywhere, Category = "Landing", meta = (ClampMin = "0.1", ToolTip = "Uniform scale of the landing effect.")) float LandingEffectScale = 2.2f;
 	UPROPERTY(Config, EditAnywhere, Category = "Shake", meta = (ClampMin = "0.0", Units = "cm", ToolTip = "Camera shake amplitude.")) float CameraShakeAmplitude = 14.0f;
 	UPROPERTY(Config, EditAnywhere, Category = "Shake", meta = (ClampMin = "0.1", Units = "Hz", ToolTip = "Camera shake frequency.")) float CameraShakeFrequency = 18.0f;
 	UPROPERTY(Config, EditAnywhere, Category = "Shake", meta = (ClampMin = "0.05", Units = "s", ToolTip = "Camera shake duration.")) float CameraShakeDuration = 1.0f;

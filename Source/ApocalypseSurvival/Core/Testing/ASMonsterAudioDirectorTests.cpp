@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossAudioTags.h"
 #include "GAS/Characters/Enemies/Abilities/ASBossSpiderPresentationTags.h"
 #include "Mass/Monster/Audio/ASMonsterAudioDirector.h"
 #include "Mass/Monster/Audio/ASMonsterAudioSettings.h"
@@ -554,6 +555,44 @@ bool FASMonsterAudioFindProfileActorTest::RunTest(const FString& Parameters)
 			== EASMonsterProfileLookup::OwnersAndInstigator);
 
 	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASHumanoidBossAudioTagsTest,
+	"ApocalypseSurvival.Audio.HumanoidBoss.TagsResolveThroughProfile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASHumanoidBossAudioTagsTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag Tags[] = {
+		ASHumanoidBossAudioTags::Melee_WindupVoice, ASHumanoidBossAudioTags::Melee_Swing,
+		ASHumanoidBossAudioTags::Melee_Impact, ASHumanoidBossAudioTags::Combo_WindupVoice,
+		ASHumanoidBossAudioTags::Combo_Swing, ASHumanoidBossAudioTags::Combo_Impact,
+		ASHumanoidBossAudioTags::Combo_Move, ASHumanoidBossAudioTags::Combo_HitSwoosh, ASHumanoidBossAudioTags::Kick_Hit, ASHumanoidBossAudioTags::Slam_Hit1,
+		ASHumanoidBossAudioTags::Slam_Hit2, ASHumanoidBossAudioTags::Guard_Start,
+		ASHumanoidBossAudioTags::Guard_Hit, ASHumanoidBossAudioTags::Guard_Break,
+		ASHumanoidBossAudioTags::Jump_Launch, ASHumanoidBossAudioTags::Jump_Land,
+		ASHumanoidBossAudioTags::Leap_WindupVoice, ASHumanoidBossAudioTags::Leap_Launch,
+		ASHumanoidBossAudioTags::Leap_Land, ASHumanoidBossAudioTags::Charge_WindupVoice,
+		ASHumanoidBossAudioTags::Charge_Launch, ASHumanoidBossAudioTags::Charge_Stop,
+		ASHumanoidBossAudioTags::Charge_Wall, ASHumanoidBossAudioTags::Charge_Contact,
+		ASHumanoidBossAudioTags::Uppercut_Swing, ASHumanoidBossAudioTags::Uppercut_Impact,
+	};
+	for (const FGameplayTag& Tag : Tags)
+	{
+		TestTrue(FString::Printf(TEXT("Tag %s is registered"), *Tag.ToString()), Tag.IsValid());
+		TestTrue(FString::Printf(TEXT("Tag %s resolves through its owning boss profile"), *Tag.ToString()),
+			ASMonsterAudio::GetTagLookup(Tag) == EASMonsterProfileLookup::OwnersAndInstigator);
+	}
+
+	UASMassMonsterAudioProfile* Profile = MakeProfile(EASMonsterAudioTier::Elite);
+	FASMonsterTagSound Entry;
+	Entry.Sound = NewObject<USoundWave>(GetTransientPackage());
+	Profile->TagSounds.Add(ASHumanoidBossAudioTags::Melee_Swing, Entry);
+	TestNotNull(TEXT("A configured giant tag resolves to its profile entry"),
+		Profile->FindTagSound(ASHumanoidBossAudioTags::Melee_Swing));
+	TestNull(TEXT("An unconfigured giant tag remains silent"),
+		Profile->FindTagSound(ASHumanoidBossAudioTags::Melee_Impact));
 	return true;
 }
 

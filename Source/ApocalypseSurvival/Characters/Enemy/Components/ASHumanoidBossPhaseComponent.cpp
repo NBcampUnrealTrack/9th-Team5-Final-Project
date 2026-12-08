@@ -78,6 +78,9 @@ float UASHumanoidBossPhaseComponent::ClampDamageForPhaseGate(float Damage, float
 
 float UASHumanoidBossPhaseComponent::ClampIncomingDamage(float Damage, float Health, float MaxHealth) const
 {
+	// 양손(2페이즈) 단계에서는 죽을 때까지 모든 피해를 줄여서 받는다.
+	if (Damage > 0.0f && State.Stage == EASHumanoidBossStage::TwoHand)
+		Damage *= 1.0f - FMath::Clamp(TwoHandDamageReduction, 0.0f, 1.0f);
 	if (!bProtectUntilPhaseChange || MaxHealth <= 0.0f) return Damage;
 	return ClampDamageForPhaseGate(Damage, Health, MaxHealth, TwoHandHealthThreshold, TransitionChipDamage, State.Stage);
 }
@@ -461,7 +464,7 @@ float UASHumanoidBossPhaseComponent::GetSelectionWeight(const FASMonsterPatternE
 		// 돌진을 거의 확정으로 고른다. 나머지는 0이 아닌 아주 작은 값이라 돌진이 불가능할 때만 뽑힌다.
 		Weight *= Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>() ? 1000.0f : 0.001f;
 	}
-	else if (IsLeapFollowUpActive())
+	else if (IsLeapFollowUpActive() || bWallChargeLeapLock)
 	{
 		// 점프 공격을 거의 확정으로 고르고 돌진은 제외한다. 나머지는 0이 아닌 아주 작은 값이라 점프 공격이 불가능할 때만 뽑힌다.
 		if (Pattern.RuntimeConfig.GetPtr<FASHumanoidBossChargeConfig>()) return 0.0f;
@@ -475,6 +478,24 @@ void UASHumanoidBossPhaseComponent::QueueLeapFollowUp(float Duration)
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld() || Duration <= 0.0f) return;
 	LeapFollowUpExpire = GetWorld()->GetTimeSeconds() + Duration;
 	UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 벽 기절 후 점프 공격 연계 예약: Boss=%s %.1f초"), *GetOwner()->GetName(), Duration);
+}
+
+void UASHumanoidBossPhaseComponent::ReportChargeResult(bool bHitWall)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
+	ConsecutiveWallCharges = bHitWall ? ConsecutiveWallCharges + 1 : 0;
+	if (bHitWall && ConsecutiveWallCharges >= WallChargesBeforeLeapLock && !bWallChargeLeapLock)
+	{
+		bWallChargeLeapLock = true;
+		UE_LOG(LogTemp, Display, TEXT("[HumanoidBossCharge] 벽 돌진 %d회 연속: 점프 공격을 쓸 때까지 돌진 제한 Boss=%s"), ConsecutiveWallCharges, *GetOwner()->GetName());
+	}
+	else if (!bHitWall) bWallChargeLeapLock = false;
+}
+
+void UASHumanoidBossPhaseComponent::ReportLeapStarted()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
+	ConsecutiveWallCharges = 0; bWallChargeLeapLock = false;
 }
 
 void UASHumanoidBossPhaseComponent::QueueChargeFollowUp(float Duration, float WindupScale)

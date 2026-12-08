@@ -3,6 +3,8 @@
 #include "Animation/AnimMontage.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "TimerManager.h"
+#include "GameplayEffectTypes.h"
 #include "Skills/ASSkillEventNotify.h"
 #include "Skills/ASSkillTags.h"
 
@@ -107,5 +109,64 @@ void UASHumanoidBossPatternAbility::EndAbility(FGameplayAbilitySpecHandle Handle
 	FGameplayAbilityActivationInfo ActivationInfo, bool bReplicatedEndAbility, bool bWasCancelled)
 {
 	DestroyWindupIndicator();
+	if (ACharacter* Owner = GetOwnerCharacter())
+	{
+		Owner->GetWorldTimerManager().ClearTimer(SwingTrailStartTimer);
+		Owner->GetWorldTimerManager().ClearTimer(SwingTrailEndTimer);
+	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicatedEndAbility, bWasCancelled);
+}
+
+void UASHumanoidBossPatternAbility::PlayVfxCues(const TArray<FASHumanoidBossVfxCue>& Cues,
+	const FVector& BaseLocation, const FVector& Direction, float DefaultMagnitude)
+{
+	if (!HasSkillAuthority()) return;
+	const AActor* Owner = GetAvatarActorFromActorInfo();
+	const FRotator Rotation = Owner ? Owner->GetActorRotation() : FRotator::ZeroRotator;
+	for (const FASHumanoidBossVfxCue& Cue : Cues)
+	{
+		if (!Cue.CueTag.IsValid()) continue;
+		FGameplayCueParameters Parameters;
+		Parameters.Location = BaseLocation + Rotation.RotateVector(Cue.LocalOffset);
+		Parameters.Normal = Direction;
+		Parameters.RawMagnitude = Cue.Magnitude > 0.0f ? Cue.Magnitude : DefaultMagnitude;
+		ExecutePresentationCue(Cue.CueTag, Parameters);
+	}
+}
+
+void UASHumanoidBossPatternAbility::PlaySwingTrail(float TimeUntilHit)
+{
+	if (!HasSkillAuthority() || !SwingTrailCueTag.IsValid() || SwingTrailDuration <= 0.0f) return;
+	ACharacter* Owner = GetOwnerCharacter();
+	UWorld* World = Owner ? Owner->GetWorld() : nullptr;
+	if (!World) return;
+	FTimerManager& Timers = World->GetTimerManager();
+	Timers.ClearTimer(SwingTrailStartTimer);
+	Timers.ClearTimer(SwingTrailEndTimer);
+	RemovePresentationCue(SwingTrailCueTag);
+	const float StartDelay = FMath::Max(0.0f, TimeUntilHit - SwingTrailLeadTime);
+	if (StartDelay <= 0.0f)
+	{
+		StartSwingTrail();
+	}
+	else
+	{
+		Timers.SetTimer(SwingTrailStartTimer, this, &ThisClass::StartSwingTrail, StartDelay, false);
+	}
+}
+
+void UASHumanoidBossPatternAbility::StartSwingTrail()
+{
+	if (!IsActive() || !HasSkillAuthority() || !SwingTrailCueTag.IsValid() || SwingTrailDuration <= 0.0f) return;
+	FGameplayCueParameters Parameters;
+	AddPresentationCue(SwingTrailCueTag, Parameters);
+	if (ACharacter* Owner = GetOwnerCharacter())
+	{
+		Owner->GetWorldTimerManager().SetTimer(SwingTrailEndTimer, this, &ThisClass::EndSwingTrail, SwingTrailDuration, false);
+	}
+}
+
+void UASHumanoidBossPatternAbility::EndSwingTrail()
+{
+	RemovePresentationCue(SwingTrailCueTag);
 }

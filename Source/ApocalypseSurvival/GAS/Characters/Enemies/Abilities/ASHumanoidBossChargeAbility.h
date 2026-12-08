@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GAS/Characters/Enemies/Abilities/ASBossSpiderChargeAbility.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossPatternAbility.h"
 #include "ASHumanoidBossChargeAbility.generated.h"
 
 USTRUCT(BlueprintType)
@@ -66,9 +67,32 @@ public:
 	virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicate, bool bCancelled) override;
 protected:
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ToolTip = "GameplayCues played once when this attack begins its windup."))
+	TArray<FASHumanoidBossVfxCue> WindupCues;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ToolTip = "GameplayCues played immediately before this attack applies damage."))
+	TArray<FASHumanoidBossVfxCue> HitCues;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (Categories = "GameplayCue", ToolTip = "Sustained GameplayCue for the weapon swing trail. Empty disables the trail."))
+	FGameplayTag SwingTrailCueTag;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "0.0", Units = "s", ToolTip = "How long before the hit the sword trail starts."))
+	float SwingTrailLeadTime = 0.0f;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "0.0", Units = "s", ToolTip = "How long the sword trail remains active. Zero disables it."))
+	float SwingTrailDuration = 0.0f;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (Categories = "GameplayCue", ToolTip = "GameplayCue played once when the charge run starts: a streak effect from the start point toward the destination. The cue receives the charge direction, distance (RawMagnitude) and run time (NormalizedMagnitude). Empty disables it."))
+	FGameplayTag ChargeTrailCueTag;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (Categories = "GameplayCue", ToolTip = "GameplayCue played repeatedly along the charge run, under the boss's feet (small drifting dust). Empty disables it."))
+	FGameplayTag ChargeDustCueTag;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "50.0", Units = "cm", ToolTip = "Distance the boss runs between two dust puffs."))
+	float ChargeDustSpacing = 150.0f;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "1.0", Units = "cm", ToolTip = "Size of each dust puff, passed to the cue as its magnitude (an attack radius, so smaller means a smaller puff)."))
+	float ChargeDustMagnitude = 180.0f;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "0.0", Units = "cm", ToolTip = "How far behind the boss each dust puff is placed."))
+	float ChargePuffRearOffset = 100.0f;
+	void PlayVfxCues(const TArray<FASHumanoidBossVfxCue>& Cues, const FVector& BaseLocation, const FVector& Direction, float DefaultMagnitude);
+	void PlaySwingTrail(float TimeUntilHit);
 	virtual bool ResolveChargeConfig(FASBossSpiderChargeConfig& Out) const override;
 	virtual AActor* ResolveChargeTarget() const override;
 	virtual void StartWindupPresentation() override;
+	virtual FGameplayTag GetWindupAudioTag() const override;
 	virtual void StartActionPresentation() override;
 	virtual void StartRecoveryPresentation() override;
 	virtual void OnChargeContact(AActor* Target) override;
@@ -81,6 +105,10 @@ protected:
 	virtual FGameplayTag GetChargeMoveCueTag() const override { return Config.MoveCueTag; }
 	virtual FGameplayTag GetChargeStopCueTag() const override { return Config.StopCueTag; }
 private:
+	void EmitChargeDust();
+	FTimerHandle ChargeDustTimer;
+	void StartSwingTrail();
+	void EndSwingTrail();
 	friend class FASHumanoidBossChargeTest;
 	bool LoadConfig();
 	void HitUppercut();
@@ -95,4 +123,6 @@ private:
 	bool bHitWall = false;
 	float WindupScale = 1;
 	FTimerHandle UppercutTimer;
+	FTimerHandle SwingTrailStartTimer;
+	FTimerHandle SwingTrailEndTimer;
 };

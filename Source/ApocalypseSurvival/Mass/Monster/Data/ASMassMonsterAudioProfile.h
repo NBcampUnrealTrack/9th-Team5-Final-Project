@@ -266,6 +266,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Editor")
 	static TArray<FName> GetProfileTagNames(const UASMassMonsterAudioProfile* Profile);
+
+	/** Editor scripting: builds a gameplay tag from its name (Python cannot). Returns an empty tag when it is not registered. */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Editor")
+	static FGameplayTag MakeAudioTag(FName TagName);
 	USoundAttenuation* GetAttenuation(EASMassMonsterAudioEvent EventType) const;
 	USoundConcurrency* GetConcurrency(EASMassMonsterAudioEvent EventType) const;
 	float GetVolumeDb(EASMassMonsterAudioEvent EventType) const;

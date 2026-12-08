@@ -515,6 +515,9 @@ bool FASBossIntroProfileSelectionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Default shake duration preserves the flat setting"), DefaultProfile.CameraShakeDuration, Settings->CameraShakeDuration);
 	TestEqual(TEXT("Default phase fallback preserves the flat setting"), DefaultProfile.bFallbackToPhaseTransitionMontage, Settings->bFallbackToPhaseTransitionMontage);
 
+	TestTrue(TEXT("The boss is snapped to the landing point while the intro runs"), AASBossEncounter::ShouldSnapBossToLanding(true, false));
+	TestFalse(TEXT("A finished intro never snaps the boss back (e.g. boss death mid-fight)"), AASBossEncounter::ShouldSnapBossToLanding(true, true));
+	TestFalse(TEXT("An intro that never started never snaps the boss"), AASBossEncounter::ShouldSnapBossToLanding(false, false));
 	TestEqual(TEXT("A missing boss falls back to the default profile"), Settings->ResolveProfile(nullptr).IntroDuration, DefaultProfile.IntroDuration);
 	const FASBossIntroProfile Stationary = Settings->GetStationaryProfile();
 	TestEqual(TEXT("The stationary profile starts at the landing point"), Stationary.FlightStartHeight + Stationary.FlightStartDistance + Stationary.FlightArcHeight, 0.0f);
