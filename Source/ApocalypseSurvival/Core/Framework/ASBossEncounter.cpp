@@ -23,6 +23,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "Animation/AnimInstance.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GAS/ASAbilitySystemComponent.h"
@@ -532,6 +536,27 @@ void AASBossEncounter::UpdateLocalIntro(float Elapsed)
 				Audio->SetWorldLocation(IntroLandingLocation);
 				Audio->Play();
 			}
+			// 착지 충격 이펙트는 각 클라이언트가 로컬로 재생한다(복제하지 않는다). 연출 중 월드가 일시정지라 직접 진행시킨다.
+			if (UParticleSystem* LandingEffect = ActiveProfile.LandingEffect.LoadSynchronous())
+			{
+				const FVector FeetLocation = IntroLandingLocation - FVector(0.0f, 0.0f, Boss->GetSimpleCollisionHalfHeight());
+				// 월드 매니저가 틱을 관리하는 파티클은 일시정지 중 진행하지 않으므로, 스폰하는 동안만 매니저 관리를 끈다.
+				IConsoleVariable* ManagerVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("fx.PSCMan.Enable"));
+				const int32 PreviousManagerValue = ManagerVariable ? ManagerVariable->GetInt() : 0;
+				if (ManagerVariable) ManagerVariable->Set(0, ECVF_SetByCode);
+				UParticleSystemComponent* Effect = UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), LandingEffect, FeetLocation,
+					FRotator::ZeroRotator, FVector(ActiveProfile.LandingEffectScale), true);
+				if (ManagerVariable) ManagerVariable->Set(PreviousManagerValue, ECVF_SetByCode);
+				if (Effect) IntroEffects.Add(Effect);
+			}
+		}
+	}
+	// 일시정지된 월드에서는 파티클이 진행하지 않으므로 실제 경과 시간으로 직접 진행시킨다.
+	if (GetWorld() && GetWorld()->IsPaused())
+	{
+		for (const TWeakObjectPtr<UParticleSystemComponent>& Effect : IntroEffects)
+		{
+			if (UParticleSystemComponent* Component = Effect.Get()) Component->TickComponent(RealDelta, LEVELTICK_All, nullptr);
 		}
 	}
 	// 착지 몽타주(점프 후 내려치는 동작)는 타격 프레임(LandingMontageImpactTime)이 실제 착지 시각과 맞도록 비행 중에 먼저 시작한다.
@@ -735,9 +760,15 @@ void AASBossEncounter::FinishLocalIntro()
 	}
 }
 
+bool AASBossEncounter::ShouldSnapBossToLanding(bool bInIntroStarted, bool bInIntroFinished)
+{
+	// 연출이 끝난 뒤(전투 중, 사망 포함)에는 보스를 착지점으로 되돌리면 안 된다. 정상 종료의 스냅은 MulticastEndIntro가 직접 한다.
+	return bInIntroStarted && !bInIntroFinished;
+}
+
 void AASBossEncounter::RestoreBossIntroState()
 {
-	if (bIntroStarted && IsValid(Boss))
+	if (ShouldSnapBossToLanding(bIntroStarted, bIntroFinished) && IsValid(Boss))
 	{
 		Boss->SetActorLocation(IntroLandingLocation, false, nullptr, ETeleportType::TeleportPhysics);
 	}

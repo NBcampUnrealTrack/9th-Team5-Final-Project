@@ -13,6 +13,7 @@ class APlayerState;
 class UAnimInstance;
 class UAnimMontage;
 class UCharacterMovementComponent;
+class UParticleSystemComponent;
 class USoundBase;
 class USkeletalMeshComponent;
 class SWidget;
@@ -37,6 +38,8 @@ public:
 
 	/** Time at which the landing montage must resume playing so that its impact frame lands exactly at touchdown (never negative). */
 	static float GetLandingMontageStartTime(float FlightDuration, float ImpactTime, float StartPosition, float PlayRate);
+	/** True only while the intro is running: a finished intro (combat, boss death) must never move the boss back to the landing point. */
+	static bool ShouldSnapBossToLanding(bool bInIntroStarted, bool bInIntroFinished);
 	static float GetHealthFill(float Elapsed);
 	static float GetHealthFill(float Elapsed, float IntroDuration);
 	static float GetCameraBlend(float Elapsed);
@@ -130,6 +133,8 @@ private:
 	bool bMeshTickPausedSaved = false;
 	bool bPreviousMeshTickEvenWhenPaused = false;
 	bool bLandingTriggered = false;
+	/** Landing effects spawned during the introduction; ticked by hand while the world is paused. */
+	TArray<TWeakObjectPtr<UParticleSystemComponent>> IntroEffects;
 	bool bBossIntroMotionInitialized = false;
 	bool bLandingMontageStarted = false;
 	bool bLandingMontagePaused = false;
