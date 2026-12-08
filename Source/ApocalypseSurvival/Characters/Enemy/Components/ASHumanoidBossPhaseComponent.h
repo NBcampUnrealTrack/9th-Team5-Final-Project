@@ -70,6 +70,14 @@ public:
 	 */
 	void QueueLeapFollowUp(float Duration);
 	bool IsLeapFollowUpActive() const;
+	/** 돌진 하나가 끝났을 때 돌진 어빌리티가 알린다(서버). 벽에 부딪힌 돌진이 WallChargesBeforeLeapLock번 이어지면 점프 공격을 쓸 때까지 돌진을 막고 점프 공격으로 몰아 준다. */
+	void ReportChargeResult(bool bHitWall);
+	/** 점프 공격이 시작될 때 알린다(서버). 벽 돌진 연속 횟수와 돌진 제한을 해제한다. */
+	void ReportLeapStarted();
+	bool IsWallChargeLeapLockActive() const { return bWallChargeLeapLock; }
+	/** 벽에 연속으로 부딪힌 돌진이 이 횟수에 닿으면 다음 돌진 대신 점프 공격만 쓴다. */
+	UPROPERTY(EditAnywhere, Category="Phase|Charge", meta=(ClampMin="1", ToolTip="Consecutive charges that end against a wall before charges are blocked and the boss leaps instead."))
+	int32 WallChargesBeforeLeapLock = 2;
 	/**
 	 * 지정한 시간 동안 다음 패턴을 돌진으로 몰아 주고, 그 돌진의 선딜을 WindupScale배로 줄인다(서버). 돌진을 고를 수 없으면
 	 * 다른 패턴으로 넘어가며, 다음 패턴이 시작되면 해제된다.
@@ -106,6 +114,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase|Transition Guard") bool bProtectUntilPhaseChange = true;
 	/** 전환 지점에 닿은 뒤 전환 연출이 끝날 때까지, 공격 한 번이 줄 수 있는 최대 피해. 체력 6000 기준 3이면 거의 닳지 않는다. */
 	UPROPERTY(EditAnywhere, Category="Phase|Transition Guard", meta=(ClampMin="0.0", EditCondition="bProtectUntilPhaseChange", ToolTip="Maximum damage one hit can deal from reaching the two-hand threshold until the transition montage ends.")) float TransitionChipDamage = 3.0f;
+	/** 양손(2페이즈) 단계에서 받는 모든 피해의 감소 비율. 0.35면 35% 감소. */
+	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.0", ClampMax="1.0", ToolTip="Fraction of all incoming damage removed while two-handed. 0.35 = 35% reduction.")) float TwoHandDamageReduction = 0.35f;
 	/** 서버. 현재 단계에 따라 들어오는 피해를 줄인다. 보호가 꺼져 있거나 두 손 단계 이후면 그대로 돌려준다. */
 	float ClampIncomingDamage(float Damage, float Health, float MaxHealth) const;
 	static float ClampDamageForPhaseGate(float Damage, float Health, float MaxHealth, float TwoHandThreshold, float ChipDamage, EASHumanoidBossStage Stage);
@@ -162,6 +172,9 @@ private:
 	int32 ConsecutiveBasicAttacks = 0;
 	/** 점프 공격 연계가 유효한 마지막 월드 시간(초). 0이면 꺼짐. */
 	double LeapFollowUpExpire = 0.0;
+	/** 벽에 연속으로 부딪힌 돌진 횟수와, 그 결과 돌진을 막고 점프 공격으로 몰아 주는 상태. */
+	int32 ConsecutiveWallCharges = 0;
+	bool bWallChargeLeapLock = false;
 	/** 돌진 연계가 유효한 마지막 월드 시간(초)과 그 돌진의 선딜 배율. */
 	double ChargeFollowUpExpire = 0.0;
 	float ChargeFollowUpWindupScale = 1.0f;
