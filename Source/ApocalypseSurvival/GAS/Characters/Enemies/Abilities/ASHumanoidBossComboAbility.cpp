@@ -17,6 +17,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
 #include "GAS/Attributes/ASHealthAttributeSet.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossAudioTags.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "NativeGameplayTags.h"
@@ -208,12 +209,19 @@ bool UASHumanoidBossComboAbility::StartStep(int32 Index, bool bFirst)
 		if (!GetWindupTelegraph(Area) || !ShowTelegraph(Area, Step.Windup)) return false;
 		StartWindupPresentation();
 	}
+	PlaySwingTrail(Step.Windup);
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Combo_Swing);
 	return true;
 }
 
 void UASHumanoidBossComboAbility::StartWindupPresentation()
 {
 	GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()->StopForAttackWindup();
+	if (StepIndex == 0)
+	{
+		PlayVfxCues(WindupCues, GetOwnerCharacter()->GetActorLocation(), Facing, 0.0f);
+		PlayPresentationAudio(ASHumanoidBossAudioTags::Combo_WindupVoice);
+	}
 	if (Config.Mode != EASHumanoidBossComboMode::Attacks && Execution != EExecution::Steps) return;
 	if (Config.Mode == EASHumanoidBossComboMode::Attacks || (Config.Mode == EASHumanoidBossComboMode::Guard && Execution == EExecution::Steps && Step.Montage))
 	{
@@ -276,6 +284,13 @@ void UASHumanoidBossComboAbility::HitStep()
 	PreviousLocation = GetOwnerCharacter()->GetActorLocation();
 	if (Step.bMovingDamage)
 	{
+		PlayVfxCues(HitCues, PreviousLocation, Facing, Step.Radius);
+		if (Step.SecondHitDelay <= 0.0f)
+		{
+			PlayPresentationAudio(ASHumanoidBossAudioTags::Combo_Impact, PreviousLocation);
+			if (StepHitAudioTags.IsValidIndex(StepIndex) && StepHitAudioTags[StepIndex].IsValid())
+				PlayPresentationAudio(StepHitAudioTags[StepIndex], PreviousLocation);
+		}
 		FASHumanoidBossTelegraph Area; GetWindupTelegraph(Area);
 		if (Step.SecondHitDelay > 0)
 		{
@@ -309,6 +324,13 @@ void UASHumanoidBossComboAbility::HitSecondPulse()
 
 void UASHumanoidBossComboAbility::ApplyHit(const FVector& Start, const FVector& End, bool bMoving)
 {
+	if (!Step.bMovingDamage) PlayVfxCues(HitCues, Start, Facing, Step.Radius);
+	if (!bMoving)
+	{
+		PlayPresentationAudio(ASHumanoidBossAudioTags::Combo_Impact, Start);
+		if (StepHitAudioTags.IsValidIndex(StepIndex) && StepHitAudioTags[StepIndex].IsValid())
+			PlayPresentationAudio(StepHitAudioTags[StepIndex], Start);
+	}
 	auto* Subsystem = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
 	if (!Subsystem) return;
 	FGameplayEffectSpecHandle Damage = MakeOutgoingGameplayEffectSpec(Config.DamageEffectClass, GetAbilityLevel());
@@ -402,7 +424,9 @@ bool UASHumanoidBossComboAbility::StartMove(const FVector& Direction, float Dist
 	Movement->StopMovementImmediately();
 	const uint16 Id = Movement->ApplyRootMotionSource(Motion);
 	if (Id == static_cast<uint16>(ERootMotionSourceID::Invalid)) return false;
-	MotionId = Id; return true;
+	MotionId = Id;
+	if (Execution == EExecution::Steps) PlayPresentationAudio(ASHumanoidBossAudioTags::Combo_Move);
+	return true;
 }
 
 void UASHumanoidBossComboAbility::StopMove()
@@ -567,6 +591,7 @@ void UASHumanoidBossComboAbility::UpdateGuardSpacing(AASMonsterCharacter* Monste
 
 void UASHumanoidBossComboAbility::StartGuard()
 {
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Guard_Start);
 	StrafeSide = FMath::RandBool() ? 1 : -1; NextStrafeFlip = Now() + FMath::FRandRange(1.5f, 3.0f);
 	GuardKeepGoal = FMath::FRandRange(Config.GuardKeepMinDistance, Config.GuardKeepMaxDistance);
 	Execution = EExecution::Guard; StartTime = Now(); LastPursuit = Now(); NextFlinch = Now(); ResumePursuit = Now() + Config.GuardBegin->GetPlayLength();
@@ -616,10 +641,12 @@ void UASHumanoidBossComboAbility::OnGuardDamage(const FOnAttributeChangeData& Da
 {
 	if (Execution != EExecution::Guard || Data.NewValue <= 0) return;
 	const float Damage = FMath::Max(0.0f, Data.OldValue - Data.NewValue);
+	if (Damage > 0.0f) PlayPresentationAudio(ASHumanoidBossAudioTags::Guard_Hit);
 	GuardDamage += Damage;
 	const float MaxHealth = GetAbilitySystemComponentFromActorInfo()->GetNumericAttribute(UASHealthAttributeSet::GetMaxHealthAttribute());
 	if (GuardDamage >= MaxHealth * Config.GuardBreakHealthFraction)
 	{
+		PlayPresentationAudio(ASHumanoidBossAudioTags::Guard_Break);
 		RemoveGuard(); Execution = EExecution::Break; StartTime = Now(); PlayPresentationMontage(Config.GuardBreak);
 	}
 	else if (Config.GuardHit && Damage >= MaxHealth * Config.GuardFlinchHealthFraction && Now() >= NextFlinch)
@@ -651,6 +678,7 @@ bool UASHumanoidBossComboAbility::ResolveLanding(FVector& Out) const
 void UASHumanoidBossComboAbility::StartJump()
 {
 	if (!ResolveLanding(LockedLanding)) { FinishPattern(true); return; }
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Jump_Launch);
 	Execution = EExecution::Jump; StartTime = Now(); bJumpLoop = false; bLandingLocked = false;
 	auto* Character = GetOwnerCharacter();
 	if (auto* AI = Cast<AAIController>(Character->GetController())) AI->StopMovement();
@@ -692,6 +720,7 @@ void UASHumanoidBossComboAbility::TickJump(float Elapsed)
 		StopMove();
 		Character->GetCharacterMovement()->SetMovementMode(MOVE_Falling); bChangedMovementMode = false;
 		if (FVector::Dist(Character->GetActorLocation(), LockedLanding) > 120) { FinishPattern(true); return; }
+		PlayPresentationAudio(ASHumanoidBossAudioTags::Jump_Land, LockedLanding);
 		if (!StartStep(0)) FinishPattern(true);
 	}
 }

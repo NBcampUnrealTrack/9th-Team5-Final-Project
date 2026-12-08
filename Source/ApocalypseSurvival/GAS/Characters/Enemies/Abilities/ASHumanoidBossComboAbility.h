@@ -41,6 +41,13 @@ protected:
 	virtual void StartWindupPresentation() override;
 	virtual bool ExecuteTelegraphedPattern() override;
 	virtual void EndPattern(bool bCancelled) override;
+	/**
+	 * 단계(Steps 인덱스)별 타격 소리 태그. 인덱스 N의 태그가 N번째 단계의 타격마다 재생된다.
+	 * 비어 있거나 인덱스가 모자라면 그 단계는 이 소리를 내지 않는다(기존 동작과 같음). 소리는 거인 오디오 프로필에서 지정한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AS|HumanoidBoss|Audio",
+		meta = (Categories = "MonsterAudio", ToolTip = "단계별 타격 소리 태그입니다. 0번이 첫 단계입니다. 비워 두면 소리가 없습니다."))
+	TArray<FGameplayTag> StepHitAudioTags;
 private:
 	friend class FASHumanoidBossComboTest;
 	enum class EExecution : uint8 { Steps, Guard, GuardRelease, Break, Stun, StunEnd, Jump, Dodge };

@@ -10,6 +10,7 @@
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "Engine/World.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossAudioTags.h"
 #include "NativeGameplayTags.h"
 #include "Skills/ASSkillTags.h"
 #include "Skills/ASSkillEventNotify.h"
@@ -95,6 +96,10 @@ void UASHumanoidBossMeleeAbility::ActivateAbility(FGameplayAbilitySpecHandle Han
 void UASHumanoidBossMeleeAbility::StartWindupPresentation()
 {
 	if (auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()) Phase->StopForAttackWindup();
+	PlayVfxCues(WindupCues, GetOwnerCharacter()->GetActorLocation(), LockedFacing, 0.0f);
+	PlaySwingTrail(WindupDuration);
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Melee_WindupVoice);
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Melee_Swing, FVector::ZeroVector, WindupDuration);
 	if (AnimMontage && !PlayPresentationMontage(AnimMontage, ActiveConfig.MontagePlayRate / WindupScale))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[HumanoidBoss] Could not play attack montage: %s"), *GetNameSafe(AnimMontage));
@@ -118,6 +123,7 @@ bool UASHumanoidBossMeleeAbility::ExecuteTelegraphedPattern()
 	auto* Targets = World ? World->GetSubsystem<UASCombatTargetSubsystem>() : nullptr;
 	if (bHitApplied || !Targets || !Monster) return true;
 	bHitApplied = true;
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Melee_Impact, LockedAttackOrigin);
 	float RecoveryRate = ActiveConfig.MontagePlayRate;
 	if (ActiveConfig.bFitRecoveryMontageToTime && AnimMontage)
 	{
@@ -150,6 +156,7 @@ bool UASHumanoidBossMeleeAbility::ExecuteTelegraphedPattern()
 	Impact.HitLocation = Query.SearchOrigin;
 	Impact.HitDirection = LockedFacing;
 	const TArray<FGameplayEffectSpecHandle> Effects{ Damage };
+	PlayVfxCues(HitCues, LockedAttackOrigin, LockedFacing, ActiveConfig.HitRadius);
 	const FASCombatApplyResult Result = Targets->ResolveAndApply(Query, MakeArrayView(Effects), Impact);
 	if (ActiveConfig.PlayerKnockbackSpeed > 0.0f)
 	{

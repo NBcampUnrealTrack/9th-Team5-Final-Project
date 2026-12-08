@@ -12,6 +12,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 #include "GAS/Attributes/ASCombatAttributeSet.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossAudioTags.h"
 #include "Skills/ASSkillTags.h"
 #include "TimerManager.h"
 
@@ -72,6 +73,7 @@ void UASHumanoidBossLeapAbility::ActivateAbility(FGameplayAbilitySpecHandle Hand
 	auto* Target = Monster->GetCombatComponent()->GetRequestedPatternTarget();
 	if (!IsValid(Target)) { EndAbility(Handle, ActorInfo, ActivationInfo, true, true); return; }
 	Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>()->FaceTarget(Target);
+	Monster->FindComponentByClass<UASHumanoidBossPhaseComponent>()->ReportLeapStarted();
 	Facing = Monster->GetActorForwardVector();
 	if (auto* AI = Cast<AAIController>(Monster->GetController())) AI->StopMovement();
 	Monster->GetCharacterMovement()->StopMovementImmediately();
@@ -102,6 +104,8 @@ bool UASHumanoidBossLeapAbility::GetWindupTelegraph(FASHumanoidBossTelegraph& Ou
 void UASHumanoidBossLeapAbility::StartWindupPresentation()
 {
 	GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()->StopForAttackWindup();
+	PlayVfxCues(WindupCues, GetOwnerCharacter()->GetActorLocation(), Facing, 0.0f);
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Leap_WindupVoice);
 	if (!PlayPresentationMontage(Config.ChargeBegin, 1 / WindupScale)) { FinishPattern(true); return; }
 	GetWorld()->GetTimerManager().SetTimer(LoopTimer, this, &ThisClass::StartLoop, Config.ChargeBegin->GetPlayLength() * WindupScale, false);
 }
@@ -117,6 +121,7 @@ bool UASHumanoidBossLeapAbility::ExecuteTelegraphedPattern()
 	FASHumanoidBossTelegraph Area; GetWindupTelegraph(Area);
 	if (!ShowTelegraph(Area, Duration)) { FinishPattern(true); return false; }
 	auto* Character = GetOwnerCharacter(); auto* Movement = Character->GetCharacterMovement();
+	PlayVfxCues(ActionStartCues, Character->GetActorLocation(), Facing, 0.0f);
 	SavedMovementMode = Movement->MovementMode; SavedCustomMode = Movement->CustomMovementMode;
 	bMovementChanged = true; Movement->StopMovementImmediately(); Movement->SetMovementMode(MOVE_Flying);
 	auto Motion = MakeShared<FRootMotionSource_MoveToForce>();
@@ -127,8 +132,25 @@ bool UASHumanoidBossLeapAbility::ExecuteTelegraphedPattern()
 	if (Id == static_cast<uint16>(ERootMotionSourceID::Invalid)) { FinishPattern(true); return false; }
 	MotionId = Id;
 	if (!PlayPresentationMontage(Config.Attack, Config.AttackPlayRate)) { FinishPattern(true); return false; }
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Leap_Launch);
 	GetWorld()->GetTimerManager().SetTimer(LandingTimer, this, &ThisClass::Land, Duration, false);
+	bLandingCuesPlayed = false;
+	if (HitCueLeadTime > 0.0f && Duration > HitCueLeadTime)
+		GetWorld()->GetTimerManager().SetTimer(LandingCueTimer, this, &ThisClass::PlayEarlyLandingCues, Duration - HitCueLeadTime, false);
 	return false;
+}
+
+void UASHumanoidBossLeapAbility::PlayLandingCues(const FVector& Origin)
+{
+	if (bLandingCuesPlayed) return;
+	bLandingCuesPlayed = true;
+	PlayVfxCues(HitCues, Origin, Facing, ChargedRadius);
+}
+
+void UASHumanoidBossLeapAbility::PlayEarlyLandingCues()
+{
+	// The boss is still in the air, so the effect plays at the telegraphed landing point.
+	if (IsActive()) PlayLandingCues(Landing);
 }
 
 void UASHumanoidBossLeapAbility::Land()
@@ -146,11 +168,13 @@ void UASHumanoidBossLeapAbility::Land()
 	Damage.Data->SetSetByCallerMagnitude(ASGameplayTags::Data_Damage, -(Config.Damage + Power));
 	// Damage uses the telegraphed landing point; the boss may settle up to the tolerance above away from it.
 	const FVector ImpactOrigin = FVector(Landing.X, Landing.Y, Character->GetActorLocation().Z);
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Leap_Land, ImpactOrigin, ChargedRadius);
 	FASCombatTargetQuery Query; Query.Shape = EASCombatTargetShape::Radius; Query.Domain = EASCombatTargetDomain::ActorOnly;
 	Query.Instigator = Character; Query.bCanHitPlayers = true; Query.SearchOrigin = ImpactOrigin; Query.SearchRadius = ChargedRadius;
 	Query.bBroadphaseFromInstigatorFeet = true;
 	FASCombatImpactContext Impact; Impact.Preset = EASImpactPreset::Heavy; Impact.HitDirection = Facing; Impact.HitLocation = ImpactOrigin;
 	const TArray<FGameplayEffectSpecHandle> Effects{Damage};
+	PlayLandingCues(ImpactOrigin);
 	if (auto* Targets = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>()) Targets->ResolveAndApply(Query, MakeArrayView(Effects), Impact);
 	const float Recovery = Config.Attack->GetPlayLength() - Config.FlightDuration * Config.AttackPlayRate;
 	GetWorld()->GetTimerManager().SetTimer(RecoveryTimer, this, &ThisClass::FinishRecovery, Recovery, false);
@@ -162,7 +186,7 @@ void UASHumanoidBossLeapAbility::EndPattern(bool bCancelled)
 {
 	if (GetWorld())
 	{
-		GetWorld()->GetTimerManager().ClearTimer(LoopTimer); GetWorld()->GetTimerManager().ClearTimer(LandingTimer); GetWorld()->GetTimerManager().ClearTimer(RecoveryTimer);
+		GetWorld()->GetTimerManager().ClearTimer(LoopTimer); GetWorld()->GetTimerManager().ClearTimer(LandingTimer); GetWorld()->GetTimerManager().ClearTimer(RecoveryTimer); GetWorld()->GetTimerManager().ClearTimer(LandingCueTimer);
 	}
 	if (auto* Character = GetOwnerCharacter())
 	{

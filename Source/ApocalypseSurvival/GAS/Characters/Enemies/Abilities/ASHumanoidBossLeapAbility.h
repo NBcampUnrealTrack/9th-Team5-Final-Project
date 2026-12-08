@@ -45,18 +45,23 @@ protected:
 	virtual bool GetWindupTelegraph(FASHumanoidBossTelegraph& Out) const override;
 	virtual bool ExecuteTelegraphedPattern() override;
 	virtual void EndPattern(bool bCancelled) override;
+	UPROPERTY(EditDefaultsOnly, Category = "AS|HumanoidBoss|VFX", meta = (ClampMin = "0.0", Units = "s", ToolTip = "How much earlier than the landing the landing effects (Hit Cues) play. 0 plays them at the landing."))
+	float HitCueLeadTime = 0.1f;
 private:
 	friend class FASHumanoidBossLeapTest;
 	bool LoadConfig();
 	void StartLoop();
 	void Land();
+	void PlayLandingCues(const FVector& Origin);
+	void PlayEarlyLandingCues();
 	void FinishRecovery();
 	UPROPERTY(Transient) FASHumanoidBossLeapConfig Config;
 	FVector Landing = FVector::ZeroVector;
 	FVector Facing = FVector::ForwardVector;
 	float ChargedRadius = 300;
 	float WindupScale = 1;
-	FTimerHandle LoopTimer, LandingTimer, RecoveryTimer;
+	FTimerHandle LoopTimer, LandingTimer, RecoveryTimer, LandingCueTimer;
+	bool bLandingCuesPlayed = false;
 	TOptional<uint16> MotionId;
 	uint8 SavedMovementMode = 0;
 	uint8 SavedCustomMode = 0;
