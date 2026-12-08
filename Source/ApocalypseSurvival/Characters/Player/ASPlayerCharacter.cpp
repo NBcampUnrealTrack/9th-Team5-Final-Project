@@ -1778,6 +1778,14 @@ bool AASPlayerCharacter::StartKnockback(const FVector& Direction, const float Di
 		return false;
 	}
 
+	// 잡힌 동안에는 캡슐 충돌과 이동이 꺼져 있다. 이때 넉백으로 낙하 상태가 되면 충돌 없이 땅을 지나 떨어진다.
+	// 좀비의 던지기는 잡힘 태그를 먼저 떼고(FinishZombieGrab) 이 함수를 부르므로 그대로 된다.
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (ASC && ASC->HasMatchingGameplayTag(ASGameplayTags::State_Grabbed))
+	{
+		return false;
+	}
+
 	static const FName ChargeKnockbackName(TEXT("ChargeKnockback"));
 	const FName KnockbackName = ReplacementSourceName.IsNone() ? ChargeKnockbackName : ReplacementSourceName;
 	if (bReplaceActiveKnockback)
