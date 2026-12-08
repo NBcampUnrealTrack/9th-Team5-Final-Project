@@ -32,3 +32,17 @@ void ASDeveloperAccess::InitializeShippingCheats(APlayerController& Player)
 	Player.CheatManager->InitCheatManager();
 #endif
 }
+
+bool ASDeveloperAccess::IsDeveloperUIEnabled()
+{
+#if UE_BUILD_SHIPPING
+	return HasDeveloperModeArgument(FCommandLine::Get());
+#else
+	return true;
+#endif
+}
+
+bool ASDeveloperAccess::HasDeveloperModeArgument(const TCHAR* CommandLine)
+{
+	return FParse::Param(CommandLine, TEXT("DeveloperMode"));
+}

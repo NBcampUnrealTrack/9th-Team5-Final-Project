@@ -2,12 +2,12 @@
 
 FASGraphicsPreset UASGraphicsPresetSettings::ClampPreset(FASGraphicsPreset Preset)
 {
-	Preset.Shadow = FMath::Clamp(Preset.Shadow, 0, 4);
-	Preset.Texture = FMath::Clamp(Preset.Texture, 0, 4);
-	Preset.Effects = FMath::Clamp(Preset.Effects, 0, 4);
-	Preset.AntiAliasing = FMath::Clamp(Preset.AntiAliasing, 0, 4);
-	Preset.GlobalIllumination = FMath::Clamp(Preset.GlobalIllumination, 0, 4);
-	Preset.Reflection = FMath::Clamp(Preset.Reflection, 0, 4);
+	Preset.Shadow = FMath::Clamp(Preset.Shadow, 0, MaxPlayerQualityLevel);
+	Preset.Texture = FMath::Clamp(Preset.Texture, 0, MaxPlayerQualityLevel);
+	Preset.Effects = FMath::Clamp(Preset.Effects, 0, MaxPlayerQualityLevel);
+	Preset.AntiAliasing = FMath::Clamp(Preset.AntiAliasing, 0, MaxPlayerQualityLevel);
+	Preset.GlobalIllumination = FMath::Clamp(Preset.GlobalIllumination, 0, MaxPlayerQualityLevel);
+	Preset.Reflection = FMath::Clamp(Preset.Reflection, 0, MaxPlayerQualityLevel);
 	return Preset;
 }
 

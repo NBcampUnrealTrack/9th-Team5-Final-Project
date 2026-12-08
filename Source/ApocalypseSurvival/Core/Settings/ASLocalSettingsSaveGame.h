@@ -37,6 +37,7 @@ public:
 	UPROPERTY()
 	EASDamageNumberMode DamageNumberMode = EASDamageNumberMode::OwnOnly;
 
+	/** 이전 세이브와의 호환을 위해 보존한다. 개발자 UI 정책에서 읽지 않는다. */
 	UPROPERTY()
 	bool bDeveloperModeEnabled = false;
 

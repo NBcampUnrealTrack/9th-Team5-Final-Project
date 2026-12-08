@@ -32,6 +32,7 @@ void UASLeaveRoomConfirmationWidget::NativeDestruct()
 {
 	if (UUserWidget* Parent = ReturnFocusWidget.Get()) Parent->SetIsEnabled(true);
 	OnConfirmed.Unbind();
+	OnCancelled.Unbind();
 	Super::NativeDestruct();
 }
 
@@ -63,9 +64,12 @@ void UASLeaveRoomConfirmationWidget::Cancel()
 {
 	if (bResolved) return;
 	bResolved = true;
+	FSimpleDelegate Action = OnCancelled;
 	RemoveFromParent();
 	if (UUserWidget* Parent = ReturnFocusWidget.Get(); Parent && Parent->IsInViewport() && Parent->IsFocusable())
 	{
+		Parent->SetIsEnabled(true);
 		Parent->SetKeyboardFocus();
 	}
+	Action.ExecuteIfBound();
 }

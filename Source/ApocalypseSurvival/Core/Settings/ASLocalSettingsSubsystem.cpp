@@ -17,7 +17,6 @@
 #include "InputAction.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundClass.h"
@@ -66,6 +65,14 @@ bool UASLocalSettingsSubsystem::SetMenuShortcutKey(EASMenuShortcut Shortcut, FKe
  return true;
 }
 
+void UASLocalSettingsSubsystem::ResetMenuShortcutKey(EASMenuShortcut Shortcut)
+{
+ const FString Id = MenuShortcutId(Shortcut);
+ if (!Settings || Id.IsEmpty() || Settings->KeyOverrides.Remove(Id) == 0) return;
+ SaveSettings();
+ OnKeyMappingsChanged.Broadcast();
+}
+
 void UASLocalSettingsSubsystem::ResetMenuShortcutKeys()
 {
  if (!Settings) return;
@@ -98,28 +105,12 @@ void UASLocalSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			UGameUserSettings* GameSettings = UGameUserSettings::GetGameUserSettings();
 			if (GameSettings)
 			{
-				FIntPoint DesiredResolution = DisplayDefaults->FirstRunResolution;
+				FDisplayMetrics Metrics;
 				if (DisplayDefaults->bUseMonitorNativeResolution)
 				{
-					FDisplayMetrics Metrics;
 					FSlateApplication::Get().GetDisplayMetrics(Metrics);
-					bool bFoundPrimaryMonitor = false;
-					for (const FMonitorInfo& Monitor : Metrics.MonitorInfo)
-					{
-						if (!Monitor.bIsPrimary) continue;
-						DesiredResolution = FIntPoint(
-							Monitor.DisplayRect.Right - Monitor.DisplayRect.Left,
-							Monitor.DisplayRect.Bottom - Monitor.DisplayRect.Top);
-						bFoundPrimaryMonitor = true;
-						break;
-					}
-					if (!bFoundPrimaryMonitor || DesiredResolution.X <= 0 || DesiredResolution.Y <= 0)
-						DesiredResolution = GameSettings->GetDesktopResolution();
 				}
-
-				TArray<FIntPoint> SupportedResolutions;
-				UKismetSystemLibrary::GetSupportedFullscreenResolutions(SupportedResolutions);
-				const FIntPoint Resolution = UASDisplayDefaultsSettings::PickSupportedResolution(DesiredResolution, SupportedResolutions);
+				const FIntPoint Resolution = DisplayDefaults->ResolveDefaultResolution(Metrics.MonitorInfo, GameSettings->GetDesktopResolution());
 				GameSettings->SetFullscreenMode(DisplayDefaults->FirstRunWindowMode);
 				GameSettings->SetScreenResolution(Resolution);
 				GameSettings->ApplySettings(false);
@@ -180,25 +171,14 @@ void UASLocalSettingsSubsystem::SaveSettings()
 	}
 }
 
-bool UASLocalSettingsSubsystem::IsDeveloperModeEnabled() const
+void UASLocalSettingsSubsystem::FlushSettings()
 {
-#if UE_BUILD_SHIPPING
-	const ULocalPlayer* Local = GetLocalPlayer();
-	const UWorld* World = Local ? Local->GetWorld() : nullptr;
-	return World && ASDeveloperAccess::CanUseGameplayCommands(Local->GetPlayerController(World));
-#else
-	return Settings && Settings->bDeveloperModeEnabled;
-#endif
+	if (Settings) SaveSettings();
 }
 
-void UASLocalSettingsSubsystem::SetDeveloperModeEnabled(bool bEnabled)
+bool UASLocalSettingsSubsystem::IsDeveloperModeEnabled() const
 {
-#if !UE_BUILD_SHIPPING
-	if (!Settings || Settings->bDeveloperModeEnabled == bEnabled) return;
-	Settings->bDeveloperModeEnabled = bEnabled;
-	SaveSettings();
-	OnDeveloperModeChanged.Broadcast();
-#endif
+	return ASDeveloperAccess::IsDeveloperUIEnabled();
 }
 
 void UASLocalSettingsSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
@@ -245,11 +225,11 @@ float UASLocalSettingsSubsystem::GetMasterVolume() const
 	return Settings ? Settings->MasterVolume : 1.0f;
 }
 
-void UASLocalSettingsSubsystem::SetMasterVolume(const float Volume)
+void UASLocalSettingsSubsystem::SetMasterVolume(const float Volume, const bool bSave)
 {
 	Settings->MasterVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
 	ApplyMasterVolume();
-	SaveSettings();
+	if (bSave) SaveSettings();
 }
 
 float UASLocalSettingsSubsystem::GetBGMVolume() const
@@ -257,11 +237,11 @@ float UASLocalSettingsSubsystem::GetBGMVolume() const
 	return Settings ? Settings->BGMVolume : 1.0f;
 }
 
-void UASLocalSettingsSubsystem::SetBGMVolume(const float Volume)
+void UASLocalSettingsSubsystem::SetBGMVolume(const float Volume, const bool bSave)
 {
 	Settings->BGMVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
 	ApplyMasterVolume();
-	SaveSettings();
+	if (bSave) SaveSettings();
 }
 
 float UASLocalSettingsSubsystem::GetSFXVolume() const
@@ -269,11 +249,11 @@ float UASLocalSettingsSubsystem::GetSFXVolume() const
 	return Settings ? Settings->SFXVolume : 1.0f;
 }
 
-void UASLocalSettingsSubsystem::SetSFXVolume(const float Volume)
+void UASLocalSettingsSubsystem::SetSFXVolume(const float Volume, const bool bSave)
 {
 	Settings->SFXVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
 	ApplyMasterVolume();
-	SaveSettings();
+	if (bSave) SaveSettings();
 }
 
 float UASLocalSettingsSubsystem::GetAmbientVolume() const
@@ -281,13 +261,13 @@ float UASLocalSettingsSubsystem::GetAmbientVolume() const
 	return Settings ? Settings->AmbientVolume : 1.0f;
 }
 
-void UASLocalSettingsSubsystem::SetAmbientVolume(const float Volume)
+void UASLocalSettingsSubsystem::SetAmbientVolume(const float Volume, const bool bSave)
 {
 	if (!Settings) return;
 	Settings->AmbientVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
 	Settings->bAmbientVolumeInitialized = true;
 	ApplyMasterVolume();
-	SaveSettings();
+	if (bSave) SaveSettings();
 }
 
 bool UASLocalSettingsSubsystem::IsRightClickAttackEnabled() const
@@ -307,11 +287,11 @@ float UASLocalSettingsSubsystem::GetCameraScrollSpeed() const
 	return Settings ? FMath::Clamp(Settings->CameraScrollSpeed, MinCameraScrollSpeed, MaxCameraScrollSpeed) : 1.0f;
 }
 
-void UASLocalSettingsSubsystem::SetCameraScrollSpeed(const float Speed)
+void UASLocalSettingsSubsystem::SetCameraScrollSpeed(const float Speed, const bool bSave)
 {
 	if (!Settings) return;
 	Settings->CameraScrollSpeed = FMath::Clamp(Speed, MinCameraScrollSpeed, MaxCameraScrollSpeed);
-	SaveSettings();
+	if (bSave) SaveSettings();
 }
 
 int32 UASLocalSettingsSubsystem::FindMonitorIndexForPoint(const TArray<FMonitorInfo>& Monitors, const FIntPoint Point)
@@ -338,12 +318,12 @@ float UASLocalSettingsSubsystem::GetBrightness() const
 	return Settings ? FMath::Clamp(Settings->Brightness, MinBrightness, MaxBrightness) : 1.0f;
 }
 
-void UASLocalSettingsSubsystem::SetBrightness(const float Brightness)
+void UASLocalSettingsSubsystem::SetBrightness(const float Brightness, const bool bSave)
 {
 	if (!Settings) return;
 	Settings->Brightness = FMath::Clamp(Brightness, MinBrightness, MaxBrightness);
 	ApplyEngineSettings();
-	SaveSettings();
+	if (bSave) SaveSettings();
 }
 
 float UASLocalSettingsSubsystem::BrightnessToDisplayGamma(const float Brightness)
@@ -473,6 +453,12 @@ bool UASLocalSettingsSubsystem::SetMappedKey(UInputMappingContext* Source, const
 		return false;
 	}
 	Settings->KeyOverrides.Add(GetMappingId(Source, MappingIndex), Key);
+	ApplyMappingOverrides(Source);
+	return true;
+}
+
+void UASLocalSettingsSubsystem::ApplyMappingOverrides(UInputMappingContext* Source)
+{
 	if (const TObjectPtr<UInputMappingContext>* Runtime = RuntimeContexts.Find(Source)) RebuildMappingContext(Source, Runtime->Get());
 	if (UEnhancedInputLocalPlayerSubsystem* Input = GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
 	{
@@ -480,15 +466,18 @@ bool UASLocalSettingsSubsystem::SetMappedKey(UInputMappingContext* Source, const
 	}
 	SaveSettings();
 	OnKeyMappingsChanged.Broadcast();
-	return true;
+}
+
+void UASLocalSettingsSubsystem::ResetMappedKey(UInputMappingContext* Source, const int32 MappingIndex)
+{
+	const FString Id = GetMappingId(Source, MappingIndex);
+	if (!Settings || Id.IsEmpty() || Settings->KeyOverrides.Remove(Id) == 0) return;
+	ApplyMappingOverrides(Source);
 }
 
 void UASLocalSettingsSubsystem::ResetMappedKeys(UInputMappingContext* Source)
 {
 	if (!Source) return;
 	for (int32 Index = 0; Index < Source->GetMappings().Num(); ++Index) Settings->KeyOverrides.Remove(GetMappingId(Source, Index));
-	if (const TObjectPtr<UInputMappingContext>* Runtime = RuntimeContexts.Find(Source)) RebuildMappingContext(Source, Runtime->Get());
-	if (UEnhancedInputLocalPlayerSubsystem* Input = GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>()) Input->RequestRebuildControlMappings();
-	SaveSettings();
-	OnKeyMappingsChanged.Broadcast();
+	ApplyMappingOverrides(Source);
 }

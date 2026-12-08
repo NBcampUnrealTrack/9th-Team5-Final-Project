@@ -1,4 +1,27 @@
 #include "Core/Settings/ASDisplayDefaultsSettings.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "Kismet/KismetSystemLibrary.h"
+
+FIntPoint UASDisplayDefaultsSettings::ResolveDefaultResolution(const TArray<FMonitorInfo>& Monitors, const FIntPoint DesktopResolution) const
+{
+	FIntPoint Desired = FirstRunResolution;
+	if (bUseMonitorNativeResolution)
+	{
+		Desired = DesktopResolution;
+		for (const FMonitorInfo& Monitor : Monitors)
+		{
+			if (!Monitor.bIsPrimary) continue;
+			const FIntPoint NativeResolution(Monitor.DisplayRect.Right - Monitor.DisplayRect.Left,
+				Monitor.DisplayRect.Bottom - Monitor.DisplayRect.Top);
+			if (NativeResolution.X > 0 && NativeResolution.Y > 0) Desired = NativeResolution;
+			break;
+		}
+	}
+
+	TArray<FIntPoint> SupportedResolutions;
+	UKismetSystemLibrary::GetSupportedFullscreenResolutions(SupportedResolutions);
+	return PickSupportedResolution(Desired, SupportedResolutions);
+}
 
 FIntPoint UASDisplayDefaultsSettings::PickSupportedResolution(const FIntPoint Desired, const TArray<FIntPoint>& Supported)
 {

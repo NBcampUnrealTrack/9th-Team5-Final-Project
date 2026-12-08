@@ -1381,17 +1381,19 @@ void AASPlayerController::ToggleInGameMenu()
 {
 	if (bBossIntroInputBlocked) return;
 	if (!IsLocalController()) return;
-	if (IsInGameMenuOpen())
-	{
-		CloseInGameMenu();
-		return;
-	}
-	if (IsResultPhase() || !InGameMenuWidgetClass) return;
 	ULocalPlayer* Local = GetLocalPlayer();
 	UASUIManagerSubsystem* UI = Local ? Local->GetSubsystem<UASUIManagerSubsystem>() : nullptr;
 	if (!UI) return;
+	if (UASInGameMenuWidget* Menu = Cast<UASInGameMenuWidget>(UI->GetScreen(TEXT("InGameMenu"))))
+	{
+		Menu->HandleEscape();
+		return;
+	}
+	if (IsResultPhase() || !InGameMenuWidgetClass) return;
 	ResetGameplayInputForMenu();
-	UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20);
+	UASInGameMenuWidget* Menu = Cast<UASInGameMenuWidget>(UI->OpenScreen(TEXT("InGameMenu"), InGameMenuWidgetClass, 20));
+	if (!Menu) return;
+	Menu->FocusCurrentPage();
 	// 솔로일 때만 실제로 멈춘다. 이미 다른 이유(보스 연출 등)로 멈춰 있으면 건드리지 않는다.
 	if (CanPauseForInGameMenu() && !IsPaused())
 	{

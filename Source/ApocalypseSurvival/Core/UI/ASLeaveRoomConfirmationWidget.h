@@ -17,7 +17,10 @@ public:
 	static TSubclassOf<UASLeaveRoomConfirmationWidget> GetConfiguredClass();
 	void SetMessage(const FText& Text);
 	void SetReturnFocusWidget(UUserWidget* Widget) { ReturnFocusWidget = Widget; }
+	UFUNCTION()
+	void Cancel();
 	FSimpleDelegate OnConfirmed;
+	FSimpleDelegate OnCancelled;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -28,8 +31,6 @@ protected:
 private:
 	UFUNCTION()
 	void Confirm();
-	UFUNCTION()
-	void Cancel();
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> Message;
 	UPROPERTY(meta = (BindWidget))

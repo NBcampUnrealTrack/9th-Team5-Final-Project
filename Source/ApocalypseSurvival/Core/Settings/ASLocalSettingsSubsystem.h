@@ -28,14 +28,16 @@ public:
 	UInputMappingContext* GetRuntimeMappingContext(UInputMappingContext* Source);
 	FKey GetMappedKey(const UInputMappingContext* Source, int32 MappingIndex) const;
 	bool SetMappedKey(UInputMappingContext* Source, int32 MappingIndex, FKey Key, FText& Error);
+	void ResetMappedKey(UInputMappingContext* Source, int32 MappingIndex);
 	float GetMasterVolume() const;
-	void SetMasterVolume(float Volume);
+	void SetMasterVolume(float Volume, bool bSave = true);
 	float GetBGMVolume() const;
-	void SetBGMVolume(float Volume);
+	void SetBGMVolume(float Volume, bool bSave = true);
 	float GetSFXVolume() const;
-	void SetSFXVolume(float Volume);
+	void SetSFXVolume(float Volume, bool bSave = true);
 	float GetAmbientVolume() const;
-	void SetAmbientVolume(float Volume);
+	void SetAmbientVolume(float Volume, bool bSave = true);
+	void FlushSettings();
 	UFUNCTION(BlueprintPure, Category = "Settings|Gameplay")
 	bool IsRightClickAttackEnabled() const;
 
@@ -48,15 +50,13 @@ public:
 	FASDamageNumberModeChanged OnDamageNumberModeChanged;
 
 	bool IsDeveloperModeEnabled() const;
-	void SetDeveloperModeEnabled(bool bEnabled);
-	FSimpleMulticastDelegate OnDeveloperModeChanged;
 
 	/** 화면 스크롤 속도 배율. 1 이 기본 속도, MinCameraScrollSpeed..MaxCameraScrollSpeed 사이다. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Camera")
 	float GetCameraScrollSpeed() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Camera")
-	void SetCameraScrollSpeed(float Speed);
+	void SetCameraScrollSpeed(float Speed, bool bSave = true);
 
 	static constexpr float MinCameraScrollSpeed = 0.25f;
 	static constexpr float MaxCameraScrollSpeed = 2.0f;
@@ -65,9 +65,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Settings|Display")
 	float GetBrightness() const;
 
-	/** 밝기를 저장하고 디스플레이 감마에 바로 적용한다. */
+	/** 디스플레이 감마에 바로 적용하고, bSave가 true면 저장한다. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|Display")
-	void SetBrightness(float Brightness);
+	void SetBrightness(float Brightness, bool bSave = true);
 
 	static constexpr float MinBrightness = 0.5f;
 	static constexpr float MaxBrightness = 1.5f;
@@ -96,6 +96,7 @@ public:
 	void ResetMappedKeys(UInputMappingContext* Source);
 	UFUNCTION(BlueprintPure, Category="Settings|Input") FKey GetMenuShortcutKey(EASMenuShortcut Shortcut) const;
 	UFUNCTION(BlueprintCallable, Category="Settings|Input") bool SetMenuShortcutKey(EASMenuShortcut Shortcut, FKey Key, FText& Error);
+	void ResetMenuShortcutKey(EASMenuShortcut Shortcut);
 	UFUNCTION(BlueprintCallable, Category="Settings|Input") void ResetMenuShortcutKeys();
 	FASKeyMappingsChanged OnKeyMappingsChanged;
 
@@ -115,8 +116,13 @@ public:
 	static void InitializeAmbientVolume(float& Ambient, bool& bInitialized, float DefaultAmbient);
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FASDeveloperModePolicyTest;
+	friend class FASLocalSettingsDeferredSaveTest;
+#endif
 	FString GetMappingId(const UInputMappingContext* Source, int32 MappingIndex) const;
 	void RebuildMappingContext(UInputMappingContext* Source, UInputMappingContext* Runtime);
+	void ApplyMappingOverrides(UInputMappingContext* Source);
 	void ApplyMasterVolume(float FadeTime = 0.0f);
 	/** 밝기와 창 밖 음소거처럼 프로세스 전체에 걸리는 값을 엔진에 적용한다. */
 	void ApplyEngineSettings() const;

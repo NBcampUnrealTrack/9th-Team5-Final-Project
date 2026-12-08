@@ -26,6 +26,8 @@ public:
 	void ShowMainMenu();
 	UFUNCTION(BlueprintCallable, Category = "Menu")
 	void LeaveRoom();
+	void HandleEscape();
+	void FocusCurrentPage();
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -48,6 +50,7 @@ private:
 	void CloseDeveloperMenu();
 	void RefreshDeveloperModeButton();
 	void ConfirmLeaveRoom();
+	void OnLeaveRoomCancelled();
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> DeveloperModeButton;
 	UPROPERTY(Transient)

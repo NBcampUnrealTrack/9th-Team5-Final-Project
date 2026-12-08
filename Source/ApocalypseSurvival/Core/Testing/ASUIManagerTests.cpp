@@ -3,15 +3,16 @@
 #include "Misc/AutomationTest.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Components/Button.h"
-#include "Components/CheckBox.h"
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Core/Cheats/ASCheatManager.h"
+#include "Core/Cheats/ASDeveloperAccess.h"
 #include "Core/Framework/ASPlayerController.h"
 #include "Core/Framework/ASPlayerState.h"
+#include "Core/Settings/ASLocalSettingsSaveGame.h"
 #include "Core/Settings/ASLocalSettingsSubsystem.h"
 #include "Misc/ScopeExit.h"
 #include "Components/Border.h"
@@ -150,6 +151,31 @@ bool FASUIManagerLifecycleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASDeveloperModePolicyTest,
+	"ApocalypseSurvival.UI.DeveloperMode.Policy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASDeveloperModePolicyTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("Shipping's DeveloperMode argument enables the UI"),
+		ASDeveloperAccess::HasDeveloperModeArgument(TEXT("-log -DeveloperMode")));
+	TestFalse(TEXT("Shipping's developer UI defaults to disabled without the argument"),
+		ASDeveloperAccess::HasDeveloperModeArgument(TEXT("-log")));
+	TestFalse(TEXT("A different argument with a similar name does not opt in"),
+		ASDeveloperAccess::HasDeveloperModeArgument(TEXT("-DeveloperModePreview")));
+
+#if !UE_BUILD_SHIPPING
+	UASLocalSettingsSubsystem* Settings = NewObject<UASLocalSettingsSubsystem>(NewObject<ULocalPlayer>(GEngine));
+	TestTrue(TEXT("Developer UI is enabled before a save has been loaded"), Settings->IsDeveloperModeEnabled());
+	Settings->Settings = NewObject<UASLocalSettingsSaveGame>(Settings);
+	Settings->Settings->bDeveloperModeEnabled = false;
+	TestTrue(TEXT("A disabled developer mode in a legacy save does not hide the UI"), Settings->IsDeveloperModeEnabled());
+	Settings->Settings->bDeveloperModeEnabled = true;
+	TestTrue(TEXT("An enabled developer mode in a legacy save keeps the UI visible"), Settings->IsDeveloperModeEnabled());
+#endif
+	return true;
+}
+
 #if !UE_BUILD_SHIPPING
 namespace
 {
@@ -182,6 +208,12 @@ bool FASDeveloperModeMenuTest::RunTest(const FString& Parameters)
 	UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
 	Instance->GetWorldContext()->GameViewport = Viewport;
 	Viewport->Init(*Instance->GetWorldContext(), Instance, false);
+	ON_SCOPE_EXIT
+	{
+		Instance->Shutdown();
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+	};
 	FString Error;
 	ULocalPlayer* Local = Instance->CreateLocalPlayer(0, Error, false);
 	AASPlayerController* Player = World->SpawnActor<AASPlayerController>(ControllerClass);
@@ -190,38 +222,26 @@ bool FASDeveloperModeMenuTest::RunTest(const FString& Parameters)
 		Player->SetPlayer(Local);
 		UASInGameMenuWidget* Menu = CreateWidget<UASInGameMenuWidget>(Player, UASInGameMenuWidget::StaticClass());
 		const TSharedRef<SWidget> MenuSlate = Menu->TakeWidget();
-		UWidget* DeveloperButton = Menu->GetWidgetFromName(TEXT("DeveloperModeButton"));
-		const bool bEnabled = Local->GetSubsystem<UASLocalSettingsSubsystem>()->IsDeveloperModeEnabled();
-		if (TestNotNull(TEXT("Developer button is built"), DeveloperButton))
-		{
-			TestEqual(TEXT("Developer button follows the saved preference"), DeveloperButton->GetParent()->GetVisibility(),
-				bEnabled ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-		}
-		Menu->OpenSettings();
 		UWidgetSwitcher* Pages = CastChecked<UWidgetSwitcher>(Menu->GetWidgetFromName(TEXT("MenuScreenSwitcher")));
 		UASSettingsWidget* Panel = Cast<UASSettingsWidget>(Pages->GetActiveWidget());
-		if (TestNotNull(TEXT("Gameplay settings blueprint opens from ESC"), Panel))
-		{
-			UCheckBox* CheckBox = Cast<UCheckBox>(Panel->GetWidgetFromName(TEXT("DeveloperModeCheckBox")));
-			if (TestNotNull(TEXT("Developer checkbox is inserted into the authored settings panel"), CheckBox))
-			{
-				TestEqual(TEXT("Developer checkbox reflects the saved preference"), CheckBox->IsChecked(), bEnabled);
-			}
-		}
+		if (!TestNotNull(TEXT("ESC opens directly to gameplay settings"), Panel)) return false;
+		TestNull(TEXT("The settings panel has no developer checkbox"), Panel->GetWidgetFromName(TEXT("DeveloperModeCheckBox")));
 
+		UButton* DeveloperButton = Cast<UButton>(Panel->GetWidgetFromName(TEXT("DeveloperMenuButton")));
+		if (!TestNotNull(TEXT("The settings panel has a developer menu action"), DeveloperButton)) return false;
+		TestEqual(TEXT("Development builds show the developer action"), DeveloperButton->GetVisibility(), ESlateVisibility::Visible);
 		Player->EnableCheats();
 		UASCheatManager* Cheats = Cast<UASCheatManager>(Player->CheatManager);
-		Menu->ShowMainMenu();
-		if (UButton* Button = Cast<UButton>(DeveloperButton))
-		{
-			// Exercise the real ESC menu route without changing the user's saved preference.
-			Button->GetParent()->SetVisibility(ESlateVisibility::Visible);
-			Button->OnClicked.Broadcast();
-		}
+		DeveloperButton->OnClicked.Broadcast();
 		UASDeveloperMenuWidget* DeveloperMenu = Cast<UASDeveloperMenuWidget>(Pages->GetActiveWidget());
-		if (TestNotNull(TEXT("ESC opens the configured developer menu blueprint"), DeveloperMenu)
+		if (TestNotNull(TEXT("The settings action opens the configured developer menu blueprint"), DeveloperMenu)
 			&& TestNotNull(TEXT("Gameplay controller creates its cheat manager"), Cheats))
 		{
+			CastChecked<UButton>(DeveloperMenu->GetWidgetFromName(TEXT("BackButton")))->OnClicked.Broadcast();
+			TestTrue(TEXT("Back returns to the same settings page"), Pages->GetActiveWidget() == Panel);
+			DeveloperButton->OnClicked.Broadcast();
+			TestTrue(TEXT("The developer menu opens again"), Pages->GetActiveWidget() == DeveloperMenu);
+
 			UClass* CharacterClass = LoadClass<AASPlayerCharacter>(nullptr, TEXT(
 				"/Game/ApocalypseSurvival/Characters/Player/BluePrints/BP_PlayerCharacter_Jaei.BP_PlayerCharacter_Jaei_C"));
 			if (TestNotNull(TEXT("Player character class"), CharacterClass))
@@ -283,9 +303,6 @@ bool FASDeveloperModeMenuTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
-	Instance->Shutdown();
-	GEngine->DestroyWorldContext(World);
-	World->DestroyWorld(false);
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASDroppedItemNameTest, "ApocalypseSurvival.UI.DroppedItemName",

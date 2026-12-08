@@ -8,6 +8,43 @@
 
 class UASLocalSettingsSubsystem;
 
+UENUM(BlueprintType)
+enum class EASSettingsTab : uint8
+{
+	Display,
+	Graphics,
+	Audio,
+	Gameplay,
+	KeyBindings,
+	Developer
+};
+
+UENUM(BlueprintType)
+enum class EASSettingsConfirm : uint8
+{
+	None,
+	UnsavedClose,
+	ResetTab
+};
+
+enum class EASQualityGroup : uint8
+{
+	Texture,
+	Effects,
+	Shadow,
+	AntiAliasing,
+	GlobalIllumination,
+	Reflection
+};
+
+struct FASSettingsConfirmText
+{
+	FText Title;
+	FText Body;
+	FText Primary;
+	FText Secondary;
+};
+
 USTRUCT(BlueprintType)
 struct FASSettingsValues
 {
@@ -63,6 +100,8 @@ struct FASSettingsValues
 	/** 사거리 밖을 지정하면 걸어가서 시전한다. */
 	UPROPERTY(BlueprintReadOnly, Category = "Settings")
 	ECheckBoxState WalkToCastState = ECheckBoxState::Checked;
+	UPROPERTY(BlueprintReadOnly, Category = "Settings")
+	bool bDeveloperModeEnabled = false;
 };
 
 UCLASS(BlueprintType)
@@ -72,14 +111,39 @@ class APOCALYPSESURVIVAL_API UASSettingsViewModel : public UMVVMViewModelBase
 
 public:
 	void RefreshValues(const FASSettingsValues& Values, bool bForceNotify = false);
+	void SetAppliedValues(const FASSettingsValues& Values, bool bResetDraft = false);
+	const FASSettingsValues& GetAppliedValues() const { return AppliedValues; }
+	bool HasPendingChanges() const { return bHasPendingChanges; }
+	static bool HasDeferredDifference(const FASSettingsValues& A, const FASSettingsValues& B);
+
+	static const TArray<FText>& GetQualityLevelOptions(bool bLowestIsOff);
+	static bool IsLowestQualityOff(EASQualityGroup Group);
+	static const TArray<FText>& GetWindowModeOptions();
+	static const TArray<FText>& GetSmartCastOptions();
 	static const TArray<FText>& GetDamageNumberModeOptions();
+	static FText GetSmartCastDescription(int32 Index);
+	static FText GetFooterHint(EASSettingsTab Tab);
+	static FText GetCustomQualityDescription();
+	static FText GetLegacyCustomQualityOption();
+	static FText GetUnlimitedFrameRateText();
+	static FText GetResolutionOptionText(FIntPoint Resolution);
+	static FText GetFrameRateOptionText(float FrameRate);
+	static FText GetSettingsAppliedText();
+	static FText GetMissingKeyMappingText();
+	static FText GetMissingKeyBindingsWidgetText();
+	static const FASSettingsConfirmText& GetConfirmText(EASSettingsConfirm Confirm);
+
 	void SelectDamageNumberMode(int32 OptionIndex);
 	void ApplyDamageNumberMode(UASLocalSettingsSubsystem& LocalSettings) const;
 	void SetStatusText(const FText& Text);
-	/** 설정창의 현재 탭(0 화면, 1 사운드, 2 조작, 3 키 바인딩). 범위 밖이면 무시한다. */
-	void SetActiveTab(int32 TabIndex);
-	int32 GetActiveTab() const { return ActiveTabIndex; }
-	static constexpr int32 TabCount = 4;
+	void SetActiveTab(EASSettingsTab Tab);
+	EASSettingsTab GetActiveTab() const { return ActiveTab; }
+	bool IsDeveloperTabVisible() const { return bDeveloperTabVisible; }
+	void SetActiveConfirm(EASSettingsConfirm Confirm);
+	EASSettingsConfirm GetActiveConfirm() const { return ActiveConfirm; }
+	bool CanResetActiveTab() const { return bCanResetActiveTab; }
+	const FText& GetFooterHintText() const { return FooterHintText; }
+
 	const FText& GetBrightnessText() const { return BrightnessText; }
 	const FASSettingsValues& GetSettingsValues() const { return SettingsValues; }
 	const FText& GetMasterVolumeText() const { return MasterVolumeText; }
@@ -90,6 +154,8 @@ public:
 	const FText& GetStatusText() const { return StatusText; }
 
 private:
+	FASSettingsValues AppliedValues;
+
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FASSettingsValues SettingsValues;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
@@ -105,7 +171,18 @@ private:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FText BrightnessText;
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
-	int32 ActiveTabIndex = 0;
+	EASSettingsTab ActiveTab = EASSettingsTab::Display;
+	/** Compatibility field for the preserved settings Blueprints. */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	bool bDeveloperTabVisible = false;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	bool bHasPendingChanges = false;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	EASSettingsConfirm ActiveConfirm = EASSettingsConfirm::None;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	bool bCanResetActiveTab = true;
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
+	FText FooterHintText = GetFooterHint(EASSettingsTab::Display);
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FText StatusText;
 };
