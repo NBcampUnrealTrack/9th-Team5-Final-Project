@@ -5,6 +5,7 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Player/ASPlayerCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
@@ -671,7 +672,14 @@ bool UASHumanoidBossComboAbility::ResolveLanding(FVector& Out) const
 	// Floors may be WorldDynamic (e.g. BlockAllDynamic meshes), matching the obstacle query used by StartMove.
 	FCollisionObjectQueryParams Ground; Ground.AddObjectTypesToQuery(ECC_WorldStatic); Ground.AddObjectTypesToQuery(ECC_WorldDynamic);
 	if (!GetWorld()->LineTraceSingleByObjectType(Hit, Desired + FVector(0, 0, 1200), Desired - FVector(0, 0, 1800), Ground, Params)) return false;
-	Out = Hit.ImpactPoint + FVector(0, 0, GetOwnerCharacter()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2);
+	// 착지 자리는 걸을 수 있는 땅(내비메시) 위여야 한다. 밖이면 대상과의 간격을 지키는 가장 가까운 내비메시 위 자리로 옮기고,
+	// 그런 자리가 없으면 착지 자리를 정하지 못한 것으로 한다. 내비메시 밖에 내려앉은 보스는 길찾기를 시작하지 못한다.
+	FVector LandingGround = Hit.ImpactPoint;
+	const FVector TargetLocation = Target->GetActorLocation();
+	if (!UASCharacterMovementComponent::FindNavigableSpot(*GetOwnerCharacter(), Hit.ImpactPoint,
+		UASCharacterMovementComponent::NavLandingSearchRadius, LandingGround,
+		&TargetLocation, GetOwnerCharacter()->GetCapsuleComponent()->GetScaledCapsuleRadius() + TargetRadius)) return false;
+	Out = LandingGround + FVector(0, 0, GetOwnerCharacter()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2);
 	return true;
 }
 

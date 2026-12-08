@@ -4,6 +4,7 @@
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
 #include "Characters/Enemy/Data/ASMonsterTags.h"
 #include "Characters/Enemy/ZombieElite/ASZombieBruteCharacter.h"
@@ -27,6 +28,33 @@ namespace
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(BruteGrabAudioTag, "MonsterAudio.Zombie.Brute.Grab");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(BruteHoldAudioTag, "MonsterAudio.Zombie.Brute.Hold");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(BruteRescueAudioTag, "MonsterAudio.Zombie.Brute.Rescue");
+
+	/**
+	 * 잡힌 플레이어는 브루트 앞(FeetOffset)에 들려 있다가 그 자리 바로 아래로 내려진다(내려찍기, 놓침, 구출 모두).
+	 * 브루트는 내비메시 끝에 서 있어도 손은 그 밖으로 나갈 수 있다. 들릴 자리가 플레이어의 내비메시(걸을 수 있는 땅)
+	 * 제한 거리 밖이면, 그 자리가 제한 안에 들어오는 만큼 브루트가 물러선 자리를 돌려준다.
+	 */
+	FVector ResolveBruteGrabOriginOnNavigation(const AASZombieBruteCharacter& Monster, const AASPlayerCharacter& Player,
+		const FVector& GrabOrigin, const FVector& FeetOffset)
+	{
+		const FRotator MonsterYaw(0.0, Monster.GetActorRotation().Yaw, 0.0);
+		const FVector PlayerLocation = Player.GetActorLocation();
+		// AASPlayerCharacter::BeginZombieGrab 과 같은 수평 위치. 높이는 지금 플레이어 높이로 본다.
+		FVector HeldLocation = GrabOrigin + MonsterYaw.RotateVector(FVector(FeetOffset.X, FeetOffset.Y, 0.0));
+		HeldLocation.Z = PlayerLocation.Z;
+		bool bLimited = false;
+		const FVector AllowedLocation = UASCharacterMovementComponent::LimitMoveToNavigation(Player, PlayerLocation, HeldLocation,
+			&bLimited);
+		if (!bLimited)
+		{
+			return GrabOrigin;
+		}
+		FVector Shift = AllowedLocation - HeldLocation;
+		Shift.Z = 0.0;
+		// 물러서는 이동도 브루트의 내비메시 안에서만 한다.
+		const FVector ResolvedOrigin = UASCharacterMovementComponent::LimitMoveToNavigation(Monster, GrabOrigin, GrabOrigin + Shift);
+		return ResolvedOrigin;
+	}
 }
 
 UASZombieBruteGrabAbility::UASZombieBruteGrabAbility()
@@ -89,8 +117,20 @@ bool UASZombieBruteGrabAbility::GetWindupTelegraph(FASHumanoidBossTelegraph& Out
 	const FVector Start = Brute->GetActorLocation();
 	const FVector End = Start + LockedDirection * ActiveConfig.ChargeDistance;
 	FHitResult Wall;
-	const float TravelDistance = FindBlockingWall(Start, End, Wall)
-		? ActiveConfig.ChargeDistance * Wall.Time : ActiveConfig.ChargeDistance;
+	const bool bWallAhead = FindBlockingWall(Start, End, Wall);
+	float TravelDistance = bWallAhead ? ActiveConfig.ChargeDistance * Wall.Time : ActiveConfig.ChargeDistance;
+	// 돌진은 내비메시(걸을 수 있는 땅)가 끝나는 곳에서 멈춘다(TickCharge). 예고 길이도 거기에 맞춘다.
+	// 내비메시는 벽에서 조금 물러나 있으므로, 벽 바로 앞에서 끊기는 경우는 벽까지 가는 길이 그대로 둔다.
+	// 바닥 높이를 따라가지 않는 수평선으로 재므로 수직 범위는 거리만큼 넓게 준다.
+	bool bLeavesNavigation = false;
+	const FVector NavigationEnd = UASCharacterMovementComponent::LimitMoveToNavigation(*Brute, Start,
+		Start + LockedDirection * TravelDistance, &bLeavesNavigation, TravelDistance);
+	const float NavigationDistance = static_cast<float>(FVector::Dist2D(Start, NavigationEnd));
+	if (bLeavesNavigation && (!bWallAhead
+		|| TravelDistance - NavigationDistance > UASCharacterMovementComponent::NavLimitWallLookAhead))
+	{
+		TravelDistance = NavigationDistance;
+	}
 	const FVector GrabHalfExtent = GetChargeGrabHalfExtent();
 
 	OutTelegraph.Shape = EASMonsterAttackIndicatorShape::Rectangle;
@@ -242,8 +282,27 @@ void UASZombieBruteGrabAbility::TickCharge()
 		static_cast<float>(Now - LastChargeStepTime) * ActiveConfig.ChargeSpeed, ActiveConfig.ChargeDistance - DistanceTraveled);
 	LastChargeStepTime = Now;
 	const FVector Start = Monster->GetActorLocation();
-	const FVector End = FollowChargeFloor(Start + LockedDirection * StepDistance);
+	FVector End = FollowChargeFloor(Start + LockedDirection * StepDistance);
 	FHitResult Wall;
+	// 돌진은 경로를 따르지 않는 직선 이동이라 내비메시(걸을 수 있는 땅) 밖까지 나갈 수 있고, 거기서는 길찾기가 시작되지 않는다.
+	// 내비메시가 끝나는 곳에서 멈춘다. 내비메시는 벽에서 조금 물러나 있어서 벽에 닿기 전에 먼저 멈추므로, 멈춘 곳 바로 앞에
+	// 벽이 있으면 벽에 부딪힌 것으로 끝내고(벽 경직), 없으면 빗나간 돌진처럼 끝낸다.
+	bool bLeavesNavigation = false;
+	const FVector NavigationEnd = UASCharacterMovementComponent::LimitMoveToNavigation(*Monster, Start, End, &bLeavesNavigation);
+	FHitResult WallAhead;
+	bool bWallAhead = false;
+	if (bLeavesNavigation)
+	{
+		End = NavigationEnd;
+		bWallAhead = FindBlockingWall(End, End + LockedDirection * UASCharacterMovementComponent::NavLimitWallLookAhead, WallAhead);
+		if (!bWallAhead && End.Equals(Start, 1.0))
+		{
+			// 이미 내비메시 끝에 서 있다.
+			Monster->GetWorldTimerManager().ClearTimer(ChargeTimer);
+			StartMissRecovery();
+			return;
+		}
+	}
 	const bool bBlocked = FindBlockingWall(Start, End, Wall);
 	const FCollisionShape Shape = FCollisionShape::MakeBox(GetChargeGrabHalfExtent());
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ZombieBruteChargePlayer), false, Monster);
@@ -262,7 +321,8 @@ void UASZombieBruteGrabAbility::TickCharge()
 		if (Player && Contact.GetComponent() == Player->GetCapsuleComponent() && Player->CanBeZombieGrabbed()
 			&& !IsChargeGrabObstructed(GrabOrigin, *Player))
 		{
-			Monster->SetActorLocation(GrabOrigin, false, nullptr, ETeleportType::TeleportPhysics);
+			Monster->SetActorLocation(ResolveBruteGrabOriginOnNavigation(*Monster, *Player, GrabOrigin, ActiveConfig.GrabFeetOffset),
+				false, nullptr, ETeleportType::TeleportPhysics);
 			if (BeginHold(*Player))
 			{
 				Monster->GetWorldTimerManager().ClearTimer(ChargeTimer);
@@ -271,23 +331,25 @@ void UASZombieBruteGrabAbility::TickCharge()
 		}
 	}
 
-	if (bBlocked)
+	if (bBlocked || bWallAhead)
 	{
-		Monster->SetActorLocation(FMath::Lerp(Start, End, Wall.Time), false, nullptr, ETeleportType::TeleportPhysics);
+		// 벽에 닿았거나, 내비메시 끝에서 멈췄는데 바로 앞이 벽이다.
+		const FHitResult& Blocker = bBlocked ? Wall : WallAhead;
+		Monster->SetActorLocation(bBlocked ? FMath::Lerp(Start, End, Wall.Time) : End, false, nullptr, ETeleportType::TeleportPhysics);
 		const float Duration = ActiveConfig.WallStunDuration;
 		const float DamageMultiplier = ActiveConfig.WallDamageMultiplier;
 		UAnimMontage* Montage = ActiveConfig.WallStunMontage;
 		UE_LOG(LogTemp, Display, TEXT("[ZombieBrute] WallStun Duration=%.2f IncomingMultiplier=%.2f Blocker=%s"),
-			Duration, DamageMultiplier, *GetNameSafe(Wall.GetComponent()));
+			Duration, DamageMultiplier, *GetNameSafe(Blocker.GetComponent()));
 		FinishPattern(false);
 		Monster->ApplyChargeStun(Duration, DamageMultiplier, Montage);
-		Monster->PlayWallCrashShake(Wall.ImpactPoint);
+		Monster->PlayWallCrashShake(Blocker.ImpactPoint);
 		return;
 	}
 
 	Monster->SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
-	DistanceTraveled += StepDistance;
-	if (DistanceTraveled >= ActiveConfig.ChargeDistance - UE_KINDA_SMALL_NUMBER)
+	DistanceTraveled += bLeavesNavigation ? static_cast<float>(FVector::Dist2D(Start, End)) : StepDistance;
+	if (bLeavesNavigation || DistanceTraveled >= ActiveConfig.ChargeDistance - UE_KINDA_SMALL_NUMBER)
 	{
 		Monster->GetWorldTimerManager().ClearTimer(ChargeTimer);
 		StartMissRecovery();

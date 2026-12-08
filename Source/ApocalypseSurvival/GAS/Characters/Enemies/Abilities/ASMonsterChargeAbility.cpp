@@ -1,5 +1,6 @@
 #include "GAS/Characters/Enemies/Abilities/ASMonsterChargeAbility.h"
 
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterTargetingComponent.h"
@@ -234,6 +235,23 @@ void UASMonsterChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 			Start = End;
 		}
 	}
+	if (ResolvedChargeDistance > 0.0f)
+	{
+		// 돌진은 경로를 따르지 않는 직선 이동이라 내비메시(걸을 수 있는 땅) 밖까지 나갈 수 있고, 거기서는 길찾기가 시작되지 않는다.
+		// 내비메시가 끝나는 곳까지만 가도록 거리를 미리 줄여서 예고 표시의 길이도 맞춘다(실제 이동은 TickCharge 가 걸음마다 다시 본다).
+		// 내비메시는 벽에서 조금 물러나 있으므로, 벽 바로 앞에서 끊기는 경우는 벽까지 가는 거리 그대로 둔다.
+		// 바닥 높이를 따라가지 않는 수평선으로 재므로 수직 범위는 거리만큼 넓게 준다.
+		bool bLeavesNavigation = false;
+		const FVector NavigationEnd = UASCharacterMovementComponent::LimitMoveToNavigation(*Character, ChargeStartLocation,
+			ChargeStartLocation + ChargeDirection * ResolvedChargeDistance, &bLeavesNavigation, ResolvedChargeDistance);
+		const float NavigationDistance = static_cast<float>(FVector::Dist2D(ChargeStartLocation, NavigationEnd));
+		if (bLeavesNavigation && (!WallDamageLimit.IsSet()
+			|| ResolvedChargeDistance - NavigationDistance > UASCharacterMovementComponent::NavLimitWallLookAhead))
+		{
+			ResolvedChargeDistance = NavigationDistance;
+			WallDamageLimit.Reset();
+		}
+	}
 	HitTargets.Reset();
 	HitMassTargets.Reset();
 
@@ -341,12 +359,31 @@ void UASMonsterChargeAbility::TickCharge()
 		NextLocation = GetChargeStepDestination(*Character, Start, ChargeDirection * StepDistance);
 	}
 	FHitResult WallHit;
-	const bool bReachedWall = bStopOnBlockingHit
+	// 내비메시(걸을 수 있는 땅)가 끝나는 곳을 넘지 않는다. 거기서 더 나아가지 못하면 아래 종료 조건(진행 없음)으로 돌진이 끝난다.
+	// 내비메시는 벽에서 조금 물러나 있어서 벽에 닿기 전에 여기서 먼저 멈춘다. 멈춘 곳 바로 앞에 벽이 있으면 벽에 부딪힌 것으로 처리한다.
+	bool bLeavesNavigation = false;
+	const FVector NavigationEnd = UASCharacterMovementComponent::LimitMoveToNavigation(*Character, Start, NextLocation,
+		&bLeavesNavigation);
+	FHitResult WallAhead;
+	bool bWallAhead = false;
+	if (bLeavesNavigation)
+	{
+		NextLocation = NavigationEnd;
+		bWallAhead = bStopOnBlockingHit && FindChargeBlocker(*Character, NavigationEnd,
+			NavigationEnd + ChargeDirection * UASCharacterMovementComponent::NavLimitWallLookAhead, WallAhead, true);
+	}
+	bool bReachedWall = bStopOnBlockingHit
 		&& FindChargeBlocker(*Character, Start, NextLocation, WallHit, true);
 	if (bReachedWall)
 	{
+		const float StepReach = static_cast<float>(FVector::DotProduct(NextLocation - Start, ChargeDirection));
 		NextLocation = FMath::Lerp(Start, NextLocation, WallHit.Time);
-		SetWallDamageLimit(WallHit, TraveledDistance + StepDistance * WallHit.Time);
+		SetWallDamageLimit(WallHit, TraveledDistance + StepReach * WallHit.Time);
+	}
+	else if (bWallAhead)
+	{
+		bReachedWall = true;
+		SetWallDamageLimit(WallAhead, TraveledDistance + static_cast<float>(FVector::DotProduct(NextLocation - Start, ChargeDirection)));
 	}
 
 	FHitResult SweepHit;

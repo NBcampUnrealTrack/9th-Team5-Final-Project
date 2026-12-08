@@ -5,6 +5,7 @@
 #include "ApocalypseSurvival.h"
 #include "Characters/Enemy/AI/ASMonsterAIController.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "Core/Framework/ASGameMode.h"
 #include "Core/Framework/ASGameState.h"
 #include "Core/Spawn/ASMonsterSpawnGroupData.h"
@@ -45,6 +46,8 @@ namespace
 	// 내비게이션 투영의 수평/수직 탐색 범위.
 	constexpr float NavProjectionExtentXY = 100.0f;
 	constexpr float NavProjectionExtentZ = 500.0f;
+	// Actor 몬스터를 놓을 때 발밑에 두는 여유(cm). 내비메시 점은 실제 바닥보다 조금 위나 아래일 수 있다.
+	constexpr float ActorSpawnFloorGap = 10.0f;
 
 	// 캠프 재시도는 흔하므로 조용히 기록하고, 웨이브 실패는 경고한다.
 	void LogSpawnFailure(bool bCamp, const FString& Message)
@@ -1244,7 +1247,14 @@ void UASZoneSpawnSubsystem::SpawnActorUnit(TSubclassOf<AASMonsterCharacter> Mons
 			Home.ReturnMoveSpeedMultiplier);
 		Monster->TrackCampInteraction();
 	}
-	Monster->FinishSpawning(Transform);
+	// 배치 자리(Transform)는 내비메시 위의 점, 곧 발 높이다. Actor 위치는 캡슐 중심이므로 캡슐 반높이만큼 올려서 놓는다.
+	// 그대로 놓으면 몸이 땅에 반쯤 묻힌 채 생기고, 엔진이 밀어내는 방향에 따라 땅 밑으로 빠질 수 있다.
+	FTransform SpawnTransform = Transform;
+	if (const UCapsuleComponent* Capsule = Monster->GetCapsuleComponent())
+	{
+		SpawnTransform.AddToTranslation(FVector(0.0, 0.0, Capsule->GetScaledCapsuleHalfHeight() + ActorSpawnFloorGap));
+	}
+	Monster->FinishSpawning(SpawnTransform);
 	// 충돌 보정으로 밀려 시야 안에 들어간 웨이브 Actor는 바로 지운다.
 	if (Role == EPackRole::Wave && IsSeen(Monster->GetActorLocation()))
 	{

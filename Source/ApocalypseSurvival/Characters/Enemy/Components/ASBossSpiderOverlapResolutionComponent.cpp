@@ -1,5 +1,6 @@
 #include "Characters/Enemy/Components/ASBossSpiderOverlapResolutionComponent.h"
 
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Data/ASMonsterDefinition.h"
 #include "Components/CapsuleComponent.h"
@@ -124,8 +125,14 @@ bool UASBossSpiderOverlapResolutionComponent::ResolvePlayerOverlaps(AASMonsterCh
                 }
             }
 
-            const FVector ResolvedLocation = MonsterLocation
-                + SeparationDirection * (RequiredDistance - CurrentDistance);
+            // 플레이어에게서 떨어지는 이동도 내비메시(걸을 수 있는 땅) 안에서만 한다.
+            const FVector ResolvedLocation = UASCharacterMovementComponent::LimitMoveToNavigation(Monster, MonsterLocation,
+                MonsterLocation + SeparationDirection * (RequiredDistance - CurrentDistance));
+            if (ResolvedLocation.Equals(MonsterLocation))
+            {
+                // 내비메시 끝에 서 있어서 더 물러날 수 없다. 옮긴 것으로 세지 않는다(다시 돌지 않고, 네트워크 갱신도 하지 않는다).
+                continue;
+            }
             Monster.SetActorLocation(ResolvedLocation, false, nullptr, ETeleportType::TeleportPhysics);
             bMoved = true;
             bMovedThisPass = true;

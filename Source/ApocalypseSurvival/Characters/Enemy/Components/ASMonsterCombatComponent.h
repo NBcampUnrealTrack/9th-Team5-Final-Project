@@ -208,6 +208,16 @@ private:
 	void HandleAbilityEnded(const FAbilityEndedData& EndedData);
 	void FinishPatternAttackLifecycle();
 
+	/**
+	 * as.Monster.ChargeNeedsWalkableLine 이 1 일 때만 쓴다(기본 1). 직선 돌진 패턴인데 대상까지 걸을 수 있는 땅(몬스터 내비메시)이
+	 * 직선으로 이어지지 않는가. 돌진은 내비메시가 끝나는 곳에서 멈추므로, 그런 돌진은 대상에게 닿지 못한다.
+	 */
+	bool IsChargeLineBlocked(const FASMonsterPatternEntry& Pattern, const AActor* Target) const;
+	/** 위 판정을 잠깐 다시 쓴다(한 번의 AI 갱신에서 여러 곳이 같은 것을 묻는다). */
+	mutable TWeakObjectPtr<const AActor> ChargeLineTarget;
+	mutable double ChargeLineCheckTime = -1.0;
+	mutable bool bChargeLineBlocked = false;
+
     double GetWorldTimeSeconds() const;
 	float GetPatternSelectionWeight(const FASMonsterPatternEntry& Pattern) const;
 	FASMonsterPatternBehavior PatternBehavior;

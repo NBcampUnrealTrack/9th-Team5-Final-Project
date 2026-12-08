@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystemInterface.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/BossSpider/ASBossSpiderCeilingWebTether.h"
@@ -783,6 +784,14 @@ TOptional<FVector> UASBossSpiderCeilingSlamAbility::ResolvePhysicalLandingGround
 
         const FVector CapsuleLocation = FloorHit.ImpactPoint + CapsuleOffset;
         if (World->EncroachingBlockingGeometry(Monster, CapsuleLocation, Rotation))
+        {
+            return false;
+        }
+
+        // 착지 자리는 이 보스가 걸을 수 있는 땅(내비메시) 위여야 한다. 내비메시 밖에 내려앉으면 길찾기를 시작하지 못해
+        // 그 자리에 서 있게 된다. 밖인 후보는 건너뛰고 아래의 둘레 후보와 떠오른 자리에서 다시 찾는다.
+        FVector NavigableGround;
+        if (!UASCharacterMovementComponent::FindNavigableSpot(*Monster, FloorHit.ImpactPoint, 0.0, NavigableGround))
         {
             return false;
         }

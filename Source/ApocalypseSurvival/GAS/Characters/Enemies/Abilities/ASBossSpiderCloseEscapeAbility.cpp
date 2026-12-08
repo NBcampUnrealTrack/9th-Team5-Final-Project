@@ -4,6 +4,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
+#include "Characters/ASCharacterMovementComponent.h"
 #include "Characters/Enemy/ASMonsterAttackIndicatorActor.h"
 #include "Characters/Enemy/ASMonsterCharacter.h"
 #include "Characters/Enemy/Components/ASMonsterCombatComponent.h"
@@ -174,6 +175,20 @@ bool UASBossSpiderCloseEscapeAbility::ResolveSafeTravel(AASMonsterCharacter& Mon
 	{
 		ResolvedTravelDistance = FMath::Max(0.0f,
 			ResolvedTravelDistance * Hit.Time - FMath::Max(0.0f, ActiveConfig.BlockerSafetyPadding));
+	}
+
+	if (ResolvedTravelDistance > 0.0f)
+	{
+		// 뒤로 뛰는 이동은 공중을 지나서 이동 컴포넌트의 내비메시 이탈 제한을 받지 않는다. 내려앉는 자리가 내비메시(걸을 수 있는 땅)
+		// 밖이면 거기서는 길찾기가 시작되지 않으므로, 내비메시가 끝나는 곳까지만 뛴다(너무 짧아지면 아래 최소 거리 검사로 쓰지 않는다).
+		// 바닥 높이를 따라가지 않는 수평선으로 재므로 수직 범위는 거리만큼 넓게 준다.
+		bool bLeavesNavigation = false;
+		const FVector NavigationEnd = UASCharacterMovementComponent::LimitMoveToNavigation(Monster, Start,
+			Start + EscapeDirection * ResolvedTravelDistance, &bLeavesNavigation, ResolvedTravelDistance);
+		if (bLeavesNavigation)
+		{
+			ResolvedTravelDistance = static_cast<float>(FVector::Dist2D(Start, NavigationEnd));
+		}
 	}
 
 	return ResolvedTravelDistance + KINDA_SMALL_NUMBER
