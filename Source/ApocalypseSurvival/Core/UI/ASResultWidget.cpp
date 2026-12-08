@@ -72,7 +72,11 @@ void UASResultWidget::Render()
 	}
 
 	if (ResultTitleText) ResultTitleText->SetText(Data.Title);
-	if (RunResultSubtitle) RunResultSubtitle->SetText(Data.Subtitle);
+	if (RunResultSubtitle)
+	{
+		RunResultSubtitle->SetText(Data.Subtitle);
+		RunResultSubtitle->SetVisibility(Data.Subtitle.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
 	if (PlayTimeText) PlayTimeText->SetText(Data.PlayTime);
 	if (TeamScoreText) TeamScoreText->SetText(Data.TeamScore);
 	if (RewardStatusText) RewardStatusText->SetText(Data.RewardStatus);
