@@ -1,11 +1,16 @@
 ﻿#include "MapSystem/UI/ASMapSidePanelWidget.h"
 
+#include "Components/BackgroundBlur.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
 #include "Components/VerticalBox.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/Texture2D.h"
 #include "MapSystem/UI/ASMapEventLegendRowWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
@@ -51,8 +56,10 @@ void UASMapSidePanelWidget::SetViewModel(UASMapViewModel* InViewModel)
 		ViewModel->AddFieldValueChangedDelegate(FFields::DiscoveredCampCount, MapStatusChanged);
 		ViewModel->AddFieldValueChangedDelegate(FFields::RespawningCampCount, MapStatusChanged);
 		ViewModel->AddFieldValueChangedDelegate(FFields::KnownChestCount, MapStatusChanged);
-		ViewModel->AddFieldValueChangedDelegate(FFields::ToggleMapKeyText, FDelegate::CreateWeakLambda(this,
-			[this](UObject*, UE::FieldNotification::FFieldId) { RenderToggleMapKey(); }));
+		const FDelegate ToggleMapKeyChanged = FDelegate::CreateWeakLambda(this,
+			[this](UObject*, UE::FieldNotification::FFieldId) { RenderToggleMapKey(); });
+		ViewModel->AddFieldValueChangedDelegate(FFields::ToggleMapKey, ToggleMapKeyChanged);
+		ViewModel->AddFieldValueChangedDelegate(FFields::ToggleMapKeyText, ToggleMapKeyChanged);
 		ViewModel->AddFieldValueChangedDelegate(FFields::ZoneEventTitle, FDelegate::CreateWeakLambda(this,
 			[this](UObject*, UE::FieldNotification::FFieldId) { RenderZoneEventTitle(); }));
 		ViewModel->AddFieldValueChangedDelegate(FFields::ZoneEvents, FDelegate::CreateWeakLambda(this,
@@ -172,6 +179,23 @@ void UASMapSidePanelWidget::RenderMapStatus()
 
 void UASMapSidePanelWidget::RenderToggleMapKey()
 {
+	UTexture2D* Icon = nullptr;
+	if (ToggleMapKeyIcon && ViewModel)
+	{
+		if (const TSoftObjectPtr<UTexture2D>* Texture = KeyIcons.Find(ViewModel->GetToggleMapKey()))
+		{
+			Icon = Texture->LoadSynchronous();
+		}
+	}
+	if (ToggleMapKeyIcon)
+	{
+		ToggleMapKeyIcon->SetBrushFromTexture(Icon);
+		ToggleMapKeyIcon->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (ToggleMapKeyChip)
+	{
+		ToggleMapKeyChip->SetVisibility(Icon ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 	if (ToggleMapKeyText && ViewModel)
 	{
 		ToggleMapKeyText->SetText(ViewModel->GetToggleMapKeyText());
@@ -245,6 +269,7 @@ void UASMapSidePanelWidget::RenderEventLegend()
 		{
 			return;
 		}
+		constexpr int32 Columns = 2;
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			UASMapEventLegendRowWidget* Row = CreateWidget<UASMapEventLegendRowWidget>(this, EventLegendRowClass);
@@ -252,7 +277,7 @@ void UASMapSidePanelWidget::RenderEventLegend()
 			{
 				break;
 			}
-			EventLegendList->AddChildToVerticalBox(Row);
+			EventLegendList->AddChildToUniformGrid(Row, Index / Columns, Index % Columns);
 		}
 	}
 	for (int32 Index = 0; Index < EventLegendList->GetChildrenCount(); ++Index)
@@ -277,7 +302,12 @@ void UASMapSidePanelWidget::RenderPanelPosition(double CanvasHeight)
 	UWidget* const Panels[] = { Panel, StatusPanel.Get() };
 	for (UWidget* SidePanel : Panels)
 	{
-		if (UCanvasPanelSlot* PanelSlot = SidePanel ? Cast<UCanvasPanelSlot>(SidePanel->Slot) : nullptr)
+		UWidget* PositionedPanel = SidePanel;
+		if (UBackgroundBlur* Blur = SidePanel ? Cast<UBackgroundBlur>(SidePanel->GetParent()) : nullptr)
+		{
+			PositionedPanel = Blur;
+		}
+		if (UCanvasPanelSlot* PanelSlot = PositionedPanel ? Cast<UCanvasPanelSlot>(PositionedPanel->Slot) : nullptr)
 		{
 			const FVector2D Position(PanelX, SidePanel == Panel ? InsetY : -InsetY);
 			if (PanelSlot->GetPosition() != Position)

@@ -8,6 +8,7 @@
 class APlayerController;
 class FASSkillPreloadRequest;
 class UASLoadingFlowSubsystem;
+class UWorld;
 
 //스킬 시전 방식 (롤과 같은 3가지)
 UENUM(BlueprintType)
@@ -33,6 +34,9 @@ class APOCALYPSESURVIVAL_API UASSkillSettingsSubsystem : public ULocalPlayerSubs
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+
+	//로비에서 게임 맵 이동 전에 스킬 프리로드(에셋, PSO)가 끝났는지 확인
+	bool IsSkillPreloadRunning() const;
 
 	//사거리 밖을 지정했을 때 걸어가서 시전하는지 (false = 사거리 끝에 시전)
 	UFUNCTION(BlueprintPure, Category = "AS|Skill|Settings")
@@ -66,6 +70,7 @@ private:
 	//로딩 화면 시작 신호. 준비 중에 스킬 프리로드를 로딩 작업으로 등록
 	UFUNCTION()
 	void HandleLoadingStarted();
+	void HandlePostLoadMap(UWorld* World);
 
 	UASLoadingFlowSubsystem* GetLoadingFlow() const;
 

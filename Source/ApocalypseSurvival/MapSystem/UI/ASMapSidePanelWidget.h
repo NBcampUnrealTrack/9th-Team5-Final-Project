@@ -2,13 +2,18 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "InputCoreTypes.h"
 #include "ASMapSidePanelWidget.generated.h"
 
 class UASMapEventLegendRowWidget;
 class UASMapViewModel;
 class UASMapZoneEventRowWidget;
+class UBorder;
+class UImage;
 class USizeBox;
 class UTextBlock;
+class UTexture2D;
+class UUniformGridPanel;
 class UVerticalBox;
 class UWidget;
 struct FStreamableHandle;
@@ -57,6 +62,15 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	UTextBlock* ToggleMapKeyText = nullptr;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> ToggleMapKeyIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> ToggleMapKeyChip;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Map Side Panel|Style")
+	TMap<FKey, TSoftObjectPtr<UTexture2D>> KeyIcons;
+
 	UPROPERTY(meta = (BindWidget))
 	UTextBlock* ReviveText = nullptr;
 
@@ -85,7 +99,7 @@ protected:
 	TObjectPtr<UWidget> EventLegendSection;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UVerticalBox> EventLegendList;
+	TObjectPtr<UUniformGridPanel> EventLegendList;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map Side Panel")
 	TSubclassOf<UASMapEventLegendRowWidget> EventLegendRowClass;

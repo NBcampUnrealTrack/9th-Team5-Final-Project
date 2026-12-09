@@ -60,9 +60,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	TArray<FString> GetValidationErrors() const { return ValidationErrors; }
 
-	/** 시야와 구역 효과 컴포넌트도 이 정의에서 자기 설정을 가져온다. */
+	/** 초기화 전에는 요청 시 설정 에셋을 읽는다. 시야와 구역 효과도 이 정의를 사용한다. */
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
-	UASMapDefinition* GetMapDefinition() const { return MapDefinition; }
+	UASMapDefinition* GetMapDefinition() const;
 
 	UFUNCTION(BlueprintPure, Category = "AS|Map")
 	UASMapStateComponent* GetMapState() const { return MapState.Get(); }
@@ -84,7 +84,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map")
-	TObjectPtr<UASMapDefinition> MapDefinition;
+	TSoftObjectPtr<UASMapDefinition> MapDefinition;
 
 	/** 0이면 시작 시 무작위 시드를 고른다. 같은 선택을 재현하려면 값을 지정한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Map")
@@ -113,6 +113,10 @@ private:
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UASMapStateComponent> MapState;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UASMapDefinition> ActiveMapDefinition;
+
+	bool bMapDefinitionInitialized = false;
 	FASMapRuleEngine RuleEngine;
 	TArray<FString> ValidationErrors;
 

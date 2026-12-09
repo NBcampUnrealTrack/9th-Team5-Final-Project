@@ -15,6 +15,7 @@ class UASMapStateComponent;
 class UASMapViewModel;
 class UASMapViewModelSubsystem;
 class UASMapWorldSubsystem;
+class UASMinimapFrameWidget;
 class UASVisionWorldSubsystem;
 class UASZoneEffectDefinition;
 class UMaterialInstanceDynamic;
@@ -140,6 +141,8 @@ public:
 	/** MinimapViewRadius를 MinimapZoomRadii의 다음 큰 값으로 옮기며, 한계에서는 false를 반환한다. */
 	bool ZoomMinimapOut();
 
+	TSubclassOf<UASMinimapFrameWidget> GetMinimapFrameClass() const { return MinimapFrameClass; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
 	EASMapWidgetMode Mode = EASMapWidgetMode::Minimap;
 
@@ -223,6 +226,9 @@ public:
 	/** 미니맵 위쪽에 현재 구역 이름과 위험도 배지를 보여 주는 머리 띠. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	bool bShowMinimapHeader = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
+	FLinearColor MinimapHeaderAccentColor = FLinearColor::Transparent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map|Style")
 	FLinearColor BackgroundColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
@@ -436,6 +442,10 @@ public:
 	float JammedAllyMinAlpha = 0.15f;
 
 protected:
+	/** HUD에서 미니맵 전체를 감싸는 위젯. */
+	UPROPERTY(EditDefaultsOnly, Category = "Map|Style", meta = (EditCondition = "Mode == EASMapWidgetMode::Minimap"))
+	TSubclassOf<UASMinimapFrameWidget> MinimapFrameClass;
+
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -606,7 +616,7 @@ private:
 	/** Layer부터 사망 마커, 시야 표시, 아군 마커를 그린다. 로컬 마커는 LocalPlayerBaseLayer 기준으로 그린다. */
 	void DrawPlayers(const FPaintContext& Context, const UWorld& World, const UASMapViewModelSubsystem* ViewModelSubsystem,
 		int32 Layer, int32 LocalPlayerBaseLayer) const;
-	/** 미니맵 머리 띠. Layer부터 배경, 배지, 글자 세 레이어를 쓰고 높이를 반환한다. */
+	/** 미니맵 머리 띠. Layer부터 세 레이어를 쓰고 띠 아래쪽 Y 좌표를 반환한다. */
 	double DrawMinimapHeader(const FPaintContext& Context, const UASMapStateComponent& MapState, int32 Layer) const;
 	/** 예고 구역 깜빡임 값(0~1). 밤 마지막 구간이 아니면 0.5로 고정한다. */
 	float GetPendingPulse(bool bCanDrawCustomVerts) const;

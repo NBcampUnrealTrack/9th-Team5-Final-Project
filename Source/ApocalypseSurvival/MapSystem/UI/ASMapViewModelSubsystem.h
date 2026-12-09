@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ASMapViewModelSubsystem.generated.h"
 
@@ -100,7 +101,7 @@ private:
 	void RefreshZoneEvents(const APawn* Pawn);
 	void RefreshRadiationGauge(const APawn* Pawn);
 	void RefreshJammedAllyGhosts(const APawn* LocalPawn);
-	FText ResolveToggleMapKeyText();
+	FKey ResolveToggleMapKey();
 	void UnregisterViewModels();
 	/** 로컬 팀 시야에 들어온 캠프와 상자를 발견 목록에 넣는다(Tick, 0.1초 간격). */
 	void DiscoverMarkers();

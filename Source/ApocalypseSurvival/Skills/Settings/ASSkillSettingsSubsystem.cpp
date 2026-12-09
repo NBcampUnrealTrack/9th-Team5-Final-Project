@@ -1,12 +1,15 @@
 ﻿#include "Skills/Settings/ASSkillSettingsSubsystem.h"
 
+#include "Core/Framework/ASPrivateLobbyGameMode.h"
 #include "Core/Loading/ASLoadingFlowSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Skills/Preload/ASSkillPreloadRequest.h"
 #include "Skills/Settings/ASSkillSettingsSaveGame.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace ASSkillSettingsPrivate
 {
@@ -33,17 +36,19 @@ void UASSkillSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 	}
 
-	//스킬 프리로드: 로딩 레벨에 들어가서 OnLoadingStarted가 오면 시작 (메인메뉴 -> 로비 첫 로딩에서 처리)
-	//메인메뉴에서 바로 시작하면 로딩 맵 이동이 스킬 에셋 로드 뒤로 밀려서 까만 화면이 생김
+	//스킬 프리로드: 메뉴에서 로비로 가는 로딩 화면에서 시작하고 끝날 때까지 기다림
+	//ClientTravel로 로비에 참가하면 로딩 레벨을 건너뛰므로 로비 도착 시 시작, 로비를 거치지 않으면 게임 맵 로딩에서 시작
 	SkillPreload = MakeShared<FASSkillPreloadRequest>();
 	if (UASLoadingFlowSubsystem* LoadingFlow = GetLoadingFlow())
 	{
 		LoadingFlow->OnLoadingStarted.AddUniqueDynamic(this, &ThisClass::HandleLoadingStarted);
 	}
+	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMap);
 }
 
 void UASSkillSettingsSubsystem::Deinitialize()
 {
+	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 	if (UASLoadingFlowSubsystem* LoadingFlow = GetLoadingFlow())
 	{
 		LoadingFlow->OnLoadingStarted.RemoveDynamic(this, &ThisClass::HandleLoadingStarted);
@@ -59,10 +64,28 @@ void UASSkillSettingsSubsystem::Deinitialize()
 
 void UASSkillSettingsSubsystem::HandleLoadingStarted()
 {
-	if (SkillPreload)
+	const UASLoadingFlowSubsystem* LoadingFlow = GetLoadingFlow();
+	if (SkillPreload && LoadingFlow && LoadingFlow->IsPreparingInLoadingLevel())
 	{
 		SkillPreload->Start(GetLoadingFlow(), this);
 	}
+}
+
+void UASSkillSettingsSubsystem::HandlePostLoadMap(UWorld* World)
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (!SkillPreload || !World || !LocalPlayer || World->GetGameInstance() != LocalPlayer->GetGameInstance()) return;
+
+	//ClientTravel로 로비에 참가하면 로딩 레벨을 건너뛰므로 여기서 프리로드를 시작
+	if (AASPrivateLobbyGameMode::IsPrivateLobby(World))
+	{
+		SkillPreload->Start(GetLoadingFlow(), this);
+	}
+}
+
+bool UASSkillSettingsSubsystem::IsSkillPreloadRunning() const
+{
+	return SkillPreload && SkillPreload->IsRunning();
 }
 
 UASLoadingFlowSubsystem* UASSkillSettingsSubsystem::GetLoadingFlow() const

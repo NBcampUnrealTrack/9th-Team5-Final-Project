@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SlateWrapperTypes.h"
+#include "InputCoreTypes.h"
 #include "Items/Data/ASItemTypes.h"
 #include "MVVMViewModelBase.h"
 #include "ASMapViewModel.generated.h"
@@ -125,7 +126,8 @@ public:
 	void SetExpandedMapContentSize(const FVector2D& InSize);
 
 	const FText& GetToggleMapKeyText() const { return ToggleMapKeyText; }
-	void SetToggleMapKeyText(const FText& InText);
+	FKey GetToggleMapKey() const { return ToggleMapKey; }
+	void SetToggleMapKey(const FKey& InKey);
 
 	bool IsLocalJammed() const { return bLocalJammed; }
 	void SetLocalJammed(bool bJammed);
@@ -195,6 +197,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	FText ToggleMapKeyText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
+	FKey ToggleMapKey;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsLocalJammed", Category = "AS|Map", meta = (AllowPrivateAccess = "true"))
 	bool bLocalJammed = false;

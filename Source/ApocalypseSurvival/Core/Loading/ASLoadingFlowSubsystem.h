@@ -14,6 +14,7 @@ class UASCharacterDefinition;
 class FASMonsterPreloadRequest;
 class UMassEntityConfigAsset;
 class UPackage;
+class UPrimitiveComponent;
 
 UENUM(BlueprintType)
 enum class EASLoadingPhase : uint8 { Idle, Traveling, Preparing, Completed, Failed, Cancelled, WaitingForPlayers };
@@ -55,6 +56,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Loading") UASLoadingDefinition* GetLoadingDefinition() const;
 	UFUNCTION(BlueprintPure, Category="Loading|Travel") FString GetDestinationMap() const { return Status.DestinationMap; }
 	UFUNCTION(BlueprintPure, Category="Loading|Travel") bool IsPreparingInLoadingLevel() const { return bPreparingInLoadingLevel; }
+	/** Gates the private lobby's ready and start buttons while skill preload is within its time limit. */
+	bool IsLobbyPreparationReady() const;
 	UFUNCTION(BlueprintPure, Category="Loading|Travel") bool IsLoadingLevelPrepared() const { return bActive && bPreparingInLoadingLevel && bPreparationReported; }
 	/** Register during OnLoadingStarted, BEFORE async work. Outside preparation returns an invalid ID. */
 	UFUNCTION(BlueprintCallable, Category="Loading") FGuid BeginTask(FText Label, UObject* Owner);
@@ -119,6 +122,7 @@ private:
 	int32 ExpectedPlayers = 0;
 	UPROPERTY(Transient) TArray<TObjectPtr<const UASCharacterDefinition>> PendingBoardingParty;
 	void HandleWorldChanged(UGameInstance* Instance, UWorld* OldWorld, UWorld* NewWorld);
+	void HandleSeamlessTravelStart(UWorld* World, const FString& MapName);
 	bool Tick(float DeltaSeconds);
 	void Fail(const FText& Error);
 	void Publish();
@@ -148,6 +152,32 @@ private:
 	TArray<TStrongObjectPtr<UWorld>> PreloadedMapObjects;
 	TMap<FString, bool> FailedReadAheadPackages;
 
+	void CollectDestinationPSOComponents();
+	void UpdateDestinationPSOs(double Now);
+	void ReleaseDestinationPSOComponents();
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> DestinationPSOComponents;
+	int32 DestinationPSOTotal = 0;
+	double NextDestinationPSOCheckAt = 0;
+
+	/** The main menu reads the private lobby ahead and keeps it resident through the loading level. */
+	void TickFrontendReadAhead(double Now);
+	void QueueFrontendReadAheadPackage(const FString& PackagePath);
+	void HandleFrontendReadAheadPackage(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result,
+		int32 Generation, bool bPersistentMap);
+	void ReleaseFrontendReadAhead(const TCHAR* Reason);
+	TArray<TStrongObjectPtr<UWorld>> FrontendLobbyWorlds;
+	FString FrontendLobbyMap;
+	int32 FrontendReadAheadGeneration = 0;
+	int32 FrontendReadAheadPending = 0;
+	double MenuReadyAt = 0;
+	double FrontendReadAheadStartedAt = 0;
+	bool bFrontendReadAheadStarted = false;
+
+	void TickLobbyPreparation(double Now);
+	bool HasLobbyPreparationTimedOut(double Now) const;
+	double LobbyArrivedAt = 0;
+	bool bLobbySkillTimeoutLogged = false;
+
 	void StartGrenadePreload();
 	/** Keeps grenade dependencies resident across seamless travel and throughout the match. */
 	FASItemAssetRequest GrenadePreload;
@@ -175,4 +205,7 @@ private:
 	FString AwaitDestination;
 	double AwaitStartedAt = 0;
 	double MatchStartSeenAt = 0;
+	double RenderWaitStartedAt = 0;
+	double PersonalLobbyArrivedAt = 0;
+	bool bAssetCompileWaitWarned = false;
 };

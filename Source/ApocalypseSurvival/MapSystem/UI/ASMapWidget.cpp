@@ -2006,7 +2006,15 @@ double UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMa
 	DrawRect(Context.Out, Layer, Context.Geometry, &SolidBrush, FVector2D::ZeroVector, FVector2D(LocalSize.X, Height),
 		FLinearColor(0.0f, 0.0f, 0.0f, 0.7f) * Context.ColorAndOpacityTint);
 
+	const double CenterY = Height * 0.5;
 	double X = 4.0;
+	if (MinimapHeaderAccentColor.A > 0.0f)
+	{
+		constexpr double AccentWidth = 3.0;
+		DrawRect(Context.Out, Layer + 1, Context.Geometry, &SolidBrush, FVector2D(X, CenterY - 7.0),
+			FVector2D(AccentWidth, 14.0), MinimapHeaderAccentColor * Context.ColorAndOpacityTint);
+		X += AccentWidth + 5.0;
+	}
 	if (Info.bInZone)
 	{
 		const FASZoneRuntimeState* State = MapState.GetSnapshot().FindZone(Info.ZoneId);
@@ -2039,7 +2047,7 @@ double UASMapWidget::DrawMinimapHeader(const FPaintContext& Context, const UASMa
 		X += BadgeSize.X + 5.0;
 	}
 	DrawCenteredText(Context.Out, Layer + 2, Context.Geometry, Name, Context.Font, NameSize,
-		FVector2D(X + NameSize.X * 0.5, Height * 0.5), FLinearColor::White * Context.ColorAndOpacityTint);
+		FVector2D(X + NameSize.X * 0.5, CenterY), FLinearColor::White * Context.ColorAndOpacityTint);
 	return Height;
 }
 

@@ -14,7 +14,7 @@
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/Zone/Effects/ASRadiationAttributeSet.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
-#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
 
@@ -26,6 +26,13 @@ namespace ASZoneEffectHudWidgetPrivate
 {
 	// 구역 효과 컴포넌트의 갱신 주기(0.25초)보다 조금 짧게 다시 계산한다.
 	constexpr float RefreshInterval = 0.2f;
+}
+
+void UASZoneEffectHudRowWidget::SetLine(const FText& Text, const FSlateFontInfo& Font, const FLinearColor& Color)
+{
+	LineText->SetText(Text);
+	LineText->SetFont(Font);
+	LineText->SetColorAndOpacity(FSlateColor(Color));
 }
 
 UASZoneEffectHudWidget::UASZoneEffectHudWidget(const FObjectInitializer& ObjectInitializer)
@@ -40,8 +47,8 @@ TSharedRef<SWidget> UASZoneEffectHudWidget::RebuildWidget()
 {
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
-		UBorder* Panel = WidgetTree->ConstructWidget<UBorder>();
-		Panel->SetBrush(FSlateColorBrush(BackgroundColor));
+		Panel = WidgetTree->ConstructWidget<UBorder>();
+		Panel->SetBrush(FSlateRoundedBoxBrush(BackgroundColor, 8.0f));
 		Panel->SetPadding(FMargin(6.0f, 3.0f));
 		List = WidgetTree->ConstructWidget<UVerticalBox>();
 		Panel->SetContent(List);
@@ -58,6 +65,20 @@ TSharedRef<SWidget> UASZoneEffectHudWidget::RebuildWidget()
 		}
 	}
 	return Super::RebuildWidget();
+}
+
+void UASZoneEffectHudWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+	if (Panel && PanelBrush.DrawAs != ESlateBrushDrawType::NoDrawType)
+	{
+		Panel->SetBrush(PanelBrush);
+	}
+	if (TitleText)
+	{
+		TitleText->SetText(Title);
+		TitleText->SetColorAndOpacity(FSlateColor(TitleColor));
+	}
 }
 
 void UASZoneEffectHudWidget::NativeConstruct()
@@ -197,13 +218,25 @@ void UASZoneEffectHudWidget::Render()
 
 	const auto AddText = [this](const FText& Text, const FLinearColor& Color)
 	{
+		if (RowClass)
+		{
+			if (UASZoneEffectHudRowWidget* Row = CreateWidget<UASZoneEffectHudRowWidget>(this, RowClass))
+			{
+				Row->SetLine(Text, Font, Color);
+				List->AddChildToVerticalBox(Row);
+				return;
+			}
+		}
 		UTextBlock* Block = WidgetTree->ConstructWidget<UTextBlock>();
 		Block->SetText(Text);
 		Block->SetFont(Font);
 		Block->SetColorAndOpacity(FSlateColor(Color));
 		List->AddChildToVerticalBox(Block);
 	};
-	AddText(Title, TitleColor);
+	if (!TitleText)
+	{
+		AddText(Title, TitleColor);
+	}
 	for (const FText& Line : ViewModel->GetEventLines())
 	{
 		AddText(Line, EventColor);

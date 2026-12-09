@@ -374,7 +374,7 @@ void UASMapViewModelSubsystem::Tick(float DeltaTime)
 			MapViewModel->SetZoneEventMapEntries(MapState && GameState
 				? UASMapViewModel::BuildZoneEventMapEntries(*MapState, GameState->GetServerWorldTimeSeconds())
 				: TArray<FASZoneEventMapEntry>());
-			MapViewModel->SetToggleMapKeyText(ResolveToggleMapKeyText());
+			MapViewModel->SetToggleMapKey(ResolveToggleMapKey());
 
 			const FMarkerData& Markers = GetMarkerData();
 			int32 RespawningCamps = 0;
@@ -436,7 +436,7 @@ void UASMapViewModelSubsystem::RefreshJammedAllyGhosts(const APawn* LocalPawn)
 	}
 }
 
-FText UASMapViewModelSubsystem::ResolveToggleMapKeyText()
+FKey UASMapViewModelSubsystem::ResolveToggleMapKey()
 {
 	if (!bTriedLoadingToggleMapAction)
 	{
@@ -459,12 +459,12 @@ FText UASMapViewModelSubsystem::ResolveToggleMapKeyText()
 		{
 			if (Key.IsValid() && !Key.IsGamepadKey())
 			{
-				return Key.GetDisplayName();
+				return Key;
 			}
 		}
 	}
 
-	return NSLOCTEXT("ASMapViewModelSubsystem", "UnboundToggleMapKey", "미지정");
+	return EKeys::Invalid;
 }
 
 void UASMapViewModelSubsystem::RefreshZoneHud()

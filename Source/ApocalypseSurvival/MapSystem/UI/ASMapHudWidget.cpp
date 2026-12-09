@@ -13,6 +13,8 @@
 #include "MapSystem/UI/ASMapSidePanelWidget.h"
 #include "MapSystem/UI/ASMapViewModel.h"
 #include "MapSystem/UI/ASMapViewModelSubsystem.h"
+#include "MapSystem/UI/ASMapWidget.h"
+#include "MapSystem/UI/ASMinimapFrameWidget.h"
 #include "MapSystem/UI/ASRadiationGaugeWidget.h"
 #include "MapSystem/UI/ASZoneEffectHudWidget.h"
 #include "MapSystem/Zone/ASMapDefinition.h"
@@ -84,12 +86,20 @@ TSharedRef<SWidget> UASMapHudWidget::RebuildWidget()
 		{
 			if (UUserWidget* Minimap = WidgetTree->ConstructWidget<UUserWidget>(MinimapClass))
 			{
-				// 미니맵 자체 설정은 유지하고 바깥 상자로 크기만 고정한다.
+				UWidget* MinimapContent = Minimap;
+				const UASMapWidget* Map = Cast<UASMapWidget>(Minimap);
+				const TSubclassOf<UASMinimapFrameWidget> FrameClass = Map ? Map->GetMinimapFrameClass() : nullptr;
+				if (UASMinimapFrameWidget* Frame = WidgetTree->ConstructWidget<UASMinimapFrameWidget>(FrameClass);
+					Frame && Frame->SetMapContent(*Minimap))
+				{
+					MinimapContent = Frame;
+				}
+				// 미니맵 크기를 정하고 아래 패널과 같은 열 너비를 사용한다.
 				USizeBox* MinimapBox = WidgetTree->ConstructWidget<USizeBox>();
 				MinimapBox->SetWidthOverride(MinimapSize);
 				MinimapBox->SetHeightOverride(MinimapSize);
-				MinimapBox->SetContent(Minimap);
-				RootBox->AddChildToVerticalBox(MinimapBox)->SetHorizontalAlignment(HAlign_Right);
+				MinimapBox->SetContent(MinimapContent);
+				RootBox->AddChildToVerticalBox(MinimapBox)->SetHorizontalAlignment(HAlign_Fill);
 			}
 		}
 	}

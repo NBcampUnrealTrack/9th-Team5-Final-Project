@@ -14,15 +14,39 @@
 #include "MapSystem/Zone/ASMapStateComponent.h"
 #include "MapSystem/Zone/ASMapWorldSubsystem.h"
 #include "MapSystem/Zone/ASMapZone.h"
-#include "UObject/ConstructorHelpers.h"
+#if WITH_EDITOR
+#include "GameDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
+#endif
+
+namespace ASMapGameFlowPrivate
+{
+	const TCHAR* DefaultMapDefinitionPath = TEXT("/Game/ApocalypseSurvival/Data/Map/DA_MapDefinition.DA_MapDefinition");
+
+#if WITH_EDITOR
+	// 기본 정의는 네이티브 soft 기본값이라 쿡된 맵에 저장되지 않을 수 있으므로 쿡 대상에 직접 넣는다.
+	// 쿡 커맨드렛은 엔진 초기화가 끝나기 전에 돌아가므로 모듈 로드 시점에 등록한다.
+	FDelayedAutoRegisterHelper RegisterMapDefinitionCook(EDelayedRegisterRunPhase::ObjectSystemReady, []
+	{
+		FGameDelegates::Get().GetModifyCookDelegate().AddLambda(
+			[](TConstArrayView<const ITargetPlatform*>, TArray<FName>& PackagesToCook, TArray<FName>&)
+			{
+				PackagesToCook.AddUnique(FName(*FSoftObjectPath(DefaultMapDefinitionPath).GetLongPackageName()));
+			});
+	});
+#endif
+}
 
 UASMapGameFlowComponent::UASMapGameFlowComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(false);
-	static ConstructorHelpers::FObjectFinder<UASMapDefinition> MapDefinitionFinder(
-		TEXT("/Game/ApocalypseSurvival/Data/Map/DA_MapDefinition.DA_MapDefinition"));
-	MapDefinition = MapDefinitionFinder.Object;
+	MapDefinition = FSoftObjectPath(ASMapGameFlowPrivate::DefaultMapDefinitionPath);
+}
+
+UASMapDefinition* UASMapGameFlowComponent::GetMapDefinition() const
+{
+	return bMapDefinitionInitialized ? ActiveMapDefinition.Get() : MapDefinition.LoadSynchronous();
 }
 
 void UASMapGameFlowComponent::BeginPlay()
@@ -54,7 +78,7 @@ void UASMapGameFlowComponent::BeginPlay()
 	// 맵 초기화 전에 단계 변경을 구독한다.
 	GS->OnPhaseChanged.AddDynamic(this, &UASMapGameFlowComponent::HandleGamePhaseChanged);
 
-	if (!InitializeMap(MapDefinition, State))
+	if (!InitializeMap(GetMapDefinition(), State))
 	{
 		UE_LOG(LogApocalypseSurvival, Error, TEXT("Map flow could not initialize the map. Fix the errors above."));
 	}
@@ -135,10 +159,11 @@ bool UASMapGameFlowComponent::InitializeMap(UASMapDefinition* InMapDefinition, U
 	StopMap();
 	ValidationErrors.Reset();
 
-	MapDefinition = InMapDefinition;
+	ActiveMapDefinition = InMapDefinition;
+	bMapDefinitionInitialized = true;
 	MapState = InMapState;
 
-	if (!MapDefinition)
+	if (!ActiveMapDefinition)
 	{
 		ValidationErrors.Add(TEXT("InitializeMap: MapDefinition is null."));
 	}
@@ -149,12 +174,12 @@ bool UASMapGameFlowComponent::InitializeMap(UASMapDefinition* InMapDefinition, U
 	}
 
 	TArray<FASZoneConfig> ZoneConfigs;
-	if (MapDefinition)
+	if (ActiveMapDefinition)
 	{
-		if (MapDefinition->ValidateDefinition(ValidationErrors) && MapState.IsValid())
+		if (ActiveMapDefinition->ValidateDefinition(ValidationErrors) && MapState.IsValid())
 		{
 			// 정의는 맵/안개 영역을 공유하는 표시 데이터이므로 구역 검증 실패 시에도 공개한다. 준비 여부는 아래 스냅샷으로 결정한다.
-			MapState->ServerSetMapDefinition(MapDefinition);
+			MapState->ServerSetMapDefinition(ActiveMapDefinition);
 		}
 		CollectLevelZones();
 		BuildZoneConfigs(ZoneConfigs);
@@ -191,7 +216,7 @@ bool UASMapGameFlowComponent::InitializeMap(UASMapDefinition* InMapDefinition, U
 	Snapshot.bMapRunning = false;
 	WriteSnapshot(Snapshot);
 
-	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map ready: %d zones from %s."), ZoneConfigs.Num(), *MapDefinition->GetName());
+	UE_LOG(LogApocalypseSurvival, Log, TEXT("Map ready: %d zones from %s."), ZoneConfigs.Num(), *ActiveMapDefinition->GetName());
 
 	// 맵이 준비되면 바로 시작한다.
 	const int32 Seed = MatchSeed != 0 ? MatchSeed : FMath::RandRange(1, MAX_int32 - 1);
@@ -230,7 +255,7 @@ void UASMapGameFlowComponent::HandlePhaseChanged(const FASMapPhaseContext& Phase
 	}
 
 	const int32 RuleDay = PhaseContext.DayPhase == EASDayPhase::Night ? PhaseContext.Day + 1 : PhaseContext.Day;
-	const FASZoneDangerScheduleRow* Rule = MapDefinition->FindDangerScheduleRow(RuleDay);
+	const FASZoneDangerScheduleRow* Rule = ActiveMapDefinition->FindDangerScheduleRow(RuleDay);
 	if (!Rule)
 	{
 		UE_LOG(LogApocalypseSurvival, Error, TEXT("No danger schedule row for day %d; phase was not processed."), RuleDay);
@@ -253,7 +278,7 @@ void UASMapGameFlowComponent::HandlePhaseChanged(const FASMapPhaseContext& Phase
 		PlayerCount = GS ? GS->PlayerArray.Num() : 0;
 	}
 	if (RuleEngine.BeginStep(Working, PhaseContext, *Rule, BuildZonesWithPlayers(), ZoneClearRatios,
-		MapDefinition->GetDangerRisePlayerMultiplier(PlayerCount), MapDefinition->GetDangerStayPlayerMultiplier(PlayerCount)))
+		ActiveMapDefinition->GetDangerRisePlayerMultiplier(PlayerCount), ActiveMapDefinition->GetDangerStayPlayerMultiplier(PlayerCount)))
 	{
 		WriteSnapshot(Working);
 	}
