@@ -102,7 +102,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase|Turn") TObjectPtr<UAnimMontage> TurnTwoHandLeft;
 	UPROPERTY(EditAnywhere, Category="Phase|Turn") TObjectPtr<UAnimMontage> TurnTwoHandRight;
 	bool IsGuarding() const { return bGuarding; }
-	UPROPERTY(EditAnywhere, Category="Phase|Dodge", meta=(ClampMin="0", ClampMax="1")) float DodgeChance = 0.2f;
+	UPROPERTY(EditAnywhere, Category="Phase|Dodge", meta=(ClampMin="0", ClampMax="1")) float DodgeChance = 1.0f;
 	/** Multiplier of the definition's Move Speed while walking (DA_HumanoidBoss 180 -> 360). */
 	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.01")) float WalkSpeedMultiplier = 2.0f;
 	/** Multiplier of the definition's Move Speed while running (DA_HumanoidBoss 180 -> 648). */

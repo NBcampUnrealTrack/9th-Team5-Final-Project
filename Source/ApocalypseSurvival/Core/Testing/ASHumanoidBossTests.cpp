@@ -786,7 +786,7 @@ bool FASHumanoidBossComboTest::RunTest(const FString& Parameters)
 		auto* Phase = Owner->FindComponentByClass<UASHumanoidBossPhaseComponent>();
 		const auto* Entry = Resolved.FindPattern(ASHumanoidBossTags::GetSpecialPatternTag(TEXT("Dodge1H")));
 		Phase->State.Stage = EASHumanoidBossStage::OneHand;
-		TestFalse(TEXT("Dodge cannot run above aggressive stage"), Phase->AllowsPattern(*Entry));
+		TestTrue(TEXT("Dodge is allowed throughout phase one, enraged or not"), Phase->AllowsPattern(*Entry));
 		Phase->State.Stage = EASHumanoidBossStage::TwoHand;
 		TestFalse(TEXT("Dodge remains phase-one only"), Phase->AllowsPattern(*Entry));
 		Phase->State.Stage = EASHumanoidBossStage::OneHandEnraged;

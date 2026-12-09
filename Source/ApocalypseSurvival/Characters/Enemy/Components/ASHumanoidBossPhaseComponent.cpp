@@ -116,6 +116,7 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 		SetStage(State.Stage);
 		bAppliedInitialSpeed = true;
 	}
+	if (UpdateFlinch(*Monster)) return;
 	const bool bAttacking = Monster->GetCombatComponent()->IsPatternAttackActive();
 	if (bAttacking) bWasAttacking = true;
 	else
@@ -168,6 +169,7 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 		}
 		if (auto* Boss = Cast<AASMonsterCharacter>(GetOwner()))
 			Boss->SendMonsterAudioCue(ASHumanoidBossAudioTags::Groggy, EASMonsterAudioCueKind::Play, Boss->GetActorLocation());
+		SetStage(EASHumanoidBossStage::Transition, StartOffset);
 	}
 	else if (Desired == EASHumanoidBossStage::OneHandEnraged && State.Stage == EASHumanoidBossStage::OneHand)
 	{
@@ -175,8 +177,6 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	}
 }
 
-bool UASHumanoidBossPhaseComponent::CancelPatternInWindup(AASMonsterCharacter& Monster)
-{
 bool UASHumanoidBossPhaseComponent::UpdateFlinch(AASMonsterCharacter& Monster)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -223,6 +223,8 @@ void UASHumanoidBossPhaseComponent::EndFlinch()
 	MulticastRecoveryTurn(nullptr, 1);
 }
 
+bool UASHumanoidBossPhaseComponent::CancelPatternInWindup(AASMonsterCharacter& Monster)
+{
 	UAbilitySystemComponent* ASC = Monster.GetAbilitySystemComponent();
 	const FGameplayAbilitySpecHandle Handle = Monster.GetCombatComponent()->GetActivePatternAbilityHandle();
 	const FGameplayAbilitySpec* Spec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
@@ -313,7 +315,7 @@ bool UASHumanoidBossPhaseComponent::AllowsPattern(const FASMonsterPatternEntry& 
 	const auto* Config = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossMeleeConfig>();
 	if (const auto* Combo = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossComboConfig>())
 		return Combo->RequiredPhase == (IsTwoHanded() ? 2 : 1)
-			&& (!Combo->bEnragedOnly || State.Stage == EASHumanoidBossStage::OneHandEnraged);
+			&& (!Combo->bEnragedOnly || Combo->Mode == EASHumanoidBossComboMode::Dodge || State.Stage == EASHumanoidBossStage::OneHandEnraged);
 	return !Config || Config->RequiredPhase == 0 || Config->RequiredPhase == (IsTwoHanded() ? 2 : 1);
 }
 
@@ -454,7 +456,9 @@ void UASHumanoidBossPhaseComponent::FaceTarget(AActor* Target)
 void UASHumanoidBossPhaseComponent::OnSkillThreat(const FASCombatTargetQuery& Threat)
 {
 	auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
-	if (!Monster || Monster->IsDead() || !Monster->IsMonsterInitialized() || State.Stage != EASHumanoidBossStage::OneHandEnraged
+	// 회피는 1페이즈(한손) 전체에서 쓴다. 분노 여부와 무관하다.
+	if (!Monster || Monster->IsDead() || !Monster->IsMonsterInitialized()
+		|| (State.Stage != EASHumanoidBossStage::OneHand && State.Stage != EASHumanoidBossStage::OneHandEnraged)
 		|| Monster->GetCombatComponent()->IsPatternAttackActive() || FMath::FRand() >= DodgeChance) return;
 	auto* Combat = GetWorld()->GetSubsystem<UASCombatTargetSubsystem>();
 	if (Combat && Combat->FindActorTargets(Threat).Contains(Monster))
