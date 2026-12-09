@@ -57,6 +57,9 @@ class APOCALYPSESURVIVAL_API UASHumanoidBossPatternSet : public UASMonsterPatter
 
 public:
 	UASHumanoidBossPatternSet();
+	/** 에디터 스크립팅용: 이름으로 찾은 패턴의 쿨타임(초)을 바꾼다. Python은 EditDefaultsOnly 구조체 멤버를 직접 못 바꾼다. 패턴이 없으면 false. */
+	UFUNCTION(BlueprintCallable, Category = "Pattern Set|Editor")
+	static bool SetPatternCooldown(UASHumanoidBossPatternSet* PatternSet, FName PatternIdName, float CooldownSeconds);
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif

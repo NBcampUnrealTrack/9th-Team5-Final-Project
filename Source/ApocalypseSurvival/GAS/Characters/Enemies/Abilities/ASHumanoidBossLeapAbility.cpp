@@ -114,7 +114,7 @@ void UASHumanoidBossLeapAbility::StartWindupPresentation()
 {
 	GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>()->StopForAttackWindup();
 	PlayVfxCues(WindupCues, GetOwnerCharacter()->GetActorLocation(), Facing, 0.0f);
-	PlayPresentationAudio(ASHumanoidBossAudioTags::Leap_WindupVoice);
+	StartPresentationAudioLoop(ASHumanoidBossAudioTags::Leap_WindupVoice);
 	if (!PlayPresentationMontage(Config.ChargeBegin, 1 / WindupScale)) { FinishPattern(true); return; }
 	GetWorld()->GetTimerManager().SetTimer(LoopTimer, this, &ThisClass::StartLoop, Config.ChargeBegin->GetPlayLength() * WindupScale, false);
 }
@@ -141,6 +141,8 @@ bool UASHumanoidBossLeapAbility::ExecuteTelegraphedPattern()
 	if (Id == static_cast<uint16>(ERootMotionSourceID::Invalid)) { FinishPattern(true); return false; }
 	MotionId = Id;
 	if (!PlayPresentationMontage(Config.Attack, Config.AttackPlayRate)) { FinishPattern(true); return false; }
+	StopPresentationAudioLoop(ASHumanoidBossAudioTags::Leap_WindupVoice);
+	PlayPresentationAudio(ASHumanoidBossAudioTags::Leap_LaunchVoice);
 	PlayPresentationAudio(ASHumanoidBossAudioTags::Leap_Launch);
 	GetWorld()->GetTimerManager().SetTimer(LandingTimer, this, &ThisClass::Land, Duration, false);
 	bLandingCuesPlayed = false;

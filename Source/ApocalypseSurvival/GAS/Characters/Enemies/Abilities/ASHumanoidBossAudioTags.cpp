@@ -21,6 +21,9 @@ namespace ASHumanoidBossAudioTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Jump_Land, "MonsterAudio.BossHumanoid.Jump.Land", "Humanoid boss jump landing.");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Leap_WindupVoice, "MonsterAudio.BossHumanoid.Leap.WindupVoice", "Humanoid boss leap windup voice.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Leap_LaunchVoice, "MonsterAudio.BossHumanoid.Leap.LaunchVoice", "Humanoid boss leap launch voice.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Charge_StunVoice, "MonsterAudio.BossHumanoid.Charge.StunVoice", "Humanoid boss charge stun voice.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Groggy, "MonsterAudio.BossHumanoid.Groggy", "Humanoid boss groggy voice (flinch, grip transition).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Leap_Launch, "MonsterAudio.BossHumanoid.Leap.Launch", "Humanoid boss leap launch.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Leap_Land, "MonsterAudio.BossHumanoid.Leap.Land", "Humanoid boss leap landing.");
 

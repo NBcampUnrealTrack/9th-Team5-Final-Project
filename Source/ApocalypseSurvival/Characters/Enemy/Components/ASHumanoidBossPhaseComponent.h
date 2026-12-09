@@ -102,7 +102,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase|Turn") TObjectPtr<UAnimMontage> TurnTwoHandLeft;
 	UPROPERTY(EditAnywhere, Category="Phase|Turn") TObjectPtr<UAnimMontage> TurnTwoHandRight;
 	bool IsGuarding() const { return bGuarding; }
-	UPROPERTY(EditAnywhere, Category="Phase|Dodge", meta=(ClampMin="0", ClampMax="1")) float DodgeChance = 0.2f;
+	UPROPERTY(EditAnywhere, Category="Phase|Dodge", meta=(ClampMin="0", ClampMax="1")) float DodgeChance = 1.0f;
 	/** Multiplier of the definition's Move Speed while walking (DA_HumanoidBoss 180 -> 360). */
 	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.01")) float WalkSpeedMultiplier = 2.0f;
 	/** Multiplier of the definition's Move Speed while running (DA_HumanoidBoss 180 -> 648). */
@@ -116,6 +116,14 @@ public:
 	UPROPERTY(EditAnywhere, Category="Phase|Transition Guard", meta=(ClampMin="0.0", EditCondition="bProtectUntilPhaseChange", ToolTip="Maximum damage one hit can deal from reaching the two-hand threshold until the transition montage ends.")) float TransitionChipDamage = 3.0f;
 	/** 양손(2페이즈) 단계에서 받는 모든 피해의 감소 비율. 0.35면 35% 감소. */
 	UPROPERTY(EditAnywhere, Category="Phase", meta=(ClampMin="0.0", ClampMax="1.0", ToolTip="Fraction of all incoming damage removed while two-handed. 0.35 = 35% reduction.")) float TwoHandDamageReduction = 0.35f;
+	/** 움찔 리액션에 쓰는 몽타주(예: 가드 브레이크 몽타주). 비어 있으면 리액션을 쓰지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Phase|Flinch") TObjectPtr<UAnimMontage> FlinchMontage;
+	/** 움찔 몽타주 재생 속도. 몽타주가 재생되는 동안 보스는 멈추고 패턴을 쓰지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Phase|Flinch", meta=(ClampMin="0.1", ToolTip="Playback rate of the flinch montage; the boss stands still and uses no pattern while it plays.")) float FlinchPlayRate = 1.0f;
+	/** 이 시간(초) 안에 FlinchHealthFraction 이상의 체력을 잃으면 움찔한다. */
+	UPROPERTY(EditAnywhere, Category="Phase|Flinch", meta=(ClampMin="0.1", Units="Seconds", ToolTip="Window in which the health loss is summed.")) float FlinchWindow = 2.0f;
+	/** 최대 체력 대비 비율. 0.05면 5%. */
+	UPROPERTY(EditAnywhere, Category="Phase|Flinch", meta=(ClampMin="0.0", ClampMax="1.0", ToolTip="Health fraction lost within the window that triggers the flinch. 0.05 = 5 percent.")) float FlinchHealthFraction = 0.05f;
 	/** 서버. 현재 단계에 따라 들어오는 피해를 줄인다. 보호가 꺼져 있거나 두 손 단계 이후면 그대로 돌려준다. */
 	float ClampIncomingDamage(float Damage, float Health, float MaxHealth) const;
 	static float ClampDamageForPhaseGate(float Damage, float Health, float MaxHealth, float TwoHandThreshold, float ChipDamage, EASHumanoidBossStage Stage);
@@ -174,6 +182,15 @@ private:
 	double LeapFollowUpExpire = 0.0;
 	/** 벽에 연속으로 부딪힌 돌진 횟수와, 그 결과 돌진을 막고 점프 공격으로 몰아 주는 상태. */
 	int32 ConsecutiveWallCharges = 0;
+	/** 움찔 리액션. 한 페이즈(한손, 양손)에 한 번만 쓴다. */
+	bool UpdateFlinch(class AASMonsterCharacter& Monster);
+	void EndFlinch();
+	TArray<TPair<double, float>> RecentHealthDrops;
+	float LastHealthPercent = -1.0f;
+	bool bFlinched[2] = { false, false };
+	bool bFlinching = false;
+	double FlinchEndTime = 0.0;
+	uint8 FlinchSavedMode = 0, FlinchSavedCustomMode = 0;
 	bool bWallChargeLeapLock = false;
 	/** 돌진 연계가 유효한 마지막 월드 시간(초)과 그 돌진의 선딜 배율. */
 	double ChargeFollowUpExpire = 0.0;

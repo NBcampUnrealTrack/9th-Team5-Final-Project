@@ -338,6 +338,11 @@ void AASGameMode::StartNight()
 	
 	GS->ResetWaveCounts();
 	bBossDefeatedThisNight = false;
+	bBossSpawnedThisNight = false;
+	BossSpawnAttemptCount = 0;
+	// 지난 보스(사망·소멸 포함)가 남아 있으면 이번 밤 스폰이 막히므로 비운다.
+	ActiveBoss = nullptr;
+	BossEncounter = nullptr;
 	GS->SetPhase(EGamePhase::Night, bDebugDayNightTimerPaused ? 0.0f : Duration);
 	UE_LOG(LogTemp, Log, TEXT("[GameMode] %d일차 밤 시작 (%.0f초, 보스: %s)"),
 		Day, Duration, bBossNight ? TEXT("O") : TEXT("X"));
@@ -359,7 +364,7 @@ void AASGameMode::StartNight()
 		}
 		if (bBossNight)
 		{
-			GetWorldTimerManager().SetTimer(BossSpawnRetryHandle, this, &AASGameMode::TrySpawnNightBoss, 1.0f, true);
+			GetWorldTimerManager().SetTimer(BossSpawnRetryHandle, this, &AASGameMode::TrySpawnNightBoss, FMath::Max(0.1f, BossSpawnRetryInterval), true);
 			TrySpawnNightBoss();
 			if (GetWorldTimerManager().IsTimerActive(BossSpawnRetryHandle))
 			{
@@ -392,12 +397,16 @@ void AASGameMode::TrySpawnNightBoss()
 	}
 
 	UASSpawnSubsystem* SpawnSubsystem = GetWorld()->GetSubsystem<UASSpawnSubsystem>();
-	ActiveBoss = SpawnSubsystem ? SpawnSubsystem->SpawnNightBoss(LoadedBossClass) : nullptr;
+	++BossSpawnAttemptCount;
+	// 실패가 이어질수록 스폰 거리 범위를 넓혀 후보를 늘린다(규칙은 그대로).
+	const float DistanceScale = ComputeBossSpawnDistanceScale(BossSpawnAttemptCount, BossSpawnDistanceGrowthPerRetry, BossSpawnMaxDistanceScale);
+	ActiveBoss = SpawnSubsystem ? SpawnSubsystem->SpawnNightBoss(LoadedBossClass, DistanceScale) : nullptr;
 	if (!ActiveBoss)
 	{
 		return;
 	}
 
+	bBossSpawnedThisNight = true;
 	GetWorldTimerManager().ClearTimer(BossSpawnRetryHandle);
 	ReportWaveSpawned(1);
 	BossEncounter = GetWorld()->SpawnActor<AASBossEncounter>();
@@ -434,10 +443,15 @@ void AASGameMode::OnNightTimeUp()
 	
 	// 보스 날 밤이 끝날 때까지 보스를 못잡으면 패배
 	// 보스를 잡으면 그 다음 시점에 바로 승리 처리
-	if (IsBossDay(Day) && !bBossDefeatedThisNight)
+	if (ShouldFailRunOnNightEnd(IsBossDay(Day), bBossDefeatedThisNight, bBossSpawnedThisNight))
 	{
 		EndGame(false, EASRunFailureReason::BossTimeout);
 		return;
+	}
+	if (IsBossDay(Day) && !bBossDefeatedThisNight)
+	{
+		// 보스가 등장하지 못한 밤은 플레이어 책임이 아니므로 패배시키지 않고 다음 날로 진행한다.
+		UE_LOG(LogTemp, Error, TEXT("[Boss] Day %d ended but the boss never spawned. Skipping the boss defeat condition and continuing."), Day);
 	}
 	
 	StartDay(Day + 1);
@@ -630,6 +644,17 @@ void AASGameMode::OnEnemiesKilled(const int32 Count, AController* Killer, bool b
 	
 	// 집계 후 전멸 여부 확인
 	TryEndNightEarly();
+}
+
+float AASGameMode::ComputeBossSpawnDistanceScale(const int32 AttemptCount, const float GrowthPerRetry, const float MaxScale)
+{
+	const float Scale = 1.0f + FMath::Max(0.0f, GrowthPerRetry) * static_cast<float>(FMath::Max(0, AttemptCount - 1));
+	return FMath::Clamp(Scale, 1.0f, FMath::Max(1.0f, MaxScale));
+}
+
+bool AASGameMode::ShouldFailRunOnNightEnd(const bool bBossNight, const bool bBossDefeated, const bool bBossSpawned)
+{
+	return bBossNight && !bBossDefeated && bBossSpawned;
 }
 
 float AASGameMode::ComputeFinalBossClearDelay(const float DeathMontageLength, const float Padding, const float MaxDelay)

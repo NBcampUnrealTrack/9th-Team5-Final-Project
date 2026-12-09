@@ -393,7 +393,7 @@ int32 AuthorHumanoidSpecials(const FString& Base, UBlueprint* Boss, UASHumanoidB
 		if (!Add(TEXT("Guard2H"), Config, 20, 0, 2000, 0.7f)) return 1;
 	}
 	{
-		FASHumanoidBossComboConfig Config; Config.Mode = EASHumanoidBossComboMode::Dodge; Config.bEnragedOnly = true;
+		FASHumanoidBossComboConfig Config; Config.Mode = EASHumanoidBossComboMode::Dodge;
 		for (const FString Direction : {TEXT("L"), TEXT("R"), TEXT("BL"), TEXT("BR")}) Config.DodgeMontages.Add(LoadMontage(TEXT("1H-B_Dodge_01_") + Direction + TEXT("_Seq")));
 		if (!Add(TEXT("Dodge1H"), Config, 6, 0, 2000, 0)) return 1;
 	}

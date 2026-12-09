@@ -290,6 +290,7 @@ void UASHumanoidBossChargeAbility::StartRecoveryPresentation()
 	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(ChargeDustTimer);
 	const bool bWallStop = bHitWall || IsChargeBlockedByWall();
 	PlayPresentationAudio(bWallStop ? ASHumanoidBossAudioTags::Charge_Wall : ASHumanoidBossAudioTags::Charge_Stop);
+	if (bWallStop) PlayPresentationAudio(ASHumanoidBossAudioTags::Charge_StunVoice);
 	if (auto* Phase = GetOwnerCharacter()->FindComponentByClass<UASHumanoidBossPhaseComponent>())
 		Phase->ReportChargeResult(!ContactTarget.IsValid() && (bHitWall || IsChargeBlockedByWall()));
 	if (!ContactTarget.IsValid())

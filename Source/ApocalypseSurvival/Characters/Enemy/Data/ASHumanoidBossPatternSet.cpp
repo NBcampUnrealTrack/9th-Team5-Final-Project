@@ -24,6 +24,24 @@ bool FASHumanoidBossMeleeConfig::IsValid() const
 		&& FMath::IsFinite(AttackPowerScale) && AttackPowerScale >= 0.0f;
 }
 
+bool UASHumanoidBossPatternSet::SetPatternCooldown(UASHumanoidBossPatternSet* PatternSet, const FName PatternIdName, const float CooldownSeconds)
+{
+	if (!PatternSet || CooldownSeconds < 0.0f)
+	{
+		return false;
+	}
+	for (FASMonsterPatternEntry& Entry : PatternSet->PatternEntries)
+	{
+		if (Entry.PatternId.GetTagName() == PatternIdName)
+		{
+			Entry.Cooldown = CooldownSeconds;
+			PatternSet->MarkPackageDirty();
+			return true;
+		}
+	}
+	return false;
+}
+
 UASHumanoidBossPatternSet::UASHumanoidBossPatternSet()
 {
 	bOverrideSelectionPolicy = true;

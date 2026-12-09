@@ -43,7 +43,8 @@ public:
 	void HandleNightStarted(int32 Day, UDataTable* WaveDataTable, UDataTable* MonsterSpawnGroupDataTable);
 	void HandleNightEnded();
 	void StopAllSpawning();
-	AASMonsterCharacter* SpawnNightBoss(TSubclassOf<AASMonsterCharacter> BossClass);
+	/** DistanceScale > 1이면 최대 스폰 거리와 시도 횟수를 그만큼 늘린다(재시도용). */
+	AASMonsterCharacter* SpawnNightBoss(TSubclassOf<AASMonsterCharacter> BossClass, float DistanceScale = 1.0f);
 	bool IsWaveSpawnFinished() const {return SpawnedWaveMonsterCount >= TotalWaveMonsterCount;}
 
 private:
