@@ -81,6 +81,13 @@ public:
 	 */
 	static float ComputeFinalBossClearDelay(float DeathMontageLength, float Padding, float MaxDelay);
 	static float ComputePurgeDeathDelay(float Random01, float MaxDelay);
+	/**
+	 * 밤이 끝났을 때 보스 미격파를 패배(BossTimeout)로 볼지 판정한다.
+	 * 보스가 실제로 등장하지 못했다면(스폰 실패) 플레이어 잘못이 아니므로 패배로 보지 않는다.
+	 */
+	/** N번째(1부터) 보스 스폰 시도의 최대 거리 배율. 시도마다 Growth만큼 커지고 MaxScale에서 멈춘다. */
+	static float ComputeBossSpawnDistanceScale(int32 AttemptCount, float GrowthPerRetry, float MaxScale);
+	static bool ShouldFailRunOnNightEnd(bool bBossNight, bool bBossDefeated, bool bBossSpawned);
 	/** 최종 보스가 죽어 클리어 판정을 기다리는 중인가. 이 동안 패배 판정은 무시한다. */
 	bool IsFinalBossClearPending() const { return bFinalBossClearPending; }
 	UFUNCTION(BlueprintPure, Category = "GameFlow|Boss")
@@ -213,6 +220,22 @@ protected:
 	/** 끄면 사망 몽타주를 기다리지 않고 보스가 죽는 즉시 클리어한다. */
 	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss")
 	bool bDelayClearForFinalBossDeath = true;
+
+	/** 보스 스폰 재시도 간격(초). 스폰 위치를 못 찾으면 이 간격으로 다시 시도한다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss", meta = (ClampMin = "0.1", Units = "s", ToolTip = "Seconds between boss spawn retries when no valid spawn position is found."))
+	float BossSpawnRetryInterval = 1.0f;
+
+	/** 스폰 재시도마다 최대 스폰 거리(와 후보 시도 횟수) 배율을 이 값만큼 더 키운다. 검사 규칙은 그대로다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss", meta = (ClampMin = "0.0", ToolTip = "Each failed boss spawn retry widens the max spawn distance multiplier by this amount. Placement rules (NavMesh, ground, collision, path, min distance) are unchanged."))
+	float BossSpawnDistanceGrowthPerRetry = 0.5f;
+
+	/** 스폰 거리 배율 상한. 재시도는 이 배율에 도달한 뒤에도 같은 배율로 밤이 끝날 때까지 계속된다. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rule|Boss", meta = (ClampMin = "1.0", ToolTip = "Upper bound of the max spawn distance multiplier. Retries continue at this multiplier until the boss spawns."))
+	float BossSpawnMaxDistanceScale = 6.0f;
+
+	/** 이번 밤에 보스가 실제로 스폰됐는가. 스폰 실패한 밤은 보스 미격파 패배를 적용하지 않는다. */
+	bool bBossSpawnedThisNight = false;
+	int32 BossSpawnAttemptCount = 0;
 
 	FTimerHandle FinalBossClearHandle;
 	bool bFinalBossClearPending = false;

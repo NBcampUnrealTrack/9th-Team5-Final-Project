@@ -37,4 +37,32 @@ bool FASBossDeathCameraBlendTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASBossSpawnFailureNoDefeatTest,
+	"ApocalypseSurvival.GameFlow.BossSpawnFailureNoDefeat",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASBossSpawnFailureNoDefeatTest::RunTest(const FString& Parameters)
+{
+	TestFalse(TEXT("Boss never spawned: no defeat"), AASGameMode::ShouldFailRunOnNightEnd(true, false, false));
+	TestTrue(TEXT("Boss spawned but alive at night end: defeat"), AASGameMode::ShouldFailRunOnNightEnd(true, false, true));
+	TestFalse(TEXT("Boss defeated: no defeat"), AASGameMode::ShouldFailRunOnNightEnd(true, true, true));
+	TestFalse(TEXT("Non-boss night: no defeat"), AASGameMode::ShouldFailRunOnNightEnd(false, false, false));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASBossSpawnDistanceScaleTest,
+	"ApocalypseSurvival.GameFlow.BossSpawnDistanceScale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FASBossSpawnDistanceScaleTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("First attempt uses the base range"), AASGameMode::ComputeBossSpawnDistanceScale(1, 0.5f, 6.0f), 1.0f);
+	TestEqual(TEXT("Each retry widens the range"), AASGameMode::ComputeBossSpawnDistanceScale(3, 0.5f, 6.0f), 2.0f);
+	TestEqual(TEXT("Scale stops at the cap"), AASGameMode::ComputeBossSpawnDistanceScale(100, 0.5f, 6.0f), 6.0f);
+	TestEqual(TEXT("Zero growth never widens"), AASGameMode::ComputeBossSpawnDistanceScale(10, 0.0f, 6.0f), 1.0f);
+	TestEqual(TEXT("Attempt 0 is the base range"), AASGameMode::ComputeBossSpawnDistanceScale(0, 0.5f, 6.0f), 1.0f);
+	TestEqual(TEXT("Cap below 1 is treated as 1"), AASGameMode::ComputeBossSpawnDistanceScale(5, 0.5f, 0.2f), 1.0f);
+	return true;
+}
+
 #endif

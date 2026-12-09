@@ -90,7 +90,7 @@ void UASSpawnSubsystem::StopAllSpawning()
 	StopWave();
 }
 
-AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCharacter> BossClass)
+AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCharacter> BossClass, const float DistanceScale)
 {
 	UWorld* World = GetWorld();
 	const AASMonsterCharacter* BossDefaults = BossClass.GetDefaultObject();
@@ -127,12 +127,14 @@ AASMonsterCharacter* UASSpawnSubsystem::SpawnNightBoss(TSubclassOf<AASMonsterCha
 
 	const float MinSafeDistance = FMath::Max(600.0f, CapsuleRadius + 300.0f);
 	const float PreferredMinDistance = FMath::Max(MinSafeDistance, BossSpawnPreferredMinDistance);
-	const float MaxDistance = FMath::Max(PreferredMinDistance, BossSpawnMaxDistance);
+	// 재시도할수록 바깥쪽으로 범위를 넓힌다. 최소 거리와 NavMesh·바닥·충돌·경로 검사는 그대로 지킨다.
+	const float SafeScale = FMath::Max(1.0f, DistanceScale);
+	const float MaxDistance = FMath::Max(PreferredMinDistance, BossSpawnMaxDistance) * SafeScale;
 	const FNavAgentProperties& NavAgent = BossDefaults->GetNavAgentPropertiesRef();
 	const AAIController* ControllerDefaults = Cast<AAIController>(BossDefaults->AIControllerClass.GetDefaultObject());
 	const TSubclassOf<UNavigationQueryFilter> FilterClass = ControllerDefaults
 		? ControllerDefaults->GetDefaultNavigationFilterClass() : nullptr;
-	constexpr int32 AttemptsPerPlayer = 24;
+	const int32 AttemptsPerPlayer = 24 * FMath::CeilToInt(SafeScale);
 	const FVector ProjectionExtent(150.0, 150.0, 250.0);
 	// 스폰 실패 원인을 로그로 남기기 위한 집계다.
 	int32 NoNavData = 0, PlayerProjectFail = 0, CandidateProjectFail = 0, DistanceFail = 0, GroundFail = 0, EncroachFail = 0, PathFail = 0;
