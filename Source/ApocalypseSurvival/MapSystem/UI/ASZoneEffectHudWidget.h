@@ -2,12 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Brushes/SlateNoResource.h"
 #include "Engine/TimerHandle.h"
 #include "Fonts/SlateFontInfo.h"
 #include "MapSystem/Zone/Effects/ASZoneEffectDefinition.h"
 #include "MVVMViewModelBase.h"
 #include "ASZoneEffectHudWidget.generated.h"
 
+class UBorder;
+class UTextBlock;
 class UVerticalBox;
 
 /** 현재 구역의 이벤트와 효과, 잔류 피폭 피해 표시를 계산한다. */
@@ -35,6 +38,19 @@ private:
 	bool bEffectDefinitionValid = false;
 };
 
+UCLASS(Abstract)
+class APOCALYPSESURVIVAL_API UASZoneEffectHudRowWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	void SetLine(const FText& Text, const FSlateFontInfo& Font, const FLinearColor& Color);
+
+private:
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> LineText;
+};
+
 /**
  * 미니맵 아래에 지금 받고 있는 구역 효과를 한 줄씩 보여 준다(예: "이동 속도 -10%").
  * 클라이언트가 복제된 구역 위험도와 구역 효과 정의로 서버와 같은 규칙으로 계산하며, 효과가 없으면 접힌다.
@@ -49,6 +65,12 @@ class APOCALYPSESURVIVAL_API UASZoneEffectHudWidget : public UUserWidget
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FSlateFontInfo Font;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
+	FSlateBrush PanelBrush = FSlateNoResource();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Style")
+	TSubclassOf<UASZoneEffectHudRowWidget> RowClass;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FText Title;
@@ -67,9 +89,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
 	FLinearColor HarmfulColor = FLinearColor(1.0f, 0.5f, 0.45f, 1.0f);
 
-	/** 미니맵 머리 띠와 같은 반투명 검정. */
+	/** 패널 브러시를 지정하지 않았을 때 쓰는 색. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style")
-	FLinearColor BackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.7f);
+	FLinearColor BackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.8f);
 
 	UASZoneEffectHudWidget(const FObjectInitializer& ObjectInitializer);
 
@@ -79,6 +101,7 @@ public:
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
@@ -90,6 +113,12 @@ private:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UVerticalBox> List;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> Panel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TitleText;
 
 	bool bWarnedAboutMissingList = false;
 	FTimerHandle RefreshTimer;

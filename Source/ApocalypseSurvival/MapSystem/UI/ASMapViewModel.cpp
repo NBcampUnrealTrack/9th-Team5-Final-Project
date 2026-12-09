@@ -52,12 +52,20 @@ void UASMapViewModel::SetExpandedMapContentSize(const FVector2D& InSize)
 	}
 }
 
-void UASMapViewModel::SetToggleMapKeyText(const FText& InText)
+void UASMapViewModel::SetToggleMapKey(const FKey& InKey)
 {
-	if (!ToggleMapKeyText.EqualTo(InText))
+	const bool bKeyChanged = ToggleMapKey != InKey;
+	ToggleMapKey = InKey;
+	const FText KeyText = InKey.IsValid() ? InKey.GetDisplayName()
+		: NSLOCTEXT("ASMapViewModelSubsystem", "UnboundToggleMapKey", "미지정");
+	if (!ToggleMapKeyText.EqualTo(KeyText))
 	{
-		ToggleMapKeyText = InText;
+		ToggleMapKeyText = KeyText;
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ToggleMapKeyText);
+	}
+	if (bKeyChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ToggleMapKey);
 	}
 }
 
