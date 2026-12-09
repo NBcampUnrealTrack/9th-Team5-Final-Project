@@ -33,6 +33,7 @@
 #include "NiagaraSystem.h"
 #include "Particles/ParticleSystem.h"
 #include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
 #include "SceneInterface.h"
 #include "ShaderCore.h"
 #include "Skills/Preload/ASSkillPreloadSettings.h"
@@ -135,7 +136,7 @@ void FASSkillPreloadRequest::RegisterLoadingTask()
 {
 	UASLoadingFlowSubsystem* Flow = LoadingFlow.Get();
 	if (!Flow || !Flow->IsPreparingInLoadingLevel()) return;
-
+	//로비와 게임 맵 로딩 화면 모두 프리로드가 끝날 때까지 기다림
 	//로딩 화면 문구는 통일된 메시지를 쓰므로 스킬 전용 문구는 넣지 않음
 	const FGuid TaskId = Flow->BeginTask(FText::GetEmpty(), Owner.Get());
 	if (!TaskId.IsValid()) return;
@@ -168,7 +169,7 @@ bool FASSkillPreloadRequest::Tick(float DeltaTime)
 		const float Timeout = GetDefault<UASSkillPreloadSettings>()->LoadingScreenTimeout;
 		if (FPlatformTime::Seconds() - LoadingTaskStartTime > Timeout)
 		{
-			UE_LOG(LogASSkillPreload, Warning, TEXT("[SkillPreload] %.0f초 안에 끝나지 않아 로딩 화면은 먼저 넘김. 남은 로드는 뒤에서 계속 (PSO 대기 %d)"),
+			UE_LOG(LogASSkillPreload, Error, TEXT("[SkillPreload] 게임 맵 로딩 화면의 안전 제한 시간(%.0f초)에 도달함. 남은 로드는 백그라운드에서 계속 (PSO 대기 %d)"),
 				Timeout, PresentationPSOEvents.Num());
 			CompleteLoadingTasks();
 		}
@@ -496,6 +497,8 @@ void FASSkillPreloadRequest::PrecachePresentationPSOs()
 			if (const FGraphEventRef& Event = Asset->GetPrecachePSOsEvent(); Event && !Event->IsComplete())
 			{
 				PresentationPSOEvents.Add(Event);
+				//로드 시점에 보통 우선순위로 들어간 요청이라 맵 PSO 뒤로 밀리지 않게 올려줌
+				BoostPSOPriority(EPSOPrecachePriority::High, Asset->GetMaterialPSOPrecacheRequestIDs());
 			}
 		}
 	}

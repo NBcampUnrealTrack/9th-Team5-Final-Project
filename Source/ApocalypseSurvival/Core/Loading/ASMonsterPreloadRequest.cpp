@@ -168,6 +168,22 @@ void FASMonsterPreloadRequest::StartMapAssets(const UWorld& World, const AASGame
 			OptionalPaths.Add(Audio->BedAttenuation.ToSoftObjectPath());
 		}
 	}
+	if (bPreparePresentation && !RegistryRoots.IsEmpty())
+	{
+		// The monster audio director loads these synchronously when the game map world initializes.
+		const UASMonsterAudioSettings* Audio = GetDefault<UASMonsterAudioSettings>();
+		for (int32 Event = 0; Event < ASMassMonsterAudioEventCount; ++Event)
+			OptionalPaths.Add(Audio->GetRule(static_cast<EASMassMonsterAudioEvent>(Event)).Concurrency.ToSoftObjectPath());
+		for (const FASMonsterActorAudioBinding& Binding : Audio->ActorAudioProfiles)
+		{
+			OptionalPaths.Add(Binding.ActorClass.ToSoftObjectPath());
+			OptionalPaths.Add(Binding.Profile.ToSoftObjectPath());
+		}
+		for (const FASMonsterMontageAudioEvent& Entry : Audio->MontageAudioEvents) OptionalPaths.Add(Entry.Montage.ToSoftObjectPath());
+		OptionalPaths.Remove(FSoftObjectPath());
+		// Audio profiles can name required monster classes; a failed required root must still fail the preload.
+		for (const FSoftObjectPath& Root : RegistryRoots) OptionalPaths.Remove(Root);
+	}
 	if (!BossRoots.IsEmpty())
 	{
 		const UASFrontendSettings* Frontend = GetDefault<UASFrontendSettings>();
@@ -531,6 +547,8 @@ void FASMonsterPreloadRequest::PrecachePresentationPSOs()
 			if (const FGraphEventRef& Event = Asset->GetPrecachePSOsEvent(); Event && !Event->IsComplete())
 			{
 				PresentationPSOEvents.Add(Event);
+				// Loaded systems queue at Medium; keep them ahead of the map's component PSOs.
+				BoostPSOPriority(EPSOPrecachePriority::High, Asset->GetMaterialPSOPrecacheRequestIDs());
 			}
 		}
 	}
@@ -548,6 +566,7 @@ void FASMonsterPreloadRequest::PrecachePresentationPSOs()
 			Component->CollectPSOPrecacheData(Params, MeshParams);
 			TArray<FMaterialPSOPrecacheRequestID> RequestIds;
 			PrecacheMaterialPSOs(MeshParams, RequestIds, PresentationPSOEvents);
+			BoostPSOPriority(EPSOPrecachePriority::High, RequestIds);
 		}
 
 		// Match UDecalComponent::PrecachePSOs, including Blueprint-supplied trap decals.

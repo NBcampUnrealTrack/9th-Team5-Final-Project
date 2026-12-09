@@ -67,6 +67,12 @@ public:
 	TSoftObjectPtr<UWorld> LoadingMap;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Maps")
 	TSoftObjectPtr<UWorld> DefaultGameMap;
+	/** Seconds after the main menu opens before reading ahead the private lobby map. Negative disables it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(Units="s"))
+	float FrontendReadAheadDelaySeconds = 1.f;
+	/** Maximum time from private lobby arrival to gate the ready and start buttons on skill preload. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
+	float LobbyPreparationMaxWaitSeconds = 90.f;
 	/** Interval between retries of failed preloads. Retain the serialized property name for existing data assets. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(DisplayName="Preload Retry Interval", ClampMin="1", Units="s"))
 	float TimeoutSeconds = 120.f;
@@ -76,6 +82,12 @@ public:
 	float MinimumPreparationSeconds = 0.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
 	float MatchPawnWaitSeconds = 3.f;
+	/** Maximum wait for async texture and mesh compilation before closing the match loading screen (editor only). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
+	float MatchAssetCompileWaitSeconds = 30.f;
+	/** Maximum wait after arriving in the personal lobby for character visuals before closing the loading screen. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loading", meta=(ClampMin="0.0", Units="s"))
+	float PersonalLobbyMaxWaitSeconds = 10.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boarding")
 	bool bEnableBoardingCutscene = false;
