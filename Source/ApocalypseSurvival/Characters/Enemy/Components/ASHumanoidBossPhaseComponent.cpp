@@ -166,7 +166,6 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 			SetStage(EASHumanoidBossStage::TwoHand);
 			return;
 		}
-		SetStage(EASHumanoidBossStage::Transition, StartOffset);
 		if (auto* Boss = Cast<AASMonsterCharacter>(GetOwner()))
 			Boss->SendMonsterAudioCue(ASHumanoidBossAudioTags::Groggy, EASMonsterAudioCueKind::Play, Boss->GetActorLocation());
 	}
@@ -178,6 +177,52 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 
 bool UASHumanoidBossPhaseComponent::CancelPatternInWindup(AASMonsterCharacter& Monster)
 {
+bool UASHumanoidBossPhaseComponent::UpdateFlinch(AASMonsterCharacter& Monster)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float Health = Monster.GetCombatComponent()->GetHealthPercent();
+	if (LastHealthPercent >= 0.0f && Health < LastHealthPercent) RecentHealthDrops.Add({ Now, LastHealthPercent - Health });
+	LastHealthPercent = Health;
+	RecentHealthDrops.RemoveAll([Now, this](const TPair<double, float>& Drop) { return Now - Drop.Key > FlinchWindow; });
+	const bool bBlockedStage = State.Stage == EASHumanoidBossStage::Transition || State.Stage == EASHumanoidBossStage::Dead;
+	if (bFlinching)
+	{
+		if (bBlockedStage || Now >= FlinchEndTime) EndFlinch();
+		else { StopForAttackWindup(); return true; }
+	}
+	const int32 PhaseIndex = IsTwoHanded() ? 1 : 0;
+	if (!FlinchMontage || bBlockedStage || bFlinched[PhaseIndex]) return false;
+	// 두 손 전환 지점에 닿은 뒤에는 전환 연출이 대신 움찔 동작을 한다.
+	if (!IsTwoHanded() && Health <= TwoHandHealthThreshold) return false;
+	float Lost = 0.0f;
+	for (const TPair<double, float>& Drop : RecentHealthDrops) Lost += Drop.Value;
+	if (Lost < FlinchHealthFraction) return false;
+	// 선딜 중인 패턴은 끊고, 이미 휘두르는 중이면 끝난 뒤(윈도우가 남아 있는 동안) 다시 확인한다.
+	if (Monster.GetCombatComponent()->IsPatternAttackActive() && !CancelPatternInWindup(Monster)) return false;
+	bFlinched[PhaseIndex] = true;
+	RecentHealthDrops.Reset();
+	StopRecoveryTurn();
+	bFlinching = true;
+	FlinchEndTime = Now + FlinchMontage->GetPlayLength() / FlinchPlayRate;
+	StopForAttackWindup();
+	auto* Movement = Monster.GetCharacterMovement();
+	FlinchSavedMode = Movement->MovementMode; FlinchSavedCustomMode = Movement->CustomMovementMode;
+	Movement->DisableMovement();
+	Monster.SendMonsterAudioCue(ASHumanoidBossAudioTags::Groggy, EASMonsterAudioCueKind::Play, Monster.GetActorLocation());
+	MulticastRecoveryTurn(FlinchMontage, FlinchPlayRate);
+	UE_LOG(LogTemp, Display, TEXT("[HumanoidBoss] 움찔 리액션: Boss=%s Phase=%d"), *GetOwner()->GetName(), PhaseIndex + 1);
+	return true;
+}
+
+void UASHumanoidBossPhaseComponent::EndFlinch()
+{
+	if (!bFlinching) return;
+	bFlinching = false;
+	if (auto* Monster = Cast<AASMonsterCharacter>(GetOwner()); Monster && !Monster->IsDead())
+		Monster->GetCharacterMovement()->SetMovementMode(static_cast<EMovementMode>(FlinchSavedMode), FlinchSavedCustomMode);
+	MulticastRecoveryTurn(nullptr, 1);
+}
+
 	UAbilitySystemComponent* ASC = Monster.GetAbilitySystemComponent();
 	const FGameplayAbilitySpecHandle Handle = Monster.GetCombatComponent()->GetActivePatternAbilityHandle();
 	const FGameplayAbilitySpec* Spec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
@@ -258,7 +303,7 @@ void UASHumanoidBossPhaseComponent::OnRep_State()
 
 bool UASHumanoidBossPhaseComponent::AllowsPattern(const FASMonsterPatternEntry& Pattern) const
 {
-	if (bRecoveryTurning || State.Stage == EASHumanoidBossStage::Transition || State.Stage == EASHumanoidBossStage::Dead) return false;
+	if (bRecoveryTurning || bFlinching || State.Stage == EASHumanoidBossStage::Transition || State.Stage == EASHumanoidBossStage::Dead) return false;
 	const auto* Monster = Cast<AASMonsterCharacter>(GetOwner());
 	if (!IsTwoHanded() && Monster && Monster->GetCombatComponent()->GetHealthPercent() <= TwoHandHealthThreshold) return false;
 	if (const auto* Leap = Pattern.RuntimeConfig.GetPtr<FASHumanoidBossLeapConfig>())
