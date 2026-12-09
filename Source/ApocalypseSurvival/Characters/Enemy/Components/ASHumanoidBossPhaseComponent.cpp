@@ -24,6 +24,7 @@
 #include "Characters/Enemy/Data/ASHumanoidBossComboConfig.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossLeapAbility.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossChargeAbility.h"
+#include "GAS/Characters/Enemies/Abilities/ASHumanoidBossAudioTags.h"
 #include "Core/Combat/ASCombatTargetSubsystem.h"
 #include "GAS/Characters/Enemies/Abilities/ASHumanoidBossComboAbility.h"
 #include "GAS/Characters/Enemies/Abilities/ASMonsterPatternAbility.h"
@@ -166,6 +167,8 @@ void UASHumanoidBossPhaseComponent::TickComponent(float DeltaTime, ELevelTick Ti
 			return;
 		}
 		SetStage(EASHumanoidBossStage::Transition, StartOffset);
+		if (auto* Boss = Cast<AASMonsterCharacter>(GetOwner()))
+			Boss->SendMonsterAudioCue(ASHumanoidBossAudioTags::Groggy, EASMonsterAudioCueKind::Play, Boss->GetActorLocation());
 	}
 	else if (Desired == EASHumanoidBossStage::OneHandEnraged && State.Stage == EASHumanoidBossStage::OneHand)
 	{
