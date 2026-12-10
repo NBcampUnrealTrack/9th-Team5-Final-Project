@@ -1752,10 +1752,24 @@ namespace ASPlayerControllerPrivate
 	// 넓게 찾은 결과를 확인할 때 쓰는 칸의 반 크기(cm)와 고리 수. 칸 한 변 8 m, 고리 8개면 약 68 m 까지 본다.
 	constexpr float NavSearchCellHalfSize = 400.0f;
 	constexpr int32 NavSearchMaxRings = 8;
+	// 가까운 범위(NearExtent)를 한 번에 보기 전에 먼저 보는 좁은 수평 범위(cm). 첫 값은 "찍은 그 자리"다.
+	// 엔진은 범위 안의 내비 면을 128개까지만 보므로, 면이 잘게 나뉜 곳에서는 넓은 범위 한 번으로 찾으면
+	// 걸을 수 있는 자리를 찍었어도 옆의 다른 지점을 고를 수 있다(측정: 최대 2 m). 오른쪽 클릭 이동(ASClickMoveGoal)과 같은 순서다.
+	constexpr float NearNavSearchRadii[] = { 25.0f, 100.0f, 200.0f };
 
 	bool FindNearestNavLocation(const UNavigationSystemV1& NavSys, const ANavigationData& NavData,
 		const FVector& Point, const FVector& NearExtent, FNavLocation& OutLocation)
 	{
+		// 0) 좁은 범위부터 넓혀 가며 찾는다. 높이 범위는 NearExtent 그대로 쓴다.
+		const FVector::FReal NearHorizontal = FMath::Min(NearExtent.X, NearExtent.Y);
+		for (const float NearRadius : NearNavSearchRadii)
+		{
+			if (NearRadius < NearHorizontal
+				&& NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(NearRadius, NearRadius, NearExtent.Z), &NavData))
+			{
+				return true;
+			}
+		}
 		if (NavSys.ProjectPointToNavigation(Point, OutLocation, NearExtent, &NavData))
 		{
 			return true;
